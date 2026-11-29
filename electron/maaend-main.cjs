@@ -7,14 +7,14 @@ const bypass = require('./maaend-bypass.cjs');
 const zhtw = require('./maaend-zhtw.cjs');
 const eff = require('./eff.cjs');
 const od = require('./onedragon.cjs'); // 共用 parseTime / dueNow / dateKey
-const { waitFor, processRunning, sha256File, sleep } = require('./onedragon-main.cjs');
+const { waitFor, processRunning, gameWindowShown, sha256File, sleep } = require('./onedragon-main.cjs');
 const net = require('./net.cjs');
 
 const GAME_SETTLE_MS = 20000;
 const TASK_NAME = 'MaaEnd';
 
-// dueNow 用的是 od* 欄位名稱
-const schedule = (o) => ({ odScheduleEnabled: o.meScheduleEnabled, odScheduleTime: o.meScheduleTime, odLastRunDate: o.meLastRunDate });
+// dueNow / nextRun 用的是 od* 欄位名稱
+const schedule = (o) => ({ odScheduleEnabled: o.meScheduleEnabled, odScheduleTime: o.meScheduleTime, odLastScheduleKey: o.meLastScheduleKey });
 
 /**
  * @param ctx { getSettings(), saveSettings(patch), dialog, shell, BrowserWindow, downloadsDir(), launchGame() → Promise（透過 XXMI 開終末地），
@@ -51,7 +51,7 @@ function register(ipcMain, ctx) {
     restoreZhtw(found);
     let bypassState = 'missing';
     try { bypassState = found ? bypass.status(found) : 'missing'; } catch {}
-    return { ...o, found, exe: found ? me.exePath(found) : '', pages: me.PAGES, configuredButMissing: Boolean(o.meRoot && !found), ...cfg, instance, bypassState, launch: launchInfo(found, cfg, instance) };
+    return { ...o, found, exe: found ? me.exePath(found) : '', pages: me.PAGES, configuredButMissing: Boolean(o.meRoot && !found), ...cfg, instance, bypassState, launch: launchInfo(found, cfg, instance), nextRun: od.nextRun(new Date(), schedule(o)) };
   }
 
   /** 工作排程用的命令列（找不到 MaaEnd 或沒有實例時不建立） */
@@ -85,8 +85,9 @@ function register(ipcMain, ctx) {
         ctx.emit('me:stage', { stage: 'launching' });
         await ctx.launchGame();
         ctx.emit('me:stage', { stage: 'waiting' });
-        const ok = await waitFor(() => processRunning(me.GAME_EXE), 180000, 3000);
-        if (!ok) throw new Error('3 分鐘內沒看到終末地啟動（XXMI 沒開成功或被取消），沒有啟動 MaaEnd');
+        // 等遊戲「視窗」出現（不只是程序），MaaEnd 才連得上
+        const ok = await waitFor(() => gameWindowShown(me.GAME_EXE, ['Endfield*']), 240000, 3000);
+        if (!ok) throw new Error('4 分鐘內沒看到終末地的遊戲視窗（XXMI 沒開成功、被取消，或遊戲自己關掉了），沒有啟動 MaaEnd');
         await sleep(GAME_SETTLE_MS);
       }
       ctx.emit('me:stage', { stage: 'maaend' });
@@ -173,10 +174,12 @@ function register(ipcMain, ctx) {
   const timer = setInterval(async () => {
     if (running || !od.dueNow(new Date(), schedule(me.options(ctx.getSettings())))) return;
     running = true;
+    // 定時有自己的紀錄（日期 + 時間），手動執行不影響；先記下，避免執行中又被觸發
+    ctx.saveSettings({ meLastScheduleKey: od.scheduleKey(new Date(), me.options(ctx.getSettings()).meScheduleTime) });
     try {
       await run('schedule');
     } catch (err) {
-      ctx.saveSettings({ meLastRunDate: od.dateKey(new Date()) }); // 失敗也記下，今天不再重試
+      // 失敗也記下（scheduleKey 已在開始時寫入），這個時間不再重試
       ctx.emit('me:error', { message: err.message, reason: 'schedule' });
     } finally {
       running = false;

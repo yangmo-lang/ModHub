@@ -16,7 +16,7 @@ const PAGES = {
   home: 'https://maaend.com/',
 };
 // meLaunchVia：'xxmi' = ModHub 先透過 XXMI 開終末地（載入 MOD）；'maaend' = 交給 MaaEnd（實例裡的「啟動遊戲」）
-const DEFAULTS = { meRoot: '', meInstance: '', meQuit: true, meLaunchVia: 'xxmi', meScheduleEnabled: false, meScheduleTime: '05:00', meLastRunDate: '', meBypassModCheck: false, meRegion: '' };
+const DEFAULTS = { meRoot: '', meInstance: '', meQuit: true, meLaunchVia: 'xxmi', meScheduleEnabled: false, meScheduleTime: '05:00', meLastRunDate: '', meLastScheduleKey: '', meBypassModCheck: false, meRegion: '' };
 
 // 啟動遊戲的前置任務與切換帳號：ModHub 自己透過 XXMI 開遊戲，這些在 ModHub 不顯示
 const isHidden = (name) => String(name || '').startsWith('__MXU_PRETASK__') || name === 'AccountSwitch';

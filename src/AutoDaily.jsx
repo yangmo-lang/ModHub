@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api, errText } from './common.jsx';
 import OneDragonTasks from './OneDragonTasks.jsx';
 import ElevatedSettings from './Elevated.jsx';
+import OneDragonSettingsForm from './OneDragonSettingsForm.jsx';
 
 /** 絕區零一條龍（第三方工具 OneDragon）：資料夾、跑完動作、帳號實例、定時；改了就直接存 */
 const OD_AFTER = [['close', '關閉遊戲'], ['none', '不動作'], ['shutdown', '關閉遊戲並關機（60 秒後）'], ['sleep', '關閉遊戲並睡眠'], ['hibernate', '關閉遊戲並休眠']];
@@ -65,7 +66,7 @@ export function OneDragonSettings() {
       <div className="row">
         <label className="check"><input type="checkbox" checked={Boolean(st.odScheduleEnabled)} onChange={(e) => save({ odScheduleEnabled: e.target.checked })} />每天定時執行</label>
         <input type="time" className="od-time" value={st.odScheduleTime} disabled={!st.odScheduleEnabled} onChange={(e) => save({ odScheduleTime: e.target.value })} />
-        <span className="card-meta">ModHub 開著時（含縮在系統匣）到時間啟動一次；超過 30 分鐘才打開 ModHub 就不補跑{st.odLastRunDate ? ` · 上次執行 ${st.odLastRunDate}` : ''}</span>
+        <span className="card-meta">ModHub 開著時（含縮在系統匣）到時間啟動一次；超過 30 分鐘才打開 ModHub 就不補跑；手動執行不影響定時{st.nextRun ? ` · 下次定時：${st.nextRun.day === 'today' ? '今天' : '明天'} ${st.nextRun.time}` : ''}{st.odLastRunDate ? ` · 上次執行 ${st.odLastRunDate}` : ''}</span>
       </div>
       {st.found && st.gamePath && (() => {
         const missing = st.gamePath.instances.filter((i) => !i.path);
@@ -126,56 +127,58 @@ export function OneDragonSettings() {
 }
 
 
-/** 錄像店 / 咖啡店：選傳送地點 */
-function TransportEditor({ idx, appId }) {
-  const [cfg, setCfg] = useState(null);
-  const [err, setErr] = useState('');
-  useEffect(() => { api.odAppConfig(idx, appId).then(setCfg).catch((e) => setErr(errText(e))); }, [idx, appId]);
-  if (err) return <div className="error-text">{err}</div>;
-  if (!cfg) return <div className="card-meta">讀取中…</div>;
-  const pick = async (v) => {
-    try { setCfg(await api.odSetAppConfig(idx, appId, { transport_point: v })); setErr(''); } catch (e) { setErr(errText(e)); }
-  };
+/** 計畫細項：卡片數（實戰模擬室）、Buff / 等級（惡名狩獵）、預備編隊、自動戰鬥（遊戲內配隊時）、已完成次數 */
+function PlanDetail({ p, cfg, busy, onChange }) {
+  const opt = (list) => list.map(([v, l]) => <option key={String(v)} value={String(v)}>{l}</option>);
+  const isNh = p.category_name === '恶名狩猎';
   return (
-    <div className="od-detail">
-      <label className="inline">前往地點
-        <select className="sel" value={cfg.transport_point} onChange={(e) => pick(e.target.value)}>
-          {cfg.options.map((o) => <option key={o} value={o}>{cfg.labels[o] || o}</option>)}
+    <div className="od-plan-detail">
+      {p.category_name === '实战模拟室' && (
+        <label className="inline">卡片數
+          <select className="sel" value={String(p.card_num)} disabled={busy} onChange={(e) => onChange({ card_num: e.target.value })}>{opt(cfg.choices.card_num)}</select>
+        </label>
+      )}
+      {isNh && (
+        <label className="inline">等級
+          <select className="sel" value={String(p.level)} disabled={busy} onChange={(e) => onChange({ level: e.target.value })}>{opt(cfg.choices.level)}</select>
+        </label>
+      )}
+      {isNh && (
+        <label className="inline">Buff
+          <select className="sel" value={String(p.notorious_hunt_buff_num)} disabled={busy} onChange={(e) => onChange({ notorious_hunt_buff_num: Number(e.target.value) })}>{opt(cfg.choices.notorious_hunt_buff_num)}</select>
+        </label>
+      )}
+      <label className="inline">預備編隊
+        <select className="sel" value={String(p.predefined_team_idx)} disabled={busy} onChange={(e) => onChange({ predefined_team_idx: Number(e.target.value) })}>
+          <option value="-1">遊戲內配隊</option>
+          {(cfg.teams || []).map((t) => <option key={t.value} value={String(t.value)}>{t.label}</option>)}
         </select>
+      </label>
+      {p.predefined_team_idx === -1 && (
+        <label className="inline">自動戰鬥
+          <select className="sel" value={p.auto_battle_config} disabled={busy} onChange={(e) => onChange({ auto_battle_config: e.target.value })}>
+            {!(cfg.autoBattle || []).includes(p.auto_battle_config) && <option value={p.auto_battle_config}>{cfg.labels[p.auto_battle_config] || p.auto_battle_config}</option>}
+            {(cfg.autoBattle || []).map((a) => <option key={a} value={a}>{cfg.labels[a] || a}</option>)}
+          </select>
+        </label>
+      )}
+      <label className="inline">已完成
+        <input type="number" min="0" max={p.plan_times} className="od-times" defaultValue={p.run_times} disabled={busy} key={`${p.plan_id}-${p.run_times}`}
+          onBlur={(e) => { const n = Number(e.target.value); if (n !== p.run_times) onChange({ run_times: n }); }} /> / {p.plan_times}
       </label>
     </div>
   );
 }
 
-/** 每日簽到：選簽到地點（吼吼餅鋪 / 卦象集錄 / 刮刮卡） */
-function SignEditor({ idx }) {
-  const [cfg, setCfg] = useState(null);
-  const [err, setErr] = useState('');
-  useEffect(() => { api.odAppConfig(idx, 'daily_signin').then(setCfg).catch((e) => setErr(errText(e))); }, [idx]);
-  if (err && !cfg) return <div className="error-text">{err}</div>;
-  if (!cfg) return <div className="card-meta">讀取中…</div>;
-  const pick = async (v) => {
-    try { setCfg(await api.odSetAppConfig(idx, 'daily_signin', { selected_sign: v })); setErr(''); } catch (e) { setErr(errText(e)); }
-  };
-  return (
-    <div className="od-detail">
-      <label className="inline">簽到地點
-        <select className="sel" value={cfg.selected_sign} onChange={(e) => pick(e.target.value)}>
-          {cfg.options.map((o) => <option key={o} value={o}>{cfg.labels[o] || o}</option>)}
-        </select>
-      </label>
-      {err && <div className="error-text">{err}</div>}
-    </div>
-  );
-}
-
-/** 體力刷本：副本計畫（依序執行；每筆可設次數） */
-function ChargePlanEditor({ idx }) {
+/** 體力刷本 / 惡名狩獵：副本計畫（依序執行；每筆可設次數與細項） */
+function ChargePlanEditor({ idx, appId = 'charge_plan' }) {
   const [cfg, setCfg] = useState(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useState({ category: '', type: '', mission: '', times: 1 });
-  useEffect(() => { api.odAppConfig(idx, 'charge_plan').then(setCfg).catch((e) => setErr(errText(e))); }, [idx]);
+  const [open, setOpen] = useState(null);
+  const nh = appId === 'notorious_hunt';
+  const [draft, setDraft] = useState({ category: nh ? '恶名狩猎' : '', type: '', mission: '', times: 1 });
+  useEffect(() => { api.odAppConfig(idx, appId).then(setCfg).catch((e) => setErr(errText(e))); }, [idx, appId]);
   if (err && !cfg) return <div className="error-text">{err}</div>;
   if (!cfg) return <div className="card-meta">讀取中…</div>;
   const L = (s) => (s ? cfg.labels[s] || s : '');
@@ -187,7 +190,7 @@ function ChargePlanEditor({ idx }) {
   };
   const save = async (plan_list) => {
     setBusy(true);
-    try { setCfg(await api.odSetAppConfig(idx, 'charge_plan', { plan_list })); setErr(''); } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
+    try { setCfg(await api.odSetAppConfig(idx, appId, { plan_list })); setErr(''); } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
   };
   const plans = cfg.plan_list;
   const cat = cfg.compendium.find((c) => c.category === draft.category);
@@ -196,30 +199,37 @@ function ChargePlanEditor({ idx }) {
   const move = (i, d) => { const j = i + d; if (j < 0 || j >= plans.length) return; const n = [...plans]; [n[i], n[j]] = [n[j], n[i]]; save(n); };
   return (
     <div className="od-detail">
-      {plans.length === 0 && <div className="card-meta">還沒有副本計畫：在下面選要刷的副本後按「新增」。</div>}
+      <b>{nh ? '惡名狩獵計畫' : '副本計畫'}</b>
+      {plans.length === 0 && <div className="card-meta">還沒有計畫：在下面選要刷的{nh ? '目標' : '副本'}後按「新增」。</div>}
       {plans.map((p, i) => (
-        <div key={p.plan_id || i} className="od-plan">
-          <span className="od-plan-name">
-            {[p.category_name, p.mission_type_name, p.mission_name].filter(Boolean).map(L).join(' / ')}
-            {dropOf(p) && <small className="od-drop">掉落：{L(dropOf(p))}</small>}
-          </span>
-          <label className="inline">次數
-            <input type="number" min="1" max="999" className="od-times" value={p.plan_times} disabled={busy}
-              onChange={(e) => setCfg({ ...cfg, plan_list: plans.map((x, k) => (k === i ? { ...x, plan_times: e.target.value } : x)) })}
-              onBlur={() => save(plans)} />
-          </label>
-          <span className="od-move">
-            <button className="link" disabled={busy || i === 0} onClick={() => move(i, -1)} title="往前">↑</button>
-            <button className="link" disabled={busy || i === plans.length - 1} onClick={() => move(i, 1)} title="往後">↓</button>
-            <button className="link danger" disabled={busy} onClick={() => save(plans.filter((_, k) => k !== i))}>刪除</button>
-          </span>
-        </div>
+        <React.Fragment key={p.plan_id || i}>
+          <div className="od-plan">
+            <span className="od-plan-name">
+              {[nh ? null : p.category_name, p.mission_type_name, p.mission_name].filter(Boolean).map(L).join(' / ')}
+              {dropOf(p) && <small className="od-drop">掉落：{L(dropOf(p))}</small>}
+            </span>
+            <label className="inline">次數
+              <input type="number" min="1" max="999" className="od-times" value={p.plan_times} disabled={busy}
+                onChange={(e) => setCfg({ ...cfg, plan_list: plans.map((x, k) => (k === i ? { ...x, plan_times: e.target.value } : x)) })}
+                onBlur={() => save(plans)} />
+            </label>
+            <span className="od-move">
+              <button className="link" onClick={() => setOpen(open === p.plan_id ? null : p.plan_id)} title="編隊、自動戰鬥、卡片數等細項">⚙</button>
+              <button className="link" disabled={busy || i === 0} onClick={() => move(i, -1)} title="往前">↑</button>
+              <button className="link" disabled={busy || i === plans.length - 1} onClick={() => move(i, 1)} title="往後">↓</button>
+              <button className="link danger" disabled={busy} onClick={() => save(plans.filter((_, k) => k !== i))}>刪除</button>
+            </span>
+          </div>
+          {open === p.plan_id && <PlanDetail p={p} cfg={cfg} busy={busy} onChange={(patch) => save(plans.map((x, k) => (k === i ? { ...x, ...patch } : x)))} />}
+        </React.Fragment>
       ))}
       <div className="od-plan add">
-        <select className="sel" value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value, type: '', mission: '' })}>
-          <option value="">選分類…</option>
-          {cfg.compendium.map((c) => <option key={c.category} value={c.category}>{L(c.category)}</option>)}
-        </select>
+        {!nh && (
+          <select className="sel" value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value, type: '', mission: '' })}>
+            <option value="">選分類…</option>
+            {cfg.compendium.map((c) => <option key={c.category} value={c.category}>{L(c.category)}</option>)}
+          </select>
+        )}
         {cat && (
           <select className="sel" value={draft.type} onChange={(e) => setDraft({ ...draft, type: e.target.value, mission: '' })}>
             <option value="">選{cat.category === '实战模拟室' ? '類型' : '目標'}…</option>
@@ -239,12 +249,24 @@ function ChargePlanEditor({ idx }) {
         }}>新增</button>
       </div>
       {err && <div className="error-text">{err}</div>}
-      <span className="card-meta">依序刷完每個計畫的次數後換下一個；配隊、卡片數等戰鬥設定沿用 OneDragon 的預設，需要時在 OneDragon 裡調整。</span>
+      <span className="card-meta">依序刷完每個計畫的次數後換下一個；按 ⚙ 調整編隊、自動戰鬥{nh ? '、等級、Buff' : '、卡片數'}與已完成次數。</span>
     </div>
   );
 }
 
-const DETAIL = { random_play: TransportEditor, coffee: TransportEditor, daily_signin: SignEditor, charge_plan: ChargePlanEditor };
+// 有細項設定的任務：一般欄位用 OneDragonSettingsForm；體力刷本 / 惡名狩獵另外有計畫清單
+const SETTINGS_APPS = new Set(['random_play', 'coffee', 'daily_signin', 'charge_plan', 'notorious_hunt', 'drive_disc_dismantle', 'intel_board', 'life_on_line',
+  'hollow_eval_speed', 'lost_void', 'withered_domain', 'suibian_temple', 'world_patrol', 'shiyu_defense', 'redemption_code']);
+const PLAN_APPS = new Set(['charge_plan', 'notorious_hunt']);
+
+function TaskDetail({ idx, appId }) {
+  return (
+    <>
+      <OneDragonSettingsForm idx={idx} appId={appId} />
+      {PLAN_APPS.has(appId) && <ChargePlanEditor idx={idx} appId={appId} />}
+    </>
+  );
+}
 
 /** 主畫面「絕區零 → 自動每日」：OneDragon 設定、任務勾選與順序、各任務的設定 */
 const STAGE = { launching: '透過 XXMI 開遊戲…', waiting: '等遊戲開好…', onedragon: '啟動 OneDragon…' };
@@ -268,10 +290,7 @@ export default function AutoDaily({ showToast }) {
       <div className="ad-body">
         <OneDragonSettings />
         <div className="update-settings">
-          <OneDragonTasks detail={(t, idx) => {
-            const D = DETAIL[t.id];
-            return D ? <D idx={idx} appId={t.id} /> : null;
-          }} />
+          <OneDragonTasks detail={(t, idx) => (SETTINGS_APPS.has(t.id) ? <TaskDetail idx={idx} appId={t.id} /> : null)} />
         </div>
       </div>
     </div>

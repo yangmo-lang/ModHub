@@ -41,6 +41,7 @@ const overlayMod = require('./overlay.cjs');
 const trayMod = require('./tray.cjs');
 const maps = require('./maps.cjs');
 const eff = require('./eff.cjs');
+const epic = require('./epic.cjs');
 const effMain = require('./eff-main.cjs');
 const keybinds = require('./keybinds.cjs');
 const onedragonMain = require('./onedragon-main.cjs');
@@ -278,6 +279,13 @@ app.whenReady().then(() => {
     const id = gameById(gameId).id;
     const gui = Boolean(opts.gui);
     if (gui) return launcher.launch(settings.xxmiRoot, id, { gui });
+    // Epic 版：遊戲還沒開、Epic 啟動器也沒在執行時，先在背景開啟啟動器（遊戲要向它取得登入，否則會自己關掉）
+    try {
+      const dir = id === 'EFMI' ? eff.resolveGameDir(settings) : epic.xxmiGameFolder(settings.xxmiRoot, id);
+      if (epic.isEpicGameDir(dir) && !(await onedragonMain.processRunning(overlayMod.GAME_EXE[id] || ''))) {
+        await epic.ensureLauncher({ processRunning: onedragonMain.processRunning, waitFor: onedragonMain.waitFor, sleep: onedragonMain.sleep });
+      }
+    } catch { /* 判斷不了就照常啟動 */ }
     let r = null;
     await elevApi.start(`XXMI-${id}`, async () => { r = await launcher.launch(settings.xxmiRoot, id, { gui }); });
     return r || { exe: launcher.launcherExe(settings.xxmiRoot), args: launcher.launchArgs(id) };
@@ -486,6 +494,7 @@ app.whenReady().then(() => {
     return { args: r.args };
   });
   ipcMain.handle('xxmi:available', () => fs.existsSync(launcher.launcherExe(settings.xxmiRoot)));
+
 
   // ---------- 預設組合 ----------
   const presetStore = () => presets.createStore(path.join(app.getPath('userData'), 'presets.json'));

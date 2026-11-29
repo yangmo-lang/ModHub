@@ -8,6 +8,8 @@ const tasks = require('./onedragon-tasks.cjs');
 const apps = require('./onedragon-apps.cjs');
 const zhtw = require('./onedragon-zhtw.cjs');
 const odGame = require('./onedragon-game.cjs');
+const odSettings = require('./onedragon-settings.cjs');
+const { toTw } = require('./characters.cjs');
 const { parseTasklist } = require('./overlay.cjs');
 const net = require('./net.cjs');
 
@@ -41,6 +43,28 @@ function processRunning(exe) {
   return new Promise((resolve) => {
     execFile('tasklist', ['/fo', 'csv', '/nh'], { windowsHide: true, timeout: 5000 }, (err, out) => resolve(err ? false : parseTasklist(out).has(exe.toLowerCase())));
   });
+}
+
+/** tasklist /v 的 CSV 一行 → 欄位 */
+function csvFields(line) {
+  return [...String(line).matchAll(/"((?:[^"]|"")*)"/g)].map((m) => m[1].replace(/""/g, '"'));
+}
+
+/**
+ * 遊戲視窗是否已經出現：用 tasklist 的視窗標題篩選（和 OneDragon / MaaEnd 一樣看標題；系統管理員權限的程序也查得到、不受系統語言影響）
+ * titles：可能的視窗標題，結尾可用 * 萬用字元
+ */
+async function gameWindowShown(exe, titles) {
+  for (const title of titles) {
+    const found = await new Promise((resolve) => {
+      execFile('tasklist', ['/fo', 'csv', '/nh', '/fi', `IMAGENAME eq ${exe}`, '/fi', `WINDOWTITLE eq ${title}`], { windowsHide: true, timeout: 8000 }, (err, out) => {
+        if (err) return resolve(false);
+        resolve(String(out).split(/\r?\n/).some((line) => (csvFields(line)[0] || '').toLowerCase() === exe.toLowerCase()));
+      });
+    });
+    if (found) return true;
+  }
+  return false;
 }
 
 /** OneDragon 是否在執行（啟動器與它帶起來的程序名稱都以 OneDragon 開頭） */
@@ -81,7 +105,7 @@ function register(ipcMain, ctx) {
   function status() {
     const o = od.options(ctx.getSettings());
     const found = root();
-    return { ...o, found, exe: found ? od.launcherPath(found) : '', pages: od.PAGES, configuredButMissing: Boolean(o.odRoot && !found), zhtw: found ? zhtw.status(found) : { installed: false }, gamePath: gamePathStatus(found) };
+    return { ...o, found, exe: found ? od.launcherPath(found) : '', pages: od.PAGES, configuredButMissing: Boolean(o.odRoot && !found), zhtw: found ? zhtw.status(found) : { installed: false }, gamePath: gamePathStatus(found), nextRun: od.nextRun(new Date(), o) };
   }
 
   let busy = false;
@@ -106,9 +130,10 @@ function register(ipcMain, ctx) {
         ctx.emit('od:stage', { stage: 'launching' });
         await ctx.launchGame();
         ctx.emit('od:stage', { stage: 'waiting' });
-        const ok = await waitFor(() => processRunning(od.GAME_EXE), 180000, 3000);
-        if (!ok) throw new Error('3 分鐘內沒看到絕區零啟動（XXMI 沒開成功或被取消），沒有啟動 OneDragon');
-        await sleep(GAME_SETTLE_MS); // 讓遊戲視窗出現並開始載入
+        // 等遊戲「視窗」出現（不只是程序）：太早交給 OneDragon 時它看不到視窗，會自己再開一個沒有 Epic 登入參數的遊戲而失敗
+        const ok = await waitFor(() => gameWindowShown(od.GAME_EXE, ['ZenlessZoneZero', '绝区零']), 240000, 3000);
+        if (!ok) throw new Error('4 分鐘內沒看到絕區零的遊戲視窗（XXMI 沒開成功、被取消，或遊戲自己關掉了），沒有啟動 OneDragon');
+        await sleep(GAME_SETTLE_MS); // 讓遊戲開始載入
       }
       ctx.emit('od:stage', { stage: 'onedragon' });
       // 有設定免確認啟動（工作排程）就不跳 UAC；沒有就和雙擊一樣透過 Shell 啟動
@@ -153,18 +178,43 @@ function register(ipcMain, ctx) {
     return { found: true, instances, idx: pick, ...tasks.readTasks(dir, pick) };
   });
   // 個別任務的設定（錄像店 / 咖啡店地點、體力刷本計畫）
+  /** 計畫細項用的預備編隊與自動戰鬥設定（名稱轉繁體顯示，值維持 OneDragon 的原文） */
+  function withBattleChoices(dir, idx, cfg) {
+    const src = odSettings.readSources(dir, idx);
+    return {
+      ...cfg,
+      teams: src.teams.map((t) => ({ value: t.value, label: toTw(t.label) })),
+      autoBattle: src.autoBattle,
+      labels: { ...(cfg.labels || {}), ...Object.fromEntries(src.autoBattle.map((a) => [a, toTw(a)])) },
+    };
+  }
+
   ipcMain.handle('od:appConfig', (_e, idx, appId) => {
     const dir = root();
     if (!dir) throw new Error('找不到 OneDragon');
     if (!apps.CONFIGURABLE.has(appId)) throw new Error('這個任務的設定請在 OneDragon 裡調整');
-    return apps.readAppConfig(dir, Number(idx), appId);
+    return withBattleChoices(dir, Number(idx), apps.readAppConfig(dir, Number(idx), appId));
   });
   ipcMain.handle('od:setAppConfig', async (_e, idx, appId, patch) => {
     const dir = root();
     if (!dir) throw new Error('找不到 OneDragon');
     if (!apps.CONFIGURABLE.has(appId)) throw new Error('這個任務的設定請在 OneDragon 裡調整');
     if (await oneDragonRunning()) throw new Error('OneDragon 正在執行，請先關閉 OneDragon 再修改設定（否則它會蓋掉這裡的設定）');
-    return apps.writeAppConfig(dir, Number(idx), appId, patch);
+    const src = odSettings.readSources(dir, Number(idx));
+    return withBattleChoices(dir, Number(idx), apps.writeAppConfig(dir, Number(idx), appId, patch, { autoBattle: src.autoBattle }));
+  });
+
+  // 各任務的細項設定（依 onedragon-settings 的定義表；兌換碼是全域設定）
+  ipcMain.handle('od:settings', (_e, idx, appId) => {
+    const dir = root();
+    if (!dir) throw new Error('找不到 OneDragon');
+    return odSettings.readSettings(dir, Number(idx), String(appId));
+  });
+  ipcMain.handle('od:setSettings', async (_e, idx, appId, patch) => {
+    const dir = root();
+    if (!dir) throw new Error('找不到 OneDragon');
+    if (await oneDragonRunning()) throw new Error('OneDragon 正在執行，請先關閉 OneDragon 再修改設定（否則它會蓋掉這裡的設定）');
+    return odSettings.writeSettings(dir, Number(idx), String(appId), patch);
   });
 
   ipcMain.handle('od:setTasks', async (_e, idx, list) => {
@@ -212,10 +262,13 @@ function register(ipcMain, ctx) {
   const timer = setInterval(async () => {
     if (running || !od.dueNow(new Date(), od.options(ctx.getSettings()))) return;
     running = true;
+    const o = od.options(ctx.getSettings());
+    // 定時有自己的紀錄（日期 + 時間），手動執行不影響；先記下，避免執行中又被觸發
+    ctx.saveSettings({ odLastScheduleKey: od.scheduleKey(new Date(), o.odScheduleTime) });
     try {
       await run('schedule');
     } catch (err) {
-      ctx.saveSettings({ odLastRunDate: od.dateKey(new Date()) }); // 失敗也記下，今天不再重試（避免一直跳 UAC）
+      // 失敗也記下，這個時間不再重試（避免一直跳 UAC）
       ctx.emit('od:error', { message: err.message, reason: 'schedule' });
     } finally {
       running = false;
@@ -233,4 +286,4 @@ function register(ipcMain, ctx) {
   return { status, run, taskEntry };
 }
 
-module.exports = { register, TASK_NAME, shellStart, waitFor, processRunning, sha256File, sleep };
+module.exports = { register, TASK_NAME, shellStart, waitFor, processRunning, gameWindowShown, csvFields, sha256File, sleep };

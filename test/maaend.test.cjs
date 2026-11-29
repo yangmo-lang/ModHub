@@ -109,6 +109,7 @@ test('GitHub 最新版：選 Windows x86_64 / arm64 壓縮檔與 SHA-256', () =>
 test('定時：沿用一條龍的判斷（meSchedule* 欄位）', () => {
   const o = me.options({ meScheduleEnabled: true, meScheduleTime: '05:00' });
   assert.equal(od.dueNow(new Date(2026, 10, 28, 5, 10), schedule(o)), true);
-  assert.equal(od.dueNow(new Date(2026, 10, 28, 5, 10), schedule({ ...o, meLastRunDate: '2026-11-28' })), false);
+  assert.equal(od.dueNow(new Date(2026, 10, 28, 5, 10), schedule({ ...o, meLastScheduleKey: '2026-11-28 05:00' })), false);
+  assert.equal(od.dueNow(new Date(2026, 10, 28, 5, 10), schedule({ ...o, meLastRunDate: '2026-11-28' })), true, '手動執行不影響定時');
   assert.equal(od.dueNow(new Date(2026, 10, 28, 5, 10), schedule(me.options({}))), false, '預設關閉');
 });

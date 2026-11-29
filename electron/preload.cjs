@@ -30,6 +30,8 @@ contextBridge.exposeInMainWorld('modhub', {
   odSetTasks: (idx, list) => ipcRenderer.invoke('od:setTasks', idx, list),
   odAppConfig: (idx, appId) => ipcRenderer.invoke('od:appConfig', idx, appId),
   odSetAppConfig: (idx, appId, patch) => ipcRenderer.invoke('od:setAppConfig', idx, appId, patch),
+  odSettings: (idx, appId) => ipcRenderer.invoke('od:settings', idx, appId),
+  odSetSettings: (idx, appId, patch) => ipcRenderer.invoke('od:setSettings', idx, appId, patch),
   odDownloadInstaller: () => ipcRenderer.invoke('od:downloadInstaller'),
   onOdProgress: on('od:progress'),
   onOdStarted: on('od:started'),

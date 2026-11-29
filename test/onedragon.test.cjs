@@ -15,18 +15,31 @@ test('啟動參數：一條龍 + 跑完動作 + 帳號實例', () => {
   assert.deepEqual(od.launchArgs(od.options({})), ['-o', '-c'], '預設：跑完關遊戲');
 });
 
-test('定時：時間到、今天還沒跑、30 分鐘內才執行', () => {
-  const s = { odScheduleEnabled: true, odScheduleTime: '04:30', odLastRunDate: '' };
+test('定時：時間到、這個時間還沒定時跑過、30 分鐘內才執行；手動執行不影響', () => {
+  const s = { odScheduleEnabled: true, odScheduleTime: '04:30', odLastScheduleKey: '' };
   const at = (h, m, d = 28) => new Date(2026, 10, d, h, m);
   assert.equal(od.dueNow(at(4, 29), s), false);
   assert.equal(od.dueNow(at(4, 30), s), true);
   assert.equal(od.dueNow(at(5, 0), s), true);
   assert.equal(od.dueNow(at(5, 1), s), false, '超過 30 分鐘不補跑');
-  assert.equal(od.dueNow(at(4, 40), { ...s, odLastRunDate: '2026-11-28' }), false, '今天跑過了');
-  assert.equal(od.dueNow(at(4, 40), { ...s, odLastRunDate: '2026-11-27' }), true);
+  assert.equal(od.dueNow(at(4, 40), { ...s, odLastScheduleKey: '2026-11-28 04:30' }), false, '今天這個時間定時跑過了');
+  assert.equal(od.dueNow(at(4, 40), { ...s, odLastScheduleKey: '2026-11-27 04:30' }), true);
+  assert.equal(od.dueNow(at(4, 40), { ...s, odLastRunDate: '2026-11-28' }), true, '今天手動跑過不影響定時（之前的錯誤）');
+  assert.equal(od.dueNow(at(13, 6), { ...s, odScheduleTime: '13:05', odLastScheduleKey: '2026-11-28 04:30' }), true, '今天改到較晚的時間仍會執行');
   assert.equal(od.dueNow(at(4, 40), { ...s, odScheduleEnabled: false }), false);
   assert.equal(od.dueNow(at(4, 40), { ...s, odScheduleTime: '25:00' }), false);
   assert.equal(od.dateKey(at(1, 0, 3)), '2026-11-03');
+  assert.equal(od.scheduleKey(at(1, 0, 3), '04:30'), '2026-11-03 04:30');
+});
+
+test('下次定時：今天還沒到（或還在 30 分鐘內）是今天，否則明天', () => {
+  const s = { odScheduleEnabled: true, odScheduleTime: '13:05', odLastScheduleKey: '' };
+  const at = (h, m) => new Date(2026, 10, 29, h, m);
+  assert.deepEqual(od.nextRun(at(12, 0), s), { day: 'today', time: '13:05' });
+  assert.deepEqual(od.nextRun(at(13, 20), s), { day: 'today', time: '13:05' });
+  assert.deepEqual(od.nextRun(at(13, 40), s), { day: 'tomorrow', time: '13:05' });
+  assert.deepEqual(od.nextRun(at(12, 0), { ...s, odLastScheduleKey: '2026-11-29 13:05' }), { day: 'tomorrow', time: '13:05' });
+  assert.equal(od.nextRun(at(12, 0), { ...s, odScheduleEnabled: false }), null);
 });
 
 test('偵測 OneDragon 資料夾：設定優先，其次各磁碟名稱含 OneDragon 的資料夾', () => {

@@ -110,7 +110,7 @@ export default function MaaEndDaily({ showToast }) {
           <div className="row">
             <label className="check"><input type="checkbox" checked={Boolean(st.meScheduleEnabled)} onChange={(e) => save({ meScheduleEnabled: e.target.checked })} />每天定時執行</label>
             <input type="time" className="od-time" value={st.meScheduleTime} disabled={!st.meScheduleEnabled} onChange={(e) => save({ meScheduleTime: e.target.value })} />
-            <span className="card-meta">ModHub 開著時（含縮在系統匣）到時間啟動一次；超過 30 分鐘才打開 ModHub 就不補跑{st.meLastRunDate ? ` · 上次執行 ${st.meLastRunDate}` : ''}</span>
+            <span className="card-meta">ModHub 開著時（含縮在系統匣）到時間啟動一次；超過 30 分鐘才打開 ModHub 就不補跑；手動執行不影響定時{st.nextRun ? ` · 下次定時：${st.nextRun.day === 'today' ? '今天' : '明天'} ${st.nextRun.time}` : ''}{st.meLastRunDate ? ` · 上次執行 ${st.meLastRunDate}` : ''}</span>
           </div>
           {st.found && (
             <div className="row od-zhtw">

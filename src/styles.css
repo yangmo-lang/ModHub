@@ -744,3 +744,20 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .me-opt-inputs { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
 .me-num { width: 90px; }
 .me-text { width: 260px; }
+
+/* 一條龍任務的細項設定表單 */
+.od-form { gap: 8px; }
+.od-form label.check, .od-form label.inline { font-size: 13px; margin: 0; }
+.od-form label.inline { display: flex; flex-direction: row; align-items: center; gap: 6px; flex-wrap: wrap; }
+.od-desc { flex-basis: 100%; margin-left: 2px; }
+.od-form label.check .od-desc { display: block; margin-left: 22px; }
+.od-order, .od-agents, .od-shiyu { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.od-order ol { margin: 0; padding-left: 22px; }
+.od-order li { display: flex; justify-content: space-between; max-width: 320px; }
+.od-dmg { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.od-dmg label.check { font-size: 12px; }
+.od-plan-detail { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 0 0 6px 16px; padding: 6px 10px; border-left: 2px solid var(--line); font-size: 13px; }
+.od-plan-detail label.inline { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; }
+.od-codes { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.od-expired { text-decoration: line-through; opacity: 0.6; }
+

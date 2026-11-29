@@ -33,6 +33,14 @@ npm test         # 掃描/切換邏輯單元測試
 - 「XXMI」按鈕：開啟 XXMI Launcher 視窗並切到該遊戲；找不到 `<XXMI 資料夾>ResourcesBinXXMI Launcher.exe` 時不顯示這兩個按鈕
 - XXMI Launcher 要求系統管理員權限，所以 ModHub 透過 Windows Shell 啟動它（和雙擊捷徑一樣），每次都會跳出 UAC 詢問；按「否」會顯示提示
 
+- **Epic 版**（`electron/epic.cjs`）：遊戲資料夾在 `Epic Games` 底下或 `config.ini` 的 `cps` 含 epic 時，遊戲由 XXMI 直接執行後要向執行中的 Epic 啟動器取得登入；
+  啟動器沒開時拿不到憑證（`EpicChannelSDK Launcher login failed: EOS_InvalidParameters`）而自己結束，XXMI 也常等不到遊戲程序而顯示「加载失败」。
+  所以透過 XXMI 開遊戲前（▶ 啟動、系統匣、一條龍、MaaEnd），若遊戲沒開、Epic 啟動器也沒在執行，先以 `-silent` 在背景開啟（路徑取自 `com.epicgames.launcher`
+  協定的登錄，否則預設位置），等程序出現再等 15 秒。XXMI 的「Epic Games」啟動方式只會開遊戲自己的啟動器（`launcher_epic.exe` / HYP），不會直接進遊戲，所以維持「直接」
+- **交給一條龍 / MaaEnd 前等遊戲視窗**：只看到遊戲程序就交給 OneDragon 時，遊戲視窗還沒出來，OneDragon 會判定「未打开游戏窗口」並自己再開一個遊戲
+  （`start /d <遊戲資料夾>`，沒有 Epic 登入參數，登入失敗後結束）。所以 ModHub 等到遊戲視窗出現（`tasklist /fi "WINDOWTITLE eq …"`：
+  絕區零「ZenlessZoneZero」/「绝区零」、終末地「Endfield*」，和 OneDragon / MaaEnd 找視窗的標題相同，跨權限也查得到）再等 20 秒才交棒；4 分鐘內沒出現就停止，不交棒
+
 ### 遊戲內疊加介面
 
 - 在遊戲中按 **Alt+N**（可在「設定」改成其他組合鍵或停用）叫出置頂的小面板：搜尋、開關 MOD、切換預設組合；改完回遊戲按 F10 重新載入
@@ -60,11 +68,22 @@ npm test         # 掃描/切換邏輯單元測試
   國際服的遊戲開著也找不到、會一直重開遊戲。ModHub 依遊戲資料夾的 `config.ini`（`uapc` 的 `nap_global` / `nap_cn`、`cps` 含 bilibili）分國服 / B 服 / 國際服，
   國際服再用 ModHub 抽卡紀錄的絕區零 UID 開頭分區（10 美服、13 亞服、15 歐服、17 港澳台服；沒有紀錄預設港澳台服，細分只影響 OneDragon 用帳密登入時選伺服器），
   只在 `game_region` 這一行不存在（從沒設定過）時補上；已設定但國服 / 國際服和遊戲不符時只在畫面上提醒
-- **任務設定**（任務旁的 ⚙，`electron/onedragon-apps.cjs`，寫 `config\<idx>\one_dragon\<app_id>.yml`）：
-  每日簽到選簽到地點（吼吼餅鋪 / 卦象集錄 / 刮刮卡，讀自 `daily_signin_setting_flyout.py`）；錄像店營業、咖啡店選傳送地點（選項讀自安裝目錄 `*_config.py` 的 `TransportPoint`）；
-  體力刷本新增 / 刪除 / 排序副本計畫與次數（選項讀自 `assets\game_data\compendium_data.yml` 的「训练」分頁：实战模拟室、区域巡防、专业挑战室、恶名狩猎），
-  選單與計畫標註掉落物（資料裡的 `mission_type_name_display` / `mission_name_display`：區域巡防的驅動盤套裝、實戰模擬室的產出；專業挑戰室、惡名狩獵沒有資料就不標），
-  新計畫用 OneDragon 的預設戰鬥設定，既有計畫的配隊等設定保留；只改這些欄位，第一次覆寫前備份
+- **任務設定**（任務旁的 ⚙，寫 `config\<idx>\one_dragon\<app_id>.yml`，只改列出的欄位、其他原樣保留，第一次覆寫前備份；OneDragon 執行中不寫）：
+  OneDragon 各任務設定畫面上的項目都能在 ModHub 調整。一般欄位由 `electron/onedragon-settings.cjs` 的定義表產生（欄位、預設值、選項值與 OneDragon 的 `*_config.py` 一致，名稱改成繁中）：
+  - 錄像店：傳送地點、代理人 1 / 2；咖啡店：傳送地點、結束後執行體力計畫；每日簽到：簽到地點
+  - 體力刷本：循環執行、跳過計畫、每日重置、恢復電量、啟用雙倍活動；惡名狩獵：週期挑戰開始日、循環執行
+  - 驅動盤拆解：拆解等級、全部已棄置；情報板：預備編隊、自動戰鬥、刷滿經驗；真·拿命驗收：每日次數、預備編隊
+  - 零號業績速刷：目標配隊（類型或代理人）、自動戰鬥、每天次數；迷失之地：副本、刷取目標、每週 / 每天次數、挑戰配置；
+    枯萎之都：副本、每週 / 每天次數、額外刷取與方式、挑戰配置
+  - 隨便觀：自動託管、飲茶仙、派遣時長與 4 個副本優先、製造坊下拉次數、好物鋪、邦巢購買與最低價格、德豐大押（百寶通 / 雲紋徽開關與優先順序）
+  - 鋤大地：自動戰鬥、路線名單、界面消失處理與預警時間、路線重試、每日循環次數、每輪最少佔用時長
+  - 式輿防衛戰：配隊清單（預備編隊、應付弱點屬性、參與劇變節點）、劇變節點上限
+  - 兌換碼：OneDragon 內建的（唯讀）與自己加的兌換碼（全域 `config\redemption_codes.yml`，到期日 YYYYMMDD）
+  - 選項讀自安裝目錄：代理人（`game_data\agent.py`）、預備編隊（`config\<idx>\team.yml`，不足 20 個補「编队N」）、自動戰鬥（`config\auto_battle`）、
+    挑戰配置（`config\lost_void_challenge`、`config\hollow_zero_challenge`）、空洞副本（`compendium_data.yml` 作战 → 零号空洞）、鋤大地路線（`config\world_patrol_route_list` 的 name）
+- **副本計畫**（體力刷本、惡名狩獵，`electron/onedragon-apps.cjs`）：新增 / 刪除 / 排序計畫與次數（選項讀自 `assets\game_data\compendium_data.yml` 的「训练」分頁；
+  惡名狩獵只用「恶名狩猎」分類），選單與計畫標註掉落物（`mission_type_name_display` / `mission_name_display`）；每筆計畫的 ⚙ 可調卡片數（實戰模擬室）、
+  等級與 Buff（惡名狩獵）、預備編隊、自動戰鬥（遊戲內配隊時）、已完成次數。新計畫用 OneDragon 的預設戰鬥設定
 - **任務清單**（設定與疊加介面）：讀寫 OneDragon 自己的設定 `config\one_dragon.yml`（帳號實例 `instance_list`）與
   `config\<idx 兩位數>\one_dragon\_group.yml`（`app_list: [{ app_id, enabled }]`，順序 = 執行順序），勾選每日簽到、錄像店營業、咖啡店、
   體力刷本、活躍度獎勵、麗都城募、麗都周紀等任務並調整順序（`electron/onedragon-tasks.cjs`，用 js-yaml）。

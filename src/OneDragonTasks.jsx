@@ -79,7 +79,7 @@ export default function OneDragonTasks({ compact = false, detail = null }) {
         <span className="card-meta">{data.migrated ? '已從 OneDragon 舊版設定讀出；' : '這個帳號實例還沒有一條龍設定；'}勾選或調整順序後 ModHub 會自動建立。</span>
       )}
       {err && <div className="error-text">{err}</div>}
-      {!compact && <span className="card-meta">勾選與順序直接寫回 OneDragon 的設定（{'config\\<實例>\\one_dragon\\_group.yml'}，第一次會先備份）。每日簽到、錄像店、咖啡店、體力刷本可按 ⚙ 調整；其他任務的細節設定仍在 OneDragon 裡。</span>}
+      {!compact && <span className="card-meta">勾選與順序直接寫回 OneDragon 的設定（{'config\\<實例>\\one_dragon\\_group.yml'}，第一次會先備份）。有 ⚙ 的任務可以在這裡調整細項（OneDragon 設定畫面上的項目，寫回它的 one_dragon\&lt;任務&gt;.yml，第一次會先備份）；預備編隊成員、自動戰鬥與挑戰配置的內容仍在 OneDragon 裡編輯。</span>}
     </div>
   );
 }

@@ -17,7 +17,7 @@ const PAGES = {
 };
 const AFTER = ['none', 'close', 'shutdown', 'sleep', 'hibernate'];
 // odLaunchVia：一條龍前誰開遊戲。'xxmi' = ModHub 先透過 XXMI 開（Epic 版直接執行 exe 會少啟動參數而自行結束）；'onedragon' = 交給 OneDragon
-const DEFAULTS = { odRoot: '', odAfter: 'close', odInstance: '', odLaunchVia: 'xxmi', odScheduleEnabled: false, odScheduleTime: '04:30', odLastRunDate: '' };
+const DEFAULTS = { odRoot: '', odAfter: 'close', odInstance: '', odLaunchVia: 'xxmi', odScheduleEnabled: false, odScheduleTime: '04:30', odLastRunDate: '', odLastScheduleKey: '' };
 const GAME_EXE = 'ZenlessZoneZero.exe';
 
 const options = (s) => ({ ...DEFAULTS, ...Object.fromEntries(Object.keys(DEFAULTS).filter((k) => s?.[k] !== undefined).map((k) => [k, s[k]])) });
@@ -67,17 +67,31 @@ function parseTime(t) {
 
 const dateKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
+/** 定時的識別：日期 + 時間（今天把時間改到稍晚，新時間仍會執行） */
+const scheduleKey = (now, time) => `${dateKey(now)} ${String(time || '').trim()}`;
+
 /**
- * 今天該不該自動執行：時間到了、今天還沒跑過、而且還在 windowMin 分鐘內
- * （晚上才打開 ModHub 時不會突然啟動遊戲）
+ * 該不該定時執行：時間到了、這個「日期 + 時間」還沒定時執行過、而且還在 windowMin 分鐘內
+ * （晚上才打開 ModHub 時不會突然啟動遊戲）。手動執行不算在內（odLastScheduleKey 只由定時寫入）
  */
-function dueNow(now, { odScheduleEnabled, odScheduleTime, odLastRunDate }, windowMin = 30) {
+function dueNow(now, { odScheduleEnabled, odScheduleTime, odLastScheduleKey }, windowMin = 30) {
   if (!odScheduleEnabled) return false;
   const t = parseTime(odScheduleTime);
   if (!t) return false;
-  if (odLastRunDate === dateKey(now)) return false;
+  if (odLastScheduleKey === scheduleKey(now, odScheduleTime)) return false;
   const at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), t.h, t.m, 0).getTime();
   return now.getTime() >= at && now.getTime() - at <= windowMin * 60000;
+}
+
+/** 下一次定時執行：{ day: 'today' | 'tomorrow', time } 或 null（沒開定時 / 時間格式不對） */
+function nextRun(now, opts, windowMin = 30) {
+  const { odScheduleEnabled, odScheduleTime, odLastScheduleKey } = opts;
+  const t = parseTime(odScheduleTime);
+  if (!odScheduleEnabled || !t) return null;
+  const at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), t.h, t.m, 0).getTime();
+  const doneToday = odLastScheduleKey === scheduleKey(now, odScheduleTime);
+  if (!doneToday && now.getTime() <= at + windowMin * 60000) return { day: 'today', time: odScheduleTime };
+  return { day: 'tomorrow', time: odScheduleTime };
 }
 
 /** GitHub 最新版的官方安裝程式 { version, name, url, size, sha256, page } */
@@ -95,4 +109,4 @@ function pickInstaller(release) {
   };
 }
 
-module.exports = { GAME_EXE, EXE, REPO, PAGES, AFTER, DEFAULTS, options, launchArgs, launcherPath, detect, parseTime, dateKey, dueNow, pickInstaller };
+module.exports = { GAME_EXE, EXE, REPO, PAGES, AFTER, DEFAULTS, options, launchArgs, launcherPath, detect, parseTime, dateKey, scheduleKey, dueNow, nextRun, pickInstaller };
