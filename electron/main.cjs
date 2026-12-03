@@ -46,6 +46,7 @@ const effMain = require('./eff-main.cjs');
 const keybinds = require('./keybinds.cjs');
 const onedragonMain = require('./onedragon-main.cjs');
 const maaendMain = require('./maaend-main.cjs');
+const m7aMain = require('./m7a-main.cjs');
 const elevated = require('./elevated.cjs');
 const elevatedMain = require('./elevated-main.cjs');
 const keyCache = new Map(); // ini 路徑 → 解析過的按鍵（依大小 + 修改時間失效）
@@ -261,6 +262,7 @@ app.whenReady().then(() => {
   // ---- 免確認啟動（工作排程以最高權限執行）：有對應的工作就不跳 UAC ----
   let odApi = null;
   let meApi = null;
+  let m7aApi = null;
   const elevApi = elevatedMain.register(ipcMain, {
     entries: () => {
       const list = [];
@@ -268,7 +270,7 @@ app.whenReady().then(() => {
       if (fs.existsSync(exe)) {
         for (const g of config.GAMES) list.push(elevated.entry({ name: `XXMI-${g.id}`, label: `透過 XXMI 啟動${g.short || g.name}`, exe, args: launcher.launchArgs(g.id), dir: path.dirname(exe) }));
       }
-      for (const e of [odApi?.taskEntry(), meApi?.taskEntry()]) if (e) list.push(elevated.entry(e));
+      for (const e of [odApi?.taskEntry(), meApi?.taskEntry(), m7aApi?.taskEntry()]) if (e) list.push(elevated.entry(e));
       return list;
     },
   });
@@ -326,8 +328,26 @@ app.whenReady().then(() => {
     dialog,
     shell,
     BrowserWindow,
+    modsDir: () => config.modsDirFor(settings, 'EFMI'),
     downloadsDir: () => app.getPath('downloads'),
     launchGame: () => launchXxmi('EFMI'),
+    startElevated,
+    emit: (channel, payload) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload); },
+  });
+
+  // ---- 星鐵自動每日（三月七小助手 March7thAssistant）：啟動、定時、下載官方壓縮檔 ----
+  m7aApi = m7aMain.register(ipcMain, {
+    getSettings: () => settings,
+    saveSettings: (patch) => {
+      settings = { ...settings, ...patch };
+      config.saveSettings(app.getPath('userData'), settings);
+    },
+    dialog,
+    shell,
+    BrowserWindow,
+    downloadsDir: () => app.getPath('downloads'),
+    xxmiRoot: () => settings.xxmiRoot,
+    launchGame: () => launchXxmi('SRMI'),
     startElevated,
     emit: (channel, payload) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload); },
   });

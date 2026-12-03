@@ -36,3 +36,47 @@ test('絕區零：skill_type 對應 ModHub 技能 id', () => {
   const info = { level: 50, skills: [{ skill_type: 0, level: 12 }, { skill_type: 1, level: 9 }, { skill_type: 2, level: 8 }, { skill_type: 3, level: 7 }, { skill_type: 5, level: 7 }, { skill_type: 6, level: 6 }] };
   assert.deepEqual(hs.zzzCharacterProgress(model, info), { level: 50, stage: 4, skills: { basic: 12, special: 9, dodge: 8, chain: 7, core: 7, assist: 6 }, nodes: [] });
 });
+
+test('星鐵：hsrSync 以數值 item_id 呼叫 calc/compute 並同步背包（含未擁有角色）', async () => {
+  const bodies = [];
+  const fetchJson = async (url, init) => {
+    if (url.includes('/avatar/list')) return { retcode: 0, data: { avatars: [{ item_id: 1305, item_name: '真理醫生', is_own: false }] } };
+    if (url.includes('/equipment/list')) return { retcode: 0, data: { list: [] } };
+    if (url.includes('/calc/compute')) {
+      bodies.push(JSON.parse(init.body));
+      return { retcode: 0, data: { user_owns_materials: { 110111: 12, 2: 50000 } } };
+    }
+    throw new Error(`unexpected ${url}`);
+  };
+  const cfg = calc.defaultConfig(hsrModel, 'k1');
+  const res = await hs.hsrSync({
+    roles: [{ uid: '800000000', region: 'prod_official_asia', name: 'Test', server: 'Asia' }],
+    fetchJson,
+    entries: [cfg],
+    modelOf: async () => hsrModel,
+  });
+  assert.equal(bodies.length, 1);
+  assert.strictEqual(bodies[0].avatar.item_id, 1305);
+  assert.strictEqual(bodies[0].uid, '800000000');
+  assert.strictEqual(bodies[0].region, 'prod_official_asia');
+  assert.deepEqual(res.inventory, { 110111: 12, 2: 50000 });
+  assert.equal(res.inventoryError, '');
+});
+
+test('星鐵：calc/compute 失敗時回傳 inventoryError 不靜默吞錯', async () => {
+  const fetchJson = async (url) => {
+    if (url.includes('/avatar/list')) return { retcode: 0, data: { avatars: [{ item_id: 1305, item_name: '真理醫生', is_own: false }] } };
+    if (url.includes('/equipment/list')) return { retcode: 0, data: { list: [] } };
+    if (url.includes('/calc/compute')) return { retcode: -100, message: 'invalid request' };
+    throw new Error(`unexpected ${url}`);
+  };
+  const cfg = calc.defaultConfig(hsrModel, 'k1');
+  const res = await hs.hsrSync({
+    roles: [{ uid: '800000000', region: 'prod_official_asia', name: 'Test', server: 'Asia' }],
+    fetchJson,
+    entries: [cfg],
+    modelOf: async () => hsrModel,
+  });
+  assert.deepEqual(res.inventory, {});
+  assert.match(res.inventoryError, /invalid request/);
+});

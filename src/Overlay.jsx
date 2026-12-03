@@ -127,6 +127,13 @@ export default function Overlay() {
     setTimeout(() => api.overlayHide(), 1500);
   };
 
+  // 星鐵：啟動第三方工具 March7thAssistant（主畫面「星鐵 → 自動每日」設定任務）
+  const runM7a = () => {
+    setMsg({ text: '三月七小助手準備中（遊戲沒開會先透過 XXMI 開遊戲），面板即將收起', kind: 'info' });
+    api.m7aRun().catch((e) => setMsg({ text: errText(e), kind: 'error' }));
+    setTimeout(() => api.overlayHide(), 1500);
+  };
+
   const pickMode = (m) => { setMode(m); api.overlaySetWide(m === 'map').catch(() => {}); };
   const showMap = HAS_MAP.has(gameId) && mode === 'map';
 
@@ -151,6 +158,9 @@ export default function Overlay() {
           </div>
         )}
         {!showMap && <span className="ov-count">{enabled}/{total} 啟用</span>}
+        {gameId === 'SRMI' && (
+          <button className="ov-od" disabled={busy} onClick={runM7a} title="用三月七小助手（March7thAssistant）執行星鐵自動每日；設定在主畫面「星鐵 → 自動每日」">▶ 三月七</button>
+        )}
         {gameId === 'ZZMI' && (
           <button className="ov-od" disabled={busy} onClick={runOneDragon} title="用 OneDragon 執行絕區零一條龍（自動每日）；任務與設定在主畫面「絕區零 → 自動每日」">▶ 一條龍</button>
         )}

@@ -1,0 +1,309 @@
+import React, { useEffect, useState } from 'react';
+import { api, errText } from './common.jsx';
+
+/**
+ * 崩壞：星穹鐵道（March7thAssistant）任務清單與細項設定：
+ * 讀寫 userdata\config.yaml，介面風格與絕區零一條龍／終末地 MaaEnd 一致。
+ */
+export default function M7aTasks({ gameExe = '' }) {
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(null); // 展開 ⚙ 設定的任務 id
+
+  const load = (keepErr = false) =>
+    api.m7aTasks()
+      .then((d) => { setData(d); if (!keepErr) setErr(''); })
+      .catch((e) => setErr(errText(e)));
+
+  useEffect(() => {
+    load();
+    const onFocus = () => load(true);
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, []);
+
+  if (!data) return err ? <div className="error-text">{err}</div> : <div className="card-meta">讀取三月七小助手設定…</div>;
+  if (data.error) return <div className="error-text">{data.error}</div>;
+  if (!data.exists) {
+    return (
+      <span className="card-meta">
+        還沒看到 <code>config.yaml</code>：請先點上方「開啟啟動器」完成初次設定並儲存一次，再切回這裡即可編輯全部任務。
+      </span>
+    );
+  }
+
+  const save = async (patch) => {
+    setBusy(true);
+    try {
+      setData(await api.m7aSetSettings(patch));
+      setErr('');
+    } catch (e) {
+      setErr(errText(e));
+      load(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onCount = data.tasks.filter((t) => t.enabled).length;
+  const v = data.values || {};
+
+  return (
+    <div className="od-tasks">
+      <div className="od-tasks-head">
+        <span>完整運行任務（{onCount}/{data.tasks.length}）</span>
+        <span className="spacer" />
+        <button className="btn small" onClick={() => api.m7aOpenConfigDir()}>開啟設定檔位置</button>
+      </div>
+
+      {data.running && (
+        <span className="card-meta">⚠ 三月七小助手正在執行任務中：需等任務結束或關閉視窗才能寫入設定。</span>
+      )}
+
+      {/* 全域執行選項 */}
+      <div className="od-detail od-form" style={{ marginBottom: 8 }}>
+        {data.globalFields.map((f) => (
+          <Field
+            key={f.key}
+            f={f}
+            value={v[f.key]}
+            data={data}
+            busy={busy || data.running}
+            onChange={(val) => save({ [f.key]: val })}
+          />
+        ))}
+      </div>
+
+      {/* 任務清單 + ⚙ 展開細項 */}
+      <div className="od-task-list">
+        {data.tasks.map((t) => {
+          const isOpen = open === t.id;
+          const visibleFields = t.fields.filter((f) => !f.showIf || v[f.showIf.key] === f.showIf.eq);
+          return (
+            <React.Fragment key={t.id}>
+              <div className={`od-task ${t.enabled ? 'on' : ''} ${isOpen ? 'open' : ''}`}>
+                <label className="check" title={t.enableKey}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(t.enabled)}
+                    disabled={busy || data.running}
+                    onChange={(e) => save({ [t.enableKey]: e.target.checked })}
+                  />
+                  {t.name}
+                </label>
+                <span className="od-move">
+                  {t.fields.length > 0 && (
+                    <button
+                      className="link"
+                      onClick={() => setOpen(isOpen ? null : t.id)}
+                      title="這個任務的詳細設定"
+                    >
+                      ⚙
+                    </button>
+                  )}
+                </span>
+              </div>
+              {isOpen && (
+                <div className="od-task-detail">
+                  <div className="od-detail od-form">
+                    {visibleFields.map((f) => (
+                      <Field
+                        key={f.key}
+                        f={f}
+                        value={v[f.key]}
+                        data={data}
+                        busy={busy || data.running}
+                        onChange={(val) => save({ [f.key]: val })}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </React.Fragment>
+          );
+        })}
+      </div>
+
+      {err && <div className="error-text">{err}</div>}
+      <span className="card-meta">
+        勾選與細項直接寫回 <code>{data.file}</code>（首次修改前自動備份 <code>.modhub-bak</code>；圖形啟動器開著時也會自動重載）。
+        遊戲路徑：{data.gamePath || (gameExe ? `尚未填寫（執行時自動帶入 ${gameExe}）` : '尚未填寫')}。
+        深淵配隊成員、多帳號切換與通知推送等進階項目請點上方「開啟啟動器」設定。
+      </span>
+    </div>
+  );
+}
+
+function Field({ f, value, data, busy, onChange }) {
+  const [draft, setDraft] = useState(null);
+  const title = f.desc || '';
+
+  if (f.type === 'bool') {
+    return (
+      <label className="check" title={title}>
+        <input type="checkbox" checked={Boolean(value)} disabled={busy} onChange={(e) => onChange(e.target.checked)} />
+        {f.label}
+        {f.desc && <small className="card-meta od-desc">{f.desc}</small>}
+      </label>
+    );
+  }
+
+  if (f.type === 'select' || f.type === 'instanceName') {
+    const opts = f.options || [];
+    const cur = value == null ? '' : String(value);
+    const known = opts.some((o) => String(o.value) === cur);
+    return (
+      <label className="inline" title={title}>
+        {f.label}
+        <select
+          className="sel"
+          value={cur}
+          disabled={busy || !opts.length}
+          onChange={(e) => {
+            const hit = opts.find((o) => String(o.value) === e.target.value);
+            if (hit) onChange(hit.value);
+          }}
+        >
+          {!known && <option value={cur}>{cur || '（未設定）'}</option>}
+          {opts.map((o) => (
+            <option key={String(o.value)} value={String(o.value)}>{o.label}</option>
+          ))}
+        </select>
+        {f.desc && <small className="card-meta od-desc">{f.desc}</small>}
+      </label>
+    );
+  }
+
+  if (f.type === 'int') {
+    const shown = draft ?? String(value ?? '');
+    const commit = () => {
+      if (draft != null && draft !== String(value ?? '')) onChange(Number(draft));
+      setDraft(null);
+    };
+    return (
+      <label className="inline" title={title}>
+        {f.label}
+        <input
+          type="number"
+          className="od-times"
+          min={f.min}
+          max={f.max}
+          value={shown}
+          disabled={busy}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+        />
+        {f.desc && <small className="card-meta od-desc">{f.desc}</small>}
+      </label>
+    );
+  }
+
+  if (f.type === 'range') {
+    const pair = Array.isArray(value) && value.length === 2 ? value : [f.min, f.max];
+    const [a, b] = pair;
+    return (
+      <div className="row" title={title}>
+        <label className="inline">
+          {f.label}：從
+          <input
+            type="number"
+            className="od-times"
+            min={f.min}
+            max={f.max}
+            value={a}
+            disabled={busy}
+            onChange={(e) => onChange([Number(e.target.value) || f.min, b])}
+          />
+          到
+          <input
+            type="number"
+            className="od-times"
+            min={f.min}
+            max={f.max}
+            value={b}
+            disabled={busy}
+            onChange={(e) => onChange([a, Number(e.target.value) || f.max])}
+          />
+        </label>
+      </div>
+    );
+  }
+
+  if (f.type === 'powerPlan') {
+    return <PowerPlanEditor f={f} value={Array.isArray(value) ? value : []} data={data} busy={busy} onChange={onChange} />;
+  }
+
+  return null;
+}
+
+/** 體力計畫清單（power_plan：[[副本類型, 副本名稱, 剩餘次數], ...]） */
+function PowerPlanEditor({ f, value, data, busy, onChange }) {
+  const types = data.instanceTypes || [];
+  const [type, setType] = useState(types[0]?.value || '拟造花萼（金）');
+  const names = (data.catalog?.[type] || []).filter((x) => x.value !== '无');
+  const [name, setName] = useState(names[0]?.value || '');
+  const [times, setTimes] = useState(6);
+
+  useEffect(() => {
+    const list = (data.catalog?.[type] || []).filter((x) => x.value !== '无');
+    if (list.length && !list.some((x) => x.value === name)) setName(list[0].value);
+  }, [type, data.catalog]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const typeLabel = (t) => types.find((x) => x.value === t)?.label || t;
+  const nameLabel = (t, n) => (data.catalog?.[t] || []).find((x) => x.value === n)?.label || n;
+
+  const add = () => {
+    if (!type || !name) return;
+    onChange([...value, [type, name, Math.max(1, Math.min(999, Number(times) || 1))]]);
+  };
+  const remove = (idx) => onChange(value.filter((_, i) => i !== idx));
+  const setCount = (idx, n) => onChange(value.map((r, i) => (i === idx ? [r[0], r[1], Math.max(1, Math.min(999, Number(n) || 1))] : r)));
+  const move = (idx, d) => {
+    const j = idx + d;
+    if (j < 0 || j >= value.length) return;
+    const next = [...value];
+    [next[idx], next[j]] = [next[j], next[idx]];
+    onChange(next);
+  };
+
+  return (
+    <div className="od-shiyu">
+      <span>{f.label}</span>
+      {value.length === 0 && <span className="card-meta">目前沒有體力計畫（將直接刷下方的預設副本）。</span>}
+      {value.map((row, i) => (
+        <div key={`${row[0]}-${row[1]}-${i}`} className="od-plan">
+          <b className="od-plan-name">{typeLabel(row[0])} · {nameLabel(row[0], row[1])}</b>
+          <label className="inline">
+            次數
+            <input
+              type="number"
+              className="od-times"
+              min={1}
+              max={999}
+              value={row[2]}
+              disabled={busy}
+              onChange={(e) => setCount(i, e.target.value)}
+            />
+          </label>
+          <span className="od-move">
+            <button className="link" disabled={busy || i === 0} onClick={() => move(i, -1)} title="往前">↑</button>
+            <button className="link" disabled={busy || i === value.length - 1} onClick={() => move(i, 1)} title="往後">↓</button>
+            <button className="link" disabled={busy} onClick={() => remove(i)} title="刪除">✕</button>
+          </span>
+        </div>
+      ))}
+      <div className="row">
+        <select className="sel" value={type} disabled={busy} onChange={(e) => setType(e.target.value)}>
+          {types.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+        </select>
+        <select className="sel" value={name} disabled={busy || !names.length} onChange={(e) => setName(e.target.value)}>
+          {names.map((n) => <option key={n.value} value={n.value}>{n.label}</option>)}
+        </select>
+        <input type="number" className="od-times" min={1} max={999} value={times} disabled={busy} onChange={(e) => setTimes(e.target.value)} title="刷取次數" />
+        <button className="btn small" disabled={busy || !name} onClick={add}>＋ 加入計畫</button>
+      </div>
+    </div>
+  );
+}

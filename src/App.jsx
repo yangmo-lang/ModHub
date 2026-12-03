@@ -9,6 +9,7 @@ import EffBar from './EffBar.jsx';
 import KeysDialog from './KeysDialog.jsx';
 import AutoDaily from './AutoDaily.jsx';
 import MaaEndDaily from './MaaEndDaily.jsx';
+import M7aDaily from './M7aDaily.jsx';
 import Presets from './Presets.jsx';
 import { JobsPanel, InstallDialog } from './Jobs.jsx';
 import Picker from './Picker.jsx';
@@ -167,7 +168,9 @@ export default function App() {
     const offGP = api.onOdGamePathFilled(({ instances, path, region }) => showToast(`已幫 OneDragon 填入${[path && '遊戲路徑', region && '遊戲區服'].filter(Boolean).join('與') || '設定'}（實例 ${instances.join('、')}）`));
     const offMS = api.onMeStarted(({ reason, instance }) => showToast(`${reason === 'schedule' ? '已依排程啟動' : '已啟動'} MaaEnd（${instance}）`));
     const offME = api.onMeError(({ message, reason }) => showToast(`${reason === 'schedule' ? 'MaaEnd 定時執行' : 'MaaEnd'}失敗：${message}`, 'error'));
-    return () => { offS(); offE(); offGP(); offMS(); offME(); };
+    const offM7S = api.onM7aStarted(({ reason, task }) => showToast(`${reason === 'schedule' ? '已依排程啟動' : '已啟動'}三月七小助手（${task}）`));
+    const offM7E = api.onM7aError(({ message, reason }) => showToast(`${reason === 'schedule' ? '三月七小助手定時執行' : '三月七小助手'}失敗：${message}`, 'error'));
+    return () => { offS(); offE(); offGP(); offMS(); offME(); offM7S(); offM7E(); };
   }, [showToast]);
 
   // 終末地切換 XXMI / EFF
@@ -191,7 +194,7 @@ export default function App() {
     rescan();
     if (gameId) api.saveSettings({ lastGame: gameId });
     if (gameId && gameId !== 'EFMI') setView((v) => (v === 'blueprint' || v === 'map' ? 'local' : v));
-    if (gameId && gameId !== 'ZZMI' && gameId !== 'EFMI') setView((v) => (v === 'daily' ? 'local' : v));
+    if (gameId && gameId !== 'SRMI' && gameId !== 'ZZMI' && gameId !== 'EFMI') setView((v) => (v === 'daily' ? 'local' : v));
   }, [gameId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const syncChars = useCallback(async (silent = false) => {
@@ -465,7 +468,7 @@ export default function App() {
           <button className={view === 'gacha' ? 'active' : ''} onClick={() => setView('gacha')}>抽卡紀錄</button>
           {gameId === 'EFMI' && <button className={view === 'blueprint' ? 'active' : ''} onClick={() => setView('blueprint')}>藍圖</button>}
           {gameId === 'EFMI' && <button className={view === 'map' ? 'active' : ''} onClick={() => setView('map')}>互動地圖</button>}
-          {(gameId === 'ZZMI' || gameId === 'EFMI') && <button className={view === 'daily' ? 'active' : ''} onClick={() => setView('daily')}>自動每日</button>}
+          {(gameId === 'SRMI' || gameId === 'ZZMI' || gameId === 'EFMI') && <button className={view === 'daily' ? 'active' : ''} onClick={() => setView('daily')}>自動每日</button>}
           <div className="spacer" />
           <button className="btn small" onClick={async () => { const r = await api.pickArchives(gameId); if (r.length) showToast(`準備安裝 ${r.length} 個壓縮檔`); }}>📦 從壓縮檔安裝</button>
           {xxmiOk && (
@@ -479,7 +482,9 @@ export default function App() {
         {mapOpened && gameId === 'EFMI' && (
           <div className="map-host" style={{ display: view === 'map' ? 'flex' : 'none' }}><MapView gameId="EFMI" /></div>
         )}
-        {view === 'map' && gameId === 'EFMI' ? null : view === 'daily' && gameId === 'ZZMI' ? (
+        {view === 'map' && gameId === 'EFMI' ? null : view === 'daily' && gameId === 'SRMI' ? (
+          <M7aDaily key={gameId} showToast={showToast} />
+        ) : view === 'daily' && gameId === 'ZZMI' ? (
           <AutoDaily showToast={showToast} />
         ) : view === 'daily' && gameId === 'EFMI' ? (
           <MaaEndDaily key={gameId} showToast={showToast} />

@@ -97,3 +97,21 @@ test('繁中對照表：本身是簡體結果的字不再轉（麼→么，但�
   assert.equal(map['么'], undefined);
   for (const s of Object.values(map)) assert.equal(map[s], undefined, `連鎖：${s}`);
 });
+
+test('修正 HUD 標題遮擋：只改啟用中的 ini 的 $uid_extended_hider，略過 DISABLED，首次先備份', () => {
+  const modsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-hudfix-'));
+  const enabledIni = path.join(modsDir, 'UI', 'adv_hud', 'mod.ini');
+  const disabledIni = path.join(modsDir, '大世界', 'DISABLED_adv_hud', 'mod.ini');
+  fs.mkdirSync(path.dirname(enabledIni), { recursive: true });
+  fs.mkdirSync(path.dirname(disabledIni), { recursive: true });
+  const orig = '[Constants]\nglobal persist $hide_uid = 1\nglobal $uid_extended_hider = 1\n';
+  fs.writeFileSync(enabledIni, orig, 'utf8');
+  fs.writeFileSync(disabledIni, orig, 'utf8');
+
+  const patched = bypass.fixHudTitleMask(modsDir);
+  assert.deepEqual(patched, [enabledIni]);
+  assert.match(fs.readFileSync(enabledIni, 'utf8'), /global \$uid_extended_hider = 0/);
+  assert.equal(fs.readFileSync(`${enabledIni}.modhub-bak`, 'utf8'), orig);
+  assert.equal(fs.readFileSync(disabledIni, 'utf8'), orig, '停用中的資料夾不修改');
+  assert.deepEqual(bypass.fixHudTitleMask(modsDir), [], '已修正就不再重複改');
+});

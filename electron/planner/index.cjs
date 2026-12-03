@@ -166,7 +166,15 @@ function register(ipcMain, ctx) {
       modelOf: (e) => model(gameId, e.kind, e.id),
       onProgress: (stage) => ctx.emit('planner:progress', { gameId, stage, done: 0, total: 1 }),
     };
-    return gameId === 'SRMI' ? hoyosync.hsrSync(args) : hoyosync.zzzSync(args);
+    if (gameId === 'SRMI') {
+      return login.withHoyoPage('hkrpg_global', 'https://act.hoyolab.com/sr/event/cultivation-tool/index.html', (pageFetchJson) =>
+        hoyosync.hsrSync({
+          ...args,
+          fetchJson: (url, init) => (init?.method === 'POST' ? pageFetchJson(url, init) : args.fetchJson(url, init)),
+        }),
+      );
+    }
+    return hoyosync.zzzSync(args);
   });
 
   ipcMain.handle('planner:refresh', async (_e, gameId) => {

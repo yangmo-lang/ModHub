@@ -132,7 +132,7 @@ export default function Planner({ gameId, gameName, showToast }) {
       const inv = Object.keys(r.inventory).length;
       showToast([
         `已同步 ${byKey.size} 個目標的目前進度`,
-        inv ? `背包 ${inv} 種材料` : gameId === 'ZZMI' ? '（絕區零沒有提供背包資料）' : '',
+        inv ? `背包 ${inv} 種材料` : gameId === 'ZZMI' ? '（絕區零沒有提供背包資料）' : r.inventoryError ? `背包抓取失敗：${r.inventoryError}` : '（未抓到背包材料，可能目標未實裝或已滿級）',
         notOwned ? `${notOwned} 個尚未擁有` : '',
         unknown ? `${unknown} 個查不到（未裝備的武器）` : '',
       ].filter(Boolean).join('，'));

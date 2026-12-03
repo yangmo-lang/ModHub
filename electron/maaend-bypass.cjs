@@ -84,4 +84,39 @@ function apply(root, on) {
   return changed;
 }
 
-module.exports = { NODE, FAIL, SKIP, locate, stateOf, status, apply };
+/**
+ * 修正 Advanced HUD Control 等 MOD 的 $uid_extended_hider = 1：
+ * 該選項會遮擋左上角選單標題（例如「貴重品庫」「行動手冊」「好友」），導致 MaaEnd OCR 辨識失敗。
+ * 掃描啟用中的 EFMI Mods，自動將 global $uid_extended_hider = 1 改為 0（首次修改前備份 .modhub-bak）。
+ */
+const HUD_EXT_RE = /^([ \t]*global[ \t]+\$uid_extended_hider[ \t]*=[ \t]*)1\b/im;
+
+function fixHudTitleMask(modsDir) {
+  const patched = [];
+  if (!modsDir || !fs.existsSync(modsDir)) return patched;
+  const walk = (dir, depth = 0) => {
+    if (depth > 4) return;
+    let items;
+    try { items = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const it of items) {
+      if (/^disabled/i.test(it.name)) continue;
+      const full = path.join(dir, it.name);
+      if (it.isDirectory()) {
+        walk(full, depth + 1);
+      } else if (it.isFile() && /\.ini$/i.test(it.name)) {
+        try {
+          const text = fs.readFileSync(full, 'utf8');
+          if (!HUD_EXT_RE.test(text)) continue;
+          const bak = `${full}.modhub-bak`;
+          if (!fs.existsSync(bak)) fs.copyFileSync(full, bak);
+          writeAtomic(full, text.replace(HUD_EXT_RE, '$10'));
+          patched.push(full);
+        } catch {}
+      }
+    }
+  };
+  walk(modsDir);
+  return patched;
+}
+
+module.exports = { NODE, FAIL, SKIP, locate, stateOf, status, apply, fixHudTitleMask };

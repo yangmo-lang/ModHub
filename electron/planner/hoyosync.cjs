@@ -11,6 +11,7 @@
 const calc = require('./calc.cjs');
 
 const HSR = 'https://sg-act-public-api.hoyolab.com/event/rpgcultivate';
+const HSR_ALT = 'https://sg-public-api.hoyolab.com/event/rpgcultivate';
 const ZZZ = 'https://sg-act-public-api.hoyolab.com/event/game_record_zzz/api/zzz';
 
 // 絕區零戰績的 skill_type → ModHub 技能 id
@@ -71,7 +72,20 @@ async function hsrSync({ roles, fetchJson, entries, modelOf, onProgress }) {
     return j.data;
   };
   const post = async (p, body) => {
-    const j = await fetchJson(`${HSR}${p}?${q}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, game: 'hkrpg', game_biz: 'hkrpg_global', badge_region: role.region, badge_uid: role.uid }) });
+    const pq = new URLSearchParams({ ...Object.fromEntries(q), t: String(Date.now()) });
+    const reqInit = {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-rpc-lang': 'zh-tw',
+        'x-rpc-lrsag': '',
+        Origin: 'https://act.hoyolab.com',
+        Referer: 'https://act.hoyolab.com/',
+      },
+      body: JSON.stringify({ ...body, uid: role.uid, region: role.region, game: 'hkrpg' }),
+    };
+    let j = await fetchJson(`${HSR}${p}?${pq}`, reqInit);
+    if (j.retcode === -100) j = await fetchJson(`${HSR_ALT}${p}?${pq}`, reqInit);
     if (j.retcode !== 0) throw new Error(`HoYoLAB ${p}：${j.retcode} ${j.message || ''}`);
     return j.data;
   };
@@ -80,12 +94,36 @@ async function hsrSync({ roles, fetchJson, entries, modelOf, onProgress }) {
   const lcs = new Map(((await get('/equipment/list').catch(() => ({ list: [] }))).list || []).map((e) => [String(e.item_id), e]));
   const out = [];
   const inventory = {};
+  const computeErrors = [];
   const equipped = new Map(); // 光錐 id → 最高等級（從角色身上裝備的光錐）
-  const addOwned = (map) => { for (const [id, n] of Object.entries(map || {})) inventory[id] = Math.max(inventory[id] || 0, Number(n) || 0); };
+  const addOwned = (map) => {
+    if (!map) return;
+    if (Array.isArray(map)) {
+      for (const x of map) {
+        const id = x?.item_id ?? x?.id;
+        if (id != null) inventory[String(id)] = Math.max(inventory[String(id)] || 0, Number(x.num ?? x.count ?? x.cnt) || 0);
+      }
+      return;
+    }
+    for (const [id, n] of Object.entries(map)) inventory[id] = Math.max(inventory[id] || 0, Number(n) || 0);
+  };
 
   for (const e of entries.filter((x) => x.kind === 'character')) {
+    const itemId = Number(e.id) || e.id;
     const a = avatars.get(String(e.id));
-    if (!a?.is_own) { out.push({ key: e.key, status: 'not-owned' }); continue; }
+    if (!a?.is_own) {
+      out.push({ key: e.key, status: 'not-owned' });
+      // 未擁有（例如預先刷素材）：只要 HoYoLAB 已有該角色，仍嘗試呼叫 calc/compute 取得背包持有量
+      if (a) {
+        try {
+          const curLv = Number(e.cur?.level) || 1;
+          const tgtLv = Math.max(curLv, Number(e.tgt?.level) || 80);
+          const c = await post('/calc/compute', { avatar: { item_id: itemId, cur_level: curLv, target_level: tgtLv }, skill_list: [] });
+          addOwned(c?.user_owns_materials);
+        } catch (err) { computeErrors.push(err.message); }
+      }
+      continue;
+    }
     onProgress?.(`讀取 ${a.item_name}`);
     const model = await modelOf(e);
     const d = await get('/calc/avatar/detail', { item_id: e.id, change_target_level: 0 });
@@ -98,25 +136,26 @@ async function hsrSync({ roles, fetchJson, entries, modelOf, onProgress }) {
     const skillList = all.map((s) => {
       const key = String(s.anchor || '').toLowerCase();
       const tgt = cfg.tgt.skills[key] ?? (cfg.tgt.nodes.includes(key) ? 1 : Number(s.cur_level) || 0);
-      return { item_id: s.point_id, cur_level: Number(s.cur_level) || 0, target_level: Math.max(Number(s.cur_level) || 0, Number(tgt) || 0) };
+      return { item_id: Number(s.point_id) || s.point_id, cur_level: Number(s.cur_level) || 0, target_level: Math.max(Number(s.cur_level) || 0, Number(tgt) || 0) };
     }).filter((s) => s.target_level > s.cur_level);
     try {
-      const c = await post('/calc/compute', { avatar: { item_id: e.id, cur_level: cfg.cur.level, target_level: Math.max(cfg.cur.level, cfg.tgt.level) }, skill_list: skillList });
-      addOwned(c.user_owns_materials);
-    } catch {}
+      const c = await post('/calc/compute', { avatar: { item_id: itemId, cur_level: cfg.cur.level, target_level: Math.max(cfg.cur.level, cfg.tgt.level) }, skill_list: skillList });
+      addOwned(c?.user_owns_materials);
+    } catch (err) { computeErrors.push(err.message); }
   }
 
   for (const e of entries.filter((x) => x.kind === 'weapon')) {
+    const itemId = Number(e.id) || e.id;
     const model = await modelOf(e);
     const lv = equipped.get(String(e.id)) || Number(lcs.get(String(e.id))?.cur_level) || null;
     if (lv && lv > 1) out.push({ key: e.key, status: 'ok', cfg: applyProgress(model, e, weaponProgress(model, lv)) });
     else out.push({ key: e.key, status: 'unknown' });
     try {
-      const c = await post('/calc/compute', { equipment: { item_id: e.id, cur_level: lv || 1, target_level: model.maxLevel } });
-      addOwned(c.user_owns_materials);
-    } catch {}
+      const c = await post('/calc/compute', { equipment: { item_id: itemId, cur_level: lv || 1, target_level: model.maxLevel } });
+      addOwned(c?.user_owns_materials);
+    } catch (err) { computeErrors.push(err.message); }
   }
-  return { results: out, inventory, role: { uid: role.uid, name: role.name, server: role.server } };
+  return { results: out, inventory, inventoryError: computeErrors[0] || '', role: { uid: role.uid, name: role.name, server: role.server } };
 }
 
 async function zzzSync({ roles, fetchJson, entries, modelOf, onProgress }) {

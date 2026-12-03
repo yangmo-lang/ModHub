@@ -70,8 +70,11 @@ function register(ipcMain, ctx) {
     if (busy) throw new Error('MaaEnd 正在準備中');
     // MaaEnd 只允許開一個：已經開著時再啟動只會把舊視窗叫到前面，不會自動執行
     if (await processRunning(me.EXE)) throw new Error('MaaEnd 已經開著：請先關閉 MaaEnd，或直接在 MaaEnd 裡按「開始」');
-    // 繞過「隱藏 UID MOD」檢查：MaaEnd 更新資源會蓋掉，每次執行前重新套用
-    if (o.meBypassModCheck) bypass.apply(found, true);
+    // 繞過「隱藏 UID MOD」檢查：MaaEnd 更新資源會蓋掉，每次執行前重新套用；同時修正會遮擋選單標題的 $uid_extended_hider
+    if (o.meBypassModCheck) {
+      bypass.apply(found, true);
+      try { bypass.fixHudTitleMask(ctx.modsDir?.()); } catch {}
+    }
     // MaaEnd 原生支援繁中遊戲畫面（比對文字裡繁簡都有），舊版 ModHub 的 OCR 字典繁轉簡反而會讓它比對不到，有備份就還原
     restoreZhtw(found);
     // 交給 MaaEnd 開遊戲：打開實例的「啟動遊戲」前置任務並設定伺服器（這兩項在 ModHub 的任務清單裡不顯示）
@@ -106,6 +109,7 @@ function register(ipcMain, ctx) {
     const dir = root();
     ctx.saveSettings({ meBypassModCheck: Boolean(on) });
     if (dir) bypass.apply(dir, Boolean(on));
+    if (on) { try { bypass.fixHudTitleMask(ctx.modsDir?.()); } catch {} }
     return status();
   });
   ipcMain.handle('me:run', async () => {

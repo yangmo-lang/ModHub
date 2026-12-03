@@ -3,6 +3,7 @@
 // 做法：開一個獨立的瀏覽器視窗載入「官方登入頁」，由使用者自己輸入帳密 / 驗證碼。
 // ModHub 不碰帳號密碼，也不把 token 寫進自己的檔案：登入狀態留在獨立、持久的瀏覽器分區（Chromium 會加密保存 cookie），
 // 需要時再用該分區的 cookie 呼叫官方 API 換取臨時憑證。「登出」= 清除該分區。
+const https = require('node:https');
 const { BrowserWindow, session } = require('electron');
 const { UA } = require('../net.cjs');
 
@@ -46,12 +47,63 @@ const hoyoProviderFor = (gameBiz) => (gameBiz === 'hkrpg_global' ? 'hoyolab-sr' 
 
 const ses = (provider) => session.fromPartition(PROVIDERS[provider].partition);
 
-async function sfetchJson(provider, url, init = {}) {
-  const r = await ses(provider).fetch(url, {
-    ...init,
-    credentials: 'include',
-    headers: { 'User-Agent': UA, Accept: 'application/json', ...(init.headers || {}) },
+/** 用 node:https 送出請求並明確帶上分區 cookie（Chromium fetch / net.request 會忽略 Origin/Referer 或擋 SameSite=Lax cookie） */
+async function netRequestJson(provider, url, method, headers, body) {
+  const u = new URL(url);
+  let cookies = await ses(provider).cookies.get({ url });
+  if (!cookies.some((c) => /ltoken|cookie_token/i.test(c.name))) {
+    const all = await ses(provider).cookies.get({});
+    cookies = all.filter((c) => {
+      const d = String(c.domain || '').replace(/^\./, '');
+      return d && (u.hostname === d || u.hostname.endsWith(`.${d}`));
+    });
+  }
+  const byName = new Map();
+  for (const c of cookies) byName.set(c.name, c.value);
+  const cookieHeader = [...byName.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+  const finalHeaders = { ...headers };
+  if (cookieHeader && !Object.keys(finalHeaders).some((k) => /^cookie$/i.test(k))) {
+    finalHeaders.Cookie = cookieHeader;
+  }
+  const payload = body == null ? null : (typeof body === 'string' ? Buffer.from(body, 'utf8') : Buffer.from(body));
+  if (payload && !Object.keys(finalHeaders).some((k) => /^content-length$/i.test(k))) {
+    finalHeaders['Content-Length'] = String(payload.length);
+  }
+  return new Promise((resolve, reject) => {
+    const req = https.request(url, { method, headers: finalHeaders }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          return reject(new Error(`HTTP ${res.statusCode}`));
+        }
+        try {
+          scheduleFlush(provider);
+          const parsed = JSON.parse(text);
+          if (parsed && parsed.retcode === -100) {
+            parsed.message = `${parsed.message || ''} [cookies: ${[...byName.keys()].join(',') || 'none'}]`.trim();
+          }
+          resolve(parsed);
+        } catch (e) {
+          reject(e);
+        }
+      });
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+    if (payload) req.write(payload);
+    req.end();
   });
+}
+
+async function sfetchJson(provider, url, init = {}) {
+  const method = String(init.method || 'GET').toUpperCase();
+  const headers = { 'User-Agent': UA, Accept: 'application/json', ...(init.headers || {}) };
+  if (method !== 'GET' || Object.keys(headers).some((k) => /^(origin|referer)$/i.test(k))) {
+    return netRequestJson(provider, url, method, headers, init.body);
+  }
+  const r = await ses(provider).fetch(url, { ...init, credentials: 'include', headers });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   scheduleFlush(provider); // 官方 API 可能換發 cookie
   return r.json();
@@ -244,4 +296,43 @@ function hoyoFetchJson(url, init, gameBiz = 'nap_global') {
   return sfetchJson(hoyoProviderFor(gameBiz), url, { ...init, headers: { 'x-rpc-language': 'zh-tw', ...(init?.headers || {}) } });
 }
 
-module.exports = { PROVIDERS, isHoyo, hoyoProviderFor, flushAll, status, openLogin, logout, hgRoles, hgU8Token, hoyoRoles, hoyoAuthKey, hoyoOfficial, hoyoFetchJson };
+/** 在隱藏的官方頁面（如 act.hoyolab.com）執行需要完整瀏覽器環境與同站 Cookie 的請求 */
+async function withHoyoPage(gameBiz, pageUrl, fn) {
+  const provider = hoyoProviderFor(gameBiz);
+  const win = new BrowserWindow({
+    show: false,
+    webPreferences: { partition: PROVIDERS[provider].partition, contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  try {
+    await win.loadURL(pageUrl);
+    await new Promise((r) => setTimeout(r, 1200));
+    const pageFetchJson = async (url, init = {}) => {
+      const method = String(init.method || 'GET').toUpperCase();
+      const headers = { Accept: 'application/json', 'x-rpc-lang': 'zh-tw', 'x-rpc-language': 'zh-tw', ...(init.headers || {}) };
+      delete headers.Origin;
+      delete headers.origin;
+      delete headers.Referer;
+      delete headers.referer;
+      const res = await win.webContents.executeJavaScript(
+        `(async () => {
+          const r = await fetch(${JSON.stringify(url)}, {
+            method: ${JSON.stringify(method)},
+            credentials: 'include',
+            headers: ${JSON.stringify(headers)},
+            body: ${init.body != null ? JSON.stringify(String(init.body)) : 'undefined'}
+          });
+          const text = await r.text();
+          return { ok: r.ok, status: r.status, text };
+        })()`,
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      scheduleFlush(provider);
+      return JSON.parse(res.text);
+    };
+    return await fn(pageFetchJson);
+  } finally {
+    if (!win.isDestroyed()) win.destroy();
+  }
+}
+
+module.exports = { PROVIDERS, isHoyo, hoyoProviderFor, flushAll, status, openLogin, logout, hgRoles, hgU8Token, hoyoRoles, hoyoAuthKey, hoyoOfficial, hoyoFetchJson, withHoyoPage };

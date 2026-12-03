@@ -50,7 +50,7 @@ function register(ipcMain, ctx, deps = {}) {
   ipcMain.handle('elev:status', () => status(true));
   ipcMain.handle('elev:setup', async () => {
     const desired = ctx.entries();
-    if (!desired.length) throw new Error('沒有可以設定的程式（找不到 XXMI Launcher、OneDragon 或 MaaEnd）');
+    if (!desired.length) throw new Error('沒有可以設定的程式（找不到 XXMI Launcher、OneDragon、MaaEnd 或三月七小助手）');
     try { await apply(desired, el.currentUserId()); } finally { cache = null; }
     return status(true);
   });
