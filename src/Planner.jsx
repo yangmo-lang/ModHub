@@ -113,7 +113,7 @@ export default function Planner({ gameId, gameName, showToast }) {
   };
   const setInventory = (id, n) => setPlan((p) => ({ ...p, inventory: { ...p.inventory, [id]: Math.max(0, Number(n) || 0) } }));
 
-  // 從 HoYoLAB 同步目前進度（星鐵 / 絕區零）與背包（星鐵）
+  // 從 HoYoLAB 同步目前進度與背包（星鐵 / 絕區零）
   const canHoyo = gameId === 'SRMI' || gameId === 'ZZMI';
   const [syncing, setSyncing] = useState(false);
   const hoyoSync = async () => {
@@ -132,7 +132,8 @@ export default function Planner({ gameId, gameName, showToast }) {
       const inv = Object.keys(r.inventory).length;
       showToast([
         `已同步 ${byKey.size} 個目標的目前進度`,
-        inv ? `背包 ${inv} 種材料` : gameId === 'ZZMI' ? '（絕區零沒有提供背包資料）' : r.inventoryError ? `背包抓取失敗：${r.inventoryError}` : '（未抓到背包材料，可能目標未實裝或已滿級）',
+        inv ? `背包 ${inv} 種材料` : r.inventoryError ? `背包抓取失敗：${r.inventoryError}` : '（未抓到背包材料，可能目標未實裝或已滿級）',
+        inv && r.inventoryError ? `部分背包抓取失敗：${r.inventoryError}` : '',
         notOwned ? `${notOwned} 個尚未擁有` : '',
         unknown ? `${unknown} 個查不到（未裝備的武器）` : '',
       ].filter(Boolean).join('，'));
@@ -162,10 +163,10 @@ export default function Planner({ gameId, gameName, showToast }) {
         {canHoyo && (
           <div className="pl-sync">
             <button className="btn small" disabled={syncing || !plan.entries.length} onClick={hoyoSync}
-              title={gameId === 'SRMI' ? '從 HoYoLAB 讀取目前等級、技能、行跡，以及背包裡相關材料的數量' : '從 HoYoLAB 戰績讀取目前等級、技能與音擎等級'}>
+              title={gameId === 'SRMI' ? '從 HoYoLAB 讀取目前等級、技能、行跡，以及背包裡相關材料的數量' : '從 HoYoLAB 戰績讀取目前等級、技能與音擎等級，並從養成計算器讀取背包裡相關材料的數量'}>
               {syncing ? '同步中…' : '↻ 從 HoYoLAB 同步'}
             </button>
-            <small>{gameId === 'SRMI' ? '進度＋背包' : '進度（無背包）'}</small>
+            <small>進度＋背包</small>
           </div>
         )}
         {entErr && <div className="error-text pad">{entErr}</div>}

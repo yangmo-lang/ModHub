@@ -1,4 +1,4 @@
-// 從 HoYoLAB 同步養成進度（星鐵、絕區零）與背包材料（星鐵）
+// 從 HoYoLAB 同步養成進度與背包材料（星鐵、絕區零）
 //
 // 星鐵：HoYoLAB「遊戲工具 → 素材計算」（/event/rpgcultivate）
 //   avatar/list            擁有的角色與等級
@@ -7,15 +7,25 @@
 // 絕區零：HoYoLAB「戰績」（/event/game_record_zzz）
 //   avatar/basic           擁有的代理人與等級
 //   avatar/info            技能等級（含核心技）、裝備的音擎
+// 絕區零背包：HoYoLAB「養成計算器」（/event/nap_cultivate_tool，先 badge 登入取得 e_nap_token）
+//   avatar_calc            養成計算；回應的 user_owns_materials 是相關素材的持有數量（只列持有 > 0 的）
 // 都是用 ModHub 已登入的 HoYoLAB 分區呼叫，不另外保存任何憑證
 const calc = require('./calc.cjs');
 
 const HSR = 'https://sg-act-public-api.hoyolab.com/event/rpgcultivate';
 const HSR_ALT = 'https://sg-public-api.hoyolab.com/event/rpgcultivate';
 const ZZZ = 'https://sg-act-public-api.hoyolab.com/event/game_record_zzz/api/zzz';
+const ZZZ_CULT = 'https://sg-act-public-api.hoyolab.com/event/nap_cultivate_tool/user';
+const ZZZ_BADGE_LOGIN = 'https://sg-act-public-api.hoyolab.com/common/badge/v1/login/account';
+/** 養成計算器頁面（在隱藏視窗開這頁，請求才帶得到它的 Cookie） */
+const ZZZ_CULT_PAGE = 'https://act.hoyolab.com/zzz/gt/character-builder-h/index.html';
 
 // 絕區零戰績的 skill_type → ModHub 技能 id
 const ZZZ_SKILL = { 0: 'basic', 1: 'special', 2: 'dodge', 3: 'chain', 5: 'core', 6: 'assist' };
+// 養成計算器的技能上限：一般技能 12、核心技（5）7
+const ZZZ_CALC_SKILLS = [[0, 12], [1, 12], [2, 12], [3, 12], [5, 7], [6, 12]];
+// 每次 avatar_calc 之間的間隔：官方對這個接口限流比星鐵嚴
+const ZZZ_CALC_DELAY_MS = 900;
 
 // ---------------- 純函式：把官方資料轉成 ModHub 的「目前進度」 ----------------
 
@@ -52,6 +62,79 @@ function zzzCharacterProgress(model, info) {
 function weaponProgress(model, level) {
   const lv = Math.max(1, Math.min(model.maxLevel, Number(level) || 1));
   return { level: lv, stage: calc.minStageForLevel(model, lv), skills: {}, nodes: [] };
+}
+
+/** 絕區零 avatar_calc 的請求：代理人（與音擎）從 1 級養到滿，涵蓋它會用到的全部素材 */
+function zzzCalcBody(avatarId, weaponId) {
+  const body = {
+    avatar_id: String(avatarId),
+    avatar_level: 60,
+    avatar_current_level: 1,
+    avatar_current_promotes: 0,
+    skills: ZZZ_CALC_SKILLS.map(([skill_type, level]) => ({ skill_type, level, init_level: 1 })),
+  };
+  if (weaponId) body.weapon_info = { weapon_id: String(weaponId), weapon_level: 60, weapon_promotes: 0, weapon_init_level: 0 };
+  return body;
+}
+
+/**
+ * 把一次 avatar_calc 的結果併進背包：有列出的取持有數（多次計算取最大）；
+ * 計算用到、但 user_owns_materials 沒列出的素材就是持有 0（官方只列持有 > 0 的）
+ */
+function addZzzOwned(inventory, data) {
+  const owns = data?.user_owns_materials;
+  const entries = Array.isArray(owns)
+    ? owns.map((x) => [x?.id ?? x?.item_id, x?.num ?? x?.cnt ?? x?.count])
+    : Object.entries(owns || {});
+  for (const [id, n] of entries) {
+    if (id == null) continue;
+    inventory[String(id)] = Math.max(inventory[String(id)] || 0, Number(n) || 0);
+  }
+  for (const key of ['avatar_consume', 'skill_consume', 'weapon_consume']) {
+    for (const m of data?.[key] || []) {
+      const id = m?.id ?? m?.item_id;
+      if (id != null && inventory[String(id)] === undefined) inventory[String(id)] = 0;
+    }
+  }
+}
+
+/**
+ * 絕區零背包：badge 登入後，對每個養成目標呼叫一次 avatar_calc，合併各次回傳的持有數量
+ * 音擎需要掛在某個代理人底下計算：依序和養成目標的代理人配對，代理人不夠時用 fallbackAvatarId
+ * @returns { inventory, error }（個別計算失敗時繼續，error 是第一個錯誤）
+ */
+async function zzzInventory({ role, cultFetchJson, charIds, weaponIds, fallbackAvatarId, onProgress, sleep }) {
+  const headers = { 'Content-Type': 'application/json', 'x-rpc-cultivate_source': 'pc', 'x-rpc-is_teaser': '1' };
+  const login = await cultFetchJson(ZZZ_BADGE_LOGIN, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ game_biz: 'nap_global', lang: 'zh-tw', region: role.region, uid: role.uid }),
+  });
+  if (login.retcode !== 0) throw apiError('養成計算器登入', login, '絕區零');
+  const q = new URLSearchParams({ uid: role.uid, region: role.region });
+  const inventory = {};
+  const errors = [];
+  const total = Math.max(charIds.length, weaponIds.length);
+  for (let i = 0; i < total; i++) {
+    const avatarId = charIds[i] || fallbackAvatarId;
+    if (!avatarId) { errors.push('沒有可以用來計算音擎的代理人'); break; }
+    if (i) await sleep(ZZZ_CALC_DELAY_MS);
+    onProgress?.(`讀取背包 ${i + 1}/${total}`);
+    const req = { method: 'POST', headers, body: JSON.stringify(zzzCalcBody(avatarId, weaponIds[i])) };
+    let j;
+    try {
+      j = await cultFetchJson(`${ZZZ_CULT}/avatar_calc?${q}`, req);
+      // 被限流等暫時錯誤：等一下再試一次（登入失效不重試）
+      if (j.retcode !== 0 && j.retcode !== -100) { await sleep(ZZZ_CALC_DELAY_MS * 2); j = await cultFetchJson(`${ZZZ_CULT}/avatar_calc?${q}`, req); }
+    } catch (e) { errors.push(e.message); continue; }
+    if (j.retcode !== 0) {
+      errors.push(apiError('養成計算器', j, '絕區零').message);
+      if (j.retcode === -100) break;
+      continue;
+    }
+    addZzzOwned(inventory, j.data);
+  }
+  return { inventory, error: errors[0] || '' };
 }
 
 /**
@@ -164,7 +247,10 @@ async function hsrSync({ roles, fetchJson, entries, modelOf, onProgress }) {
   return { results: out, inventory, inventoryError: computeErrors[0] || '', role: { uid: role.uid, name: role.name, server: role.server } };
 }
 
-async function zzzSync({ roles, fetchJson, entries, modelOf, onProgress }) {
+/**
+ * cultFetchJson：在養成計算器頁面裡發請求（有它才同步背包）；pageError：頁面開不了的原因（只影響背包）
+ */
+async function zzzSync({ roles, fetchJson, entries, modelOf, onProgress, cultFetchJson, pageError = '', sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const role = roles[0];
   const q = (extra = {}) => new URLSearchParams({ server: role.region, role_id: role.uid, ...extra });
   const basic = await fetchJson(`${ZZZ}/avatar/basic?${q()}`);
@@ -197,7 +283,21 @@ async function zzzSync({ roles, fetchJson, entries, modelOf, onProgress }) {
     const model = await modelOf(e);
     out.push({ key: e.key, status: 'ok', cfg: applyProgress(model, e, weaponProgress(model, lv)) });
   }
-  return { results: out, inventory: {}, role: { uid: role.uid, name: role.name, server: role.server }, ownedIds: [...owned.keys()] };
+
+  // 背包：養成目標的代理人（含還沒擁有的）與音擎各算一次
+  let inventory = {};
+  let inventoryError = pageError;
+  if (cultFetchJson) {
+    const uniq = (kind) => [...new Set(entries.filter((x) => x.kind === kind).map((x) => String(x.id)))];
+    try {
+      const r = await zzzInventory({ role, cultFetchJson, charIds: uniq('character'), weaponIds: uniq('weapon'), fallbackAvatarId: [...owned.keys()][0], onProgress, sleep });
+      inventory = r.inventory;
+      inventoryError = r.error;
+    } catch (e) {
+      inventoryError = e.message;
+    }
+  }
+  return { results: out, inventory, inventoryError, role: { uid: role.uid, name: role.name, server: role.server }, ownedIds: [...owned.keys()] };
 }
 
-module.exports = { hsrSync, zzzSync, hsrCharacterProgress, zzzCharacterProgress, weaponProgress, applyProgress, ZZZ_SKILL };
+module.exports = { hsrSync, zzzSync, zzzInventory, zzzCalcBody, addZzzOwned, hsrCharacterProgress, zzzCharacterProgress, weaponProgress, applyProgress, ZZZ_SKILL, ZZZ_CULT_PAGE };

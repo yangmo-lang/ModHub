@@ -150,7 +150,7 @@ function register(ipcMain, ctx) {
       notes: [...new Set(list.flatMap((x) => x.model.notes || []))],
     };
   });
-  // 從 HoYoLAB 同步目前進度（星鐵、絕區零）與背包（星鐵）；不修改存檔，回傳結果讓介面套用
+  // 從 HoYoLAB 同步目前進度與背包（星鐵、絕區零）；不修改存檔，回傳結果讓介面套用
   ipcMain.handle('planner:hoyoSync', async (_e, gameId, plan) => {
     const login = require('../gacha/login.cjs');
     const hoyosync = require('./hoyosync.cjs');
@@ -174,7 +174,17 @@ function register(ipcMain, ctx) {
         }),
       );
     }
-    return hoyosync.zzzSync(args);
+    // 絕區零：進度從戰績讀；背包要在養成計算器頁面裡算（頁面開不了時只略過背包）
+    let started = false;
+    try {
+      return await login.withHoyoPage('nap_global', hoyosync.ZZZ_CULT_PAGE, (pageFetchJson) => {
+        started = true;
+        return hoyosync.zzzSync({ ...args, cultFetchJson: pageFetchJson });
+      });
+    } catch (e) {
+      if (started) throw e;
+      return hoyosync.zzzSync({ ...args, pageError: `養成計算器頁面開不了：${e.message}` });
+    }
   });
 
   ipcMain.handle('planner:refresh', async (_e, gameId) => {

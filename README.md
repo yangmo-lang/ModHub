@@ -209,7 +209,12 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 - 星鐵：HoYoLAB 遊戲工具 `event/rpgcultivate`（`avatar/list`、`calc/avatar/detail`、`calc/compute`）→ 等級、技能、已點亮行跡、裝備光錐等級
 - 星鐵背包：透過隱藏的官方頁面 `act.hoyolab.com/sr/event/cultivation-tool/index.html` 呼叫 `POST /calc/compute`（帶 `uid`、`region`、`x-rpc-lang`），取得 `user_owns_materials`
   - 未擁有但官方目錄已有的角色也會嘗試查詢；失敗時在提示訊息顯示原因
-- 絕區零：HoYoLAB 戰績 `game_record_zzz`（`avatar/basic`、`avatar/info`）→ 等級、技能（含核心技）、裝備音擎等級；國際服沒有背包資料
+- 絕區零：HoYoLAB 戰績 `game_record_zzz`（`avatar/basic`、`avatar/info`）→ 等級、技能（含核心技）、裝備音擎等級
+- 絕區零背包：透過隱藏的官方「養成計算器」頁面 `act.hoyolab.com/zzz/gt/character-builder-h/index.html`
+  - 先 `POST common/badge/v1/login/account` 取得 `e_nap_token`，再對每個養成目標呼叫 `POST event/nap_cultivate_tool/user/avatar_calc`（1 級算到滿），合併 `user_owns_materials`
+  - 官方只列持有 > 0 的素材：計算用到但沒列出的記為 0
+  - 音擎掛在養成目標的代理人底下一起算（代理人不夠時用已擁有的第一個）；每次間隔約 1 秒，失敗重試一次
+  - 還沒擁有的代理人也會算（預先刷素材）；頁面開不了或計算失敗只影響背包，進度照常同步
 - 突破階段依等級推算最低值（官方沒提供）
 - 同步只更新「目前」，原本的目標保留（低於目前時拉高）
 
