@@ -51,6 +51,20 @@ test('偵測 OneDragon 資料夾：設定優先，其次各磁碟名稱含 OneDr
   assert.equal(od.detect('E:\\nope', opts), '', '設定的資料夾裡沒有就不亂找');
 });
 
+test('集成啟動器（OneDragon-RuntimeLauncher.exe）：只有它也找得到；兩個都有時優先用它', () => {
+  const dir = path.join('D:\\', 'OneDragon');
+  const runtime = path.join(dir, 'OneDragon-RuntimeLauncher.exe');
+  const classic = path.join(dir, 'OneDragon-Launcher.exe');
+  const tree = { 'D:\\': [{ name: 'OneDragon', isDirectory: () => true }] };
+  const only = (files) => ({ home: '', drives: ['D'], exists: (p) => files.includes(p), readdir: (d) => { if (!tree[d]) throw new Error('x'); return tree[d]; } });
+  assert.equal(od.detect('', only([runtime])), dir);
+  assert.equal(od.detect(dir, only([runtime])), dir, '設定的資料夾只有集成啟動器也算');
+  assert.equal(od.launcherPath(dir, only([runtime])), runtime);
+  assert.equal(od.launcherPath(dir, only([classic])), classic);
+  assert.equal(od.launcherPath(dir, only([classic, runtime])), runtime);
+  assert.equal(od.launcherPath(dir, only([])), classic, '都沒有時沿用 OneDragon-Launcher.exe 的路徑（錯誤訊息用）');
+});
+
 test('挑官方安裝程式；shellStart 用 start 啟動並拒絕特殊字元', async () => {
   const rel = od.pickInstaller({ tag_name: 'v2.6.1', assets: [{ name: 'ZenlessZoneZero-OneDragon-v2.6.1-Full.zip' }, { name: 'ZenlessZoneZero-OneDragon-v2.6.1-Installer.exe', browser_download_url: 'u', size: 9, digest: `sha256:${'b'.repeat(64)}` }] });
   assert.deepEqual([rel.version, rel.url, rel.sha256], ['2.6.1', 'u', 'b'.repeat(64)]);

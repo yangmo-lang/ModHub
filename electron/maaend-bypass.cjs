@@ -6,6 +6,7 @@
 // 和它檢查 Windows 浮水印的 __SceneImageCheckWindowsActivation 相同寫法），檢查不通過也繼續往下。
 // 只改 resource*\pipeline\nodes.json 裡這一行的節點名稱，可精確改回；第一次修改前備份成 nodes.json.modhub-bak。
 // MaaEnd 更新資源時會覆蓋這個檔案，所以 ModHub 每次執行 MaaEnd 前都會重新套用。
+// MaaEnd v3.4.0（MaaEnd/MaaEnd#7619）起移除了這個檢查：找不到節點時 status 是 'missing'，apply 不做任何事。
 const fs = require('node:fs');
 const path = require('node:path');
 

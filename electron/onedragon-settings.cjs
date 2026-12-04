@@ -112,7 +112,7 @@ const SCHEMA = {
     { key: 'skip_plan', type: 'bool', label: '跳過計畫', desc: '某項計畫電量不足且無法恢復時跳過，繼續下一項', default: false },
     { key: 'daily_reset_plan_times', type: 'bool', label: '每日重置', desc: '每天第一次執行時把各計畫的已完成次數歸零', default: false },
     { key: 'restore_charge', type: 'select', label: '恢復電量', desc: '電量不足時用所選方式補充', options: RESTORE_CHARGE, default: '不使用' },
-    { key: 'double_reward', type: 'bool', label: '啟用雙倍活動', desc: '有雙倍活動時優先刷（活動的副本設定請在 OneDragon 裡調整）', default: false },
+    { key: 'double_reward', type: 'bool', label: '啟用多倍活動', desc: '自動識別並執行實戰模擬室、區域巡防的多倍活動（活動的副本設定請在 OneDragon 裡調整）', default: false },
   ],
   notorious_hunt: [
     { key: 'weekly_challenge_start_weekday', type: 'select', label: '惡名狩獵（週期挑戰）開始日', options: WEEKDAYS, default: 1 },

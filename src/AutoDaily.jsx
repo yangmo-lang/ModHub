@@ -35,14 +35,14 @@ export function OneDragonSettings() {
         ModHub 只負責啟動。它會模擬操作遊戲，可能違反遊戲條款，風險自負。在遊戲內面板（Alt+N）選絕區零就有「一條龍」按鈕。
       </span>
       <div className="row">
-        <input value={st.odRoot} placeholder={st.found ? `自動找到：${st.found}` : 'OneDragon 資料夾（含 OneDragon-Launcher.exe）'} onChange={(e) => setSt({ ...st, odRoot: e.target.value })} onBlur={() => save({ odRoot: st.odRoot.trim() })} />
+        <input value={st.odRoot} placeholder={st.found ? `自動找到：${st.found}` : 'OneDragon 資料夾（含 OneDragon-Launcher.exe 或 OneDragon-RuntimeLauncher.exe）'} onChange={(e) => setSt({ ...st, odRoot: e.target.value })} onBlur={() => save({ odRoot: st.odRoot.trim() })} />
         <button className="btn" onClick={async () => { const p = await api.pickFolder(); if (p) save({ odRoot: p }); }}>瀏覽</button>
       </div>
       {st.found
         ? <span className="card-meta">✓ {st.exe}</span>
         : (
           <div className="row">
-            <span className="card-meta">{st.configuredButMissing ? '這個資料夾裡找不到 OneDragon-Launcher.exe' : '還沒找到 OneDragon'}</span>
+            <span className="card-meta">{st.configuredButMissing ? '這個資料夾裡找不到 OneDragon-Launcher.exe 或 OneDragon-RuntimeLauncher.exe' : '還沒找到 OneDragon'}</span>
             <button className="btn small" disabled={busy} onClick={download}>{busy ? (progress?.total ? `下載中 ${Math.round((progress.received / progress.total) * 100)}%` : '下載中…') : '下載官方安裝程式'}</button>
             <button className="link" onClick={() => api.openExternal(st.pages.home)}>官方網站</button>
           </div>

@@ -388,7 +388,8 @@ ModHub 直接讀寫各工具自己的設定檔，三個工具的規則相同：
 `electron/onedragon.cjs`、`electron/onedragon-main.cjs`、`src/AutoDaily.jsx`、`src/OneDragonTasks.jsx`
 
 - 命令列：`OneDragon-Launcher.exe -o [-c] [-s 60 | --sleep | --hibernate] [-i 實例]`
-- 資料夾偵測：設定優先 → 各磁碟根目錄與使用者資料夾下名稱含 OneDragon 的資料夾
+  - WithRuntime 壓縮包的集成啟動器 `OneDragon-RuntimeLauncher.exe` 用同一套參數；兩個都有時和 OneDragon 自己一樣優先用它
+- 資料夾偵測：設定優先 → 各磁碟根目錄與使用者資料夾下名稱含 OneDragon 的資料夾（裡面有上面任一個 exe）
 - 跑完之後：預設關閉遊戲；可選不動作 / 關機 / 睡眠 / 休眠
 - 帳號實例：OneDragon 的帳號實例編號，多個用逗號分隔
 
@@ -420,7 +421,7 @@ ModHub 直接讀寫各工具自己的設定檔，三個工具的規則相同：
 
 - 一般欄位由 `electron/onedragon-settings.cjs` 的定義表產生（欄位、預設值、選項值與 OneDragon 的 `*_config.py` 一致，名稱改成繁中），表單在 `src/OneDragonSettingsForm.jsx`
   - 錄像店：傳送地點、代理人 1 / 2；咖啡店：傳送地點、結束後執行體力計畫；每日簽到：簽到地點
-  - 體力刷本：循環執行、跳過計畫、每日重置、恢復電量、啟用雙倍活動；惡名狩獵：週期挑戰開始日、循環執行
+  - 體力刷本：循環執行、跳過計畫、每日重置、恢復電量、啟用多倍活動（實戰模擬室、區域巡防）；惡名狩獵：週期挑戰開始日、循環執行
   - 驅動盤拆解：拆解等級、全部已棄置；情報板：預備編隊、自動戰鬥、刷滿經驗；真·拿命驗收：每日次數、預備編隊
   - 零號業績速刷：目標配隊（類型或代理人）、自動戰鬥、每天次數
   - 迷失之地：副本、刷取目標、每週 / 每天次數、挑戰配置；枯萎之都：副本、每週 / 每天次數、額外刷取與方式、挑戰配置
@@ -495,6 +496,8 @@ MaaEnd 原生支援繁體中文遊戲畫面（比對文字裡繁、簡、日、�
 - 看到舊版留下的 `keys.txt.modhub-bak` 會自動還原（`electron/maaend-zhtw.cjs`）
 
 ### 繞過隱藏 UID 的 MOD 檢查
+
+MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd/MaaEnd/pull/7619)），新版不需要繞過：找不到這個節點時不做任何修改，「自動每日」分頁也只顯示說明（之前勾過的仍保留勾選框）。以下是舊版的做法。
 
 `electron/maaend-bypass.cjs`：MaaEnd 每個任務開始前用 OCR 看畫面左下角的 UID（`__SceneImageCheckMod`），看不到（例如 Advanced HUD Control 的 `$hide_uid`）就跳提示並中止。勾選這個選項後：
 
@@ -584,7 +587,7 @@ MaaEnd 原生支援繁體中文遊戲畫面（比對文字裡繁、簡、日、�
 | `onedragon-zhtw.cjs`、`onedragon-plugin/` | 一條龍繁中外掛 |
 | `maaend.cjs`、`maaend-main.cjs` | 終末地 MaaEnd：偵測與命令列、啟動與定時 |
 | `maaend-tasks.cjs` | MaaEnd 任務清單與選項 |
-| `maaend-bypass.cjs` | 繞過隱藏 UID 的 MOD 檢查 |
+| `maaend-bypass.cjs` | 繞過隱藏 UID 的 MOD 檢查（MaaEnd v3.4.0 起已移除這項檢查） |
 | `maaend-zhtw.cjs` | 還原舊版 ModHub 改過的 OCR 字典 |
 | `eff.cjs`、`eff-main.cjs` | 終末地 EFF |
 | `blueprint.cjs`、`maps.cjs` | 終末地 AIC 藍圖、互動地圖 |

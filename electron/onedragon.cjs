@@ -4,11 +4,15 @@
 // ModHub 不包含 OneDragon 的任何程式碼，只用它公開的命令列參數啟動：
 //   OneDragon-Launcher.exe -o [-c] [-s 秒 | --sleep | --hibernate] [-i 實例]
 //     -o 一條龍運行、-c 運行後關閉遊戲、-s 運行後關機、-i 指定帳號實例（例如 1,2）
+//   WithRuntime 壓縮包的「集成啟動器」OneDragon-RuntimeLauncher.exe 用同一套命令列參數（兩者都繼承 LauncherBase）
 // 定時：ModHub 開著時（含縮在系統匣），每天到指定時間啟動一次。
 const fs = require('node:fs');
 const path = require('node:path');
 
 const EXE = 'OneDragon-Launcher.exe';
+const RUNTIME_EXE = 'OneDragon-RuntimeLauncher.exe';
+// 兩種都有時和 OneDragon 自己（app_utils.get_launcher_path）一樣優先用集成啟動器
+const EXES = [RUNTIME_EXE, EXE];
 const REPO = 'OneDragon-Anything/ZenlessZoneZero-OneDragon';
 const PAGES = {
   github: `https://github.com/${REPO}`,
@@ -37,11 +41,21 @@ function launchArgs({ odAfter = 'close', odInstance = '' } = {}) {
   return args;
 }
 
-const launcherPath = (root) => (root ? path.join(root, EXE) : '');
+/** 資料夾裡要啟動的 exe：集成啟動器優先，其次 OneDragon-Launcher.exe（都沒有時回傳後者的路徑） */
+function launcherPath(root, { exists = fs.existsSync } = {}) {
+  if (!root) return '';
+  for (const name of EXES) {
+    const p = path.join(root, name);
+    if (exists(p)) return p;
+  }
+  return path.join(root, EXE);
+}
+
+const hasLauncher = (dir, exists) => EXES.some((name) => exists(path.join(dir, name)));
 
 /** 找 OneDragon：設定的資料夾優先，其次常見位置（各磁碟根目錄、使用者資料夾底下名稱含 OneDragon 的資料夾，往下兩層） */
 function detect(settingsRoot, { home = process.env.USERPROFILE || '', drives = ['C', 'D', 'E', 'F'], exists = fs.existsSync, readdir = (d) => fs.readdirSync(d, { withFileTypes: true }) } = {}) {
-  if (settingsRoot) return exists(launcherPath(settingsRoot)) ? settingsRoot : '';
+  if (settingsRoot) return hasLauncher(settingsRoot, exists) ? settingsRoot : '';
   const bases = [...drives.map((d) => `${d}:\\`), home, home && path.join(home, 'Desktop'), home && path.join(home, 'Documents'), home && path.join(home, 'Downloads')].filter(Boolean);
   for (const base of bases) {
     let entries;
@@ -49,10 +63,10 @@ function detect(settingsRoot, { home = process.env.USERPROFILE || '', drives = [
     for (const e of entries) {
       if (!e.isDirectory() || !/onedragon|一条龙|一條龍/i.test(e.name)) continue;
       const dir = path.join(base, e.name);
-      if (exists(launcherPath(dir))) return dir;
+      if (hasLauncher(dir, exists)) return dir;
       let inner = [];
       try { inner = readdir(dir); } catch {}
-      for (const s of inner) if (s.isDirectory() && exists(launcherPath(path.join(dir, s.name)))) return path.join(dir, s.name);
+      for (const s of inner) if (s.isDirectory() && hasLauncher(path.join(dir, s.name), exists)) return path.join(dir, s.name);
     }
   }
   return '';
@@ -109,4 +123,4 @@ function pickInstaller(release) {
   };
 }
 
-module.exports = { GAME_EXE, EXE, REPO, PAGES, AFTER, DEFAULTS, options, launchArgs, launcherPath, detect, parseTime, dateKey, scheduleKey, dueNow, nextRun, pickInstaller };
+module.exports = { GAME_EXE, EXE, RUNTIME_EXE, EXES, REPO, PAGES, AFTER, DEFAULTS, options, launchArgs, launcherPath, detect, parseTime, dateKey, scheduleKey, dueNow, nextRun, pickInstaller };

@@ -112,7 +112,7 @@ function register(ipcMain, ctx) {
   let busy = false;
   async function run(reason = 'manual') {
     const dir = root();
-    if (!dir) throw new Error('找不到 OneDragon（OneDragon-Launcher.exe）。請到「自動每日」指定資料夾，或先下載安裝。');
+    if (!dir) throw new Error('找不到 OneDragon（OneDragon-Launcher.exe 或 OneDragon-RuntimeLauncher.exe）。請到「自動每日」指定資料夾，或先下載安裝。');
     if (busy) throw new Error('一條龍正在準備中');
     const o = od.options(ctx.getSettings());
     const args = od.launchArgs(o);

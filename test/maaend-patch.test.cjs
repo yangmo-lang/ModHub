@@ -64,6 +64,32 @@ test('繞過 MOD 檢查：格式不同或沒有 EmptyNode 時不改', () => {
   assert.equal(bypass.status(root), 'missing');
 });
 
+test('繞過 MOD 檢查：MaaEnd v3.4.0 起沒有這個檢查，勾選也不改檔案、不備份', () => {
+  const root = fixture();
+  const file = path.join(root, 'resource', 'pipeline', 'nodes.json');
+  // v3.4.0 的畫面檢查：__SceneImageCheckMod 拿掉，改成檢查視窗遮擋
+  const v340 = `{
+    "EmptyNode": {
+        "desc": "空节点",
+        "post_delay": 0
+    },
+    "__SceneCheckWindowOcclusion": {
+        "max_hit": 1,
+        "next": [
+            "__SceneCheckWindowOcclusionFailed",
+            "EmptyNode"
+        ]
+    }
+}
+`;
+  fs.writeFileSync(file, v340);
+  assert.equal(bypass.status(root), 'missing');
+  assert.equal(bypass.apply(root, true), 0);
+  assert.equal(bypass.apply(root, false), 0);
+  assert.equal(fs.readFileSync(file, 'utf8'), v340);
+  assert.equal(fs.existsSync(`${file}.modhub-bak`), false);
+});
+
 test('繁中：OCR 字典逐行繁轉簡，行數與換行不變；MaaEnd 更新後重新套用；移除時還原', () => {
   const root = fixture();
   const map = { 線: '线', 點: '点', 據: '据' };

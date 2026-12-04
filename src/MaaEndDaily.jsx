@@ -112,7 +112,14 @@ export default function MaaEndDaily({ showToast }) {
             <input type="time" className="od-time" value={st.meScheduleTime} disabled={!st.meScheduleEnabled} onChange={(e) => save({ meScheduleTime: e.target.value })} />
             <span className="card-meta">ModHub 開著時（含縮在系統匣）到時間啟動一次；超過 30 分鐘才打開 ModHub 就不補跑；手動執行不影響定時{st.nextRun ? ` · 下次定時：${st.nextRun.day === 'today' ? '今天' : '明天'} ${st.nextRun.time}` : ''}{st.meLastRunDate ? ` · 上次執行 ${st.meLastRunDate}` : ''}</span>
           </div>
-          {st.found && (
+          {/* MaaEnd v3.4.0 起移除了隱藏 UID 的 MOD 檢查（nodes.json 沒有這個節點）：沒勾過就只說明不用繞過 */}
+          {st.found && st.bypassState === 'missing' && !st.meBypassModCheck && (
+            <div className="row od-zhtw">
+              <b>隱藏 UID 的 MOD</b>
+              <span className="card-meta">目前的 MaaEnd 已不檢查畫面上的 UID（v3.4.0 起移除），隱藏 UID 的 MOD 不會再讓任務中止，不需要繞過。隱藏 UID 的 MOD 若也遮住其他文字，相關任務仍可能辨識失敗。</span>
+            </div>
+          )}
+          {st.found && (st.bypassState !== 'missing' || st.meBypassModCheck) && (
             <div className="row od-zhtw">
               <b>隱藏 UID 的 MOD</b>
               <label className="check">
@@ -124,7 +131,7 @@ export default function MaaEndDaily({ showToast }) {
                 繞過 MaaEnd 的 MOD 檢查
               </label>
               <span className="card-meta">
-                {st.bypassState === 'bypassed' ? '✓ 已繞過；' : st.bypassState === 'unknown' ? '⚠ MaaEnd 的檢查格式變了，沒辦法自動繞過；' : ''}
+                {st.bypassState === 'bypassed' ? '✓ 已繞過；' : st.bypassState === 'unknown' ? '⚠ MaaEnd 的檢查格式變了，沒辦法自動繞過；' : st.bypassState === 'missing' ? '✓ 目前的 MaaEnd 已沒有這項檢查（v3.4.0 起移除），不需要繞過；以下是舊版的說明：' : ''}
                 MaaEnd 每個任務開始前會辨識畫面左下角的 UID，看不到（例如用 Advanced HUD Control 隱藏 UID）就判定有 MOD 並中止。
                 勾選後檢查不通過也繼續執行（只改它 nodes.json 裡這一個檢查的下一步，第一次會備份，取消勾選即還原）。
                 隱藏 UID 的 MOD 若也遮住其他文字，相關任務仍可能辨識失敗。
