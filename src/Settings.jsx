@@ -147,7 +147,7 @@ export default function Settings({ settings, onClose, onSave }) {
           <span className="card-meta">縮到系統匣時，遊戲內面板的快捷鍵仍然有效</span>
         </div>
         <ElevatedSettings />
-        <div className="update-settings"><b>自動每日</b><span className="card-meta">設定在主畫面：選絕區零（OneDragon）或終末地（MaaEnd）→「自動每日」分頁。</span></div>
+        <div className="update-settings"><b>自動每日</b><span className="card-meta">設定在主畫面：選星鐵（三月七小助手）、絕區零（OneDragon）或終末地（MaaEnd）→「自動每日」分頁。</span></div>
         <NexusSettings />
         <UpdateSettings />
         <div className="row end">
