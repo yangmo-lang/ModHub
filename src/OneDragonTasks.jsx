@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api, errText } from './common.jsx';
+import { api, errText, GearButton, MoveButtons } from './common.jsx';
 
 /**
  * 絕區零一條龍的任務清單（讀寫 OneDragon 的 one_dragon\_group.yml）：勾選要跑的任務、調整順序
@@ -64,9 +64,8 @@ export default function OneDragonTasks({ compact = false, detail = null }) {
             </label>
             {!compact && (
               <span className="od-move">
-                {hasDetail && <button className="link" onClick={() => setOpen(open === t.id ? null : t.id)} title="這個任務的設定">⚙</button>}
-                <button className="link" disabled={busy || i === 0} onClick={() => move(i, -1)} title="往前">↑</button>
-                <button className="link" disabled={busy || i === data.tasks.length - 1} onClick={() => move(i, 1)} title="往後">↓</button>
+                {hasDetail && <GearButton open={open === t.id} onClick={() => setOpen(open === t.id ? null : t.id)} />}
+                <MoveButtons index={i} count={data.tasks.length} disabled={busy} onMove={move} />
               </span>
             )}
           </div>

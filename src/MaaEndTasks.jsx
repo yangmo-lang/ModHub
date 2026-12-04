@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api, errText } from './common.jsx';
+import { api, errText, GearButton, MoveButtons } from './common.jsx';
 
 const YES = ['Yes', 'yes', 'Y', 'y'];
 const valueOf = (def, v) => (v && v.type === def.type ? v : def.dflt);
@@ -154,9 +154,8 @@ export default function MaaEndTasks({ instanceId, instanceName }) {
                   {t.label}{!t.known && <small className="card-meta">（MaaEnd 已沒有這個任務）</small>}
                 </label>
                 <span className="od-move">
-                  {t.option.length > 0 && <button className="link" onClick={() => setOpen(isOpen ? null : t.id)} title="這個任務的設定">⚙</button>}
-                  <button className="link" disabled={busy || data.running || i === 0} onClick={() => move(i, -1)} title="往前">↑</button>
-                  <button className="link" disabled={busy || data.running || i === data.tasks.length - 1} onClick={() => move(i, 1)} title="往後">↓</button>
+                  {t.option.length > 0 && <GearButton open={isOpen} onClick={() => setOpen(isOpen ? null : t.id)} />}
+                  <MoveButtons index={i} count={data.tasks.length} disabled={busy || data.running} onMove={move} />
                 </span>
               </div>
               {isOpen && (

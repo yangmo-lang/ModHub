@@ -78,5 +78,6 @@ test('星鐵：calc/compute 失敗時回傳 inventoryError 不靜默吞錯', asy
     modelOf: async () => hsrModel,
   });
   assert.deepEqual(res.inventory, {});
-  assert.match(res.inventoryError, /invalid request/);
+  assert.match(res.inventoryError, /登入已失效（-100）.*重新登入/);
+  assert.doesNotMatch(res.inventoryError, /cookies/);
 });

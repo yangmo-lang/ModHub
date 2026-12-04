@@ -83,7 +83,7 @@ export default function MaaEndDaily({ showToast }) {
                 </select>
               </label>
               <label className="inline">開遊戲
-                <select className="sel" value={st.meLaunchVia} onChange={(e) => save({ meLaunchVia: e.target.value })} title="選 XXMI 時 ModHub 先透過 XXMI 開終末地（會載入 MOD），遊戲開好後才啟動 MaaEnd">
+                <select className="sel fit" value={st.meLaunchVia} onChange={(e) => save({ meLaunchVia: e.target.value })} title="選 XXMI 時 ModHub 先透過 XXMI 開終末地（會載入 MOD），遊戲開好後才啟動 MaaEnd">
                   <option value="xxmi">ModHub 先透過 XXMI 開（載入 MOD）</option>
                   <option value="maaend">交給 MaaEnd（實例裡的「啟動遊戲」）</option>
                 </select>

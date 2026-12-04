@@ -6,6 +6,7 @@ const m7aSettings = require('./m7a-settings.cjs');
 const od = require('./onedragon.cjs'); // 共用 dueNow / nextRun / dateKey / scheduleKey
 const { waitFor, processRunning, gameWindowShown, sha256File, sleep } = require('./onedragon-main.cjs');
 const net = require('./net.cjs');
+const queue = require('./daily-queue.cjs');
 
 const GAME_SETTLE_MS = 20000;
 const TASK_NAME = 'March7thAssistant';
@@ -153,23 +154,19 @@ function register(ipcMain, ctx) {
     return { path: dest, version: rel.version };
   });
 
-  // 定時：ModHub 開著時每 30 秒檢查一次；到時間（30 分鐘內）且今天還沒跑過就啟動
-  let running = false;
-  const timer = setInterval(async () => {
-    if (running || !od.dueNow(new Date(), schedule(m7a.options(ctx.getSettings())))) return;
-    running = true;
-    ctx.saveSettings({ m7aLastScheduleKey: od.scheduleKey(new Date(), m7a.options(ctx.getSettings()).m7aScheduleTime) });
-    try {
-      await run('schedule');
-    } catch (err) {
-      ctx.emit('m7a:error', { message: err.message, reason: 'schedule' });
-    } finally {
-      running = false;
-    }
-  }, 30000);
-  timer.unref?.();
+  // 定時：ModHub 開著時每 30 秒檢查一次；到時間（30 分鐘內）且今天還沒跑過就啟動。
+  // 觸發時先記下，失敗也不重試；其他自動每日工具還在跑時先排隊（daily-queue.cjs）
+  const scheduler = queue.createScheduler({
+    id: 'm7a',
+    due: () => od.dueNow(new Date(), schedule(m7a.options(ctx.getSettings()))),
+    claim: () => ctx.saveSettings({ m7aLastScheduleKey: od.scheduleKey(new Date(), m7a.options(ctx.getSettings()).m7aScheduleTime) }),
+    run: () => run('schedule'),
+    onError: (err) => ctx.emit('m7a:error', { message: err.message, reason: 'schedule' }),
+    onWaiting: (p) => ctx.emit('daily:waiting', p),
+    onResume: (p) => ctx.emit('daily:resume', p),
+  });
 
-  return { status, run, taskEntry, stop: () => clearInterval(timer) };
+  return { status, run, taskEntry, stop: scheduler.stop };
 }
 
 module.exports = { register, TASK_NAME };

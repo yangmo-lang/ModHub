@@ -155,6 +155,7 @@ img.cat-cover { object-position: center top; }
 .btn.small { padding: 4px 10px; font-size: 12px; margin-bottom: 6px; }
 .sel { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; max-width: 200px; }
 .sel.wide { max-width: none; width: 100%; }
+.sel.fit { max-width: none; }
 .check { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; white-space: nowrap; }
 .search-form { flex: 1; display: flex; min-width: 160px; }
 .search-form .search { width: 100%; }
@@ -705,11 +706,34 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .od-tasks-head { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
 .od-task-list { display: flex; flex-direction: column; gap: 2px; }
 .od-tasks.compact .od-task-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 12px; }
-.od-task { display: flex; align-items: center; justify-content: space-between; padding: 3px 6px; border-radius: 6px; }
+.od-task { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 3px 6px; border-radius: 6px; }
 .od-task:hover { background: var(--panel-2); }
 .od-task:not(.on) label { color: var(--muted); }
 .od-task label.check { margin: 0; font-size: 13px; }
+.od-move { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .od-move .link { padding: 0 3px; }
+/* 完整的任務清單（非疊加介面的精簡版）：列高一點、加分隔線，寬度收窄讓「⚙ 設定」靠近任務名稱 */
+.od-tasks:not(.compact) .od-task-list { gap: 0; max-width: 760px; }
+.od-tasks:not(.compact) .od-task { min-height: 42px; padding: 5px 6px 5px 10px; border-bottom: 1px solid var(--line); border-radius: 0; }
+.od-tasks:not(.compact) .od-task:hover, .od-tasks:not(.compact) .od-task.open { border-radius: 6px; }
+.od-tasks:not(.compact) .od-task label.check { font-size: 14px; flex: 1; min-width: 0; padding: 4px 0; }
+.od-tasks:not(.compact) .od-task-detail { margin-top: 6px; }
+.od-subhead { display: flex; align-items: baseline; gap: 10px; margin-top: 10px; font-size: 13px; font-weight: 600; color: var(--text); }
+.od-subhead small { font-weight: 400; color: var(--muted); font-size: 12px; }
+/* 三月七「執行設定」：下拉在第一列，勾選兩欄排列 */
+.od-detail.m7a-global { display: grid; grid-template-columns: repeat(2, max-content); gap: 8px 36px; max-width: 760px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.od-detail.m7a-global > label.inline { grid-column: 1 / -1; }
+
+/* 圖示按鈕：任務列的 ⚙ 設定、↑ ↓、✕ */
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 30px; height: 30px; padding: 0 6px; border: 1px solid transparent; border-radius: 7px; background: none; color: var(--muted); font-size: 16px; line-height: 1; }
+.icon-btn:hover:not(:disabled) { background: var(--line); color: var(--text); }
+.icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.icon-btn:disabled { opacity: 0.25; }
+.icon-btn.danger:hover:not(:disabled) { color: var(--danger); }
+.icon-btn.gear { padding: 0 10px 0 8px; font-size: 13px; color: var(--accent-2); border-color: var(--line); background: var(--panel); }
+.icon-btn.gear .ico { font-size: 17px; }
+.icon-btn.gear:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
+.icon-btn.gear.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 
 /* 絕區零自動每日 */
 .autodaily { display: flex; flex-direction: column; flex: 1; min-height: 0; }
@@ -722,7 +746,8 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .od-plan { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; padding: 3px 0; }
 .od-plan.add { padding-top: 8px; border-top: 1px dashed var(--line); }
 .od-plan-name { flex: 1; min-width: 200px; }
-.od-times { width: 64px; }
+.od-times { width: 64px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+.row input.od-times { flex: none; width: 76px; }
 .od-drop { display: block; color: var(--accent-2); font-size: 12px; }
 .od-zhtw { align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
 

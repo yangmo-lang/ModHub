@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api, errText } from './common.jsx';
+import { api, errText, MoveButtons } from './common.jsx';
 
 /** 一條龍任務的細項設定：依主程序 onedragon-settings 的定義表產生表單，改了就直接寫回 OneDragon */
 export default function OneDragonSettingsForm({ idx, appId }) {
@@ -71,8 +71,7 @@ function Field({ f, value, cfg, busy, onChange }) {
           {list.map((x, i) => (
             <li key={x}>{label(x)}
               <span className="od-move">
-                <button className="link" disabled={busy || i === 0} onClick={() => move(i, -1)}>↑</button>
-                <button className="link" disabled={busy || i === list.length - 1} onClick={() => move(i, 1)}>↓</button>
+                <MoveButtons index={i} count={list.length} disabled={busy} onMove={move} />
               </span>
             </li>
           ))}

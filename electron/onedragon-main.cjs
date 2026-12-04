@@ -12,6 +12,7 @@ const odSettings = require('./onedragon-settings.cjs');
 const { toTw } = require('./characters.cjs');
 const { parseTasklist } = require('./overlay.cjs');
 const net = require('./net.cjs');
+const queue = require('./daily-queue.cjs');
 
 /** 透過 Windows Shell 啟動（和雙擊一樣，需要系統管理員權限時會跳 UAC） */
 function shellStart(exe, args, spawnImpl = spawn) {
@@ -257,24 +258,18 @@ function register(ipcMain, ctx) {
     return { path: dest, version: rel.version };
   });
 
-  // 定時：ModHub 開著時每 30 秒檢查一次；到時間（30 分鐘內）且今天還沒跑過就啟動
-  let running = false;
-  const timer = setInterval(async () => {
-    if (running || !od.dueNow(new Date(), od.options(ctx.getSettings()))) return;
-    running = true;
-    const o = od.options(ctx.getSettings());
-    // 定時有自己的紀錄（日期 + 時間），手動執行不影響；先記下，避免執行中又被觸發
-    ctx.saveSettings({ odLastScheduleKey: od.scheduleKey(new Date(), o.odScheduleTime) });
-    try {
-      await run('schedule');
-    } catch (err) {
-      // 失敗也記下，這個時間不再重試（避免一直跳 UAC）
-      ctx.emit('od:error', { message: err.message, reason: 'schedule' });
-    } finally {
-      running = false;
-    }
-  }, 30000);
-  timer.unref?.();
+  // 定時：ModHub 開著時每 30 秒檢查一次；到時間（30 分鐘內）且今天還沒跑過就啟動。
+  // 定時有自己的紀錄（日期 + 時間），手動執行不影響；觸發時先記下，失敗也不重試（避免一直跳 UAC）。
+  // 其他自動每日工具還在跑時先排隊（daily-queue.cjs）
+  queue.createScheduler({
+    id: 'od',
+    due: () => od.dueNow(new Date(), od.options(ctx.getSettings())),
+    claim: () => ctx.saveSettings({ odLastScheduleKey: od.scheduleKey(new Date(), od.options(ctx.getSettings()).odScheduleTime) }),
+    run: () => run('schedule'),
+    onError: (err) => ctx.emit('od:error', { message: err.message, reason: 'schedule' }),
+    onWaiting: (p) => ctx.emit('daily:waiting', p),
+    onResume: (p) => ctx.emit('daily:resume', p),
+  });
 
   /** 工作排程用的命令列（找不到 OneDragon 時不建立） */
   function taskEntry() {

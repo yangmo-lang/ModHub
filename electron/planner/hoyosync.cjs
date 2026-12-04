@@ -63,12 +63,18 @@ function applyProgress(model, cfg, cur) {
 
 // ---------------- 呼叫官方 API ----------------
 
+/** 官方 API 的錯誤訊息；-100 = 登入失效，直接告訴使用者去哪裡重新登入 */
+function apiError(where, j, game, hint = '') {
+  if (j?.retcode === -100) return new Error(`HoYoLAB ${where}：登入已失效（-100），請到${game}的「抽卡紀錄 → 官方帳號」重新登入 HoYoLAB`);
+  return new Error(`HoYoLAB ${where}：${j?.retcode} ${j?.message || ''}${hint}`);
+}
+
 async function hsrSync({ roles, fetchJson, entries, modelOf, onProgress }) {
   const role = roles[0];
   const q = new URLSearchParams({ game: 'hkrpg', game_biz: 'hkrpg_global', badge_region: role.region, badge_uid: role.uid });
   const get = async (p, extra = {}) => {
     const j = await fetchJson(`${HSR}${p}?${new URLSearchParams({ ...Object.fromEntries(q), ...extra })}`);
-    if (j.retcode !== 0) throw new Error(`HoYoLAB ${p}：${j.retcode} ${j.message || ''}`);
+    if (j.retcode !== 0) throw apiError(p, j, '星鐵');
     return j.data;
   };
   const post = async (p, body) => {
@@ -86,7 +92,7 @@ async function hsrSync({ roles, fetchJson, entries, modelOf, onProgress }) {
     };
     let j = await fetchJson(`${HSR}${p}?${pq}`, reqInit);
     if (j.retcode === -100) j = await fetchJson(`${HSR_ALT}${p}?${pq}`, reqInit);
-    if (j.retcode !== 0) throw new Error(`HoYoLAB ${p}：${j.retcode} ${j.message || ''}`);
+    if (j.retcode !== 0) throw apiError(p, j, '星鐵');
     return j.data;
   };
 
@@ -162,7 +168,7 @@ async function zzzSync({ roles, fetchJson, entries, modelOf, onProgress }) {
   const role = roles[0];
   const q = (extra = {}) => new URLSearchParams({ server: role.region, role_id: role.uid, ...extra });
   const basic = await fetchJson(`${ZZZ}/avatar/basic?${q()}`);
-  if (basic.retcode !== 0) throw new Error(`HoYoLAB 戰績：${basic.retcode} ${basic.message || ''}（請確認 HoYoLAB 戰績設為公開或已綁定角色）`);
+  if (basic.retcode !== 0) throw apiError('戰績', basic, '絕區零', '（請確認 HoYoLAB 戰績設為公開或已綁定角色）');
   const owned = new Map((basic.data?.avatar_list || []).map((a) => [String(a.id), a]));
   const charEntries = entries.filter((x) => x.kind === 'character');
   const ids = charEntries.map((e) => String(e.id)).filter((id) => owned.has(id));
@@ -173,7 +179,7 @@ async function zzzSync({ roles, fetchJson, entries, modelOf, onProgress }) {
     for (const id of ids.slice(i, i + 8)) p.append('id_list[]', id);
     p.set('need_wiki', 'false');
     const j = await fetchJson(`${ZZZ}/avatar/info?${p}`);
-    if (j.retcode !== 0) throw new Error(`HoYoLAB 戰績：${j.retcode} ${j.message || ''}`);
+    if (j.retcode !== 0) throw apiError('戰績', j, '絕區零');
     for (const a of j.data?.avatar_list || []) infos.set(String(a.id), a);
   }
   const out = [];

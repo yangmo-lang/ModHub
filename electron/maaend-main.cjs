@@ -9,6 +9,7 @@ const eff = require('./eff.cjs');
 const od = require('./onedragon.cjs'); // 共用 parseTime / dueNow / dateKey
 const { waitFor, processRunning, gameWindowShown, sha256File, sleep } = require('./onedragon-main.cjs');
 const net = require('./net.cjs');
+const queue = require('./daily-queue.cjs');
 
 const GAME_SETTLE_MS = 20000;
 const TASK_NAME = 'MaaEnd';
@@ -173,23 +174,18 @@ function register(ipcMain, ctx) {
     return { path: dest, version: rel.version };
   });
 
-  // 定時：ModHub 開著時每 30 秒檢查一次；到時間（30 分鐘內）且今天還沒跑過就啟動
-  let running = false;
-  const timer = setInterval(async () => {
-    if (running || !od.dueNow(new Date(), schedule(me.options(ctx.getSettings())))) return;
-    running = true;
-    // 定時有自己的紀錄（日期 + 時間），手動執行不影響；先記下，避免執行中又被觸發
-    ctx.saveSettings({ meLastScheduleKey: od.scheduleKey(new Date(), me.options(ctx.getSettings()).meScheduleTime) });
-    try {
-      await run('schedule');
-    } catch (err) {
-      // 失敗也記下（scheduleKey 已在開始時寫入），這個時間不再重試
-      ctx.emit('me:error', { message: err.message, reason: 'schedule' });
-    } finally {
-      running = false;
-    }
-  }, 30000);
-  timer.unref?.();
+  // 定時：ModHub 開著時每 30 秒檢查一次；到時間（30 分鐘內）且今天還沒跑過就啟動。
+  // 定時有自己的紀錄（日期 + 時間），手動執行不影響；觸發時先記下，失敗也不重試。
+  // 其他自動每日工具還在跑時先排隊（daily-queue.cjs）
+  queue.createScheduler({
+    id: 'me',
+    due: () => od.dueNow(new Date(), schedule(me.options(ctx.getSettings()))),
+    claim: () => ctx.saveSettings({ meLastScheduleKey: od.scheduleKey(new Date(), me.options(ctx.getSettings()).meScheduleTime) }),
+    run: () => run('schedule'),
+    onError: (err) => ctx.emit('me:error', { message: err.message, reason: 'schedule' }),
+    onWaiting: (p) => ctx.emit('daily:waiting', p),
+    onResume: (p) => ctx.emit('daily:resume', p),
+  });
 
   return { status, run, taskEntry };
 }

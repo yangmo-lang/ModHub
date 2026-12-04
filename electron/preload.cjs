@@ -63,6 +63,8 @@ contextBridge.exposeInMainWorld('modhub', {
   onM7aStarted: on('m7a:started'),
   onM7aStage: on('m7a:stage'),
   onM7aError: on('m7a:error'),
+  onDailyWaiting: on('daily:waiting'),
+  onDailyResume: on('daily:resume'),
   elevStatus: () => ipcRenderer.invoke('elev:status'),
   elevSetup: () => ipcRenderer.invoke('elev:setup'),
   elevRemove: () => ipcRenderer.invoke('elev:remove'),

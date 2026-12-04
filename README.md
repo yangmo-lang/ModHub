@@ -126,6 +126,15 @@ npm test         # 單元測試（node --test test/）
 - 星鐵找「崩坏：星穹铁道」/「崩壞：星穹鐵道」/「Honkai: Star Rail」/「StarRail*」、絕區零找「ZenlessZoneZero」/「绝区零」、終末地找「Endfield*」
 - 4 分鐘內沒出現就停止，不交棒
 
+### 自動每日的定時排隊
+
+三個自動每日工具都會模擬操作遊戲（滑鼠、鍵盤、前景視窗），同時跑會互相搶畫面而一起失敗（例如一條龍跑超過一小時，撞到 MaaEnd 的定時）。
+`electron/daily-queue.cjs`：
+
+- 定時到了，若其他工具（`OneDragon*`、`MaaEnd.exe`、`March7th Assistant.exe`）還在執行，或 ModHub 正在替另一個工具開遊戲、等視窗，就先等它結束再開始，畫面提示正在等誰
+- 最多等 3 小時；工具已跑完但視窗還開著（例如 MaaEnd 沒勾「跑完關閉」、小助手「完成後暫停視窗」）也會被當成執行中，關掉它就會開始，超過 3 小時則照常執行
+- 這次定時在觸發時就記下，等待中關掉 ModHub 不會補跑；手動執行不排隊
+
 ### 免確認啟動（工作排程）
 
 - XXMI Launcher、March7thAssistant、OneDragon、MaaEnd 都需要系統管理員權限，平常每次啟動都會跳 UAC。「設定 → 免確認啟動」會在 Windows 工作排程器的
@@ -460,6 +469,7 @@ MaaEnd 原生支援（比對文字裡繁、簡、日、韓、英都有列，輔�
 | `overlay.cjs`、`tray.cjs` | 遊戲內疊加介面、系統匣（圖示在 `assets/`） |
 | `updater.cjs` | 程式自動更新 |
 | `m7a*.cjs` | 星鐵三月七小助手（啟動、定時、設定讀寫） |
+| `daily-queue.cjs` | 自動每日定時排隊（避免三個工具同時跑） |
 | `onedragon*.cjs`、`onedragon-plugin/` | 絕區零一條龍、繁中外掛 |
 | `maaend*.cjs` | 終末地 MaaEnd |
 | `eff.cjs`、`eff-main.cjs` | 終末地 EFF |

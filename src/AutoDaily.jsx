@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api, errText } from './common.jsx';
+import { api, errText, GearButton, MoveButtons } from './common.jsx';
 import OneDragonTasks from './OneDragonTasks.jsx';
 import ElevatedSettings from './Elevated.jsx';
 import OneDragonSettingsForm from './OneDragonSettingsForm.jsx';
@@ -54,7 +54,7 @@ export function OneDragonSettings() {
           </select>
         </label>
         <label className="inline">開遊戲
-          <select className="sel" value={st.odLaunchVia} onChange={(e) => save({ odLaunchVia: e.target.value })} title="Epic 版請選 XXMI：OneDragon 直接執行遊戲 exe 時少了 Epic 啟動參數，遊戲會自己關掉">
+          <select className="sel fit" value={st.odLaunchVia} onChange={(e) => save({ odLaunchVia: e.target.value })} title="Epic 版請選 XXMI：OneDragon 直接執行遊戲 exe 時少了 Epic 啟動參數，遊戲會自己關掉">
             <option value="xxmi">ModHub 先透過 XXMI 開（載入 MOD）</option>
             <option value="onedragon">交給 OneDragon 開</option>
           </select>
@@ -214,10 +214,9 @@ function ChargePlanEditor({ idx, appId = 'charge_plan' }) {
                 onBlur={() => save(plans)} />
             </label>
             <span className="od-move">
-              <button className="link" onClick={() => setOpen(open === p.plan_id ? null : p.plan_id)} title="編隊、自動戰鬥、卡片數等細項">⚙</button>
-              <button className="link" disabled={busy || i === 0} onClick={() => move(i, -1)} title="往前">↑</button>
-              <button className="link" disabled={busy || i === plans.length - 1} onClick={() => move(i, 1)} title="往後">↓</button>
-              <button className="link danger" disabled={busy} onClick={() => save(plans.filter((_, k) => k !== i))}>刪除</button>
+              <GearButton open={open === p.plan_id} onClick={() => setOpen(open === p.plan_id ? null : p.plan_id)} title="編隊、自動戰鬥、卡片數等細項" />
+              <MoveButtons index={i} count={plans.length} disabled={busy} onMove={move} />
+              <button type="button" className="icon-btn danger" disabled={busy} onClick={() => save(plans.filter((_, k) => k !== i))} title="刪除這個計畫" aria-label="刪除這個計畫">✕</button>
             </span>
           </div>
           {open === p.plan_id && <PlanDetail p={p} cfg={cfg} busy={busy} onChange={(patch) => save(plans.map((x, k) => (k === i ? { ...x, ...patch } : x)))} />}

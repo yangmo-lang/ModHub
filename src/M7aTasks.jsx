@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { api, errText } from './common.jsx';
+import { api, errText, GearButton, MoveButtons } from './common.jsx';
 
 /**
  * 崩壞：星穹鐵道（March7thAssistant）任務清單與細項設定：
@@ -62,7 +62,8 @@ export default function M7aTasks({ gameExe = '' }) {
       )}
 
       {/* 全域執行選項 */}
-      <div className="od-detail od-form" style={{ marginBottom: 8 }}>
+      <div className="od-subhead">執行設定</div>
+      <div className="od-detail od-form m7a-global">
         {data.globalFields.map((f) => (
           <Field
             key={f.key}
@@ -76,6 +77,7 @@ export default function M7aTasks({ gameExe = '' }) {
       </div>
 
       {/* 任務清單 + ⚙ 展開細項 */}
+      <div className="od-subhead">要執行的任務<small>勾選要跑的項目；按「⚙ 設定」調整細項</small></div>
       <div className="od-task-list">
         {data.tasks.map((t) => {
           const isOpen = open === t.id;
@@ -93,15 +95,7 @@ export default function M7aTasks({ gameExe = '' }) {
                   {t.name}
                 </label>
                 <span className="od-move">
-                  {t.fields.length > 0 && (
-                    <button
-                      className="link"
-                      onClick={() => setOpen(isOpen ? null : t.id)}
-                      title="這個任務的詳細設定"
-                    >
-                      ⚙
-                    </button>
-                  )}
+                  {t.fields.length > 0 && <GearButton open={isOpen} onClick={() => setOpen(isOpen ? null : t.id)} title="這個任務的詳細設定" />}
                 </span>
               </div>
               {isOpen && (
@@ -288,9 +282,8 @@ function PowerPlanEditor({ f, value, data, busy, onChange }) {
             />
           </label>
           <span className="od-move">
-            <button className="link" disabled={busy || i === 0} onClick={() => move(i, -1)} title="往前">↑</button>
-            <button className="link" disabled={busy || i === value.length - 1} onClick={() => move(i, 1)} title="往後">↓</button>
-            <button className="link" disabled={busy} onClick={() => remove(i)} title="刪除">✕</button>
+            <MoveButtons index={i} count={value.length} disabled={busy} onMove={move} />
+            <button type="button" className="icon-btn danger" disabled={busy} onClick={() => remove(i)} title="刪除" aria-label="刪除">✕</button>
           </span>
         </div>
       ))}

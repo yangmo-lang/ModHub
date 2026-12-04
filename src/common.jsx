@@ -10,6 +10,25 @@ export function metaLine(meta) {
   return [meta.rarity ? `${meta.rarity}★` : null, meta.element, meta.role, meta.weapon].filter(Boolean).join(' · ');
 }
 
+/** 任務列的「⚙ 設定」按鈕：展開時變成「收起」並以強調色標示 */
+export function GearButton({ open, onClick, title = '這個任務的設定', disabled }) {
+  return (
+    <button type="button" className={`icon-btn gear ${open ? 'active' : ''}`} onClick={onClick} title={title} aria-expanded={Boolean(open)} disabled={disabled}>
+      <span className="ico" aria-hidden="true">⚙</span>{open ? '收起' : '設定'}
+    </button>
+  );
+}
+
+/** 任務列的上移 / 下移按鈕 */
+export function MoveButtons({ index, count, disabled, onMove }) {
+  return (
+    <>
+      <button type="button" className="icon-btn" disabled={disabled || index === 0} onClick={() => onMove(index, -1)} title="往前" aria-label="往前">↑</button>
+      <button type="button" className="icon-btn" disabled={disabled || index === count - 1} onClick={() => onMove(index, 1)} title="往後" aria-label="往後">↓</button>
+    </>
+  );
+}
+
 export function Avatar({ src, name, className = 'cat-cover' }) {
   return src ? <img className={className} src={img(src)} alt="" loading="lazy" /> : <div className={className}>{(name || '?').slice(0, 1)}</div>;
 }

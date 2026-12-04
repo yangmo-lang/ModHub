@@ -106,12 +106,12 @@ export default function M7aDaily({ showToast }) {
           {st.found && (
             <div className="row">
               <label className="inline">執行任務
-                <select className="sel" value={st.m7aTask} onChange={(e) => save({ m7aTask: e.target.value })}>
+                <select className="sel fit" value={st.m7aTask} onChange={(e) => save({ m7aTask: e.target.value })}>
                   {(st.tasks || []).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
                 </select>
               </label>
               <label className="inline">開遊戲
-                <select className="sel" value={st.m7aLaunchVia} onChange={(e) => save({ m7aLaunchVia: e.target.value })} title="選 XXMI 時 ModHub 先透過 XXMI 開星鐵（會載入 MOD），遊戲開好後才啟動三月七小助手">
+                <select className="sel fit" value={st.m7aLaunchVia} onChange={(e) => save({ m7aLaunchVia: e.target.value })} title="選 XXMI 時 ModHub 先透過 XXMI 開星鐵（會載入 MOD），遊戲開好後才啟動三月七小助手">
                   <option value="xxmi">ModHub 先透過 XXMI 開（載入 MOD）</option>
                   <option value="m7a">交給三月七小助手開遊戲</option>
                 </select>

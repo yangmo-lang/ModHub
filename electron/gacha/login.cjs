@@ -47,6 +47,24 @@ const hoyoProviderFor = (gameBiz) => (gameBiz === 'hkrpg_global' ? 'hoyolab-sr' 
 
 const ses = (provider) => session.fromPartition(PROVIDERS[provider].partition);
 
+// 官方 API 單次請求的逾時；網路卡住時不讓同步 / 更新一直轉圈
+const REQUEST_TIMEOUT_MS = 30000;
+// 隱藏官方頁面載入的逾時
+const PAGE_TIMEOUT_MS = 45000;
+
+/** promise 超過 ms 還沒結束就以 message 失敗（onTimeout 可順便中止請求） */
+function withTimeout(promise, ms, message, onTimeout) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      try { onTimeout?.(); } catch {}
+      reject(new Error(message));
+    }, ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+const timeoutMsg = (url) => `連線逾時（${new URL(url).hostname} 超過 ${REQUEST_TIMEOUT_MS / 1000} 秒沒有回應）`;
+
 /** 用 node:https 送出請求並明確帶上分區 cookie（Chromium fetch / net.request 會忽略 Origin/Referer 或擋 SameSite=Lax cookie） */
 async function netRequestJson(provider, url, method, headers, body) {
   const u = new URL(url);
@@ -80,17 +98,14 @@ async function netRequestJson(provider, url, method, headers, body) {
         }
         try {
           scheduleFlush(provider);
-          const parsed = JSON.parse(text);
-          if (parsed && parsed.retcode === -100) {
-            parsed.message = `${parsed.message || ''} [cookies: ${[...byName.keys()].join(',') || 'none'}]`.trim();
-          }
-          resolve(parsed);
+          resolve(JSON.parse(text));
         } catch (e) {
           reject(e);
         }
       });
       res.on('error', reject);
     });
+    req.setTimeout(REQUEST_TIMEOUT_MS, () => req.destroy(new Error(timeoutMsg(url))));
     req.on('error', reject);
     if (payload) req.write(payload);
     req.end();
@@ -103,10 +118,13 @@ async function sfetchJson(provider, url, init = {}) {
   if (method !== 'GET' || Object.keys(headers).some((k) => /^(origin|referer)$/i.test(k))) {
     return netRequestJson(provider, url, method, headers, init.body);
   }
-  const r = await ses(provider).fetch(url, { ...init, credentials: 'include', headers });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  scheduleFlush(provider); // 官方 API 可能換發 cookie
-  return r.json();
+  const ac = new AbortController();
+  return withTimeout((async () => {
+    const r = await ses(provider).fetch(url, { ...init, credentials: 'include', headers, signal: ac.signal });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    scheduleFlush(provider); // 官方 API 可能換發 cookie
+    return r.json();
+  })(), REQUEST_TIMEOUT_MS, timeoutMsg(url), () => ac.abort());
 }
 
 const flushTimers = {};
@@ -304,7 +322,7 @@ async function withHoyoPage(gameBiz, pageUrl, fn) {
     webPreferences: { partition: PROVIDERS[provider].partition, contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   try {
-    await win.loadURL(pageUrl);
+    await withTimeout(win.loadURL(pageUrl), PAGE_TIMEOUT_MS, `官方頁面載入逾時（${new URL(pageUrl).hostname} 超過 ${PAGE_TIMEOUT_MS / 1000} 秒）`);
     await new Promise((r) => setTimeout(r, 1200));
     const pageFetchJson = async (url, init = {}) => {
       const method = String(init.method || 'GET').toUpperCase();
@@ -313,18 +331,20 @@ async function withHoyoPage(gameBiz, pageUrl, fn) {
       delete headers.origin;
       delete headers.Referer;
       delete headers.referer;
-      const res = await win.webContents.executeJavaScript(
+      // 頁面裡的 fetch 卡住時 executeJavaScript 不會自己結束；逾時後 finally 會關掉隱藏視窗
+      const res = await withTimeout(win.webContents.executeJavaScript(
         `(async () => {
           const r = await fetch(${JSON.stringify(url)}, {
             method: ${JSON.stringify(method)},
             credentials: 'include',
             headers: ${JSON.stringify(headers)},
-            body: ${init.body != null ? JSON.stringify(String(init.body)) : 'undefined'}
+            body: ${init.body != null ? JSON.stringify(String(init.body)) : 'undefined'},
+            signal: AbortSignal.timeout(${REQUEST_TIMEOUT_MS})
           });
           const text = await r.text();
           return { ok: r.ok, status: r.status, text };
         })()`,
-      );
+      ), REQUEST_TIMEOUT_MS + 2000, timeoutMsg(url));
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       scheduleFlush(provider);
       return JSON.parse(res.text);
