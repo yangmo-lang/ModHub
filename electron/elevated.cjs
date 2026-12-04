@@ -1,4 +1,4 @@
-// 免確認啟動：用 Windows 工作排程以「最高權限」執行需要系統管理員權限的程式（XXMI Launcher、OneDragon、MaaEnd）
+// 免確認啟動：用 Windows 工作排程以「最高權限」執行需要系統管理員權限的程式（XXMI Launcher、OneDragon、MaaEnd、三月七小助手）
 //
 // 做法：在工作排程的 \ModHub\ 資料夾建立「沒有觸發條件、只能手動執行」的工作（RunLevel = HighestAvailable、
 // LogonType = InteractiveToken，在目前登入的桌面執行），之後 ModHub 用 `schtasks /run` 觸發，就不會每次跳 UAC。

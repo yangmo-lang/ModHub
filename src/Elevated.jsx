@@ -3,7 +3,7 @@ import { api, errText } from './common.jsx';
 
 const STATE = { ok: '✓ 免確認', outdated: '需要更新（設定改過）', missing: '未設定', unknown: '?' };
 
-/** 設定 →「免確認啟動」：用工作排程以最高權限執行 XXMI Launcher / OneDragon / MaaEnd，之後啟動不再跳 UAC */
+/** 設定 →「免確認啟動」：用工作排程以最高權限執行 XXMI Launcher / OneDragon / MaaEnd / 三月七小助手，之後啟動不再跳 UAC */
 export default function ElevatedSettings({ compact = false }) {
   const [st, setSt] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -32,7 +32,7 @@ export default function ElevatedSettings({ compact = false }) {
     <div className="update-settings">
       <b>免確認啟動</b>
       <span className="card-meta">
-        XXMI Launcher、OneDragon、MaaEnd 需要系統管理員權限，每次啟動都會跳出詢問。設定後 ModHub 會在 Windows「工作排程器」的 \ModHub\ 資料夾
+        XXMI Launcher、OneDragon、MaaEnd、三月七小助手需要系統管理員權限，每次啟動都會跳出詢問。設定後 ModHub 會在 Windows「工作排程器」的 \ModHub\ 資料夾
         建立以最高權限執行的工作（只有手動執行、沒有排程時間），之後 ModHub 透過工作排程啟動，不再詢問。設定與移除各需要按一次「是」。
       </span>
       <span className="card-meta">
@@ -42,7 +42,7 @@ export default function ElevatedSettings({ compact = false }) {
       {st.error && <div className="error-text">{st.error}</div>}
       {st.entryError && <div className="error-text">{st.entryError}</div>}
       {st.items.length === 0
-        ? <span className="card-meta">找不到 XXMI Launcher、OneDragon 或 MaaEnd，沒有可以設定的程式。</span>
+        ? <span className="card-meta">找不到 XXMI Launcher、OneDragon、MaaEnd 或三月七小助手，沒有可以設定的程式。</span>
         : (
           <ul className="elev-list">
             {st.items.map((i) => (
@@ -61,7 +61,7 @@ export default function ElevatedSettings({ compact = false }) {
         {st.any && <button className="link danger" disabled={busy} onClick={() => act(api.elevRemove, '已移除免確認啟動，之後啟動會照常詢問')}>移除</button>}
         <button className="link" disabled={busy} onClick={() => { setMsg(''); refresh(); }}>重新檢查</button>
       </div>
-      <span className="card-meta">OneDragon 的跑完動作、帳號實例，或 MaaEnd 的實例改了之後要按「更新」；更新前會改回跳出詢問的方式啟動。</span>
+      <span className="card-meta">OneDragon 的跑完動作、帳號實例，MaaEnd 的實例，或三月七小助手的執行任務改了之後要按「更新」；更新前會改回跳出詢問的方式啟動。</span>
       {msg && <div className="card-meta">{msg}</div>}
     </div>
   );
