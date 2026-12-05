@@ -1,5 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import { act } from 'react';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import ModCard from '../ModCard.jsx';
 
@@ -83,5 +84,33 @@ describe('ModCard 改名與換預覽圖', () => {
     expect(container.querySelector('.thumb img').getAttribute('src')).toMatch(/&w=240&v=5$/);
     fireEvent.click(screen.getByLabelText('換預覽圖'));
     expect(onSetPreview).toHaveBeenCalled();
+  });
+
+  it('多張預覽圖：箭頭切換、滑過去輪播、雙擊箭頭不切換啟用', () => {
+    vi.useFakeTimers();
+    const onToggle = vi.fn();
+    const pics = ['a.png', 'b.png', 'c.png'];
+    const { container } = render(<ModCard {...base} onToggle={onToggle} m={{ ...m, preview: 'a.png', previews: pics }} />);
+    const src = () => decodeURIComponent(container.querySelector('.thumb img').getAttribute('src'));
+    expect(src()).toContain('a.png');
+    fireEvent.click(screen.getByLabelText('下一張預覽圖'));
+    expect(src()).toContain('b.png');
+    fireEvent.click(screen.getByLabelText('上一張預覽圖'));
+    fireEvent.click(screen.getByLabelText('上一張預覽圖'));
+    expect(src()).toContain('c.png');
+    fireEvent.doubleClick(screen.getByLabelText('下一張預覽圖'));
+    expect(onToggle).not.toHaveBeenCalled();
+    fireEvent.mouseEnter(container.querySelector('.thumb'));
+    act(() => { vi.advanceTimersByTime(1600); });
+    expect(src()).toContain('a.png');
+    fireEvent.mouseLeave(container.querySelector('.thumb'));
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(src()).toContain('a.png');
+    vi.useRealTimers();
+  });
+
+  it('只有一張預覽圖時沒有箭頭', () => {
+    render(<ModCard {...base} m={{ ...m, preview: 'a.png' }} />);
+    expect(screen.queryByLabelText('下一張預覽圖')).toBeNull();
   });
 });

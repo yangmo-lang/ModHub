@@ -13,6 +13,8 @@ const ICONS = {
   trash: <><path d="M4 7h16" /><path d="M9 7V4.5h6V7" /><path d="M6.5 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5l1-12.5" /><path d="M10 11v6m4-6v6" /></>,
 };
 
+const CAROUSEL_MS = 1500;
+
 export function Icon({ name, size = 17 }) {
   return (
     <svg className="ico" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -47,6 +49,18 @@ export default function ModCard({
     setEditing(false);
     if (v && v !== m.name && onRename) await onRename(v);
   };
+  // 多張預覽圖：左右箭頭切換；滑鼠停在圖上時自動輪播
+  const pics = m.previews?.length > 1 ? m.previews : m.preview ? [m.preview] : [];
+  const [idx, setIdx] = useState(0);
+  const [hover, setHover] = useState(false);
+  useEffect(() => { setIdx(0); }, [m.preview, pics.length]);
+  useEffect(() => {
+    if (!hover || pics.length < 2) return undefined;
+    const t = setInterval(() => setIdx((i) => (i + 1) % pics.length), CAROUSEL_MS);
+    return () => clearInterval(t);
+  }, [hover, pics.length]);
+  const step = (d) => setIdx((i) => (i + d + pics.length) % pics.length);
+  const shown = pics[Math.min(idx, pics.length - 1)] || null;
   const hasKeys = (m.keyCount > 0 || m.controlCount > 0) && onKeys;
   const hasUpdate = Boolean(update?.hasUpdate);
   const conflictText = conflicts?.length
@@ -66,8 +80,18 @@ export default function ModCard({
   return (
     <article className={`card ${m.enabled ? 'on' : 'off'} ${selected ? 'selected' : ''} ${selecting ? 'selecting' : ''} ${hasUpdate ? 'has-update' : ''} ${conflicts?.length ? 'has-conflict' : ''}`} onClick={onCardClick} onMouseDown={onMouseDown} aria-selected={selected}>
       <div className="thumb" data-mod-path={m.path} onDoubleClick={selecting ? undefined : onToggle}
+        onMouseEnter={() => setHover(true)} onMouseLeave={() => { setHover(false); }}
         title={selecting ? '點一下選取或取消' : '雙擊切換啟用；Ctrl / Shift + 點可以多選；把圖片拖到這裡可以換預覽圖'}>
-        {m.preview ? <img src={img(m.preview, { w: thumbWidth, v: m.mtime })} alt="" loading="lazy" decoding="async" /> : <div className="noimg">無預覽圖</div>}
+        {shown ? <img src={img(shown, { w: thumbWidth, v: m.mtime })} alt="" loading="lazy" decoding="async" /> : <div className="noimg">無預覽圖</div>}
+        {pics.length > 1 && (
+          <>
+            <button className="thumb-nav prev" onClick={(e) => { e.stopPropagation(); step(-1); }} onDoubleClick={(e) => e.stopPropagation()} aria-label="上一張預覽圖">‹</button>
+            <button className="thumb-nav next" onClick={(e) => { e.stopPropagation(); step(1); }} onDoubleClick={(e) => e.stopPropagation()} aria-label="下一張預覽圖">›</button>
+            <span className="thumb-dots" aria-label={`第 ${idx + 1} / ${pics.length} 張`}>
+              {pics.map((p, i) => <i key={p} className={i === idx ? 'on' : ''} />)}
+            </span>
+          </>
+        )}
         {onSetPreview && (
           <button className="thumb-btn" onClick={(e) => { e.stopPropagation(); onSetPreview(); }} onDoubleClick={(e) => e.stopPropagation()}
             title="換預覽圖（也可以把圖片拖到這裡，或選取這張卡片後按 Ctrl+V 貼上）" aria-label="換預覽圖">

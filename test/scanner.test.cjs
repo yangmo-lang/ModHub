@@ -64,3 +64,19 @@ test('拒絕 Mods 外的路徑與名稱衝突', () => {
   mk(root, 'DISABLED_Dup/a.ini');
   assert.throws(() => setModEnabled(root, path.join(root, 'Dup'), false), /同名/);
 });
+
+test('findPreviews：封面排第一、往下 2 層、只有一張時不回傳', () => {
+  const { findPreviews } = require('../electron/scanner.cjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-pv-'));
+  mk(root, 'A/mod.ini');
+  mk(root, 'A/preview.png', 'x');
+  mk(root, 'A/alt/2.jpg', 'x');
+  mk(root, 'A/alt/deep/3.webp', 'x');
+  mk(root, 'A/alt/deep/too/4.png', 'x');
+  mk(root, 'A/tex.dds', 'x');
+  const cover = path.join(root, 'A/preview.png');
+  const list = findPreviews(path.join(root, 'A'), cover);
+  assert.deepEqual(list, [cover, path.join(root, 'A/alt/2.jpg'), path.join(root, 'A/alt/deep/3.webp')]);
+  mk(root, 'B/only.png', 'x');
+  assert.equal(findPreviews(path.join(root, 'B'), path.join(root, 'B/only.png')), undefined);
+});

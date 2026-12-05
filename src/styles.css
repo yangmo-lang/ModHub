@@ -1117,3 +1117,14 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 :root[data-theme='light'] .app.has-bg .viewtabs { background: rgba(244, 245, 248, var(--glass)); }
 .appearance .row { align-items: center; gap: 8px; flex-wrap: wrap; }
 :root[data-theme='light'] .seg button.seg-update { color: #b45309; }
+
+/* MOD 卡片多張預覽圖 */
+.thumb-nav { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; width: 26px; height: 40px; border: 0; border-radius: 8px; background: rgba(0, 0, 0, 0.5); color: #fff; font-size: 20px; line-height: 1; opacity: 0; transition: opacity 0.12s; }
+.thumb-nav.prev { left: 6px; }
+.thumb-nav.next { right: 6px; }
+.thumb:hover .thumb-nav { opacity: 1; }
+.thumb-nav:hover { background: rgba(0, 0, 0, 0.75); }
+.thumb-dots { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; gap: 4px; z-index: 1; pointer-events: none; }
+.thumb-dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, 0.45); box-shadow: 0 0 2px rgba(0, 0, 0, 0.6); }
+.thumb-dots i.on { background: #fff; }
+.grid.density-list .thumb-nav, .grid.density-list .thumb-dots { display: none; }

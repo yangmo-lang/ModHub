@@ -55,6 +55,26 @@ function findPreviewDeep(dir, depth = 0) {
   return null;
 }
 
+/**
+ * MOD 的所有預覽圖（卡片左右切換 / 滑過去輪播用）：封面排第一，其他依路徑排序
+ * 只看第一層和往下 2 層，最多 max 張；只有一張時回傳 undefined（卡片照舊只顯示 preview）
+ */
+function findPreviews(dir, cover, max = 8) {
+  const out = [];
+  const walk = (d, depth) => {
+    const entries = safeReaddir(d).sort((a, b) => a.name.localeCompare(b.name));
+    for (const e of entries) {
+      if (out.length >= max * 2) return;
+      if (e.isFile() && IMAGE_EXT.has(path.extname(e.name).toLowerCase())) out.push(path.join(d, e.name));
+    }
+    if (depth >= 2) return;
+    for (const e of entries) if (e.isDirectory()) walk(path.join(d, e.name), depth + 1);
+  };
+  walk(dir, 0);
+  const list = cover ? [cover, ...out.filter((p) => p !== cover)] : out;
+  return list.length > 1 ? list.slice(0, max) : undefined;
+}
+
 function countIni(dir, depth = 0) {
   let n = 0;
   for (const e of safeReaddir(dir)) {
@@ -73,6 +93,7 @@ function makeMod(fullPath, category) {
     const o = JSON.parse(fs.readFileSync(path.join(fullPath, '.modhub.json'), 'utf8'));
     origin = { source: o.source, modId: String(o.modId), fileId: o.fileId ? String(o.fileId) : null, version: o.version || '', url: o.url || '', updatedAt: o.updatedAt || 0, installedAt: o.installedAt };
   } catch {}
+  const preview = findPreviewDeep(fullPath);
   return {
     id: fullPath,
     path: fullPath,
@@ -80,7 +101,8 @@ function makeMod(fullPath, category) {
     name: cleanName(name),
     enabled: !isDisabledName(name),
     category,
-    preview: findPreviewDeep(fullPath),
+    preview,
+    previews: findPreviews(fullPath, preview),
     iniCount: countIni(fullPath),
     mtime,
     origin,
@@ -320,6 +342,7 @@ function enableOnly(modsRoot, modPath) {
 }
 
 module.exports = {
+  findPreviews,
   sanitizeFolderName,
   renameMod,
   modCoverFiles,
