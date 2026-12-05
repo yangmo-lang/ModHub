@@ -118,6 +118,11 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
   - 讀出 MOD 各 ini 的 `[Key…]` 區段（`key`、`back`、`type`、`condition`、`$變數 = 值`），區段上方的 `;` 註解當說明
   - 卡片的按鍵按鈕顯示按鍵數，點開列出每個按鍵會切換什麼；遊戲內疊加介面的卡片 / 清單顯示「⌨ 按鍵數」，Esc 先關按鍵視窗
   - 略過 `DISABLED` 開頭的 ini，依檔案修改時間快取
+- **選項預設值**（按鍵視窗上方，`electron/mod-options.cjs`）：
+  - 有按鍵切換、又在 `[Constants]` 宣告的變數（例如 `global persist $swapvar = 0`）列成下拉選單，選了就改 ini 裡的初始值，進遊戲就是這個狀態
+  - 變數有 `persist` 時，遊戲記住的值存在 XXMI 的 `<遊戲>\d3dx_user.ini`（`$\mods\…\mod.ini\swapvar = 1`），會蓋過 ini，所以有存的話一起改；ini 有 `namespace = …` 時用它比對
+  - 只換數字，其餘位元組不動（GBK 等編碼的 ini 也安全）；第一次改之前把原檔複製成 `<檔名>.modhub-orig`，可以「還原原本的 ini」
+  - 最好在遊戲關著時改；遊戲開著時改完按 F10，但遊戲結束時可能把記住的值寫回 d3dx_user.ini
 - **自訂背景**（「設定 → 自訂背景」，`electron/background.cjs`）：
   - 選一張 PNG / JPG / WebP / GIF / BMP / AVIF（上限 50 MB）當主視窗背景，複製一份到 `%APPDATA%\modhub\background\`，原圖移動或刪除不影響；換圖或「移除背景」時刪掉舊的複本
   - 「介面遮罩」（0–95%）與「背景模糊」（0–30 px）拖動時即時預覽；有背景時遊戲欄、分類欄、工具列與 MOD 卡片改成半透明
@@ -681,6 +686,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `conflicts.cjs` | MOD 衝突偵測（ini 的 TextureOverride hash） |
 | `mod-updates.cjs` | 本機 MOD 檢查更新 |
 | `backups.cjs` | 更新時被取代的舊版：列出、還原、清理 |
+| `mod-options.cjs` | MOD 選項預設值（ini [Constants] 與 d3dx_user.ini） |
 | `mod-health.cjs` | MOD 健康檢查（缺檔、ini 格式、重複）與占用空間 |
 | `undo.cjs` | 本機 MOD 操作的復原紀錄 |
 | `logger.cjs` | 錯誤紀錄檔與診斷資訊 |

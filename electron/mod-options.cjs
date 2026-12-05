@@ -1,0 +1,189 @@
+// MOD 選項（換衣服、開關配件…）的預設值：改 ini [Constants] 裡 `global persist $變數 = 值` 的值
+//
+// 3DMigoto 啟動時用 ini 裡的值當初始值；變數有 persist 時，遊戲中切換過的值存在 d3dx_user.ini
+//（XXMI 的 <遊戲>\d3dx_user.ini，一行像 `$\mods\角色\mod\mod.ini\swapvar = 1`），會蓋過 ini 的值，所以兩邊一起改。
+// 編碼：ini 可能是 GBK 等編碼，改寫時用 latin1 一個位元組對一個字元的方式只換數字，其餘位元組原封不動。
+// 第一次改某個 ini 前，先把原檔複製成 <檔名>.modhub-orig（3DMigoto 只讀 .ini，不會載入它），可以一鍵還原。
+const fs = require('node:fs');
+const path = require('node:path');
+const { listInis, parseKeyBinds, decodeIni } = require('./keybinds.cjs');
+
+const ORIG_EXT = '.modhub-orig';
+const DECL_RE = /^(\s*)((?:global\s+)?(?:persist\s+)?)(\$[\w.]+)(\s*=\s*)([^\s;]+)(.*)$/i;
+const NUM_RE = /^-?\d+(\.\d+)?$/;
+
+/** [Constants] 裡的變數宣告 → [{ name, value, persist, line }]（line 從 0 起算） */
+function parseConstants(text) {
+  const out = [];
+  let inConst = false;
+  String(text || '').split(/\r?\n/).forEach((raw, i) => {
+    const t = raw.trim();
+    const sec = /^\[([^\]]+)\]/.exec(t);
+    if (sec) { inConst = /^constants$/i.test(sec[1].trim()); return; }
+    if (!inConst || !t || t.startsWith(';')) return;
+    const m = DECL_RE.exec(raw);
+    if (!m) return;
+    out.push({ name: m[3], value: m[5], persist: /persist/i.test(m[2]), line: i });
+  });
+  return out;
+}
+
+/** ini 第一個區段之前的 `namespace = …`（沒有就是 null） */
+function explicitNamespace(text) {
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const t = raw.trim();
+    if (t.startsWith('[')) return null;
+    const m = /^namespace\s*=\s*(.+)$/i.exec(t);
+    if (m) return m[1].trim();
+  }
+  return null;
+}
+
+/** 變數在 d3dx_user.ini 的名稱：$\<namespace>\<變數>（namespace 預設是 ini 相對 XXMI 遊戲資料夾的路徑），小寫比對 */
+function userKey(importerDir, iniPath, text, name) {
+  const ns = explicitNamespace(text) || path.relative(importerDir, iniPath).split(path.sep).join('\\');
+  return `$\\${ns}\\${name.replace(/^\$/, '')}`.toLowerCase();
+}
+
+function readUserIni(file) {
+  const map = new Map();
+  let text = '';
+  try { text = fs.readFileSync(file, 'latin1'); } catch { return { map, exists: false }; }
+  text.split(/\r?\n/).forEach((raw) => {
+    const m = /^\s*(\$\\[^=]+?)\s*=\s*([^\s;]+)/.exec(raw);
+    if (m) map.set(m[1].toLowerCase(), m[2]);
+  });
+  return { map, exists: true };
+}
+
+/**
+ * 一個 MOD 可以調整的選項：有按鍵會切換、而且在 [Constants] 宣告過的變數
+ * @returns [{ file, name, label, keys, type, values, default, current, persist, saved }]
+ */
+function modOptions(modDir, importerDir) {
+  const user = importerDir ? readUserIni(path.join(importerDir, 'd3dx_user.ini')) : { map: new Map(), exists: false };
+  const out = [];
+  for (const ini of listInis(modDir)) {
+    let text;
+    try { text = decodeIni(fs.readFileSync(ini)); } catch { continue; }
+    const consts = parseConstants(text);
+    if (!consts.length) continue;
+    const binds = parseKeyBinds(text);
+    const rel = path.relative(modDir, ini);
+    for (const c of consts) {
+      const lc = c.name.toLowerCase();
+      const using = binds.filter((b) => b.vars.some((v) => v.name.toLowerCase() === lc));
+      if (!using.length) continue;
+      const values = [];
+      const push = (v) => { if (v !== '' && !values.includes(v)) values.push(v); };
+      push(c.value);
+      for (const b of using) for (const v of b.vars.filter((x) => x.name.toLowerCase() === lc)) v.values.forEach(push);
+      if (values.length === 1 && using.some((b) => b.type === 'toggle')) push(values[0] === '0' ? '1' : '0');
+      const saved = c.persist && importerDir ? user.map.get(userKey(importerDir, ini, text, c.name)) : undefined;
+      out.push({
+        file: rel,
+        name: c.name,
+        label: using.map((b) => b.label).filter(Boolean)[0] || c.name.replace(/^\$/, ''),
+        keys: using.flatMap((b) => b.keys.filter((k) => !k.gamepad).map((k) => k.text)).slice(0, 3),
+        type: using[0].type,
+        values: values.filter((v) => NUM_RE.test(v)).sort((a, b) => Number(a) - Number(b)),
+        default: c.value,
+        current: saved ?? c.value,
+        persist: c.persist,
+        saved: saved !== undefined,
+      });
+    }
+  }
+  return out;
+}
+
+/** 改寫 latin1 字串的第 index 行（保留原本的換行符號） */
+function replaceLine(latin, index, fn) {
+  const parts = latin.split(/(\r?\n)/); // 偶數位置是內容，奇數位置是換行
+  const pos = index * 2;
+  if (pos >= parts.length) return null;
+  const next = fn(parts[pos]);
+  if (next === null) return null;
+  parts[pos] = next;
+  return parts.join('');
+}
+
+/**
+ * 設定一個選項的預設值
+ * @returns { userIni: 是否也改了 d3dx_user.ini }
+ */
+function setOption(modDir, importerDir, file, name, value) {
+  const v = String(value).trim();
+  if (!NUM_RE.test(v)) throw new Error('選項的值只能是數字');
+  const ini = path.resolve(modDir, file);
+  if (path.relative(modDir, ini).startsWith('..') || !ini.toLowerCase().endsWith('.ini')) throw new Error('ini 不在這個 MOD 裡');
+  const buf = fs.readFileSync(ini);
+  const text = decodeIni(buf);
+  const decl = parseConstants(text).find((c) => c.name.toLowerCase() === String(name).toLowerCase());
+  if (!decl) throw new Error(`ini 裡找不到 ${name}`);
+  const latin = buf.toString('latin1');
+  const next = replaceLine(latin, decl.line, (line) => {
+    const m = DECL_RE.exec(line);
+    if (!m || m[3].toLowerCase() !== decl.name.toLowerCase()) return null;
+    return `${m[1]}${m[2]}${m[3]}${m[4]}${v}${m[6]}`;
+  });
+  if (next === null) throw new Error('ini 內容跟讀取時不一樣，請重新開啟');
+  const orig = ini + ORIG_EXT;
+  if (!fs.existsSync(orig)) fs.copyFileSync(ini, orig);
+  fs.writeFileSync(ini, Buffer.from(next, 'latin1'));
+
+  // d3dx_user.ini 有存這個變數時一起改，不然遊戲會用存起來的舊值
+  let userIni = false;
+  if (decl.persist && importerDir) {
+    const uf = path.join(importerDir, 'd3dx_user.ini');
+    let ut = null;
+    try { ut = fs.readFileSync(uf, 'latin1'); } catch {}
+    if (ut !== null) {
+      const key = userKey(importerDir, ini, text, decl.name);
+      const lines = ut.split(/(\r?\n)/);
+      for (let i = 0; i < lines.length; i += 2) {
+        const m = /^(\s*)(\$\\[^=]+?)(\s*=\s*)([^\s;]+)(.*)$/.exec(lines[i]);
+        if (m && m[2].toLowerCase() === key) { lines[i] = `${m[1]}${m[2]}${m[3]}${v}${m[5]}`; userIni = true; }
+      }
+      if (userIni) fs.writeFileSync(uf, Buffer.from(lines.join(''), 'latin1'));
+    }
+  }
+  return { userIni };
+}
+
+/** 有改過的 ini（有 .modhub-orig 備份）→ 還原；回傳還原的檔數 */
+function resetOptions(modDir) {
+  let n = 0;
+  const walk = (d, depth) => {
+    let entries;
+    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const full = path.join(d, e.name);
+      if (e.isDirectory() && depth < 6) walk(full, depth + 1);
+      else if (e.isFile() && e.name.endsWith(ORIG_EXT)) {
+        fs.copyFileSync(full, full.slice(0, -ORIG_EXT.length));
+        fs.rmSync(full, { force: true });
+        n++;
+      }
+    }
+  };
+  walk(modDir, 0);
+  return n;
+}
+
+function hasEdits(modDir) {
+  let found = false;
+  const walk = (d, depth) => {
+    if (found) return;
+    let entries;
+    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.isFile() && e.name.endsWith(ORIG_EXT)) { found = true; return; }
+      if (e.isDirectory() && depth < 6) walk(path.join(d, e.name), depth + 1);
+    }
+  };
+  walk(modDir, 0);
+  return found;
+}
+
+module.exports = { parseConstants, explicitNamespace, userKey, modOptions, setOption, resetOptions, hasEdits, ORIG_EXT };

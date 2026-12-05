@@ -959,3 +959,8 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .hc-bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hc-bar-track { height: 8px; background: rgba(255,255,255,.06); border-radius: 4px; overflow: hidden; }
 .hc-bar-track span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+/* MOD 選項預設值 */
+.opt-section { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
+.opt-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.opt-row .spacer { flex: 1; }
+.opt-keys kbd { font-size: 11px; margin-right: 4px; }

@@ -19,6 +19,7 @@ const eff = require('./eff.cjs');
 const keybinds = require('./keybinds.cjs');
 const { createUndo } = require('./undo.cjs');
 const health = require('./mod-health.cjs');
+const modOptions = require('./mod-options.cjs');
 
 const keyCache = new Map(); // ini 路徑 → 解析過的按鍵（依大小 + 修改時間失效）
 const hashCache = new Map(); // ini 路徑 → TextureOverride hash（衝突偵測用，同樣依大小 + 修改時間失效）
@@ -392,6 +393,27 @@ ${modPath}`,
     if (!fs.existsSync(root)) return { pairs: [], byMod: {} };
     const { mods } = scanner.scanMods(root);
     return conflicts.findConflicts(mods, (p) => conflicts.modHashes(p, hashCache));
+  });
+
+  // ---------- MOD 選項的預設值（ini [Constants]，persist 的話連 d3dx_user.ini 一起改） ----------
+  const optionTarget = (gameId, modPath) => {
+    if (gameId === eff.EFF_ID) throw new Error('EFF 的 MOD 請在遊戲內按 Insert 調整');
+    const id = gameById(gameId).id;
+    scanner.assertInside(config.modsDirFor(S(), id), modPath);
+    return { importerDir: path.join(S().xxmiRoot, id) };
+  };
+  ipcMain.handle('mods:options', (_e, gameId, modPath) => {
+    if (gameId === eff.EFF_ID) return { options: [], edited: false };
+    const { importerDir } = optionTarget(gameId, modPath);
+    return { options: modOptions.modOptions(modPath, importerDir), edited: modOptions.hasEdits(modPath) };
+  });
+  ipcMain.handle('mods:setOption', (_e, gameId, modPath, file, name, value) => {
+    const { importerDir } = optionTarget(gameId, modPath);
+    return modOptions.setOption(modPath, importerDir, file, name, value);
+  });
+  ipcMain.handle('mods:resetOptions', (_e, gameId, modPath) => {
+    optionTarget(gameId, modPath);
+    return modOptions.resetOptions(modPath);
   });
 
   // ---------- 健康檢查與占用空間 ----------

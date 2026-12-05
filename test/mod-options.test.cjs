@@ -1,0 +1,75 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const o = require('../electron/mod-options.cjs');
+
+const INI = [
+  '[Constants]',
+  'global persist $swapvar = 0',
+  'global $plain = 1 ; 註解',
+  'global persist $unused = 0',
+  '',
+  '; 換衣服',
+  '[KeySwap]',
+  'key = VK_UP',
+  'type = cycle',
+  '$swapvar = 0,1,2',
+  '',
+  '[KeyToggle]',
+  'key = ctrl 5',
+  'type = toggle',
+  '$plain = 0',
+].join('\r\n');
+
+function setup(text = INI) {
+  const imp = fs.mkdtempSync(path.join(os.tmpdir(), 'opt-'));
+  const mod = path.join(imp, 'Mods', 'Firefly', 'Suit');
+  fs.mkdirSync(mod, { recursive: true });
+  fs.writeFileSync(path.join(mod, 'mod.ini'), text);
+  return { imp, mod };
+}
+
+test('parseConstants 與 modOptions：只列有按鍵切換的變數、讀 d3dx_user.ini 的存檔值', () => {
+  const { imp, mod } = setup();
+  assert.deepStrictEqual(o.parseConstants(INI).map((c) => [c.name, c.value, c.persist]), [['$swapvar', '0', true], ['$plain', '1', false], ['$unused', '0', true]]);
+  fs.writeFileSync(path.join(imp, 'd3dx_user.ini'), '$\\mods\\firefly\\suit\\mod.ini\\swapvar = 2\r\n');
+  const opts = o.modOptions(mod, imp);
+  assert.deepStrictEqual(opts.map((x) => x.name), ['$swapvar', '$plain']);
+  assert.deepStrictEqual(opts[0], { file: 'mod.ini', name: '$swapvar', label: '換衣服', keys: ['↑'], type: 'cycle', values: ['0', '1', '2'], default: '0', current: '2', persist: true, saved: true });
+  assert.deepStrictEqual(opts[1].values, ['0', '1']);
+  assert.strictEqual(opts[1].current, '1');
+});
+
+test('setOption：只改數字、保留註解與換行，連 d3dx_user.ini 一起改；resetOptions 還原', () => {
+  const { imp, mod } = setup();
+  const uf = path.join(imp, 'd3dx_user.ini');
+  fs.writeFileSync(uf, '$\\mods\\firefly\\suit\\mod.ini\\swapvar = 2\r\n$\\mods\\other\\x.ini\\swapvar = 2\r\n');
+  const r = o.setOption(mod, imp, 'mod.ini', '$swapvar', '1');
+  assert.deepStrictEqual(r, { userIni: true });
+  const t = fs.readFileSync(path.join(mod, 'mod.ini'), 'utf8');
+  assert.ok(t.includes('global persist $swapvar = 1\r\n'));
+  assert.strictEqual(fs.readFileSync(uf, 'utf8'), '$\\mods\\firefly\\suit\\mod.ini\\swapvar = 1\r\n$\\mods\\other\\x.ini\\swapvar = 2\r\n');
+  o.setOption(mod, imp, 'mod.ini', '$plain', '0');
+  assert.ok(fs.readFileSync(path.join(mod, 'mod.ini'), 'utf8').includes('global $plain = 0 ; 註解'));
+  assert.ok(o.hasEdits(mod));
+  assert.strictEqual(o.resetOptions(mod), 1);
+  assert.strictEqual(fs.readFileSync(path.join(mod, 'mod.ini'), 'utf8'), INI);
+  assert.ok(!o.hasEdits(mod));
+});
+
+test('setOption：GBK 編碼的 ini 其他位元組不變；擋掉非數字與 MOD 外的檔案', () => {
+  const gbk = Buffer.concat([Buffer.from('; '), Buffer.from([0xbb, 0xbb, 0xd2, 0xc2]), Buffer.from('\n[Constants]\nglobal $a = 0\n[KeyA]\nkey = x\n$a = 0,1\n')]);
+  const { imp, mod } = setup(gbk);
+  o.setOption(mod, imp, 'mod.ini', '$a', '1');
+  const out = fs.readFileSync(path.join(mod, 'mod.ini'));
+  assert.deepStrictEqual(out.subarray(0, 6), gbk.subarray(0, 6));
+  assert.ok(out.toString('latin1').includes('global $a = 1'));
+  assert.throws(() => o.setOption(mod, imp, 'mod.ini', '$a', 'evil'), /數字/);
+  assert.throws(() => o.setOption(mod, imp, '../../x.ini', '$a', '1'), /不在這個 MOD/);
+});
+
+test('namespace = … 優先於路徑', () => {
+  assert.strictEqual(o.userKey('C:\\imp', 'C:\\imp\\Mods\\a\\m.ini', 'namespace = My\\NS\n[Constants]', '$v'), '$\\my\\ns\\v');
+});
