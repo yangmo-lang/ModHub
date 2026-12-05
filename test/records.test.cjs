@@ -353,3 +353,14 @@ test('角色橫幅：玩家資訊、角標、武器，內容會跳脫', () => {
   assert.ok(html.includes('專武 1 位'));
   assert.ok(html.includes('UID 8001'));
 });
+
+test('角色橫幅：可以不顯示名字或 UID', () => {
+  const banner = require('../electron/records-banner.cjs');
+  const data = { gameId: 'SRMI', role: { uid: '800123', name: '開拓者', server: 'Asia', level: 70 }, stats: [], characters: [] };
+  const both = banner.bannerHtml(data, [], {});
+  assert.ok(both.includes('開拓者') && both.includes('UID 800123'));
+  const noName = banner.bannerHtml(data, [], { showName: false });
+  assert.ok(!noName.includes('開拓者') && noName.includes('角色一覽') && noName.includes('UID 800123'));
+  const noUid = banner.bannerHtml(data, [], { showUid: false });
+  assert.ok(noUid.includes('開拓者') && !noUid.includes('800123') && noUid.includes('Asia · Lv.70'));
+});

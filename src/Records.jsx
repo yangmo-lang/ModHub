@@ -87,17 +87,21 @@ function BannerPreview({ gameId, ids, onClose, showToast }) {
   const [img, setImg] = useState(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
-  const [group, setGroup] = useState(true);
+  // 顯示選項記在本機，下次產生沿用
+  const [opts, setOpts] = useState(() => {
+    try { return { group: true, showName: true, showUid: true, ...JSON.parse(localStorage.getItem('modhub.recordsBanner') || '{}') }; } catch { return { group: true, showName: true, showUid: true }; }
+  });
+  const setOpt = (k, v) => setOpts((o) => { const n = { ...o, [k]: v }; try { localStorage.setItem('modhub.recordsBanner', JSON.stringify(n)); } catch {} return n; });
   const [zoom, setZoom] = useState(false);
   useEffect(() => {
     let alive = true;
     setBusy(true); setError('');
-    api.recordsRenderBanner(gameId, ids.length ? ids : null, { group })
+    api.recordsRenderBanner(gameId, ids.length ? ids : null, opts)
       .then((r) => { if (alive) setImg(r); })
       .catch((e) => { if (alive) setError(errText(e)); })
       .finally(() => { if (alive) setBusy(false); });
     return () => { alive = false; };
-  }, [gameId, ids, group]);
+  }, [gameId, ids, opts]);
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
@@ -128,7 +132,9 @@ function BannerPreview({ gameId, ids, onClose, showToast }) {
           <h3>角色圖預覽</h3>
           {img && <span className="card-meta">{img.count} 位 · {img.width}×{img.height}</span>}
           <div className="spacer" />
-          <label className="check"><input type="checkbox" checked={group} disabled={busy} onChange={(e) => setGroup(e.target.checked)} /> 依稀有度分段</label>
+          <label className="check"><input type="checkbox" checked={opts.showName} disabled={busy} onChange={(e) => setOpt('showName', e.target.checked)} /> 顯示名字</label>
+          <label className="check"><input type="checkbox" checked={opts.showUid} disabled={busy} onChange={(e) => setOpt('showUid', e.target.checked)} /> 顯示 UID</label>
+          <label className="check"><input type="checkbox" checked={opts.group} disabled={busy} onChange={(e) => setOpt('group', e.target.checked)} /> 依稀有度分段</label>
           <button className="btn" onClick={() => setZoom((z) => !z)} disabled={!img || busy}>{zoom ? '符合視窗' : '原始大小'}</button>
         </div>
         <div ref={viewRef} className={`rec-banner-view ${zoom ? 'zoom' : ''}`}>

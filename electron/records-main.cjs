@@ -73,7 +73,7 @@ function register(ipcMain, ctx) {
     const png = await banner.renderBanner(banner.bannerHtml(data, chars, opts), { BrowserWindow });
     const d = new Date();
     const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-    lastBanner = { png, name: `${data.role?.name || gameId}-${stamp}.png`.replace(/[\\/:*?"<>|]/g, '_') };
+    lastBanner = { png, name: `${opts.showName !== false && data.role?.name ? data.role.name : gameId}-${stamp}.png`.replace(/[\\/:*?"<>|]/g, '_') };
     const size = nativeImage.createFromBuffer(png).getSize();
     return { dataUrl: `data:image/png;base64,${png.toString('base64')}`, width: size.width, height: size.height, count: chars.length };
   });
