@@ -492,7 +492,7 @@ export default function App() {
       )}
 
       <main className="main">
-        {isHome ? <Overview onOpen={openFromOverview} /> : (
+        {isHome ? <Overview onOpen={openFromOverview} showToast={showToast} /> : (
         <>
         <div className="viewtabs">
           <button className={view === 'local' ? 'active' : ''} onClick={() => setView('local')}>本機 MOD{insights.updateCount ? <span className="tab-badge" title="可以更新的 MOD">{insights.updateCount}</span> : null}</button>

@@ -1360,3 +1360,25 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .rec-hist-head .st i.up { color: var(--on); }
 .rec-hist-head .st i.down { color: var(--danger); }
 .rec-hist-head .chev { color: var(--muted); }
+/* HoYoLAB 每日（首頁） */
+.hoyo-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.hoyo-bar .spacer { flex: 1; }
+.hoyo-sch { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.hoyo-sch input[type='time'] { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; font: inherit; }
+.hoyo-stamina { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; font-size: 12px; }
+.hoyo-stamina .lbl { color: var(--muted); }
+.hoyo-stamina b small { color: var(--muted); font-weight: 400; }
+.hoyo-full { color: #f59e0b; font-weight: 600; }
+.hoyo-items { display: flex; flex-wrap: wrap; gap: 4px; }
+.hoyo-chip { font-size: 11px; padding: 2px 7px; border-radius: 99px; background: var(--panel-2); color: var(--muted); }
+.hoyo-chip b { color: var(--text); font-weight: 600; }
+.hoyo-chip.todo { box-shadow: inset 0 0 0 1px #f59e0b; }
+.hoyo-chip.done b { color: var(--on); }
+.redeem-dialog { width: min(520px, 92vw); }
+.redeem-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.redeem-text { width: 100%; box-sizing: border-box; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: 13px/1.5 ui-monospace, Consolas, monospace; resize: vertical; }
+.redeem-results { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.redeem-results li.ok { color: var(--on); }
+.redeem-results li.bad { color: var(--danger); }
+.redeem-results li.skip { color: var(--muted); }
+.redeem-results code { background: var(--panel-2); padding: 1px 6px; border-radius: 4px; color: var(--text); }

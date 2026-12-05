@@ -15,6 +15,15 @@ export default function useDailyToasts(showToast) {
     // 定時排隊：其他自動每日工具還在跑時先等（electron/daily-queue.cjs）
     const offDW = api.onDailyWaiting(({ tool, others }) => showToast(`${tool}的定時已到，等 ${others.join('、')} 結束後再開始（若它已跑完但視窗還開著，關掉就會開始）`));
     const offDR = api.onDailyResume(({ tool, waitedMs, timedOut, others }) => showToast(timedOut ? `${others.join('、')} 超過 ${Math.round(waitedMs / 3600000)} 小時還沒結束，照常開始${tool}的定時` : `${tool}的定時開始執行（等了 ${Math.max(1, Math.round(waitedMs / 60000))} 分鐘）`, timedOut ? 'error' : undefined));
-    return () => { offS(); offE(); offGP(); offMS(); offME(); offM7S(); offM7E(); offDW(); offDR(); };
+    // HoYoLAB 每天固定時間自動簽到的結果（electron/hoyo-daily-main.cjs）
+    const NAMES = { SRMI: '星鐵', ZZMI: '絕區零', GIMI: '原神' };
+    const offHS = api.onHoyoSigned?.(({ reason, results }) => {
+      if (reason !== 'schedule') return;
+      const list = Object.values(results || {}).filter((r) => r.loggedIn);
+      if (!list.length) return;
+      const bad = list.filter((r) => !r.ok);
+      showToast(`HoYoLAB 自動簽到：${list.map((r) => `${NAMES[r.gameId]}${r.ok ? (r.already ? '已簽過' : '成功') : `失敗（${r.message}）`}`).join('，')}`, bad.length ? 'error' : undefined);
+    });
+    return () => { offS(); offE(); offGP(); offMS(); offME(); offM7S(); offM7E(); offDW(); offDR(); offHS?.(); };
   }, [showToast]);
 }

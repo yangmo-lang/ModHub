@@ -37,6 +37,7 @@ const thumbs = require('./thumbs.cjs');
 const planner = require('./planner/index.cjs');
 const gacha = require('./gacha/index.cjs');
 const recordsMain = require('./records-main.cjs');
+const hoyoDailyMain = require('./hoyo-daily-main.cjs');
 const updater = require('./updater.cjs');
 const blueprint = require('./blueprint.cjs');
 const bpConvert = require('./bp-convert.cjs');
@@ -220,7 +221,7 @@ app.whenReady().then(() => {
   }));
 
   // 介面只能改這些設定；金鑰等由專用 IPC 處理
-  const RENDERER_KEYS = new Set(['xxmiRoot', 'qaqRoot', 'lastGame', 'showAdult', 'trayOnMinimize', 'trayOnClose', 'effGameDir', 'odRoot', 'odAfter', 'odInstance', 'odLaunchVia', 'odScheduleEnabled', 'odScheduleTime', 'meRoot', 'meInstance', 'meQuit', 'meLaunchVia', 'meScheduleEnabled', 'meScheduleTime', 'meBypassModCheck', 'meRegion', 'backupKeep', 'prelaunchCheck', 'randomOnLaunch', 'theme', 'fontSize', 'screenshotDir', 'onboarded']);
+  const RENDERER_KEYS = new Set(['xxmiRoot', 'qaqRoot', 'lastGame', 'showAdult', 'trayOnMinimize', 'trayOnClose', 'effGameDir', 'odRoot', 'odAfter', 'odInstance', 'odLaunchVia', 'odScheduleEnabled', 'odScheduleTime', 'meRoot', 'meInstance', 'meQuit', 'meLaunchVia', 'meScheduleEnabled', 'meScheduleTime', 'meBypassModCheck', 'meRegion', 'backupKeep', 'prelaunchCheck', 'randomOnLaunch', 'theme', 'fontSize', 'screenshotDir', 'onboarded', 'signScheduleEnabled', 'signScheduleTime']);
   ipcMain.handle('settings:save', (_e, patch) => {
     const clean = Object.fromEntries(Object.entries(patch || {}).filter(([k]) => RENDERER_KEYS.has(k)));
     settings = { ...settings, ...clean };
@@ -360,6 +361,18 @@ app.whenReady().then(() => {
   // ---- 戰績（角色狀況與深淵類挑戰） ----
   recordsMain.register(ipcMain, {
     userData: () => app.getPath('userData'),
+    emit: (channel, payload) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload); },
+  });
+
+  // ---- HoYoLAB 每日：即時便籤、每日簽到（可定時）、兌換碼 ----
+  hoyoDailyMain.register(ipcMain, {
+    userData: () => app.getPath('userData'),
+    getSettings: () => settings,
+    saveSettings: (patch) => {
+      settings = { ...settings, ...patch };
+      config.saveSettings(app.getPath('userData'), settings);
+    },
+    shell,
     emit: (channel, payload) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload); },
   });
 

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api, errText, img } from './common.jsx';
 import { ago } from './hooks.js';
 import GiToday from './GiToday.jsx';
+import { HoyoBar, HoyoSection, useHoyoDaily } from './HoyoDaily.jsx';
 
 /** 保底進度條 */
 function Pity({ p }) {
@@ -28,7 +29,7 @@ function dailyText(d) {
  * 首頁總覽：所有遊戲一頁看完（只讀快取，不連網）
  * onOpen(gameId, view, opts)：切到那個遊戲的某個分頁（opts.filter = 'update' 會直接篩出有更新的 MOD）
  */
-export default function Overview({ onOpen }) {
+export default function Overview({ onOpen, showToast }) {
   const [games, setGames] = useState(null);
   const [gacha, setGacha] = useState({});
   const [err, setErr] = useState('');
@@ -39,6 +40,7 @@ export default function Overview({ onOpen }) {
       .catch((e) => setErr(errText(e)));
   };
   useEffect(load, []);
+  const hoyo = useHoyoDaily();
 
   if (err) return <div className="empty">讀取總覽失敗：{err}<br /><button className="btn" onClick={load}>重試</button></div>;
   if (!games) return <div className="empty">載入中…</div>;
@@ -52,8 +54,9 @@ export default function Overview({ onOpen }) {
           <h2>總覽</h2>
           <span className="card-meta">{totalMods} 個 MOD{totalUpdates ? ` · ${totalUpdates} 個可以更新` : ''} · 卡池與抽卡資料來自各分頁上次讀取的結果</span>
         </div>
-        <button className="btn" onClick={load}>↻ 重新整理</button>
+        <button className="btn" onClick={() => { load(); hoyo.reload(); }}>↻ 重新整理</button>
       </header>
+      <HoyoBar sign={hoyo.sign} onChanged={hoyo.reload} showToast={showToast} />
       <div className="ov-grid">
         {games.map((g) => {
           const gc = gacha[g.id];
@@ -99,6 +102,10 @@ export default function Overview({ onOpen }) {
                       : <span className="card-meta">{gc ? '沒有可以顯示的卡池' : '還沒有抽卡紀錄'}</span>}
                     {gc?.updatedAt && <span className="card-meta">{gc.account?.name || gc.account?.uid || ''} · 更新於 {ago(gc.updatedAt)}</span>}
                   </div>
+                )}
+
+                {['SRMI', 'ZZMI', 'GIMI'].includes(g.id) && (
+                  <HoyoSection gameId={g.id} note={hoyo.notes?.[g.id]} sign={hoyo.sign} onSigned={hoyo.reload} showToast={showToast} />
                 )}
 
                 {g.id === 'GIMI' && g.available && <GiToday onOpenPlanner={() => onOpen(g.id, 'planner')} />}

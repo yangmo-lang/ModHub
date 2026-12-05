@@ -1,0 +1,136 @@
+// HoYoLAB 每日的 IPC：即時便籤、每日簽到（手動＋每天固定時間自動）、兌換碼
+const fs = require('node:fs');
+const path = require('node:path');
+const hd = require('./hoyo-daily.cjs');
+const { createCache, withFallback } = require('./offline-cache.cjs');
+
+const CHECK_MS = 60000;
+const CODE_GAP_MS = 5500; // 官方限制兌換間隔約 5 秒（genshin.py 也是這樣等）
+
+function register(ipcMain, ctx) {
+  // ctx: { userData(), getSettings(), saveSettings(patch), emit(channel, payload), shell }
+  const login = () => require('./gacha/login.cjs');
+  const stateFile = () => path.join(ctx.userData(), 'hoyo-daily.json');
+  const readState = () => { try { return JSON.parse(fs.readFileSync(stateFile(), 'utf8')) || {}; } catch { return {}; } };
+  const writeState = (patch) => {
+    const next = { ...readState(), ...patch };
+    try { fs.writeFileSync(stateFile(), JSON.stringify(next)); } catch {}
+    return next;
+  };
+  let noteCache = null;
+
+  /** 這個遊戲登入的 HoYoLAB 角色（uid 指定就用那個，否則第一個）；沒登入回傳 null */
+  async function roleFor(gameId, uid) {
+    const roles = await login().hoyoRoles(hd.GAMES[gameId].biz);
+    if (!roles?.length) return null;
+    return roles.find((r) => uid && r.uid === String(uid)) || roles[0];
+  }
+  const fetchJson = (gameId) => (url, init) => login().hoyoFetchJson(url, init, hd.GAMES[gameId].biz);
+
+  // ---- 即時便籤 ----
+  async function note(gameId) {
+    const role = await roleFor(gameId);
+    if (!role) return { gameId, loggedIn: false };
+    noteCache = noteCache || createCache(path.join(ctx.userData(), 'hoyo-notes-cache.json'), { max: 10 });
+    const r = await withFallback(noteCache, `${gameId}|${role.uid}`, () => hd.fetchNote({ gameId, role, fetchJson: fetchJson(gameId) }));
+    return { ...r, loggedIn: true };
+  }
+  ipcMain.handle('hoyo:notes', async () => {
+    const out = {};
+    await Promise.all(hd.GAME_IDS.map(async (g) => {
+      try { out[g] = await note(g); } catch (e) { out[g] = { gameId: g, loggedIn: true, error: e.message }; }
+    }));
+    return out;
+  });
+
+  // ---- 每日簽到 ----
+  async function signOne(gameId) {
+    const role = await roleFor(gameId);
+    if (!role) return { gameId, loggedIn: false, ok: false, message: '還沒登入 HoYoLAB' };
+    const fj = fetchJson(gameId);
+    const r = await hd.signIn({ gameId, fetchJson: fj });
+    let info = null;
+    try { info = await hd.signInfo({ gameId, fetchJson: fj }); } catch {}
+    return { gameId, loggedIn: true, ...r, info, page: hd.SIGN_PAGES[gameId] };
+  }
+  /** 簽一輪：games 沒給就簽所有已登入的遊戲；結果存起來給畫面看 */
+  async function signAll(games = hd.GAME_IDS, reason = 'manual') {
+    const results = {};
+    for (const g of games) {
+      try { results[g] = await signOne(g); } catch (e) { results[g] = { gameId: g, loggedIn: true, ok: false, message: e.message, page: hd.SIGN_PAGES[g] }; }
+    }
+    writeState({ lastSign: { at: Date.now(), reason, results } });
+    ctx.emit('hoyo:signed', { reason, results });
+    return results;
+  }
+  ipcMain.handle('hoyo:signStatus', async () => {
+    const out = {};
+    await Promise.all(hd.GAME_IDS.map(async (g) => {
+      try {
+        const role = await roleFor(g);
+        out[g] = role ? { loggedIn: true, ...(await hd.signInfo({ gameId: g, fetchJson: fetchJson(g) })) } : { loggedIn: false };
+      } catch (e) { out[g] = { loggedIn: true, error: e.message }; }
+    }));
+    const s = ctx.getSettings();
+    return { games: out, last: readState().lastSign || null, schedule: { enabled: !!s.signScheduleEnabled, time: s.signScheduleTime || '09:00', lastDate: s.signLastDate || '' } };
+  });
+  ipcMain.handle('hoyo:sign', (_e, gameId) => signAll(gameId && hd.GAMES[gameId] ? [gameId] : hd.GAME_IDS, 'manual'));
+  ipcMain.handle('hoyo:openSignPage', (_e, gameId) => { if (hd.SIGN_PAGES[gameId]) ctx.shell.openExternal(hd.SIGN_PAGES[gameId]); });
+
+  // 定時：每分鐘檢查一次；今天的時間到了而且今天還沒自動簽過就簽（晚開 ModHub 也會補簽）
+  let signing = false;
+  async function tick(now = new Date()) {
+    if (signing || !hd.signDue(now, ctx.getSettings())) return;
+    signing = true;
+    ctx.saveSettings({ signLastDate: hd.dateKey(now) }); // 先記下，失敗也不在今天一直重試
+    try { await signAll(hd.GAME_IDS, 'schedule'); } catch {} finally { signing = false; }
+  }
+  const first = setTimeout(() => tick(), 15000); // 開程式 15 秒後先看一次
+  const timer = setInterval(() => tick(), CHECK_MS);
+
+  // ---- 兌換碼 ----
+  ipcMain.handle('hoyo:roles', async (_e, gameId) => {
+    if (!hd.GAMES[gameId]) return null;
+    const roles = await login().hoyoRoles(hd.GAMES[gameId].biz);
+    return roles ? roles.map((r) => ({ uid: r.uid, name: r.name, server: r.server, region: r.region })) : null;
+  });
+  ipcMain.handle('hoyo:codesUsed', (_e, gameId, uid) => readState().codes?.[`${gameId}|${uid}`] || {});
+  const redeeming = { busy: false };
+  ipcMain.handle('hoyo:redeem', async (_e, gameId, uid, text) => {
+    if (!hd.GAMES[gameId]) throw new Error('這個遊戲不支援兌換碼');
+    if (redeeming.busy) throw new Error('正在兌換中，請等上一批完成');
+    const codes = hd.parseCodes(text);
+    if (!codes.length) throw new Error('沒有找到兌換碼（英數字 5～20 碼）');
+    const role = await roleFor(gameId, uid);
+    if (!role) throw new Error('還沒登入 HoYoLAB：請先到抽卡紀錄或戰績登入');
+    const key = `${gameId}|${role.uid}`;
+    const fj = (url, init) => login().hoyoCookieFetchJson(url, init, hd.GAMES[gameId].biz);
+    redeeming.busy = true;
+    const results = [];
+    try {
+      for (const code of codes) {
+        const used = readState().codes?.[key] || {};
+        if (used[code]?.ok || used[code]?.used) {
+          results.push({ code, ok: false, skipped: true, message: '之前已經兌換過，略過' });
+        } else {
+          if (results.some((r) => !r.skipped)) await new Promise((r) => setTimeout(r, CODE_GAP_MS));
+          let r;
+          try { r = await hd.redeem({ gameId, role, code, fetchJson: fj }); } catch (e) { r = { code, ok: false, message: e.message }; }
+          results.push(r);
+          if (r.ok || r.used) {
+            const st = readState();
+            const all = { ...(st.codes || {}) };
+            all[key] = { ...(all[key] || {}), [code]: { ok: r.ok, used: !!r.used, at: Date.now() } };
+            writeState({ codes: all });
+          }
+        }
+        ctx.emit('hoyo:redeemProgress', { gameId, done: results.length, total: codes.length, last: results[results.length - 1] });
+      }
+    } finally { redeeming.busy = false; }
+    return { uid: role.uid, results };
+  });
+
+  return { stop: () => { clearTimeout(first); clearInterval(timer); }, tick, signAll };
+}
+
+module.exports = { register };
