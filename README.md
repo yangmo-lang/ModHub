@@ -249,7 +249,6 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 - 原神：讀 `GenshinImpact_Data`（國服 `YuanShen_Data`）`\webCaches\<版本>\Cache\Cache_Data\data_2` 裡的祈願紀錄 authkey（`electron/gacha/gi.cjs`）
   - 遊戲資料夾來自 XXMI 設定或 `LocalLow\miHoYo\Genshin Impact\output_log.txt`
   - 呼叫 `public-operation-hk4e-sg.hoyoverse.com/gacha_info/api/getGachaLog`（角色活動 301、武器活動 302、集錄 500、常駐 200、新手 100）；角色活動祈願-2（400）跟著 301 一起回傳、共用保底
-  - 原神紀錄沒有卡池 id：圖像化總覽依 BannerHistory 的分期（版本上下半）分組，角色池 UP 看當時開放的 UP 名單、武器池看是不是常駐 5★
 - token / authkey 只在記憶體中使用，不寫入檔案；連結有效時間很短，開完紀錄頁要馬上更新
 
 ### 官方帳號登入（不用開遊戲）
@@ -309,6 +308,9 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
   - 讀不到 bannerhistory 或光錐池時，後來加入常駐的（例如刃）從紀錄學習（`learnStandardSince`）：
     同一個限定池出了兩個以上非常駐的名字時，出最多次的是 UP、其他是常駐；群星躍遷出過的也算常駐。
     都只從「第一次確定是常駐」的時間起算歪，它自己的限定池仍算 UP
+- 原神：逐抽紀錄沒有卡池 id，限定池依 [bannerhistory](https://bannerhistory.app/tw/genshin-pickup-history) 的分期（版本上 / 下半）分組，查不到分期時依月份；保底跨期累計
+  - 角色活動祈願：當時開放中的 UP 都算 UP（兩個角色活動祈願共用保底），其他 5★ 算歪；讀不到 bannerhistory 時改看是不是常駐 5★
+  - 武器活動祈願：常駐 5★（迪盧克、琴、莫娜、七七、刻晴、提納里、迪希雅、夢見月瑞希與 10 把常駐武器）判定為歪
 
 ## 自動每日總覽
 
