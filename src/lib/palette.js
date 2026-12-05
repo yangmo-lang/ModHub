@@ -1,0 +1,38 @@
+/**
+ * Ctrl+K 指令面板的搜尋：每個字（空白分開）都要出現在指令的文字裡
+ * 分數：標題開頭符合 > 標題某個字開頭符合 > 標題包含 > 只有關鍵字符合；同分照原本順序
+ */
+export function scoreCommand(cmd, q) {
+  const words = String(q || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return 1;
+  const label = String(cmd.label || '').toLowerCase();
+  const hay = `${label} ${String(cmd.keywords || '').toLowerCase()} ${String(cmd.hint || '').toLowerCase()}`;
+  let score = 0;
+  for (const w of words) {
+    if (!hay.includes(w)) return 0;
+    if (label.startsWith(w)) score += 4;
+    else if (label.split(/[\s（(·・/]+/).some((p) => p.startsWith(w))) score += 3;
+    else if (label.includes(w)) score += 2;
+    else score += 1;
+  }
+  return score;
+}
+
+/** 依分數排序；沒有輸入時每組只留前 limitPerGroup 個，避免一打開就一長串 MOD */
+export function searchCommands(cmds, q, { limit = 50, limitPerGroup = 8 } = {}) {
+  const empty = !String(q || '').trim();
+  const scored = [];
+  const perGroup = {};
+  cmds.forEach((c, i) => {
+    if (empty && c.hideWhenEmpty) return;
+    const s = scoreCommand(c, q);
+    if (!s) return;
+    if (empty) {
+      perGroup[c.group] = (perGroup[c.group] || 0) + 1;
+      if (perGroup[c.group] > limitPerGroup) return;
+    }
+    scored.push({ c, s, i });
+  });
+  if (!empty) scored.sort((a, b) => b.s - a.s || a.i - b.i);
+  return scored.slice(0, limit).map((x) => x.c);
+}

@@ -16,6 +16,7 @@ import Picker from './Picker.jsx';
 import Sidebar from './local/Sidebar.jsx';
 import LocalView from './local/LocalView.jsx';
 import PrelaunchDialog from './PrelaunchDialog.jsx';
+import CommandPalette from './CommandPalette.jsx';
 import useModInsights from './local/useModInsights.js';
 import Settings, { useUpdate, UpdateBar, BG_DEFAULTS } from './Settings.jsx';
 import { api, img, errText } from './common.jsx';
@@ -330,6 +331,71 @@ export default function App() {
       setTimeout(() => setLaunching(false), 3000); // 避免連點重複啟動
     }
   };
+  // Ctrl+K 指令面板（任何畫面都能開；再按一次關掉）
+  const [showPalette, setShowPalette] = useState(false);
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'k') return;
+      e.preventDefault();
+      setShowPalette((v) => !v);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  const paletteCommands = () => {
+    const out = [];
+    const VIEWS = [
+      ['local', '本機 MOD', 'local mods'], ['online', '線上下載', 'online gamebanana download'], ['codex', '圖鑑 / 前瞻', 'codex'],
+      ['planner', '養成計算', 'planner'], ['gacha', '抽卡紀錄', 'gacha pity 保底'],
+      ['blueprint', '藍圖', 'blueprint'], ['map', '互動地圖', 'map'], ['daily', '自動每日', 'daily'],
+    ];
+    const showLocal = (opts = {}) => {
+      setView('local');
+      setFilter(opts.filter || 'all');
+      setCategory(opts.category ?? ALL);
+      setQuery(opts.query ?? '');
+    };
+    out.push({ id: 'v:home', group: '分頁', label: '總覽', keywords: 'home overview', run: () => setView('home') });
+    for (const [v, label, kw] of VIEWS) {
+      if (!can(v) || ((v === 'blueprint' || v === 'map') && gameId !== 'EFMI') || (v === 'daily' && !DAILY_GAMES.has(gameId))) continue;
+      out.push({ id: `v:${v}`, group: '分頁', label, hint: game?.short, keywords: kw, run: () => setView(v) });
+    }
+    for (const g of state?.games || []) {
+      if (g.id === gameId && !isHome) continue;
+      out.push({ id: `g:${g.id}`, group: '切換遊戲', label: g.name, hint: g.short, keywords: `${g.id} ${g.short}`, run: () => { setGameId(g.id); if (isHome) setView('local'); } });
+    }
+    const A = (id, label, run, keywords = '', hint) => out.push({ id: `a:${id}`, group: '動作', label, keywords, hint, run });
+    if (xxmiOk) A('launch', `啟動${game?.short || '遊戲'}`, () => launchGame(false), 'launch start play 開遊戲');
+    if (!isEff) A('updates', '檢查 MOD 更新', () => { showLocal({ filter: 'update' }); insights.checkUpdates(); }, 'update check gamebanana');
+    A('presets', '預設組合', () => { setView('local'); setShowPresets(true); }, 'preset 組合 套用');
+    A('random', '隨機換裝', () => {
+      const tag = state?.settings?.randomOnLaunch?.[scanId]?.tag || '';
+      act(async () => {
+        const r = await api.randomOutfit(scanId, { tag });
+        if (r.errors.length) showToast(`換了 ${r.categories} 個角色，${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
+        else showToast(r.categories ? `隨機換裝：${r.categories} 個角色，啟用 ${r.enabled}、停用 ${r.disabled}（遊戲內按 F10 重新載入）` : '沒有可以換的 MOD');
+      });
+    }, 'random 骰子', state?.settings?.randomOnLaunch?.[scanId]?.tag ? `#${state.settings.randomOnLaunch[scanId].tag}` : undefined);
+    A('undo', '復原上一個操作', () => undoLast(), 'undo ctrl+z');
+    A('rescan', '重新掃描 MOD 資料夾', () => rescan(), 'rescan refresh 重新整理');
+    A('conflict', '只看有衝突的 MOD', () => showLocal({ filter: 'conflict' }), 'conflict 衝突');
+    A('enabled', '只看啟用中的 MOD', () => showLocal({ filter: 'on' }), 'enabled on');
+    A('settings', '設定', () => setShowSettings(true), 'settings 主題 字體 背景');
+    for (const c of data.categories || []) {
+      if (c.virtual) continue;
+      out.push({
+        id: `c:${c.name}`, group: '角色 / 分類', label: c.displayName || c.name, hint: `${c.enabled}/${c.total}`, hideWhenEmpty: true,
+        keywords: `${c.name} ${c.character?.en || ''}`, run: () => showLocal({ category: c.name }),
+      });
+    }
+    for (const m of data.mods || []) {
+      out.push({
+        id: `m:${m.path}`, group: 'MOD', label: m.name, hint: `${m.categoryTw || m.category}${m.enabled ? ' · 啟用中' : ''}`, hideWhenEmpty: true,
+        keywords: `${m.category} ${(m.tags || []).map((t) => `#${t}`).join(' ')} ${m.note || ''}`, run: () => showLocal({ category: m.category, query: m.name }),
+      });
+    }
+    return out;
+  };
   const gameNames = Object.fromEntries((state?.games || []).map((g) => [g.id, g.short]));
 
   if (!state) return <div className="loading">載入中…</div>;
@@ -376,6 +442,7 @@ export default function App() {
           </button>
         ))}
         <div className="spacer" />
+        <button className="game settings-btn" onClick={() => setShowPalette(true)} title="指令面板：切遊戲、跳分頁、找角色或 MOD、執行動作（Ctrl+K）">🔍 搜尋</button>
         <button className="game settings-btn" onClick={() => setShowSettings(true)}>⚙ 設定</button>
       </nav>
 
@@ -538,6 +605,8 @@ export default function App() {
             launchGame(false, { skipCheck: true });
           }} />
       )}
+
+      {showPalette && <CommandPalette commands={paletteCommands()} onClose={() => setShowPalette(false)} />}
 
       {toast && (
         <div key={toast.id} className={`toast ${toast.kind}`}>

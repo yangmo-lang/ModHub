@@ -70,6 +70,16 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 - 只讀各功能存好的快取（圖鑑 / 卡池、抽卡紀錄、檢查更新結果、設定），不連網；卡池要先打開過該遊戲的「圖鑑 / 前瞻」
 - 點數字或連結會切到那個遊戲的對應分頁（例如「可更新」直接篩出有更新的 MOD）
 
+### 指令面板（Ctrl+K）
+
+任何畫面按 **Ctrl+K**（或遊戲欄的「🔍 搜尋」）打開指令面板（`src/CommandPalette.jsx`、`src/lib/palette.js`）：輸入幾個字就能
+
+- 切換遊戲、跳到總覽或某個分頁
+- 跳到某個角色分類，或直接找到某個 MOD（MOD 名稱、標籤 `#標籤`、備註都會比對）
+- 執行常用動作：啟動遊戲、檢查 MOD 更新、預設組合、隨機換裝（用該遊戲存的標籤）、復原、重新掃描、只看衝突 / 啟用中、設定
+
+空白分開的每個字都要符合；↑↓ 選擇、Enter 執行、Esc 關閉
+
 ## MOD 管理
 
 ### 本機 MOD
@@ -741,6 +751,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 
 - `main.jsx` 進入點、`App.jsx` 主畫面（遊戲欄、分頁切換、對話框）、`styles.css` 樣式、`common.jsx` 共用元件（例如任務列的「⚙ 設定」與上移 / 下移按鈕）、`hooks.js`（提示訊息、大小與時間格式）
 - `local/`：本機 MOD 頁，`Sidebar.jsx`（左側分類）、`LocalView.jsx`（工具列、多選操作列、卡片、衝突清單）、`useModInsights.js`（檢查更新與衝突的狀態）、`HealthDialog.jsx`（MOD 檢查結果）、`TagDialog.jsx`（標籤與備註）
+- `CommandPalette.jsx` + `lib/palette.js`：Ctrl+K 指令面板與它的搜尋排序
 - `lib/localMods.js`：本機 MOD 的純函式（分類排序、篩選、多選），測試在 `__tests__/`（`test-setup.js` 是測試用的 localStorage 替身）
 - `Overview.jsx` 首頁總覽、`Backups.jsx` 設定裡的備份管理、`DataTransfer.jsx` 匯出 / 匯入設定與資料、`useDailyToasts.js` 自動每日的提示
 - 其他各自一個檔案：`ModCard`、`Picker`、`Settings`、`Presets`、`KeysDialog`、`Online`、`Jobs`、`Codex`、`Planner`、`Gacha`、
