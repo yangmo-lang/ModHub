@@ -96,10 +96,40 @@ async function byAuthor(gameId, authorId, { page = 1, perPage = 15 } = {}) {
   return { items, hasMore: r._aMetadata ? !r._aMetadata._bIsComplete : false, total: r._aMetadata?._nRecordCount ?? null };
 }
 
+/**
+ * 作者資料（Member ProfilePage）。欄位名稱依 apiv11 慣例，取不到的就留空，
+ * 呼叫端要能接受只有名字的結果。
+ */
+function normalizeMember(p, id) {
+  p = p || {};
+  const roles = [];
+  for (const x of [p._sUserTitle, p._sHonoraryTitle]) if (x && !roles.includes(x)) roles.push(String(x));
+  const levels = Array.isArray(p._aClearanceLevels) ? p._aClearanceLevels : [];
+  for (const x of levels) if (typeof x === 'string' && x && !roles.includes(x)) roles.push(x);
+  const avatar = p._sAvatarUrl || p._sUpicUrl || '';
+  return {
+    id: String(p._idRow || id || ''),
+    name: p._sName || '',
+    avatar,
+    title: p._sUserTitle || '',
+    honorary: p._sHonoraryTitle || '',
+    roles,
+    online: Boolean(p._bIsOnline),
+    joinedAt: (p._tsJoinDate || 0) * 1000,
+    location: p._sLocation || '',
+    url: p._sProfileUrl || (id ? `https://gamebanana.com/members/${encodeURIComponent(String(id))}` : ''),
+  };
+}
+
+async function member(memberId) {
+  const p = await fetchJson(`${API}/Member/${encodeURIComponent(String(memberId))}/ProfilePage`);
+  return normalizeMember(p, memberId);
+}
+
 /** 只查更新時間與版本（檢查本機 MOD 有沒有更新用，比 ProfilePage 輕很多） */
 async function info(modId) {
   const r = await fetchJson(`${API}/Mod/${encodeURIComponent(modId)}?_csvProperties=_sName,_tsDateModified,_tsDateAdded,_sVersion`);
   return { name: r._sName || '', updatedAt: (r._tsDateModified || r._tsDateAdded || 0) * 1000, version: r._sVersion || '' };
 }
 
-module.exports = { GAME_IDS, list, details, info, byAuthor, stripHtml };
+module.exports = { GAME_IDS, list, details, info, byAuthor, member, normalizeMember, stripHtml };
