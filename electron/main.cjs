@@ -287,7 +287,7 @@ app.whenReady().then(() => {
     pendingImport = null;
     settings = r.settings;
     config.saveSettings(app.getPath('userData'), settings);
-    return { done: r.done, backupDir: r.backupDir };
+    return { done: r.done, backupDir: r.backupDir, skipped: r.skipped };
   });
 
   ipcMain.handle('dialog:pickFolder', async () => {

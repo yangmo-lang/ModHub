@@ -9,6 +9,8 @@ const FORMAT = 1;
 const SECTIONS = ['settings', 'presets', 'manualMap', 'tags', 'gacha', 'planner'];
 const SECTION_LABEL = { settings: '設定', presets: '預設組合', manualMap: '角色手動對應', tags: 'MOD 標籤與備註', gacha: '抽卡紀錄', planner: '養成計畫' };
 const GAME_ID = /^[A-Z]{4}$/;
+// 存資料夾路徑的設定鍵：xxmiRoot、qaqRoot、effGameDir、odRoot、meRoot、m7aRoot、screenshotDir
+const PATH_KEY = /(Root|Dir)$/;
 
 const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } };
 const writeJson = (file, data, space) => {
@@ -106,9 +108,9 @@ function backupBeforeImport(userDataDir, now) {
  * - 角色手動對應、MOD 標籤：依資料夾 / MOD 合併（同一個用匯入的）
  * - 抽卡紀錄：同帳號依紀錄 id 合併，不會少紀錄
  * - 養成計畫：依遊戲取代（匯入檔有的遊戲才換）
- * @returns { settings: 新設定, backupDir, done: [區塊] }
+ * @returns { settings: 新設定, backupDir, done: [區塊], skipped: [這台電腦上不存在、沒有匯入的路徑設定] }
  */
-function applyImport(userDataDir, settings, data, sections, { settingKeys, now = Date.now() } = {}) {
+function applyImport(userDataDir, settings, data, sections, { settingKeys, now = Date.now(), pathExists = fs.existsSync } = {}) {
   validate(data);
   const want = new Set((sections || SECTIONS).filter((s) => SECTIONS.includes(s)));
   const f = files(userDataDir);
@@ -116,9 +118,18 @@ function applyImport(userDataDir, settings, data, sections, { settingKeys, now =
   let next = { ...settings };
   const done = [];
 
+  const skipped = [];
   if (want.has('settings') && isObj(data.settings)) {
     const keys = new Set(settingKeys || []);
-    next = { ...next, ...Object.fromEntries(Object.entries(data.settings).filter(([k]) => keys.has(k))) };
+    const incoming = Object.entries(data.settings).filter(([k]) => keys.has(k)).filter(([k, v]) => {
+      // 資料夾路徑（xxmiRoot、odRoot、screenshotDir…）是舊電腦的：這台電腦上不存在就不帶過來，
+      // 不然使用者名稱或磁碟不同時會蓋掉這台電腦正確的設定、找不到 Mods
+      if (!PATH_KEY.test(k) || !v) return true;
+      if (pathExists(String(v))) return true;
+      skipped.push(k);
+      return false;
+    });
+    next = { ...next, ...Object.fromEntries(incoming) };
     done.push('settings');
   }
   if (want.has('manualMap') && isObj(data.manualMap)) {
@@ -172,7 +183,7 @@ function applyImport(userDataDir, settings, data, sections, { settingKeys, now =
     writeJson(f.plans, all, 1);
     done.push('planner');
   }
-  return { settings: next, backupDir, done };
+  return { settings: next, backupDir, done, skipped };
 }
 
 module.exports = { FORMAT, SECTIONS, SECTION_LABEL, buildExport, validate, summarize, applyImport };

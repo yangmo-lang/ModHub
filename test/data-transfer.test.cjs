@@ -51,7 +51,7 @@ test('匯入：合併並先備份', () => {
   const cur = { xxmiRoot: 'C:\\X', manualMap: { SRMI: { keep: 'K' } }, nexusKeyEnc: 'mine' };
 
   write(path.join(dst, 'mod-tags.json'), { SRMI: { 'a/b': { tags: ['常駐'], note: 'n' } } });
-  const r = dt.applyImport(dst, cur, data, ['settings', 'presets', 'manualMap', 'tags', 'gacha', 'planner'], { settingKeys: KEYS, now: 1000 });
+  const r = dt.applyImport(dst, cur, data, ['settings', 'presets', 'manualMap', 'tags', 'gacha', 'planner'], { settingKeys: KEYS, now: 1000, pathExists: () => true });
   assert.strictEqual(r.settings.xxmiRoot, 'D:\\XXMI');
   assert.strictEqual(r.settings.nexusKeyEnc, 'mine');
   assert.deepStrictEqual(r.settings.manualMap.SRMI, { keep: 'K', foo: 'Bar' });
@@ -66,6 +66,18 @@ test('匯入：合併並先備份', () => {
   assert.ok(plans.SRMI && plans.GIMI.entries.length === 1);
   assert.ok(fs.existsSync(path.join(r.backupDir, 'presets.json')));
   assert.strictEqual(read(path.join(r.backupDir, 'gacha', 'SRMI', '100.json')).records.length, 2);
+});
+
+test('匯入：舊電腦的資料夾路徑在這台電腦上不存在時不覆蓋目前設定', () => {
+  const { ud, settings } = source();
+  settings.m7aRoot = 'E:\\Old\\March7th';
+  const data = dt.buildExport(ud, settings, { settingKeys: KEYS, now: 0 });
+  const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-dst-'));
+  const r = dt.applyImport(dst, { xxmiRoot: 'C:\\X', backupKeep: 0 }, data, ['settings'], { settingKeys: KEYS, now: 1, pathExists: (p) => p === 'E:\\Old\\March7th' });
+  assert.strictEqual(r.settings.xxmiRoot, 'C:\\X');
+  assert.strictEqual(r.settings.m7aRoot, 'E:\\Old\\March7th');
+  assert.strictEqual(r.settings.backupKeep, 3);
+  assert.deepStrictEqual(r.skipped, ['xxmiRoot']);
 });
 
 test('匯入：只匯入選取的區塊', () => {

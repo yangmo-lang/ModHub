@@ -38,8 +38,9 @@ export default function DataTransfer({ onImported = () => window.location.reload
     const sections = SECTIONS.map(([k]) => k).filter((k) => pick[k]);
     const r = await api.dataImportApply(sections);
     setPending(null);
-    setMsg({ kind: 'info', text: `匯入完成（${r.done.map((k) => SECTIONS.find(([x]) => x === k)[1]).join('、')}），原本的資料備份在 ${r.backupDir}。即將重新載入介面…` });
-    setTimeout(onImported, 1500);
+    const skipped = r.skipped?.length ? `；${r.skipped.length} 個資料夾路徑在這台電腦上不存在，沿用目前的設定` : '';
+    setMsg({ kind: 'info', text: `匯入完成（${r.done.map((k) => SECTIONS.find(([x]) => x === k)[1]).join('、')}）${skipped}，原本的資料備份在 ${r.backupDir}。即將重新載入介面…` });
+    setTimeout(onImported, skipped ? 3500 : 1500);
   });
 
   return (
