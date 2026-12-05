@@ -13,6 +13,7 @@ const eff = require('./eff.cjs');
 const translator = require('./translate.cjs');
 const modUpdates = require('./mod-updates.cjs');
 const backups = require('./backups.cjs');
+const { createCache, withFallback } = require('./offline-cache.cjs');
 
 const ALLOWED_EXTERNAL = /^https:\/\/((www\.)?gamebanana\.com|(www\.|next\.)?nexusmods\.com|users\.nexusmods\.com|(hsr|ww|zzz)\.nanoka\.cc|wiki\.skland\.com|www\.skland\.com|ef\.yituliu\.cn|cos\.yituliu\.cn|github\.com|creativecommons\.org|www\.bilibili\.com|bannerhistory\.app|wiki\.biligame\.com|www\.zmdmap\.com)\//i;
 
@@ -29,6 +30,7 @@ function register(ipcMain, ctx) {
 
   const publicJob = (j) => {
     const { analysis, ...rest } = j;
+    for (const k of Object.keys(rest)) if (k.startsWith('_')) delete rest[k]; // _getUrl 等內部欄位不送到畫面
     return { ...rest, analysis: analysis ? { ...analysis, root: undefined } : null };
   };
   const emit = (j) => {
@@ -102,8 +104,14 @@ function register(ipcMain, ctx) {
     });
   }
 
-  ipcMain.handle('online:list', async (_e, gameId, source, opts) => {
-    const r = source === 'nexus' ? await nx.list(gameId, opts) : await gb.list(gameId, opts);
+  // 線上列表：第一頁存一份在本機，網路讀不到時先顯示上次的結果（畫面會註明時間）
+  let listCache = null;
+  ipcMain.handle('online:list', async (_e, gameId, source, opts = {}) => {
+    listCache = listCache || createCache(path.join(ud(), 'online-list-cache.json'));
+    const page = Number(opts.page) || 1;
+    const key = [gameId, source, opts.sort || '', opts.search || ''].join('|');
+    const fetchList = () => (source === 'nexus' ? nx.list(gameId, opts) : gb.list(gameId, opts));
+    const r = page === 1 ? await withFallback(listCache, key, fetchList) : await fetchList();
     return { ...r, items: annotate(gameId, r.items) };
   });
 
@@ -160,20 +168,29 @@ function register(ipcMain, ctx) {
   });
 
   // ---- 下載 → 解壓 → 分析（等待使用者確認） ----
-  async function prepare(j, getUrl, { md5, headers } = {}) {
+  // 下載中可以暫停（保留 .part），之後按「繼續」從斷掉的地方接著下載；斷線失敗也能續傳
+  async function prepare(j, getUrl, opts = {}) {
+    const { md5, headers } = opts;
+    j._getUrl = getUrl;
+    j._opts = opts;
+    j._pausing = false;
     const ac = new AbortController();
     controllers.set(j.id, ac);
+    let downloading = false;
     try {
       let archive = j.localPath;
       if (!archive) {
-        update(j, { status: 'downloading' });
+        update(j, { status: 'downloading', error: undefined, resumable: undefined, retrying: undefined });
         const url = await getUrl();
         archive = path.join(dirs().downloads, j.id, net.safeFileName(j.fileName));
+        downloading = true;
         await net.download(url, archive, {
           signal: ac.signal,
           headers,
-          onProgress: (p) => update(j, { received: p.received, total: p.total || j.total }),
+          keepPartial: true,
+          onProgress: (p) => update(j, { received: p.received, total: p.total || j.total, retrying: p.retrying || undefined }),
         });
+        downloading = false;
         if (md5) {
           update(j, { status: 'verifying' });
           const got = await installer.md5File(archive);
@@ -188,9 +205,18 @@ function register(ipcMain, ctx) {
       const analysis = installer.analyze(staging);
       update(j, { status: 'ready', analysis });
     } catch (e) {
-      if (ac.signal.aborted) update(j, { status: 'cancelled' });
-      else update(j, { status: 'error', error: e.message });
-      cleanup(j);
+      if (j._pausing) {
+        update(j, { status: 'paused', retrying: undefined });
+      } else if (ac.signal.aborted) {
+        update(j, { status: 'cancelled' });
+        cleanup(j);
+      } else if (downloading && !j.localPath) {
+        // 下載到一半失敗：保留已下載的部分，可以按「繼續」續傳
+        update(j, { status: 'error', error: e.message, resumable: true, retrying: undefined });
+      } else {
+        update(j, { status: 'error', error: e.message });
+        cleanup(j);
+      }
     } finally {
       controllers.delete(j.id);
     }
@@ -199,6 +225,7 @@ function register(ipcMain, ctx) {
   function cleanup(j) {
     if (j.stagingDir) fs.rmSync(j.stagingDir, { recursive: true, force: true });
     if (j.archivePath) fs.rmSync(path.dirname(j.archivePath), { recursive: true, force: true });
+    else if (!j.localPath) fs.rmSync(path.join(dirs().downloads, j.id), { recursive: true, force: true }); // 沒下載完的 .part
   }
 
   function newJob(fields) {
@@ -352,11 +379,26 @@ function register(ipcMain, ctx) {
     const j = jobs.get(id);
     if (!j) return false;
     controllers.get(id)?.abort();
-    if (['ready', 'error', 'cancelled', 'done'].includes(j.status)) {
+    if (['ready', 'error', 'cancelled', 'done', 'paused'].includes(j.status)) {
       cleanup(j);
       jobs.delete(id);
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send('jobs:removed', id);
     }
+    return true;
+  });
+
+  ipcMain.handle('jobs:pause', (_e, id) => {
+    const j = jobs.get(id);
+    if (!j || j.status !== 'downloading' || !controllers.has(id)) return false;
+    j._pausing = true;
+    controllers.get(id).abort();
+    return true;
+  });
+
+  ipcMain.handle('jobs:resume', (_e, id) => {
+    const j = jobs.get(id);
+    if (!j || !j._getUrl || !(j.status === 'paused' || (j.status === 'error' && j.resumable))) return false;
+    prepare(j, j._getUrl, j._opts);
     return true;
   });
 

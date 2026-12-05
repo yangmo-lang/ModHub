@@ -116,7 +116,7 @@ export default function Planner({ gameId, gameName, showToast }) {
   const setInventory = (id, n) => setPlan((p) => ({ ...p, inventory: { ...p.inventory, [id]: Math.max(0, Number(n) || 0) } }));
 
   // 從 HoYoLAB 同步目前進度與背包（星鐵 / 絕區零 / 原神）
-  const canHoyo = gameId === 'SRMI' || gameId === 'ZZMI' || gameId === 'GIMI';
+  const canHoyo = gameId === 'SRMI' || gameId === 'ZZMI' || gameId === 'GIMI' || gameId === 'EFMI';
   // 原神沒有抽卡紀錄分頁，HoYoLAB 登入放在這裡
   const ownLogin = gameId === 'GIMI';
   const [hoyoAcc, setHoyoAcc] = useState(null); // { provider, loggedIn, roles } | null
@@ -165,10 +165,11 @@ export default function Planner({ gameId, gameName, showToast }) {
       const inv = Object.keys(r.inventory).length;
       showToast([
         `已同步 ${byKey.size} 個目標的目前進度`,
-        inv ? `背包 ${inv} 種材料` : r.inventoryError ? `背包抓取失敗：${r.inventoryError}` : '（未抓到背包材料，可能目標未實裝或已滿級）',
+        inv ? `背包 ${inv} 種材料` : gameId === 'EFMI' ? r.inventoryError : r.inventoryError ? `背包抓取失敗：${r.inventoryError}` : '（未抓到背包材料，可能目標未實裝或已滿級）',
         inv && r.inventoryError ? `部分背包抓取失敗：${r.inventoryError}` : '',
         notOwned ? `${notOwned} 個尚未擁有` : '',
         unknown ? `${unknown} 個查不到（未裝備的武器）` : '',
+        r.note || '',
       ].filter(Boolean).join('，'));
     } catch (e) {
       showToast(`同步失敗：${errText(e)}`, 'error');
@@ -196,12 +197,13 @@ export default function Planner({ gameId, gameName, showToast }) {
         {canHoyo && (
           <div className="pl-sync">
             <button className="btn small" disabled={syncing || !plan.entries.length} onClick={hoyoSync}
-              title={gameId === 'SRMI' ? '從 HoYoLAB 讀取目前等級、技能、行跡，以及背包裡相關材料的數量'
+              title={gameId === 'EFMI' ? '從 SKPORT（國服：森空島）讀取幹員等級、突破、技能和武器等級；名片沒有背包，材料數量要自己填（和戰績共用鷹角通行證登入）'
+                : gameId === 'SRMI' ? '從 HoYoLAB 讀取目前等級、技能、行跡，以及背包裡相關材料的數量'
                 : gameId === 'GIMI' ? '從 HoYoLAB 養成計算器讀取目前等級、天賦與武器等級，以及背包裡相關材料的數量（需先在 HoYoLAB 開啟養成計算器同步）'
                   : '從 HoYoLAB 戰績讀取目前等級、技能與音擎等級，並從養成計算器讀取背包裡相關材料的數量'}>
-              {syncing ? '同步中…' : '↻ 從 HoYoLAB 同步'}
+              {syncing ? '同步中…' : gameId === 'EFMI' ? '↻ 從 SKPORT 同步' : '↻ 從 HoYoLAB 同步'}
             </button>
-            <small>進度＋背包</small>
+            <small>{gameId === 'EFMI' ? '只有進度' : '進度＋背包'}</small>
           </div>
         )}
         {ownLogin && (

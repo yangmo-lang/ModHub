@@ -19,6 +19,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
   const [items, setItems] = useState([]);
   const [hasMore, setHasMore] = useState(false);
   const [total, setTotal] = useState(null);
+  const [stale, setStale] = useState(null); // 網路讀不到、改顯示上次存下來的列表：{ at, error }
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [detail, setDetail] = useState(null); // { id, data?, loading, error }
@@ -67,8 +68,9 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
     try {
       const r = await api.onlineList(gameId, source, { sort, page: p, search: query });
       setItems((prev) => (append ? [...prev, ...r.items.filter((x) => !prev.some((y) => y.id === x.id))] : r.items));
-      setHasMore(r.hasMore);
+      setHasMore(r.stale ? false : r.hasMore);
       setTotal(r.total);
+      if (!append) setStale(r.stale || null);
       setPage(p);
     } catch (e) {
       setError(errText(e));
@@ -198,6 +200,12 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
       {!author && view === 'browse' && (
       <div className="online-body">
         {error && <div className="empty">讀取失敗：{error}</div>}
+        {!error && stale && (
+          <div className="warn-box stale-box">
+            網路暫時連不上（{stale.error}），先顯示 {new Date(stale.at).toLocaleString('zh-TW', { hour12: false })} 存下來的列表。
+            <button className="btn small" onClick={() => load(1, false)} disabled={loading}>重新整理</button>
+          </div>
+        )}
         {!error && (
           <>
             <div className="online-meta">

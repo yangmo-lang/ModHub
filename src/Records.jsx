@@ -257,6 +257,56 @@ function BannerPreview({ gameId, ids, onClose, showToast }) {
   );
 }
 
+/** 挑戰紀錄歷史：每一期一列，和前一期比較重點數字；點一列展開那一期的樓層和隊伍 */
+export function History({ gameId, uid, charMap, reloadKey }) {
+  const [groups, setGroups] = useState(null);
+  const [key, setKey] = useState('');
+  const [open, setOpen] = useState('');
+  useEffect(() => {
+    let alive = true;
+    api.recordsHistory(gameId, uid).then((g) => { if (alive) setGroups(g || []); }).catch(() => alive && setGroups([]));
+    return () => { alive = false; };
+  }, [gameId, uid, reloadKey]);
+  if (!groups) return <div className="card-meta">讀取中…</div>;
+  if (!groups.length) return <div className="card-meta">還沒有歷史紀錄。之後每次查詢戰績，有挑戰紀錄的那一期都會自動存下來。</div>;
+  const g = groups.find((x) => x.key === key) || groups[0];
+  return (
+    <div className="rec-history">
+      <div className="rec-ch-tabs">
+        {groups.map((x) => (
+          <button key={x.key} className={`rec-ch-tab ${x.key === g.key ? 'active' : ''}`} onClick={() => { setKey(x.key); setOpen(''); }}>
+            <span className="t">{x.title}</span>
+            <span className="v">{x.entries.length} 期</span>
+          </button>
+        ))}
+      </div>
+      <div className="rec-hist-list">
+        {g.entries.map((e) => (
+          <div key={e.id} className={`rec-hist-row ${open === e.id ? 'open' : ''}`}>
+            <button className="rec-hist-head" onClick={() => setOpen(open === e.id ? '' : e.id)}>
+              <span className="when">{e.begin ? `${e.begin.slice(0, 10)} – ${(e.end || '').slice(0, 10)}` : e.name}</span>
+              {e.name && e.begin && <span className="name">{e.name}</span>}
+              <span className="stats">
+                {(e.summary || []).map((st) => {
+                  const d = e.diff?.[st.label];
+                  return (
+                    <span key={st.label} className="st">
+                      {st.label} <b>{st.value}</b>
+                      {d ? <i className={d > 0 ? 'up' : 'down'} title="和前一期比較">{d > 0 ? `▲${d}` : `▼${-d}`}</i> : null}
+                    </span>
+                  );
+                })}
+              </span>
+              <span className="chev">{open === e.id ? '▾' : '▸'}</span>
+            </button>
+            {open === e.id && <Challenge ch={{ ...e, period: e.begin ? e.begin.slice(0, 10) : '' }} gameId={gameId} charMap={charMap} />}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function Records({ gameId, gameName, showToast }) {
   const T = TEXT[gameId];
   const [data, setData] = useState(null);
@@ -350,6 +400,7 @@ export default function Records({ gameId, gameName, showToast }) {
           <div className="warn-box big">
             {error}
             {T.setting && /10102|公開/.test(error) && <div className="steps">到 {T.setting}，再回來按「重新查詢」。</div>}
+            {data?.fetchedAt && <div className="steps">下面顯示的是 {fmtAt(data.fetchedAt)} 查到的資料。</div>}
           </div>
         )}
 
@@ -381,6 +432,7 @@ export default function Records({ gameId, gameName, showToast }) {
             <div className="seg rec-tabs">
               <button className={tab === 'chars' ? 'active' : ''} onClick={() => setTab('chars')}>{T.chars}（{data.characters?.length || 0}）</button>
               {(challenges.length > 0 || gameId !== 'EFMI') && <button className={tab === 'challenges' ? 'active' : ''} onClick={() => setTab('challenges')}>挑戰紀錄</button>}
+              {(challenges.length > 0 || gameId !== 'EFMI') && <button className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}>歷史</button>}
               {hasDomains && <button className={tab === 'domains' ? 'active' : ''} onClick={() => setTab('domains')}>地區發展</button>}
             </div>
 
@@ -403,6 +455,8 @@ export default function Records({ gameId, gameName, showToast }) {
                 </>
               ) : <div className="card-meta">沒有讀到挑戰紀錄</div>
             )}
+
+            {tab === 'history' && <History gameId={gameId} uid={data.role?.uid} charMap={charMap} reloadKey={data.fetchedAt} />}
 
             {tab === 'domains' && (
               <div className="rec-domains">

@@ -7,7 +7,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { UA } = require('../net.cjs');
+const { UA, retryFetch } = require('../net.cjs');
 const { toTw } = require('../characters.cjs');
 
 const POOLS = [
@@ -117,7 +117,7 @@ async function callOnce(auth, pool, endId, size) {
   });
   if (auth.region) q.set('region', auth.region);
   const ep = 'getGachaLog';
-  const r = await fetch(`https://${auth.host}/gacha_info/api/${ep}?${q}`, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
+  const r = await retryFetch(`https://${auth.host}/gacha_info/api/${ep}?${q}`, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const j = await r.json();
   if (j.retcode !== 0) {

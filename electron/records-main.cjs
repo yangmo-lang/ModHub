@@ -2,6 +2,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const records = require('./records.cjs');
+const { retryFetch } = require('./net.cjs');
+const history = require('./records-history.cjs');
 
 const HOYO_BIZ = { SRMI: 'hkrpg_global', ZZMI: 'nap_global', GIMI: 'hk4e_global' };
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36';
@@ -9,7 +11,11 @@ const TIMEOUT_MS = 30000;
 
 /** SKPORT 用一般 fetch（不需要瀏覽器 cookie，憑證都在 header） */
 async function httpJson(url, init = {}) {
-  const r = await fetch(url, { ...init, headers: { 'User-Agent': BROWSER_UA, ...(init.headers || {}) }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  // 斷線、逾時、伺服器忙（5xx）自動重試；SKPORT 的 POST 只是換憑證，重送也安全
+  const r = await retryFetch(url, { ...init, headers: { 'User-Agent': BROWSER_UA, ...(init.headers || {}) } }, {
+    retryPost: true,
+    fetchImpl: (u, i) => fetch(u, { ...i, signal: AbortSignal.timeout(TIMEOUT_MS) }), // 每次重試各自計時
+  });
   const text = await r.text();
   try { return JSON.parse(text); } catch { throw new Error(`${new URL(url).hostname} 回應不是 JSON（HTTP ${r.status}）`); }
 }
@@ -20,6 +26,13 @@ function register(ipcMain, ctx) {
   const readAll = () => { try { return JSON.parse(fs.readFileSync(file(), 'utf8')); } catch { return {}; } };
   const writeAll = (all) => { fs.mkdirSync(path.dirname(file()), { recursive: true }); fs.writeFileSync(file(), JSON.stringify(all)); };
   const running = new Map();
+  const histFile = () => path.join(ctx.userData(), 'records-history.json');
+  const readHist = () => { try { return JSON.parse(fs.readFileSync(histFile(), 'utf8')); } catch { return {}; } };
+  const saveHist = (gameId, result) => {
+    const uid = String(result?.role?.uid || '');
+    if (!uid || !result.challenges?.length) return;
+    try { fs.writeFileSync(histFile(), JSON.stringify(history.merge(readHist(), gameId, uid, result.challenges, result.fetchedAt))); } catch {}
+  };
 
   async function refresh(gameId, opts = {}) {
     if (!records.RECORD_GAMES.includes(gameId)) throw new Error('這個遊戲沒有戰績查詢');
@@ -56,10 +69,19 @@ function register(ipcMain, ctx) {
     const all = readAll();
     all[gameId] = result;
     writeAll(all);
+    saveHist(gameId, result);
     return result;
   }
 
   ipcMain.handle('records:get', (_e, gameId) => readAll()[gameId] || null);
+  // 挑戰紀錄歷史（以前查過的每一期）；第一次打開時把現有的最後一次結果也補進去
+  ipcMain.handle('records:history', (_e, gameId, uid) => {
+    const last = readAll()[gameId];
+    const id = String(uid || last?.role?.uid || '');
+    if (!id) return [];
+    if (last && String(last.role?.uid) === id && !readHist()[gameId]?.[id]) saveHist(gameId, last);
+    return history.list(readHist(), gameId, id);
+  });
   // 角色匯出成橫幅圖：先產生預覽（PNG 留在記憶體），再由使用者決定存檔或複製
   // ids 是畫面上目前顯示的角色（有搜尋時只匯出搜尋結果），沒給就全部；opts.group 依稀有度分段
   let lastBanner = null; // { png, name }

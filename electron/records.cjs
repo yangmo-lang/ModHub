@@ -635,7 +635,7 @@ async function fetchGi({ role, fetchJson, onProgress }) {
  * 終末地：account token → OAuth code → cred → 簽名 token → 綁定角色 → 名片
  * http(url, init) 回傳 JSON（可替換成測試用）
  */
-async function fetchEndfield({ provider, accountToken, http, onProgress, roleId = '', now = () => Date.now() }) {
+async function fetchEndfield({ provider, accountToken, http, onProgress, roleId = '', now = () => Date.now(), keepRaw = false }) {
   const cfg = SK[provider];
   if (!cfg) throw new Error('不支援的帳號類型');
   const base = { 'Content-Type': 'application/json', Accept: 'application/json', Origin: cfg.origin, Referer: `${cfg.origin}/` };
@@ -670,7 +670,10 @@ async function fetchEndfield({ provider, accountToken, http, onProgress, roleId 
   onProgress?.('讀取名片');
   const q = new URLSearchParams({ roleId: role.roleId, serverId: role.serverId }).toString();
   const card = await signed('/api/v1/game/endfield/card/detail', q, { 'sk-game-role': `3_${role.roleId}_${role.serverId}` });
-  return { ...normalizeEndfield({ role, detail: card?.detail || card }), roles: roles.map((x) => ({ uid: x.roleId, name: x.name, server: x.server })), warnings: [] };
+  const detail = card?.detail || card;
+  const out = { ...normalizeEndfield({ role, detail }), roles: roles.map((x) => ({ uid: x.roleId, name: x.name, server: x.server })), warnings: [] };
+  if (keepRaw) out.rawChars = detail?.chars || []; // 養成計算同步用（原始欄位：level、evolvePhase、userSkills、weapon）
+  return out;
 }
 
 module.exports = {

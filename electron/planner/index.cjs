@@ -158,6 +158,21 @@ function register(ipcMain, ctx) {
   ipcMain.handle('planner:hoyoSync', async (_e, gameId, plan) => {
     const login = require('../gacha/login.cjs');
     const hoyosync = require('./hoyosync.cjs');
+    // 終末地：用鷹角通行證登入 SKPORT（國服森空島），讀名片的幹員與武器進度
+    if (gameId === 'EFMI') {
+      const records = require('../records.cjs');
+      const { httpJson } = require('../records-main.cjs');
+      const onProgress = (stage) => ctx.emit('planner:progress', { gameId, stage, done: 0, total: 1 });
+      let card = null;
+      let lastErr = null;
+      for (const provider of ['gryphline', 'hypergryph']) {
+        const accountToken = await login.hgAccountToken(provider);
+        if (!accountToken) continue;
+        try { card = await records.fetchEndfield({ provider, accountToken, http: httpJson, onProgress, keepRaw: true }); break; } catch (e) { lastErr = e; }
+      }
+      if (!card) throw lastErr || new Error('還沒登入鷹角通行證：請到終末地的「抽卡紀錄」或「戰績」登入');
+      return require('./efsync.cjs').efSync({ chars: card.rawChars, entries: plan.entries || [], modelOf: (e) => model(gameId, e.kind, e.id) });
+    }
     const biz = { SRMI: 'hkrpg_global', ZZMI: 'nap_global', GIMI: 'hk4e_global' }[gameId];
     if (!biz) throw new Error('這個遊戲沒有 HoYoLAB 同步');
     const gameName = { SRMI: '星鐵', ZZMI: '絕區零', GIMI: '原神' }[gameId];
