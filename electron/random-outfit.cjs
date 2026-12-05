@@ -1,0 +1,36 @@
+// 隨機換裝：每個角色分類從它的 MOD 裡隨機挑一個啟用、其他停用
+// - tag：只從有這個標籤的 MOD 挑；分類裡沒有這個標籤的 MOD 就不動
+// - 候選不只一個時，盡量不要挑到目前已經啟用的那個（不然看起來像沒換）
+// - 「未分類」不動（裡面常是共用修正或還沒整理的 MOD）
+const UNCATEGORIZED = '未分類';
+
+/**
+ * @param mods [{ path, category, enabled, tags? }]
+ * @param rng () => [0, 1)
+ * @returns { enable: [path], disable: [path], categories: [{ category, picked }] }
+ */
+function planRandom(mods, { tag = '', rng = Math.random } = {}) {
+  const want = String(tag || '').replace(/^#/, '').toLowerCase();
+  const byCat = new Map();
+  for (const m of mods) {
+    if (!m.category || m.category === UNCATEGORIZED) continue;
+    if (!byCat.has(m.category)) byCat.set(m.category, []);
+    byCat.get(m.category).push(m);
+  }
+  const enable = [];
+  const disable = [];
+  const categories = [];
+  for (const [category, list] of byCat) {
+    const cands = want ? list.filter((m) => (m.tags || []).some((t) => t.toLowerCase() === want)) : list;
+    if (!cands.length) continue;
+    const fresh = cands.length > 1 ? cands.filter((m) => !m.enabled) : cands;
+    const pool = fresh.length ? fresh : cands;
+    const pick = pool[Math.min(pool.length - 1, Math.floor(rng() * pool.length))];
+    categories.push({ category, picked: pick.path });
+    if (!pick.enabled) enable.push(pick.path);
+    for (const m of list) if (m !== pick && m.enabled) disable.push(m.path);
+  }
+  return { enable, disable, categories };
+}
+
+module.exports = { planRandom };

@@ -23,6 +23,7 @@ const modOptions = require('./mod-options.cjs');
 const modTags = require('./mod-tags.cjs');
 const presetShare = require('./preset-share.cjs');
 const prelaunch = require('./prelaunch.cjs');
+const randomOutfit = require('./random-outfit.cjs');
 
 const keyCache = new Map(); // ini 路徑 → 解析過的按鍵（依大小 + 修改時間失效）
 const hashCache = new Map(); // ini 路徑 → TextureOverride hash（衝突偵測用，同樣依大小 + 修改時間失效）
@@ -495,6 +496,26 @@ ${modPath}`,
     return modOptions.resetOptions(modPath);
   });
 
+  // ---------- 隨機換裝 ----------
+  async function randomize(gameId, { tag = '' } = {}) {
+    const id = gameById(gameId).id;
+    const root = config.modsDirFor(S(), id);
+    if (!fs.existsSync(root)) throw new Error(`找不到 Mods 資料夾：${root}`);
+    const tagMap = tagStore().get(id);
+    const mods = scanner.scanMods(root, scanOptions(id)).mods.map((m) => ({ ...m, tags: tagMap[presets.modKey(root, m.path)]?.tags || [] }));
+    const plan = randomOutfit.planRandom(mods, { tag });
+    const steps = [];
+    const errors = [];
+    for (const [list, on] of [[plan.disable, false], [plan.enable, true]]) {
+      for (const p of list) {
+        try { steps.push({ from: p, to: setEnabledRaw(id, p, on) }); } catch (e) { errors.push(`${nameOf(p)}：${e.message}`); }
+      }
+    }
+    undo.record(id, tag ? `隨機換裝（#${tag.replace(/^#/, '')}）` : '隨機換裝', steps);
+    return { categories: plan.categories.length, enabled: plan.enable.length, disabled: plan.disable.length, errors };
+  }
+  ipcMain.handle('mods:random', (_e, gameId, opts) => randomize(gameId, opts || {}));
+
   // ---------- 開遊戲前先檢查 ----------
   ipcMain.handle('prelaunch:check', (_e, gameId) => {
     const id = gameById(gameId).id;
@@ -590,7 +611,7 @@ ${modPath}`,
   });
 
 
-  return { scanOptions, applyPreset, presetMenu };
+  return { scanOptions, applyPreset, presetMenu, randomize };
 }
 
 module.exports = { register };

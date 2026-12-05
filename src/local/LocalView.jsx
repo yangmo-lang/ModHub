@@ -3,6 +3,7 @@ import ModCard from '../ModCard.jsx';
 import EffBar from '../EffBar.jsx';
 import HealthDialog from './HealthDialog.jsx';
 import TagDialog from './TagDialog.jsx';
+import RandomDialog from './RandomDialog.jsx';
 import { api, errText } from '../common.jsx';
 import { ago } from '../hooks.js';
 import { UNCAT, nextSelection, pruneSelection, soloPlan } from '../lib/localMods.js';
@@ -76,13 +77,14 @@ function ConflictsDialog({ pairs, busy, catLabel = (x) => x, onDisable, onShow, 
 export default function LocalView({
   gameId, scanId, isEff, data, busy, visibleMods, query, setQuery, filter, setFilter,
   rescan, setShowPresets, onShowSettings, showToast, act, setPicker, setKeysFor, setCategory,
-  toggle, trash, moveMod, insights,
+  toggle, trash, moveMod, insights, settings = {}, gameName = '', onSaveSettings,
 }) {
   const [selected, setSelected] = useState(() => new Set());
   const [anchor, setAnchor] = useState(null);
   const [showConflicts, setShowConflicts] = useState(false);
   const [showHealth, setShowHealth] = useState(false);
   const [tagging, setTagging] = useState(null); // [mod]
+  const [showRandom, setShowRandom] = useState(false);
   const [healthKey, setHealthKey] = useState(0);
   const [density, setDensityState] = useState(() => localStorage.getItem(DENSITY_KEY) || 'large');
   const setDensity = (d) => { setDensityState(d); localStorage.setItem(DENSITY_KEY, d); };
@@ -229,6 +231,7 @@ export default function LocalView({
         </div>
         {!data.missing && data.modsDir && <button className="btn" onClick={() => setShowHealth(true)} title="找出缺檔、ini 格式錯誤、重複安裝的 MOD，看每個 MOD 占多少空間">🩺 檢查</button>}
         {conflictPairs.length > 0 && <button className="btn warn-btn" onClick={() => setShowConflicts(true)} title="啟用中的 MOD 改到同一個模型">⚠ {conflictPairs.length} 組衝突</button>}
+        {!isEff && !data.missing && data.modsDir && <button className="btn" onClick={() => setShowRandom(true)} disabled={busy} title="每個角色隨機挑一個 MOD 啟用">🎲 隨機</button>}
         {!isEff && !data.missing && data.modsDir && <button className="btn" onClick={() => setShowPresets(true)} disabled={busy} title="儲存或切換一組 MOD 的啟用狀態">🗂 預設組合</button>}
         {data.modsDir && !data.missing && <button className="btn" onClick={() => api.openPath(scanId, data.modsDir)}>📂 Mods 資料夾</button>}
       </header>
@@ -290,6 +293,20 @@ export default function LocalView({
             <div ref={sentinel} className="grid-more">還有 {visibleMods.length - shown.length} 個，捲動載入…</div>
           )}
         </div>
+      )}
+
+      {showRandom && (
+        <RandomDialog gameName={gameName} allTags={data.allTags || []} busy={busy} saved={settings.randomOnLaunch?.[scanId]}
+          onClose={() => setShowRandom(false)}
+          onSaveAuto={(v) => onSaveSettings?.({ randomOnLaunch: { ...(settings.randomOnLaunch || {}), [scanId]: v } })}
+          onRun={(tag) => {
+            setShowRandom(false);
+            act(async () => {
+              const r = await api.randomOutfit(scanId, { tag });
+              if (r.errors.length) showToast(`換了 ${r.categories} 個角色，${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
+              else showToast(r.categories ? `隨機換裝：${r.categories} 個角色，啟用 ${r.enabled}、停用 ${r.disabled}（遊戲內按 F10 重新載入）` : '沒有可以換的 MOD');
+            });
+          }} />
       )}
 
       {tagging && (

@@ -445,6 +445,8 @@ export default function App() {
             rescan={rescan} setShowPresets={setShowPresets} onShowSettings={() => setShowSettings(true)} showToast={showToast}
             act={act} setPicker={setPicker} setKeysFor={setKeysFor} setCategory={setCategory}
             toggle={toggle} trash={trash} moveMod={moveMod} insights={insights}
+            settings={state?.settings || {}} gameName={game?.short || ''}
+            onSaveSettings={async (patch) => { await api.saveSettings(patch); await loadState(); }}
           />
         )}
         </>

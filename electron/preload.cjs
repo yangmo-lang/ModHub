@@ -125,6 +125,7 @@ contextBridge.exposeInMainWorld('modhub', {
   overviewGet: () => ipcRenderer.invoke('overview:get'),
   gachaOverview: () => ipcRenderer.invoke('gacha:overview'),
 
+  randomOutfit: (gameId, opts) => ipcRenderer.invoke('mods:random', gameId, opts),
   prelaunchCheck: (gameId) => ipcRenderer.invoke('prelaunch:check', gameId),
   xxmiLaunch: (gameId, opts) => ipcRenderer.invoke('xxmi:launch', gameId, opts),
   xxmiAvailable: () => ipcRenderer.invoke('xxmi:available'),

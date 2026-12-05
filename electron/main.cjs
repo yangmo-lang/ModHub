@@ -208,7 +208,7 @@ app.whenReady().then(() => {
   }));
 
   // 介面只能改這些設定；金鑰等由專用 IPC 處理
-  const RENDERER_KEYS = new Set(['xxmiRoot', 'qaqRoot', 'lastGame', 'showAdult', 'trayOnMinimize', 'trayOnClose', 'effGameDir', 'odRoot', 'odAfter', 'odInstance', 'odLaunchVia', 'odScheduleEnabled', 'odScheduleTime', 'meRoot', 'meInstance', 'meQuit', 'meLaunchVia', 'meScheduleEnabled', 'meScheduleTime', 'meBypassModCheck', 'meRegion', 'backupKeep', 'prelaunchCheck']);
+  const RENDERER_KEYS = new Set(['xxmiRoot', 'qaqRoot', 'lastGame', 'showAdult', 'trayOnMinimize', 'trayOnClose', 'effGameDir', 'odRoot', 'odAfter', 'odInstance', 'odLaunchVia', 'odScheduleEnabled', 'odScheduleTime', 'meRoot', 'meInstance', 'meQuit', 'meLaunchVia', 'meScheduleEnabled', 'meScheduleTime', 'meBypassModCheck', 'meRegion', 'backupKeep', 'prelaunchCheck', 'randomOnLaunch']);
   ipcMain.handle('settings:save', (_e, patch) => {
     const clean = Object.fromEntries(Object.entries(patch || {}).filter(([k]) => RENDERER_KEYS.has(k)));
     settings = { ...settings, ...clean };
@@ -376,6 +376,11 @@ app.whenReady().then(() => {
     const id = gameById(gameId).id;
     const gui = Boolean(opts.gui);
     if (gui) return launcher.launch(settings.xxmiRoot, id, { gui });
+    // 隨機換裝：設定成「每次啟動前自動換」的遊戲，先換一套再開
+    const rnd = settings.randomOnLaunch?.[id];
+    if (rnd?.on) {
+      try { await modsApi.randomize(id, { tag: rnd.tag || '' }); } catch (e) { logger.write('WARN', `隨機換裝失敗（${id}）`, e); }
+    }
     // Epic 版：遊戲還沒開、Epic 啟動器也沒在執行時，先在背景開啟啟動器（遊戲要向它取得登入，否則會自己關掉）
     try {
       const dir = id === 'EFMI' ? eff.resolveGameDir(settings) : epic.xxmiGameFolder(settings.xxmiRoot, id);
