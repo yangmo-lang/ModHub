@@ -281,7 +281,10 @@ test('角標：命座＋專武精煉（專武才加）', () => {
     infos: new Map([['1191', { weapon: { id: 14119, star: 1, rarity: 'S' } }], ['1211', { weapon: { id: 14104, star: 3, rarity: 'S' } }]]) });
   assert.deepStrictEqual(z.characters.map((c) => [c.id, c.badge]).sort(), [['1191', '0+1'], ['1211', '2']]);
   const ef = rec.normalizeEndfield({ role: {}, detail: { chars: [{ charData: { name: 'E', rarity: { key: 'rarity_6' } }, potentialLevel: 3, weapon: { weaponData: { name: 'W', rarity: { key: 'rarity_6' } }, refineLevel: 2 } }] } });
-  assert.strictEqual(ef.characters[0].badge, '3+2');
+  assert.strictEqual(ef.characters[0].badge, '3+3'); // 終末地武器從 1 起算
+  const efMax = rec.normalizeEndfield({ role: {}, detail: { chars: [{ charData: { name: 'M', rarity: { key: 'rarity_6' } }, potentialLevel: 5, weapon: { weaponData: { name: 'W', rarity: { key: 'rarity_6' } }, refineLevel: 5 } },
+    { charData: { name: 'N', rarity: { key: 'rarity_6' } }, potentialLevel: 0, weapon: { weaponData: { name: 'W', rarity: { key: 'rarity_6' } }, refineLevel: 0 } }] } });
+  assert.deepStrictEqual(efMax.characters.map((c) => c.badge).sort(), ['0+1', '5+6']);
 });
 
 test('原神：角色、深境螺旋、幻想真境劇詩、幽境危戰', () => {

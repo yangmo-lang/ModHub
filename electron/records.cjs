@@ -489,7 +489,8 @@ function efCharacters(chars) {
       weapon: w && wd.name ? { name: wd.name, icon: wd.iconUrl || '', level: Number(w.level) || 0, refine: `潛能 ${Number(w.refineLevel) || 0}`, refineNum: Number(w.refineLevel) || 0, rarity: efRarity(wd.rarity) } : null,
       skills: skills.length ? skills.join('/') : '',
     };
-  }).map((c) => ({ ...c, badge: badgeOf(c.rank.replace(/\D/g, ''), c.weapon, isSignature('EFMI', c, c.weapon)) })).sort(byRarityLevel);
+  // 角標的武器數字從 1 起算（一把 = 1，滿潛能 = 6），所以滿配是「5+6」；角色潛能照遊戲（0–5）
+  }).map((c) => ({ ...c, badge: badgeOf(c.rank.replace(/\D/g, ''), c.weapon && { refineNum: c.weapon.refineNum + 1 }, isSignature('EFMI', c, c.weapon)) })).sort(byRarityLevel);
 }
 
 function normalizeEndfield({ role, detail }) {

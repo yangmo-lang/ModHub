@@ -87,10 +87,11 @@ function register(ipcMain, ctx) {
     fs.writeFileSync(r.filePath, lastBanner.png);
     return r.filePath;
   });
-  ipcMain.handle('records:copyBanner', () => {
+  ipcMain.handle('records:copyBanner', async () => {
     if (!lastBanner) throw new Error('請先產生角色圖');
-    const { clipboard, nativeImage } = require('electron');
-    clipboard.writeImage(nativeImage.createFromBuffer(lastBanner.png));
+    // Electron 45 起剪貼簿改成非同步的 ClipboardItem API（沒有 writeImage 了）
+    const { clipboard, ClipboardItem } = require('electron');
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([lastBanner.png], { type: 'image/png' }) })]);
     return true;
   });
   ipcMain.handle('records:refresh', (_e, gameId, opts) => {
