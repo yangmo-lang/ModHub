@@ -1338,3 +1338,6 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .bpc-recent summary { cursor: pointer; color: var(--accent); font-size: 14px; margin: 10px 0 6px; }
 .bp-acts { display: flex; gap: 6px; }
 .bp-acts .btn.small { margin: 0; }
+.toolbar .btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.gplan-view { display: flex; flex-direction: column; gap: 14px; }
+.gplan-view .gplan { margin-bottom: 0; }
