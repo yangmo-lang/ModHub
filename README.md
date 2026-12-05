@@ -839,6 +839,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 - `GachaSpend.jsx` + `lib/gachaSpend.js`：抽卡花費統計
 - `FarmDays.jsx` + `lib/farm.js`：養成計算的「要刷幾天」
 - `GiToday.jsx` + `lib/giDomains.js`：原神天賦書開放日、首頁「今天能刷」
+- `Records.jsx`：戰績分頁（角色狀況與深淵類挑戰）
 - `theme.js`：外觀（主題與字體大小）
 - `Welcome.jsx`：第一次使用導引
 - `lib/localMods.js`：本機 MOD 的純函式（分類排序、篩選、多選），測試在 `__tests__/`（`test-setup.js` 是測試用的 localStorage 替身）
