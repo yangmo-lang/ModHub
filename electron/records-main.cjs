@@ -10,10 +10,10 @@ const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 const TIMEOUT_MS = 30000;
 
 /** SKPORT 用一般 fetch（不需要瀏覽器 cookie，憑證都在 header） */
-async function httpJson(url, init = {}) {
-  // 斷線、逾時、伺服器忙（5xx）自動重試；SKPORT 的 POST 只是換憑證，重送也安全
+async function httpJson(url, { once = false, ...init } = {}) {
+  // 斷線、逾時、伺服器忙（5xx）自動重試；SKPORT 的 POST 大多只是換憑證，重送也安全；once（例如簽到）就不重送
   const r = await retryFetch(url, { ...init, headers: { 'User-Agent': BROWSER_UA, ...(init.headers || {}) } }, {
-    retryPost: true,
+    retryPost: !once,
     fetchImpl: (u, i) => fetch(u, { ...i, signal: AbortSignal.timeout(TIMEOUT_MS) }), // 每次重試各自計時
   });
   const text = await r.text();

@@ -1,10 +1,11 @@
-// HoYoLAB 每日的 IPC：即時便籤、每日簽到（手動＋每天固定時間自動）、兌換碼
+// HoYoLAB 每日的 IPC：即時便籤、每日簽到（手動＋每天固定時間自動；終末地走 SKPORT / 森空島）、兌換碼
 const fs = require('node:fs');
 const path = require('node:path');
 const hd = require('./hoyo-daily.cjs');
 const { createCache, withFallback } = require('./offline-cache.cjs');
 
 const CHECK_MS = 60000;
+const SIGN_GAMES = [...hd.GAME_IDS, 'EFMI']; // 每日簽到：HoYoLAB 三款加上終末地（SKPORT）
 const CODE_GAP_MS = 5500; // 官方限制兌換間隔約 5 秒（genshin.py 也是這樣等）
 
 function register(ipcMain, ctx) {
@@ -43,8 +44,28 @@ function register(ipcMain, ctx) {
     return out;
   });
 
+  // ---- 終末地（SKPORT / 森空島）：和戰績共用鷹角通行證登入；國際服、國服哪個登入就用哪個 ----
+  async function efAttendance(claim) {
+    const records = require('./records.cjs');
+    const { httpJson } = require('./records-main.cjs');
+    let lastErr = null;
+    for (const provider of ['gryphline', 'hypergryph']) {
+      const accountToken = await login().hgAccountToken(provider);
+      if (!accountToken) continue;
+      try { return await records.endfieldAttendance({ provider, accountToken, http: httpJson, claim }); } catch (e) { lastErr = e; }
+    }
+    if (lastErr) throw lastErr;
+    return null;
+  }
+
   // ---- 每日簽到 ----
   async function signOne(gameId) {
+    if (gameId === 'EFMI') {
+      const r = await efAttendance(true);
+      if (!r) return { gameId, loggedIn: false, ok: false, message: '還沒登入鷹角通行證' };
+      const { ok, already, message, ...info } = r;
+      return { gameId, loggedIn: true, ok, already, message, info };
+    }
     const role = await roleFor(gameId);
     if (!role) return { gameId, loggedIn: false, ok: false, message: '還沒登入 HoYoLAB' };
     const fj = fetchJson(gameId);
@@ -54,7 +75,7 @@ function register(ipcMain, ctx) {
     return { gameId, loggedIn: true, ...r, info, page: hd.SIGN_PAGES[gameId] };
   }
   /** 簽一輪：games 沒給就簽所有已登入的遊戲；結果存起來給畫面看 */
-  async function signAll(games = hd.GAME_IDS, reason = 'manual') {
+  async function signAll(games = SIGN_GAMES, reason = 'manual') {
     const results = {};
     for (const g of games) {
       try { results[g] = await signOne(g); } catch (e) { results[g] = { gameId: g, loggedIn: true, ok: false, message: e.message, page: hd.SIGN_PAGES[g] }; }
@@ -65,8 +86,13 @@ function register(ipcMain, ctx) {
   }
   ipcMain.handle('hoyo:signStatus', async () => {
     const out = {};
-    await Promise.all(hd.GAME_IDS.map(async (g) => {
+    await Promise.all(SIGN_GAMES.map(async (g) => {
       try {
+        if (g === 'EFMI') {
+          const r = await efAttendance(false);
+          out[g] = r ? { loggedIn: true, ...r } : { loggedIn: false };
+          return;
+        }
         const role = await roleFor(g);
         out[g] = role ? { loggedIn: true, ...(await hd.signInfo({ gameId: g, fetchJson: fetchJson(g) })) } : { loggedIn: false };
       } catch (e) { out[g] = { loggedIn: true, error: e.message }; }
@@ -74,7 +100,7 @@ function register(ipcMain, ctx) {
     const s = ctx.getSettings();
     return { games: out, last: readState().lastSign || null, schedule: { enabled: !!s.signScheduleEnabled, time: s.signScheduleTime || '09:00', lastDate: s.signLastDate || '' } };
   });
-  ipcMain.handle('hoyo:sign', (_e, gameId) => signAll(gameId && hd.GAMES[gameId] ? [gameId] : hd.GAME_IDS, 'manual'));
+  ipcMain.handle('hoyo:sign', (_e, gameId) => signAll(gameId && SIGN_GAMES.includes(gameId) ? [gameId] : SIGN_GAMES, 'manual'));
   ipcMain.handle('hoyo:openSignPage', (_e, gameId) => { if (hd.SIGN_PAGES[gameId]) ctx.shell.openExternal(hd.SIGN_PAGES[gameId]); });
 
   // 定時：每分鐘檢查一次；今天的時間到了而且今天還沒自動簽過就簽（晚開 ModHub 也會補簽）
@@ -83,7 +109,7 @@ function register(ipcMain, ctx) {
     if (signing || !hd.signDue(now, ctx.getSettings())) return;
     signing = true;
     ctx.saveSettings({ signLastDate: hd.dateKey(now) }); // 先記下，失敗也不在今天一直重試
-    try { await signAll(hd.GAME_IDS, 'schedule'); } catch {} finally { signing = false; }
+    try { await signAll(SIGN_GAMES, 'schedule'); } catch {} finally { signing = false; }
   }
   const first = setTimeout(() => tick(), 15000); // 開程式 15 秒後先看一次
   const timer = setInterval(() => tick(), CHECK_MS);

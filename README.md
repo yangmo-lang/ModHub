@@ -2,7 +2,7 @@
 
 一體式 3DMigoto / XXMI MOD 管理器，支援崩壞：星穹鐵道、鳴潮、絕區零、終末地、原神。Windows 桌面程式（Electron + React）。
 
-- **首頁總覽**：一頁看所有遊戲的 MOD 數、可更新數、卡池剩餘天數、抽卡保底與自動每日；HoYoLAB 即時便籤、每天定時自動簽到、兌換碼
+- **首頁總覽**：一頁看所有遊戲的 MOD 數、可更新數、卡池剩餘天數、抽卡保底與自動每日；HoYoLAB 即時便籤、每天定時自動簽到（終末地走 SKPORT）、兌換碼
 - **MOD 管理**：啟用 / 停用（可復原）、多選批次、鍵盤操作與拖曳移動、改名與自訂預覽圖、標籤與備註、衝突偵測、MOD 檢查與封存、按鍵說明與選項預設值、隨機換裝、預設組合（可分享）、線上下載安裝（GameBanana / Nexus Mods）、一鍵檢查更新、舊版備份與還原
 - **啟動遊戲**：透過 XXMI 載入 MOD 並啟動，開遊戲前先檢查 MOD；Epic 版自動處理登入；可設定免 UAC 確認
 - **遊戲內疊加介面**：Alt+N 叫出置頂面板，不離開遊戲就能開關 MOD；系統匣可直接啟動遊戲、套用預設組合
@@ -97,7 +97,7 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 
 ### HoYoLAB 每日
 
-總覽最上面的「HoYoLAB 每日」列（`electron/hoyo-daily.cjs`、`electron/hoyo-daily-main.cjs`、`src/HoyoDaily.jsx`），只支援星鐵、絕區零、原神的國際服，用[抽卡紀錄的官方帳號](#官方帳號登入不用開遊戲)登入：
+總覽最上面的「HoYoLAB 每日」列（`electron/hoyo-daily.cjs`、`electron/hoyo-daily-main.cjs`、`src/HoyoDaily.jsx`）：便籤與兌換碼只支援星鐵、絕區零、原神的國際服，用[抽卡紀錄的官方帳號](#官方帳號登入不用開遊戲)登入；每日簽到另外包含終末地：
 
 - **即時便籤**（每個遊戲卡片裡）：
   - 星鐵：開拓力與回滿時間、後備開拓力、每日實訓、模擬宇宙積分、本週首領減半、派遣
@@ -105,6 +105,7 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
   - 原神：原粹樹脂與回滿時間、每日委託、洞天寶錢、本週首領減半、參量質變儀、派遣
   - 網路讀不到時顯示上次的資料並註明時間（存在 `%APPDATA%\modhub\hoyo-notes-cache.json`）
 - **每日簽到**：
+  - 終末地也一起簽，走 SKPORT（國服：森空島）的 `/web/v1/game/endfield/attendance`，用[戰績](#戰績)同一個鷹角通行證登入（`records.cjs` 的 `endfieldAttendance`）；卡片顯示「SKPORT 簽到」、本月已簽天數與今天的獎勵
   - 勾「每天」並設定時間，ModHub 開著時每分鐘檢查一次，時間到了就簽所有已登入的遊戲；晚開 ModHub 也會補簽，每天最多自動簽一次，失敗不會一直重試（設定 `signScheduleEnabled`、`signScheduleTime`）
   - 「✓ 全部簽到」或單一遊戲簽到；被要求人機驗證時打開官方簽到頁，自己在網頁上簽
 - **兌換碼**（「🎁 兌換碼」）：選遊戲與角色，一次貼上多個碼（英數字 5–20 碼，空白、換行、逗號分開都可以）
@@ -993,7 +994,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `online-favs.cjs` | 線上下載的收藏與追蹤作者 |
 | `installer.cjs`、`net.cjs` | 解壓與安裝、共用網路工具（斷線、逾時、429 / 5xx 自動重試：`retryFetch`、`withRetry`） |
 | `offline-cache.cjs` | 網路讀不到時改用上次成功的結果（線上列表、即時便籤） |
-| `hoyo-daily.cjs`、`hoyo-daily-main.cjs` | HoYoLAB 即時便籤、每日簽到（含定時）、兌換碼 |
+| `hoyo-daily.cjs`、`hoyo-daily-main.cjs` | HoYoLAB 即時便籤、每日簽到（含定時，終末地走 SKPORT）、兌換碼 |
 | `backups.cjs` | 更新時被取代的舊版：列出、還原、清理 |
 | `translate.cjs` | MOD 說明翻譯 |
 | `launcher.cjs`、`epic.cjs` | 透過 XXMI 啟動、Epic 版處理 |

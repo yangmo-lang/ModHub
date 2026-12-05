@@ -40,6 +40,14 @@ describe('HoyoDaily', () => {
     expect(toast.mock.calls[0][0]).toMatch(/星鐵簽到：簽到成功/);
   });
 
+  it('終末地顯示 SKPORT 簽到（沒有便籤）', () => {
+    const sign = { games: { EFMI: { loggedIn: true, signed: true, days: 6, reward: { name: '折金票', cnt: 1000 } } } };
+    render(<M.HoyoSection gameId="EFMI" sign={sign} />);
+    expect(screen.getByText(/SKPORT 簽到/)).toBeTruthy();
+    expect(screen.getByText(/本月已簽 6 天 · 今天領了 折金票 ×1000/)).toBeTruthy();
+    expect(screen.queryByText(/即時便籤/)).toBeNull();
+  });
+
   it('沒登入時提示去登入', () => {
     render(<M.HoyoSection gameId="ZZMI" note={{ loggedIn: false }} sign={null} />);
     expect(screen.getByText(/登入 HoYoLAB/)).toBeTruthy();

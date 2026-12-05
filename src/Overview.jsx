@@ -104,7 +104,7 @@ export default function Overview({ onOpen, showToast }) {
                   </div>
                 )}
 
-                {['SRMI', 'ZZMI', 'GIMI'].includes(g.id) && (
+                {['SRMI', 'ZZMI', 'GIMI', 'EFMI'].includes(g.id) && (
                   <HoyoSection gameId={g.id} note={hoyo.notes?.[g.id]} sign={hoyo.sign} onSigned={hoyo.reload} showToast={showToast} />
                 )}
 

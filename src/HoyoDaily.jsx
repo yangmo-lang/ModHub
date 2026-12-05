@@ -5,7 +5,9 @@ import { api, errText } from './common.jsx';
 import { ago } from './hooks.js';
 
 export const HOYO_GAMES = ['SRMI', 'ZZMI', 'GIMI'];
-const GAME_NAME = { SRMI: '星鐵', ZZMI: '絕區零', GIMI: '原神' };
+const GAME_NAME = { SRMI: '星鐵', ZZMI: '絕區零', GIMI: '原神', EFMI: '終末地' };
+/** 每日簽到的來源：終末地走 SKPORT（國服：森空島），其他是 HoYoLAB */
+const SIGN_SOURCE = (gameId) => (gameId === 'EFMI' ? 'SKPORT' : 'HoYoLAB');
 
 const pad2 = (n) => String(n).padStart(2, '0');
 /** 回滿時間：今天 14:30／明天 02:10／12/7 08:00 */
@@ -92,7 +94,7 @@ export function HoyoSection({ gameId, note, sign, onSigned, showToast }) {
       )}
       {g && g.loggedIn !== false && (
         <div className="ov-section">
-          <div className="ov-label">HoYoLAB 簽到
+          <div className="ov-label">{SIGN_SOURCE(gameId)} 簽到
             {g.signed ? <span className="ov-on card-meta">今天已簽 ✓</span> : <button className="link" disabled={busy} onClick={doSign}>{busy ? '簽到中…' : '立即簽到'}</button>}
           </div>
           {g.error ? <span className="card-meta error-text">{g.error}</span>
@@ -123,7 +125,7 @@ export function HoyoBar({ sign, onChanged, showToast }) {
   return (
     <div className="hoyo-bar">
       <b>HoYoLAB 每日</b>
-      <label className="hoyo-sch" title="ModHub 開著時，每天到這個時間自動幫星鐵、絕區零、原神簽到；晚開也會補簽，每天最多一次">
+      <label className="hoyo-sch" title="ModHub 開著時，每天到這個時間自動幫星鐵、絕區零、原神（HoYoLAB）和終末地（SKPORT）簽到；晚開也會補簽，每天最多一次">
         <input type="checkbox" checked={sch.enabled} onChange={(e) => save({ signScheduleEnabled: e.target.checked, signScheduleTime: sch.time || '09:00' })} />
         每天
         <input type="time" value={sch.time || '09:00'} onChange={(e) => e.target.value && save({ signScheduleTime: e.target.value })} />

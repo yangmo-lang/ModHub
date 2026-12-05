@@ -367,3 +367,50 @@ test('角色橫幅：可以不顯示名字或 UID', () => {
   const noUid = banner.bannerHtml(data, [], { showUid: false });
   assert.ok(noUid.includes('開拓者') && !noUid.includes('800123') && noUid.includes('Asia · Lv.70'));
 });
+
+// ---- 終末地每日簽到（SKPORT） ----
+function efHttp({ hasToday = false, claimCode = 0 } = {}) {
+  const calls = [];
+  const http = async (url, init = {}) => {
+    calls.push({ url, init });
+    if (url.includes('/oauth2/v2/grant')) return { status: 0, data: { code: 'CODE' } };
+    if (url.includes('generate_cred_by_code')) return { code: 0, data: { cred: 'CRED' } };
+    if (url.includes('/auth/refresh')) return { code: 0, data: { token: 'SALT' } };
+    if (url.includes('/player/binding')) return { code: 0, data: { list: [{ appCode: 'endfield', bindingList: [{ defaultRole: { roleId: '9', serverId: '3', nickname: 'Me' }, roles: [{ roleId: '9', serverId: '3', nickname: 'Me' }] }] }] } };
+    if (url.endsWith('/web/v1/game/endfield/attendance')) {
+      if ((init.method || 'GET') === 'POST') return claimCode === 0 ? { code: 0, data: { awardIds: [{ id: 'a3' }], resourceInfoMap: { a3: { name: '嵌晶玉', count: 50 } } } } : { code: claimCode, message: 'fail' };
+      return { code: 0, data: { hasToday, calendar: [{ awardId: 'a1', done: true }, { awardId: 'a2', done: hasToday }, { awardId: 'a3', done: false, available: true }], resourceInfoMap: { a1: { name: '折金票', count: 1000 }, a2: { name: '作戰記錄', count: 3 }, a3: { name: '嵌晶玉', count: 50 } } } };
+    }
+    throw new Error(`unexpected ${url}`);
+  };
+  return { http, calls };
+}
+
+test('終末地簽到：只讀狀態時不會送出簽到，帶角色與 V2 簽名', async () => {
+  const { http, calls } = efHttp();
+  const r = await rec.endfieldAttendance({ provider: 'gryphline', accountToken: 'ACC', http, now: () => 1700000000000 });
+  assert.deepStrictEqual({ signed: r.signed, days: r.days, reward: r.reward.name }, { signed: false, days: 1, reward: '作戰記錄' });
+  const att = calls.filter((c) => c.url.includes('/attendance'));
+  assert.strictEqual(att.length, 1);
+  assert.strictEqual(att[0].init.headers['sk-game-role'], '3_9_3');
+  assert.strictEqual(att[0].init.headers.sign, rec.skSign('/web/v1/game/endfield/attendance', '', '1700000000', 'SALT'));
+});
+
+test('終末地簽到：還沒簽就 POST（不自動重送），回傳拿到的獎勵', async () => {
+  const { http, calls } = efHttp();
+  const r = await rec.endfieldAttendance({ provider: 'gryphline', accountToken: 'ACC', http, claim: true, now: () => 1700000000000 });
+  assert.deepStrictEqual({ ok: r.ok, already: r.already, days: r.days, reward: r.reward }, { ok: true, already: false, days: 2, reward: { name: '嵌晶玉', cnt: 50, icon: '' } });
+  const post = calls.find((c) => c.init.method === 'POST' && c.url.includes('/attendance'));
+  assert.strictEqual(post.init.once, true);
+  assert.strictEqual(post.init.body, undefined);
+  assert.strictEqual(post.init.headers.sign, rec.skSign('/web/v1/game/endfield/attendance', '', '1700000000', 'SALT'));
+});
+
+test('終末地簽到：今天簽過就不再送出；簽到失敗會丟錯', async () => {
+  const done = efHttp({ hasToday: true });
+  const r = await rec.endfieldAttendance({ provider: 'gryphline', accountToken: 'ACC', http: done.http, claim: true });
+  assert.deepStrictEqual({ ok: r.ok, already: r.already, days: r.days, reward: r.reward.name }, { ok: true, already: true, days: 2, reward: '作戰記錄' });
+  assert.ok(!done.calls.some((c) => c.init.method === 'POST' && c.url.includes('/attendance')));
+  const bad = efHttp({ claimCode: 10001 });
+  await assert.rejects(rec.endfieldAttendance({ provider: 'gryphline', accountToken: 'ACC', http: bad.http, claim: true }), /attendance：10001/);
+});
