@@ -205,6 +205,15 @@ function register(ipcMain, ctx) {
   }
 
   ipcMain.handle('online:download', (_e, gameId, source, modId, fileId) => startDownload(gameId, source, modId, fileId));
+  // 依記錄的來源下載（分享的組合用）：原本的檔案還在就下載它，不然挑最新的
+  ipcMain.handle('online:downloadOrigin', async (_e, gameId, origin) => {
+    const { source, modId } = origin || {};
+    if (!['gamebanana', 'nexus'].includes(source) || !modId) throw new Error('沒有線上來源');
+    const d = source === 'nexus' ? await nx.details(gameId, modId) : await gb.details(modId);
+    const f = d.files.find((x) => x.id === String(origin.fileId)) || modUpdates.pickUpdateFile(d.files, origin);
+    if (!f) throw new Error('這個 MOD 目前沒有可下載的檔案');
+    return startDownload(gameId, source, modId, f.id, d);
+  });
 
   async function startDownload(gameId, source, modId, fileId, d) {
     d = d || (source === 'nexus' ? await nx.details(gameId, modId) : await gb.details(modId));

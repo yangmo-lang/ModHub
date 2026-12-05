@@ -170,6 +170,10 @@ contextBridge.exposeInMainWorld('modhub', {
 
   // 線上
   onlineList: (gameId, source, opts) => ipcRenderer.invoke('online:list', gameId, source, opts),
+  onlineDownloadOrigin: (gameId, origin) => ipcRenderer.invoke('online:downloadOrigin', gameId, origin),
+  presetExport: (gameId, id) => ipcRenderer.invoke('presets:export', gameId, id),
+  presetImportPick: (gameId) => ipcRenderer.invoke('presets:importPick', gameId),
+  presetImportCreate: (gameId, name) => ipcRenderer.invoke('presets:importCreate', gameId, name),
   favKeys: (gameId) => ipcRenderer.invoke('favs:keys', gameId),
   favToggleMod: (gameId, item) => ipcRenderer.invoke('favs:toggleMod', gameId, item),
   favToggleAuthor: (author) => ipcRenderer.invoke('favs:toggleAuthor', author),

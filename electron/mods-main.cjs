@@ -21,6 +21,7 @@ const { createUndo } = require('./undo.cjs');
 const health = require('./mod-health.cjs');
 const modOptions = require('./mod-options.cjs');
 const modTags = require('./mod-tags.cjs');
+const presetShare = require('./preset-share.cjs');
 
 const keyCache = new Map(); // ini 路徑 → 解析過的按鍵（依大小 + 修改時間失效）
 const hashCache = new Map(); // ini 路徑 → TextureOverride hash（衝突偵測用，同樣依大小 + 修改時間失效）
@@ -240,6 +241,51 @@ function register(ipcMain, ctx) {
     toDisable: plan.toDisable.map((m) => m.key),
     missing: plan.missing,
     unchanged: plan.unchanged,
+  });
+
+  // ---- 分享組合：匯出 / 匯入 ----
+  const sharedMods = (gameId) => {
+    const root = presetRoot(gameId);
+    return scanner.scanMods(root, scanOptions(gameId)).mods.map((m) => ({ key: presets.modKey(root, m.path), name: m.name, category: m.category, origin: m.origin }));
+  };
+  let pendingShare = null;
+  ipcMain.handle('presets:export', async (e, gameId, id) => {
+    const p = presetStore().get(gameId, id);
+    if (!p) throw new Error('找不到這個組合');
+    const data = presetShare.buildShare(gameId, p, sharedMods(gameId));
+    const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), {
+      title: '分享預設組合',
+      defaultPath: path.join(app.getPath('documents'), `ModHub-${gameId}-${presetShare.safeFileName(p.name)}.json`),
+      filters: [{ name: 'ModHub 組合', extensions: ['json'] }],
+    });
+    if (r.canceled || !r.filePath) return null;
+    fs.writeFileSync(r.filePath, JSON.stringify(data, null, 1), 'utf8');
+    return { file: r.filePath, count: data.mods.length, withSource: data.mods.filter((m) => m.origin).length };
+  });
+  ipcMain.handle('presets:importPick', async (e, gameId) => {
+    const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), {
+      title: '匯入別人分享的預設組合',
+      properties: ['openFile'],
+      filters: [{ name: 'ModHub 組合', extensions: ['json'] }],
+    });
+    if (r.canceled || !r.filePaths[0]) return null;
+    let data;
+    try { data = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); } catch { throw new Error('讀不到檔案或不是 JSON'); }
+    presetShare.validateShare(data, gameById(gameId).id);
+    const items = presetShare.matchShare(data, sharedMods(gameId));
+    pendingShare = { gameId, name: String(data.name || '匯入的組合'), items };
+    return { name: pendingShare.name, items };
+  });
+  ipcMain.handle('presets:importCreate', (_e, gameId, name) => {
+    if (!pendingShare || pendingShare.gameId !== gameId) throw new Error('請先選擇要匯入的組合檔');
+    const store = presetStore();
+    const base = String(name || pendingShare.name).trim().slice(0, 50) || '匯入的組合';
+    const taken = new Set(store.list(gameId).map((p) => p.name));
+    let title = base;
+    for (let i = 2; taken.has(title); i++) title = `${base} (${i})`;
+    const p = store.create(gameId, title, presetShare.presetKeys(pendingShare.items));
+    pendingShare = null;
+    return presetSummary(p);
   });
 
   ipcMain.handle('presets:list', (_e, gameId) => presetStore().list(gameById(gameId).id).map(presetSummary));

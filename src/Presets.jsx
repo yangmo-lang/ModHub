@@ -26,6 +26,7 @@ export default function Presets({ gameId, gameName, enabledCount, onClose, onApp
   const [err, setErr] = useState('');
   const [renaming, setRenaming] = useState(null); // { id, name }
   const [confirm, setConfirm] = useState(null); // { preset, plan }
+  const [importing, setImporting] = useState(null); // { name, items }
 
   const refresh = useCallback(() => api.presetList(gameId).then(setList).catch((e) => setErr(errText(e))), [gameId]);
   useEffect(() => { refresh(); }, [refresh]);
@@ -60,13 +61,43 @@ export default function Presets({ gameId, gameName, enabledCount, onClose, onApp
     onApplied(confirm.preset, r);
   });
 
+  const share = (p) => run(async () => {
+    const r = await api.presetExport(gameId, p.id);
+    if (r) showToast(`已匯出「${p.name}」到 ${r.file}（${r.count} 個 MOD，${r.withSource} 個有線上來源可以讓對方一鍵下載）`);
+  });
+  const pickImport = () => run(async () => {
+    const r = await api.presetImportPick(gameId);
+    if (r) setImporting(r);
+  });
+  const createImported = () => run(async () => {
+    const p = await api.presetImportCreate(gameId, importing.name);
+    setImporting(null);
+    showToast(`已建立組合「${p.name}」（${p.count} 個 MOD）`);
+  });
+  const downloadMissing = () => run(async () => {
+    const todo = importing.items.filter((m) => m.status === 'download');
+    let ok = 0;
+    const fails = [];
+    for (const m of todo) {
+      try {
+        const r = await api.onlineDownloadOrigin(gameId, m.origin);
+        if (r?.needsBrowser && r.pageUrl) api.openExternal(r.pageUrl);
+        ok++;
+      } catch (e) { fails.push(`${m.name}：${errText(e)}`); }
+    }
+    showToast(fails.length ? `開始下載 ${ok} 個，${fails.length} 個失敗：${fails[0]}` : `開始下載 ${ok} 個 MOD，下載完會請你確認安裝位置`, fails.length ? 'error' : 'info');
+  });
+
   const nothingToDo = confirm && !confirm.plan.toEnable.length && !confirm.plan.toDisable.length;
 
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal presets" onClick={(e) => e.stopPropagation()}>
         <h3>預設組合 · {gameName}</h3>
-        {confirm ? (
+        {importing ? (
+          <ImportView importing={importing} setImporting={setImporting} busy={busy} err={err}
+            onCreate={createImported} onDownload={downloadMissing} onCancel={() => setImporting(null)} />
+        ) : confirm ? (
           <>
             <p className="ps-hint">套用「{confirm.preset.name}」：組合裡的 MOD 會啟用，其他 MOD 會停用（只改資料夾名稱的 DISABLED_ 前綴，可以隨時切回）。</p>
             {nothingToDo ? (
@@ -116,17 +147,54 @@ export default function Presets({ gameId, gameName, enabledCount, onClose, onApp
                         <button className="btn small primary" onClick={() => preview(p)} disabled={busy}>套用…</button>
                         {!p.auto && <button className="link" onClick={() => overwrite(p)} disabled={busy} title="用目前的啟用狀態覆蓋這個組合">覆蓋</button>}
                         {!p.auto && <button className="link" onClick={() => setRenaming({ id: p.id, name: p.name })} disabled={busy}>改名</button>}
+                        {!p.auto && <button className="link" onClick={() => share(p)} disabled={busy} title="匯出成檔案給別人；裡面記了每個 MOD 的線上來源">分享</button>}
                         <button className="link danger" onClick={() => remove(p)} disabled={busy}>刪除</button>
                       </div>
                     </div>
                   ))}
             </div>
             <div className="row end">
+              <button className="btn" onClick={pickImport} disabled={busy} title="匯入別人用「分享」匯出的組合檔">匯入別人的組合…</button>
+              <span className="spacer" />
               <button className="btn ghost" onClick={onClose}>關閉</button>
             </div>
           </>
         )}
       </div>
     </div>
+  );
+}
+
+const STATUS = { have: '已有', download: '可下載', missing: '找不到' };
+
+/** 匯入分享的組合：列出本機已有、可以下載、找不到的 MOD */
+export function ImportView({ importing, setImporting, busy, err, onCreate, onDownload, onCancel }) {
+  const count = (k) => importing.items.filter((m) => m.status === k).length;
+  const order = { download: 0, missing: 1, have: 2 };
+  const items = [...importing.items].sort((a, b) => order[a.status] - order[b.status]);
+  return (
+    <>
+      <p className="ps-hint">別人分享的組合：本機已有 {count('have')} 個、可以從線上下載 {count('download')} 個、找不到 {count('missing')} 個（沒有線上來源，要自己找）。</p>
+      <label>組合名稱
+        <input value={importing.name} maxLength={50} onChange={(e) => setImporting({ ...importing, name: e.target.value })} />
+      </label>
+      <div className="ps-import-list">
+        {items.map((m) => (
+          <div key={m.key} className={`ps-import-row st-${m.status}`}>
+            <span className="ps-st">{STATUS[m.status]}</span>
+            <span className="ps-name" title={m.key}>{m.name}{m.category ? <small> · {m.category}</small> : null}</span>
+            {m.status === 'have' && m.localName !== m.name && <small className="muted">→ {m.localName}</small>}
+            {m.origin?.url && <button className="link" onClick={() => window.modhub.openExternal(m.origin.url)}>網頁</button>}
+          </div>
+        ))}
+      </div>
+      <small className="card-meta">「下載」會一個個開始下載，下載完照平常的流程確認安裝位置。建立的組合包含所有 MOD；還沒裝的會在套用時列為找不到，裝好後可以按「覆蓋」更新。</small>
+      {err && <div className="error-text">{err}</div>}
+      <div className="row end">
+        <button className="btn ghost" onClick={onCancel} disabled={busy}>取消</button>
+        {count('download') > 0 && <button className="btn" onClick={onDownload} disabled={busy}>下載缺少的 {count('download')} 個</button>}
+        <button className="btn primary" onClick={onCreate} disabled={busy || !importing.name.trim()}>建立組合</button>
+      </div>
+    </>
   );
 }

@@ -156,6 +156,10 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 - 套用前先列出要啟用 / 停用的 MOD 與找不到的 MOD，並自動把當時狀態存成「套用前的狀態」，套錯了可以切回來
 - MOD 以「相對 Mods 的路徑、去掉 `DISABLED_`」辨識（例如 `流萤/SkinA`）；MOD 改名或移到其他分類後，組合裡的舊項目會列為找不到
 - 組合存在 `%APPDATA%\modhub\presets.json`（每個遊戲分開）
+- **分享組合**（`electron/preset-share.cjs`）：
+  - 組合的「分享」匯出成 JSON 檔，記下每個 MOD 的位置、名稱與線上來源（從 ModHub 下載的才有）
+  - 「匯入別人的組合…」：對照本機的 MOD（先比線上來源，再比位置，最後比名稱），列出已有、可下載、找不到
+  - 「下載缺少的 N 個」：依來源一個個開始下載（原本的檔案不在了就挑最新的），下載完照平常流程確認安裝；「建立組合」存成新的組合
 
 ### 線上下載（GameBanana / Nexus Mods）
 
@@ -694,6 +698,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `conflicts.cjs` | MOD 衝突偵測（ini 的 TextureOverride hash） |
 | `mod-updates.cjs` | 本機 MOD 檢查更新 |
 | `backups.cjs` | 更新時被取代的舊版：列出、還原、清理 |
+| `preset-share.cjs` | 預設組合的分享檔（匯出、對照本機、缺少的 MOD） |
 | `online-favs.cjs` | 線上下載的收藏與追蹤作者 |
 | `mod-tags.cjs` | MOD 標籤與備註 |
 | `mod-options.cjs` | MOD 選項預設值（ini [Constants] 與 d3dx_user.ini） |

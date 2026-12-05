@@ -1,0 +1,71 @@
+// 分享預設組合：匯出成一個 JSON 檔（每個 MOD 的位置、名稱與線上來源），別人匯入後看缺哪些、可以一鍵下載
+
+const FORMAT = 1;
+const cleanName = (n) => String(n || '').replace(/^DISABLED_/i, '');
+
+/**
+ * @param preset { name, enabled: [key] }
+ * @param mods [{ key, name, category, origin }]（目前的 MOD，用來帶出來源）
+ */
+function buildShare(gameId, preset, mods, now = Date.now()) {
+  const byKey = new Map(mods.map((m) => [m.key, m]));
+  return {
+    app: 'ModHub',
+    kind: 'preset',
+    format: FORMAT,
+    gameId,
+    name: preset.name,
+    exportedAt: new Date(now).toISOString(),
+    mods: preset.enabled.map((key) => {
+      const m = byKey.get(key);
+      const parts = key.split('/');
+      const o = m?.origin;
+      return {
+        key,
+        name: m?.name || cleanName(parts[parts.length - 1]),
+        category: parts.length > 1 ? parts[0] : '',
+        origin: o?.source && o?.modId ? { source: o.source, modId: String(o.modId), fileId: o.fileId || null, url: o.url || '', version: o.version || '', name: o.name || '' } : null,
+      };
+    }),
+  };
+}
+
+function validateShare(data, gameId) {
+  if (!data || data.app !== 'ModHub' || data.kind !== 'preset' || !Array.isArray(data.mods)) throw new Error('這不是 ModHub 匯出的預設組合');
+  if (data.format !== FORMAT) throw new Error('不支援的組合檔版本，請更新 ModHub');
+  if (data.gameId !== gameId) throw new Error(`這是其他遊戲（${data.gameId}）的組合，請切到那個遊戲再匯入`);
+  return data;
+}
+
+/**
+ * 對照本機的 MOD
+ * @returns [{ ...shared, status: 'have' | 'download' | 'missing', localKey, localName }]
+ *   have：本機有（先比線上來源，再比位置，最後比名稱）；download：沒有但知道來源；missing：沒有也不知道來源
+ */
+function matchShare(share, mods) {
+  const byOrigin = new Map();
+  const byKey = new Map();
+  const byName = new Map();
+  for (const m of mods) {
+    if (m.origin?.source && m.origin?.modId) byOrigin.set(`${m.origin.source}:${m.origin.modId}`, m);
+    byKey.set(m.key.toLowerCase(), m);
+    const n = cleanName(m.name).toLowerCase();
+    if (!byName.has(n)) byName.set(n, m);
+  }
+  return share.mods.map((s) => {
+    const hit = (s.origin && byOrigin.get(`${s.origin.source}:${s.origin.modId}`))
+      || byKey.get(String(s.key).toLowerCase())
+      || byName.get(cleanName(s.name).toLowerCase());
+    if (hit) return { ...s, status: 'have', localKey: hit.key, localName: hit.name };
+    return { ...s, status: s.origin ? 'download' : 'missing', localKey: null, localName: null };
+  });
+}
+
+/** 匯入後組合要記的鍵：本機有的用本機的位置，其他照原本的（裝好後如果位置一樣就對得上） */
+function presetKeys(matched) {
+  return [...new Set(matched.map((m) => m.localKey || m.key))].sort();
+}
+
+const safeFileName = (s) => String(s).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 60) || 'preset';
+
+module.exports = { FORMAT, buildShare, validateShare, matchShare, presetKeys, safeFileName };
