@@ -174,6 +174,7 @@ contextBridge.exposeInMainWorld('modhub', {
   gachaLcxClose: () => ipcRenderer.invoke('gacha:lcxClose'),
   onGachaProgress: on('gacha:progress'),
   recordsGet: (gameId) => ipcRenderer.invoke('records:get', gameId),
+  recordsExportBanner: (gameId, ids) => ipcRenderer.invoke('records:exportBanner', gameId, ids),
   recordsRefresh: (gameId, opts) => ipcRenderer.invoke('records:refresh', gameId, opts),
   onRecordsProgress: on('records:progress'),
   gachaLoginStatus: (gameId) => ipcRenderer.invoke('gacha:loginStatus', gameId),
