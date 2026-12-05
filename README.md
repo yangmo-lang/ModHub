@@ -86,10 +86,10 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
   - Ctrl + 點卡片、或點卡片左上角的勾選框開始多選；多選中直接點卡片就是選取，Shift + 點選一整段
   - Ctrl + A 全選目前清單，Esc 取消
   - 上方操作列：啟用、停用、移動到…、更新（選到有更新的 MOD 時）、刪除（一次確認，移到資源回收筒）
-  - 卡片的「◎ 只啟用這個」：同分類其他啟用中的 MOD 全部停用（同分類還有其他啟用中的 MOD 才出現）
+  - 卡片的「只啟用這個」圖示按鈕：同分類其他啟用中的 MOD 全部停用（同分類還有其他啟用中的 MOD 才出現）
 - **衝突偵測**（`electron/conflicts.cjs`）：
   - 讀啟用中 MOD 的 ini，找出 `[TextureOverride…]` 用到同一個 hash 的 MOD（改到同一個模型 / 貼圖，遊戲裡通常只會顯示其中一個）
-  - 只看 TextureOverride（ShaderOverride 常是共用修正，算進來誤報太多）；30 個以上 MOD 共用的 hash 視為共用資源不算；略過 DISABLED 開頭的 ini；依檔案修改時間快取
+  - 只看 TextureOverride（ShaderOverride 常是共用修正，算進來誤報太多）；超過 30 個 MOD 共用的 hash 視為共用資源不算；略過 DISABLED 開頭的 ini；依檔案修改時間快取
   - 卡片標「⚠ 衝突 N」（滑過去看是哪幾個）、左側分類顯示紅色「!」；工具列「⚠ N 組衝突」列出每一組，可以直接停用其中一個
   - 原本「同角色啟用多個 MOD」的提醒還在（顏色較淡）；EFF 的 MOD 不檢查
 - **一鍵檢查更新**（`electron/mod-updates.cjs`）：
