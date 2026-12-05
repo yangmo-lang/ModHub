@@ -1,0 +1,87 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const backups = require('../electron/backups.cjs');
+const installer = require('../electron/installer.cjs');
+
+function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-bak-')); }
+function mkMod(dir, origin) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'mod.ini'), '[TextureOverrideA]\nhash = 12345678\n');
+  if (origin) fs.writeFileSync(path.join(dir, '.modhub.json'), JSON.stringify(origin));
+}
+const trash = async (p) => fs.rmSync(p, { recursive: true, force: true });
+
+test('install 取代舊版時寫下備份說明檔，list 讀得到原本位置', () => {
+  const root = tmp();
+  const mods = path.join(root, 'Mods');
+  const old = path.join(mods, '流萤', 'DISABLED_SkinA');
+  mkMod(old, { source: 'gamebanana', modId: '7', name: 'Skin A', version: '1.0' });
+  const staging = path.join(root, 'staging', 'SkinA');
+  mkMod(staging);
+  const bakDir = path.join(root, 'backups', 'SRMI');
+  const target = installer.install({
+    modsRoot: mods, categoryDir: path.join(mods, '流萤'), analysis: { root: staging, rootName: 'SkinA', executables: [] },
+    replacePath: old, backupDir: bakDir, backupNote: { gameId: 'SRMI' }, meta: { source: 'gamebanana', modId: '7', name: 'Skin A', version: '1.1' },
+  });
+  assert.equal(path.basename(target), 'DISABLED_SkinA'); // 保留停用狀態
+  const list = backups.list(path.join(root, 'backups'));
+  assert.equal(list.length, 1);
+  assert.equal(list[0].gameId, 'SRMI');
+  assert.equal(list[0].name, 'Skin A');
+  assert.equal(list[0].version, '1.0');
+  assert.equal(list[0].originalRel, path.join('流萤', 'DISABLED_SkinA'));
+  assert.equal(list[0].restorable, true);
+  assert.ok(list[0].size > 0);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('restore：目前裝著同一個 MOD 時互換，等於退回上一版', () => {
+  const root = tmp();
+  const mods = path.join(root, 'Mods');
+  const cur = path.join(mods, '流萤', 'SkinA');
+  mkMod(cur, { source: 'gamebanana', modId: '7', version: '1.1' });
+  const bakRoot = path.join(root, 'backups');
+  const bak = path.join(bakRoot, 'SRMI', 'SkinA-1700000000000');
+  mkMod(bak, { source: 'gamebanana', modId: '7', version: '1.0' });
+  fs.writeFileSync(`${bak}.json`, JSON.stringify({ originalRel: path.join('流萤', 'SkinA') }));
+  const dest = backups.restore(bakRoot, 'SRMI/SkinA-1700000000000', { modsRoot: mods, current: { path: cur } });
+  assert.equal(dest, cur);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dest, '.modhub.json'))).version, '1.0');
+  const left = backups.list(bakRoot);
+  assert.equal(left.length, 1);
+  assert.equal(left[0].version, '1.1'); // 目前那份換進備份
+  assert.equal(fs.existsSync(`${bak}.json`), false);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('restore：分類不在了就放 Mods 根目錄，撞名時改名', () => {
+  const root = tmp();
+  const mods = path.join(root, 'Mods');
+  mkMod(path.join(mods, 'SkinB'));
+  const bakRoot = path.join(root, 'backups');
+  const bak = path.join(bakRoot, 'ZZMI', 'SkinB-1700000000001');
+  mkMod(bak);
+  fs.writeFileSync(`${bak}.json`, JSON.stringify({ originalRel: path.join('已刪除的分類', 'SkinB') }));
+  const dest = backups.restore(bakRoot, 'ZZMI/SkinB-1700000000001', { modsRoot: mods, current: null });
+  assert.equal(dest, path.join(mods, 'SkinB (2)'));
+  assert.throws(() => backups.restore(bakRoot, '../x', { modsRoot: mods }), /不正確|找不到/);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('planPrune / prune：每個 MOD 只留最近 N 份，EFF 框架備份不動', async () => {
+  const root = tmp();
+  for (const ts of [1700000000001, 1700000000002, 1700000000003]) mkMod(path.join(root, 'SRMI', `SkinA-${ts}`), { source: 'gamebanana', modId: '7' });
+  mkMod(path.join(root, 'SRMI', 'Other-1700000000004'));
+  fs.mkdirSync(path.join(root, 'eff', '2026-01-01T00-00-00-000Z-v1.2'), { recursive: true });
+  const entries = backups.list(root);
+  assert.equal(entries.find((e) => e.kind === 'eff-framework').name, 'EFF 框架 v1.2');
+  assert.deepEqual(backups.planPrune(entries, 0), []);
+  assert.deepEqual(backups.planPrune(entries, 2), ['SRMI/SkinA-1700000000001']);
+  assert.equal(await backups.prune(root, 1, trash), 2);
+  assert.deepEqual(backups.list(root).map((e) => e.id).sort(), ['SRMI/Other-1700000000004', 'SRMI/SkinA-1700000000003', 'eff/2026-01-01T00-00-00-000Z-v1.2']);
+  assert.equal(await backups.autoPrune(root, 0, trash), 0);
+  fs.rmSync(root, { recursive: true, force: true });
+});

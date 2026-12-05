@@ -10,6 +10,8 @@ const installer = require('./installer.cjs');
 const scanner = require('./scanner.cjs');
 const eff = require('./eff.cjs');
 const translator = require('./translate.cjs');
+const modUpdates = require('./mod-updates.cjs');
+const backups = require('./backups.cjs');
 
 const ALLOWED_EXTERNAL = /^https:\/\/((www\.)?gamebanana\.com|(www\.|next\.)?nexusmods\.com|users\.nexusmods\.com|(hsr|ww|zzz)\.nanoka\.cc|wiki\.skland\.com|www\.skland\.com|ef\.yituliu\.cn|cos\.yituliu\.cn|github\.com|creativecommons\.org|www\.bilibili\.com|bannerhistory\.app|wiki\.biligame\.com|www\.zmdmap\.com)\//i;
 
@@ -182,8 +184,10 @@ function register(ipcMain, ctx) {
     return ch ? { charId: ch.id, name: ch.name, nameTw: ch.nameTw } : null;
   }
 
-  ipcMain.handle('online:download', async (_e, gameId, source, modId, fileId) => {
-    const d = source === 'nexus' ? await nx.details(gameId, modId) : await gb.details(modId);
+  ipcMain.handle('online:download', (_e, gameId, source, modId, fileId) => startDownload(gameId, source, modId, fileId));
+
+  async function startDownload(gameId, source, modId, fileId, d) {
+    d = d || (source === 'nexus' ? await nx.details(gameId, modId) : await gb.details(modId));
     const f = d.files.find((x) => x.id === String(fileId));
     if (!f) throw new Error('找不到這個檔案');
     const inst = installedIndex(gameId).get(`${source}:${d.id}`);
@@ -212,6 +216,46 @@ function register(ipcMain, ctx) {
       return url;
     });
     return publicJob(j);
+  }
+
+  // ---- 本機 MOD 一鍵檢查更新（electron/mod-updates.cjs） ----
+  /** 目前裝著、而且記得來源的 MOD（終末地含 EFF） */
+  function installedList(gameId) {
+    return [...installedIndex(gameId).values()].map((m) => ({ path: m.path, name: m.name, loader: m.loader || 'xxmi', origin: m }));
+  }
+  const remoteInfo = (gameId) => async ({ source, modId }) => {
+    if (source === 'nexus') {
+      const d = await nx.details(gameId, modId);
+      return { updatedAt: d.updatedAt, version: d.version, name: d.name };
+    }
+    return gb.info(modId);
+  };
+  const checking = new Map(); // gameId → Promise（同一個遊戲不重複檢查）
+
+  ipcMain.handle('updates:get', (_e, gameId) => modUpdates.currentResult(ud(), gameId, installedList(gameId)));
+  ipcMain.handle('updates:check', async (e, gameId) => {
+    if (!checking.has(gameId)) {
+      const run = (async () => {
+        const list = installedList(gameId);
+        const results = await modUpdates.checkAll(list, remoteInfo(gameId), {
+          onProgress: (p) => { if (!e.sender.isDestroyed()) e.sender.send('updates:progress', { gameId, ...p }); },
+        });
+        modUpdates.saveResult(ud(), gameId, results);
+        return modUpdates.currentResult(ud(), gameId, list);
+      })().finally(() => checking.delete(gameId));
+      checking.set(gameId, run);
+    }
+    return checking.get(gameId);
+  });
+  // 更新一個本機 MOD：挑最新的檔案，走一般的下載 → 確認安裝流程（會取代舊版並備份）
+  ipcMain.handle('updates:start', async (_e, gameId, modPath) => {
+    const m = installedList(gameId).find((x) => x.path === modPath);
+    if (!m) throw new Error('這個 MOD 沒有線上來源記錄（不是從 ModHub 下載的）');
+    const { source, modId } = m.origin;
+    const d = source === 'nexus' ? await nx.details(gameId, modId) : await gb.details(modId);
+    const f = modUpdates.pickUpdateFile(d.files, m.origin);
+    if (!f) throw new Error('這個 MOD 目前沒有可下載的檔案');
+    return startDownload(gameId, source, modId, f.id, d);
   });
 
   /** 處理 nxm:// 連結（免費會員從網頁按 Mod Manager Download） */
@@ -312,7 +356,9 @@ function register(ipcMain, ctx) {
         replacePath: opts.replace ? j.replacePath : null,
         backupDir: path.join(dirs().backups, j.gameId),
         meta: j.meta,
+        backupNote: { gameId: j.gameId },
       });
+      backups.autoPrune(dirs().backups, ctx.getSettings().backupKeep, shell.trashItem).catch(() => {});
       // 壓縮檔裡沒有圖片時，存一張線上預覽圖
       if (!j.analysis.hasImage && j.thumb) {
         try { await net.download(j.thumb, path.join(target, `preview${path.extname(new URL(j.thumb).pathname) || '.jpg'}`)); } catch {}
@@ -350,7 +396,9 @@ function register(ipcMain, ctx) {
         replacePath,
         backupDir: path.join(dirs().backups, 'EFF'),
         meta: j.meta,
+        backupNote: { gameId: 'EFF' },
       });
+      backups.autoPrune(dirs().backups, ctx.getSettings().backupKeep, shell.trashItem).catch(() => {});
       if (!j.analysis.hasImage && j.thumb) {
         try { await net.download(j.thumb, path.join(target, `preview${path.extname(new URL(j.thumb).pathname) || '.jpg'}`)); } catch {}
       }

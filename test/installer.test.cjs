@@ -76,7 +76,11 @@ test('更新：舊版備份、保留停用狀態', async () => {
   const target = inst.install({ modsRoot: mods, categoryDir: path.join(mods, '流萤'), analysis: inst.analyze(staging), replacePath: old, backupDir: backups });
   assert.equal(path.basename(target), 'DISABLED_NewVer');
   assert.ok(!fs.existsSync(old));
-  assert.equal(fs.readdirSync(backups).length, 1);
+  // 一份舊版資料夾 + 一個說明檔（記錄原本的位置，給「設定 → 備份」還原用）
+  const bak = fs.readdirSync(backups, { withFileTypes: true });
+  assert.equal(bak.filter((d) => d.isDirectory()).length, 1);
+  const note = JSON.parse(fs.readFileSync(path.join(backups, bak.find((d) => d.name.endsWith('.json')).name), 'utf8'));
+  assert.equal(note.originalRel, path.relative(mods, old));
   assert.throws(() => inst.install({ modsRoot: mods, categoryDir: path.join(dir, 'elsewhere'), analysis: { root: staging, executables: [] } }), /Mods/);
 });
 

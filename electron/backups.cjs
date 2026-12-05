@@ -1,0 +1,157 @@
+// 備份管理：更新 MOD（或 EFF）時被取代的舊版放在 %APPDATA%\modhub\backups\
+//   backups\<遊戲>\<資料夾名>-<時間戳>\        舊版 MOD（旁邊有同名 .json 說明檔，記錄原本的位置）
+//   backups\EFF\<資料夾名>-<時間戳>\           終末地 EFF 的舊版 MOD
+//   backups\eff\<ISO 時間>[-v版本]\            EFF 框架本體被覆蓋的檔案（Windows 上和上一行是同一個資料夾）
+// 這裡負責列出、還原、刪除（移到資源回收筒）與「每個 MOD 只保留最近 N 份」
+const fs = require('node:fs');
+const path = require('node:path');
+const { moveDir, uniqueTarget, isInside } = require('./installer.cjs');
+
+const MOD_RE = /^(.*)-(\d{13})$/; // <資料夾名>-<Date.now()>
+const FRAMEWORK_RE = /^\d{4}-\d{2}-\d{2}T[\d-]+Z?(-v.+)?$/; // EFF 框架：ISO 時間（: 與 . 換成 -）
+
+function dirSize(dir, depth = 0) {
+  let n = 0;
+  let entries;
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return 0; }
+  for (const e of entries) {
+    const full = path.join(dir, e.name);
+    if (e.isFile()) { try { n += fs.statSync(full).size; } catch {} }
+    else if (e.isDirectory() && depth < 12) n += dirSize(full, depth + 1);
+  }
+  return n;
+}
+
+const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+
+/** 列出所有備份（新的在前） */
+function list(root) {
+  const out = [];
+  let groups;
+  try { groups = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()); } catch { return out; }
+  for (const g of groups) {
+    const groupDir = path.join(root, g.name);
+    for (const e of fs.readdirSync(groupDir, { withFileTypes: true })) {
+      if (!e.isDirectory()) continue;
+      const full = path.join(groupDir, e.name);
+      const isFramework = FRAMEWORK_RE.test(e.name) && /^eff$/i.test(g.name);
+      const m = MOD_RE.exec(e.name);
+      let createdAt = m ? Number(m[2]) : 0;
+      if (!createdAt) { try { createdAt = fs.statSync(full).mtimeMs; } catch {} }
+      const note = readJson(`${full}.json`) || {};
+      const origin = readJson(path.join(full, '.modhub.json'));
+      const folder = m ? m[1] : e.name;
+      const gameId = /^eff$/i.test(g.name) ? 'EFF' : g.name.toUpperCase();
+      out.push({
+        id: `${g.name}/${e.name}`,
+        path: full,
+        gameId,
+        kind: isFramework ? 'eff-framework' : 'mod',
+        folder,
+        name: isFramework ? `EFF 框架${/-v(.+)$/.exec(e.name)?.[1] ? ` v${/-v(.+)$/.exec(e.name)[1]}` : ''}` : (origin?.name || folder.replace(/^DISABLED_?/i, '')),
+        version: origin?.version || '',
+        source: origin?.source || '',
+        modId: origin?.modId ? String(origin.modId) : '',
+        originalRel: note.originalRel || '',
+        createdAt,
+        size: dirSize(full),
+        restorable: !isFramework && gameId !== 'EFF',
+      });
+    }
+  }
+  return out.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+function resolveId(root, id) {
+  const full = path.resolve(root, String(id || ''));
+  if (!isInside(root, full) || path.dirname(path.dirname(full)) !== path.resolve(root)) throw new Error('備份路徑不正確');
+  if (!fs.existsSync(full)) throw new Error('找不到這份備份（可能已經刪除）');
+  return full;
+}
+
+/** 刪除備份：移到資源回收筒（trash = Electron 的 shell.trashItem） */
+async function remove(root, ids, trash) {
+  let n = 0;
+  for (const id of ids) {
+    const full = resolveId(root, id);
+    await trash(full);
+    if (fs.existsSync(`${full}.json`)) await trash(`${full}.json`).catch(() => fs.rmSync(`${full}.json`, { force: true }));
+    n++;
+  }
+  return n;
+}
+
+/** 每個 MOD（同遊戲、同資料夾名或同線上來源）只留最近 keep 份；回傳要刪的 id */
+function planPrune(entries, keep) {
+  if (!(keep > 0)) return [];
+  const groups = new Map();
+  for (const e of entries) {
+    if (e.kind !== 'mod') continue;
+    const key = `${e.gameId}:${e.source && e.modId ? `${e.source}:${e.modId}` : e.folder.replace(/^DISABLED_?/i, '').toLowerCase()}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(e);
+  }
+  const out = [];
+  for (const list of groups.values()) {
+    list.sort((a, b) => b.createdAt - a.createdAt);
+    out.push(...list.slice(keep).map((e) => e.id));
+  }
+  return out;
+}
+
+async function prune(root, keep, trash) {
+  const ids = planPrune(list(root), keep);
+  if (ids.length) await remove(root, ids, trash);
+  return ids.length;
+}
+
+/** 安裝更新後依設定自動清理（backupKeep 沒設或 0 = 全部保留） */
+async function autoPrune(root, keep, trash) {
+  const k = Number(keep) || 0;
+  if (k <= 0 || !fs.existsSync(root)) return 0;
+  return prune(root, k, trash);
+}
+
+/**
+ * 還原一份 MOD 備份到 Mods
+ * - 放回原本的分類資料夾（說明檔記的位置；分類不在了就放 Mods 根目錄）
+ * - 目前裝著同一個線上 MOD（同來源 + modId）時，把目前這份換進備份，等於「退回上一版」
+ * @param o { modsRoot, current: { path } | null }
+ * @returns 還原後的路徑
+ */
+function restore(root, id, o) {
+  const full = resolveId(root, id);
+  const entry = list(root).find((e) => e.path === full);
+  if (!entry?.restorable) throw new Error('這份備份不能自動還原，請開啟資料夾手動處理');
+  const { modsRoot } = o;
+  if (!fs.existsSync(modsRoot)) throw new Error(`找不到 Mods 資料夾：${modsRoot}`);
+  const original = entry.originalRel ? path.resolve(modsRoot, entry.originalRel) : null;
+  let categoryDir = original && isInside(modsRoot, original) ? path.dirname(original) : modsRoot;
+  if (!fs.existsSync(categoryDir)) categoryDir = modsRoot;
+
+  let destName = entry.folder;
+  if (o.current?.path && fs.existsSync(o.current.path)) {
+    if (!isInside(modsRoot, o.current.path)) throw new Error('目前的 MOD 不在 Mods 資料夾內');
+    // 目前這份換進備份；放回它原本的位置，並沿用它的啟用狀態
+    categoryDir = path.dirname(o.current.path);
+    const curName = path.basename(o.current.path);
+    const wasDisabled = /^disabled_?/i.test(curName);
+    const bak = path.join(path.dirname(full), `${curName}-${Date.now()}`);
+    moveDir(o.current.path, bak);
+    try { fs.writeFileSync(`${bak}.json`, JSON.stringify({ gameId: entry.gameId, originalRel: path.relative(modsRoot, o.current.path), backedUpAt: new Date().toISOString() }, null, 2), 'utf8'); } catch {}
+    const clean = entry.folder.replace(/^DISABLED_?/i, '');
+    destName = wasDisabled ? `DISABLED_${clean}` : clean;
+  }
+  let dest = path.join(categoryDir, destName);
+  if (fs.existsSync(dest)) {
+    const disabled = /^disabled_?/i.test(destName);
+    const clean = destName.replace(/^DISABLED_?/i, '');
+    dest = uniqueTarget(categoryDir, clean);
+    if (disabled) dest = path.join(path.dirname(dest), `DISABLED_${path.basename(dest)}`);
+  }
+  moveDir(full, dest);
+  fs.rmSync(`${full}.json`, { force: true });
+  return dest;
+}
+
+module.exports = { list, remove, planPrune, prune, autoPrune, restore, dirSize };

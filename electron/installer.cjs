@@ -162,7 +162,7 @@ function moveDir(src, dest) {
  * 安裝：把 staging 裡的 MOD 根目錄搬進分類資料夾
  * @param {object} o
  *  modsRoot, categoryDir（已建立好的分類資料夾）, analysis, folderName,
- *  excludeExecutables, replacePath（更新時要取代的舊 MOD）, backupDir, meta（寫入 .modhub.json）
+ *  excludeExecutables, replacePath（更新時要取代的舊 MOD）, backupDir, backupNote（寫進備份說明檔）, meta（寫入 .modhub.json）
  */
 function install(o) {
   const { analysis, categoryDir, modsRoot } = o;
@@ -176,7 +176,12 @@ function install(o) {
     // 舊版本先備份；保留原本的啟用/停用狀態與位置
     const wasDisabled = /^disabled_?/i.test(path.basename(o.replacePath));
     fs.mkdirSync(o.backupDir, { recursive: true });
-    moveDir(o.replacePath, path.join(o.backupDir, `${path.basename(o.replacePath)}-${Date.now()}`));
+    const backupPath = path.join(o.backupDir, `${path.basename(o.replacePath)}-${Date.now()}`);
+    moveDir(o.replacePath, backupPath);
+    // 旁邊放一個說明檔：原本在哪個分類，「設定 → 備份」還原時放回去（electron/backups.cjs）
+    try {
+      fs.writeFileSync(`${backupPath}.json`, JSON.stringify({ ...(o.backupNote || {}), originalRel: path.relative(modsRoot, o.replacePath), backedUpAt: new Date().toISOString() }, null, 2), 'utf8');
+    } catch {}
     target = path.join(path.dirname(o.replacePath), wasDisabled ? `DISABLED_${folderName}` : folderName);
     if (fs.existsSync(target)) target = uniqueTarget(path.dirname(o.replacePath), folderName);
   } else {
@@ -200,4 +205,4 @@ function md5File(file) {
   });
 }
 
-module.exports = { extractArchive, analyze, install, sanitizeEntryPath, newStagingDir, md5File, isInside, hardenTree, ARCHIVE_EXT };
+module.exports = { extractArchive, analyze, install, sanitizeEntryPath, newStagingDir, md5File, isInside, hardenTree, moveDir, uniqueTarget, ARCHIVE_EXT };

@@ -83,4 +83,10 @@ async function details(modId) {
   };
 }
 
-module.exports = { GAME_IDS, list, details, stripHtml };
+/** 只查更新時間與版本（檢查本機 MOD 有沒有更新用，比 ProfilePage 輕很多） */
+async function info(modId) {
+  const r = await fetchJson(`${API}/Mod/${encodeURIComponent(modId)}?_csvProperties=_sName,_tsDateModified,_tsDateAdded,_sVersion`);
+  return { name: r._sName || '', updatedAt: (r._tsDateModified || r._tsDateAdded || 0) * 1000, version: r._sVersion || '' };
+}
+
+module.exports = { GAME_IDS, list, details, info, stripHtml };
