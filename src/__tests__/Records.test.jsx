@@ -24,6 +24,9 @@ const api = {
   recordsRefresh: vi.fn(async () => DATA),
   onRecordsProgress: vi.fn(() => () => {}),
   gachaLoginStatus: vi.fn(async () => [{ provider: 'hoyolab-sr', label: 'HoYoLAB', loggedIn: true, roles: [{ uid: '800000001', name: '開拓者' }] }]),
+  recordsRenderBanner: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,AAAA', width: 3200, height: 1200, count: 2 })),
+  recordsSaveBanner: vi.fn(async () => 'C:\\a.png'),
+  recordsCopyBanner: vi.fn(async () => true),
   gachaLogin: vi.fn(),
   gachaLogout: vi.fn(),
 };
@@ -70,5 +73,26 @@ describe('Records', () => {
     render(<Records gameId="EFMI" gameName="明日方舟：終末地" showToast={() => {}} />);
     expect(await screen.findByText('未登入')).toBeTruthy();
     expect(screen.getByText('查詢戰績').disabled).toBe(true);
+  });
+
+  it('角色圖：先預覽，再儲存或複製；搜尋時只用搜尋結果', async () => {
+    api.recordsGet.mockResolvedValueOnce(DATA);
+    const toast = vi.fn();
+    render(<Records gameId="SRMI" gameName="星鐵" showToast={toast} />);
+    expect(await screen.findByText('鏡流')).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText(/搜尋角色/), { target: { value: '鏡' } });
+    fireEvent.click(screen.getByText(/角色圖/));
+    expect(await screen.findByText('角色圖預覽')).toBeTruthy();
+    expect(api.recordsRenderBanner).toHaveBeenCalledWith('SRMI', ['1212'], { group: true });
+    expect(await screen.findByAltText('角色圖')).toBeTruthy();
+    expect(screen.getByText(/3200×1200/)).toBeTruthy();
+    fireEvent.click(screen.getByText('💾 儲存 PNG'));
+    await vi.waitFor(() => expect(api.recordsSaveBanner).toHaveBeenCalled());
+    fireEvent.click(screen.getByText('📋 複製圖片'));
+    await vi.waitFor(() => expect(api.recordsCopyBanner).toHaveBeenCalled());
+    fireEvent.click(screen.getByLabelText(/依稀有度分段/));
+    await vi.waitFor(() => expect(api.recordsRenderBanner).toHaveBeenLastCalledWith('SRMI', ['1212'], { group: false }));
+    fireEvent.click(screen.getByText('關閉'));
+    expect(screen.queryByText('角色圖預覽')).toBeNull();
   });
 });

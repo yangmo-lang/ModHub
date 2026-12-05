@@ -1257,6 +1257,14 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .rec-badge { position: absolute; top: 0; right: 0; font-style: normal; font-size: 11px; font-weight: 700; line-height: 1; padding: 2px 4px; background: rgba(0, 0, 0, 0.7); color: #fff; border-bottom-left-radius: 6px; font-variant-numeric: tabular-nums; }
 .rec-badge.sig { background: rgba(180, 83, 9, 0.9); }
 .rec-chars-bar { display: flex; gap: 8px; align-items: center; }
+.modal.rec-banner-modal { width: min(1280px, 95vw); max-height: 92vh; overflow: hidden; }
+.rec-banner-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.rec-banner-head label.check { flex-direction: row; align-items: center; gap: 6px; }
+.rec-banner-view { position: relative; flex: 1 1 auto !important; min-height: 240px; overflow: auto; background: #0b0d12; border: 1px solid var(--line); border-radius: 10px; display: grid; place-items: center; }
+.rec-banner-view img { display: block; max-width: 100%; max-height: calc(92vh - 170px); cursor: zoom-in; transition: opacity 0.15s; }
+.rec-banner-view.zoom { place-items: start; }
+.rec-banner-view.zoom img { max-width: none; max-height: none; width: 1600px; cursor: zoom-out; }
+.rec-banner-busy { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); z-index: 1; }
 /* 藍圖跨服轉換 */
 .bpc-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 760px; }
 .bpc-form .btn { margin: 0; }

@@ -82,6 +82,54 @@ function Challenge({ ch }) {
   );
 }
 
+/** 角色圖預覽：主程序產生 PNG，這裡顯示，再決定儲存或複製 */
+function BannerPreview({ gameId, ids, onClose, showToast }) {
+  const [img, setImg] = useState(null);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState('');
+  const [group, setGroup] = useState(true);
+  const [zoom, setZoom] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    setBusy(true); setError('');
+    api.recordsRenderBanner(gameId, ids.length ? ids : null, { group })
+      .then((r) => { if (alive) setImg(r); })
+      .catch((e) => { if (alive) setError(errText(e)); })
+      .finally(() => { if (alive) setBusy(false); });
+    return () => { alive = false; };
+  }, [gameId, ids, group]);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const save = async () => { try { const p = await api.recordsSaveBanner(); if (p) showToast(`已儲存角色圖：${p}`); } catch (e) { showToast(errText(e), 'error'); } };
+  const copy = async () => { try { await api.recordsCopyBanner(); showToast('已複製到剪貼簿，可以直接貼到聊天軟體'); } catch (e) { showToast(errText(e), 'error'); } };
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal rec-banner-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="row rec-banner-head">
+          <h3>角色圖預覽</h3>
+          {img && <span className="card-meta">{img.count} 位 · {img.width}×{img.height}</span>}
+          <div className="spacer" />
+          <label className="check"><input type="checkbox" checked={group} disabled={busy} onChange={(e) => setGroup(e.target.checked)} /> 依稀有度分段</label>
+          <button className="btn" onClick={() => setZoom((z) => !z)} disabled={!img || busy}>{zoom ? '符合視窗' : '原始大小'}</button>
+        </div>
+        <div className={`rec-banner-view ${zoom ? 'zoom' : ''}`}>
+          {busy && <div className="rec-banner-busy">產生中…（等頭像下載完）</div>}
+          {error && <div className="warn-box big">{error}</div>}
+          {img && <img src={img.dataUrl} alt="角色圖" style={{ opacity: busy ? 0.35 : 1 }} onClick={() => setZoom((z) => !z)} />}
+        </div>
+        <div className="row end">
+          <button className="btn" onClick={onClose}>關閉</button>
+          <button className="btn" onClick={copy} disabled={!img || busy}>📋 複製圖片</button>
+          <button className="btn primary" onClick={save} disabled={!img || busy}>💾 儲存 PNG</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Records({ gameId, gameName, showToast }) {
   const T = TEXT[gameId];
   const [data, setData] = useState(null);
@@ -93,7 +141,7 @@ export default function Records({ gameId, gameName, showToast }) {
   const [tab, setTab] = useState('chars');
   const [chKey, setChKey] = useState('');
   const [q, setQ] = useState('');
-  const [exporting, setExporting] = useState(false);
+  const [bannerFor, setBannerFor] = useState(null); // null = 關閉；[] = 全部；[id…] = 搜尋結果
 
   const refreshLogins = async () => { try { setLogins(await api.gachaLoginStatus(gameId)); } catch { setLogins([]); } };
   useEffect(() => {
@@ -212,13 +260,8 @@ export default function Records({ gameId, gameName, showToast }) {
               <>
                 <div className="rec-chars-bar">
                   <input className="search rec-search" placeholder={`搜尋${T.chars}、屬性、武器…`} value={q} onChange={(e) => setQ(e.target.value)} />
-                  <button className="btn" disabled={exporting || !chars.length} title={q ? `只匯出搜尋到的 ${chars.length} 位` : `匯出全部 ${chars.length} 位`} onClick={async () => {
-                    setExporting(true);
-                    try {
-                      const p = await api.recordsExportBanner(gameId, q ? chars.map((c) => c.id || c.name) : null);
-                      if (p) showToast(`已匯出角色圖：${p}`);
-                    } catch (e) { showToast(`匯出失敗：${errText(e)}`, 'error'); } finally { setExporting(false); }
-                  }}>{exporting ? '產生中…' : `🖼 匯出${q ? '搜尋結果' : `${T.chars}`}圖`}</button>
+                  <button className="btn" disabled={!chars.length} title={q ? `只用搜尋到的 ${chars.length} 位` : `全部 ${chars.length} 位`}
+                    onClick={() => setBannerFor(q ? chars.map((c) => c.id || c.name) : [])}>🖼 角色圖{q ? '（搜尋結果）' : ''}</button>
                 </div>
                 {chars.length ? <div className="rec-chars">{chars.map((c) => <CharCard key={c.id || c.name} c={c} />)}</div> : <div className="card-meta">沒有符合的{T.chars}</div>}
               </>
@@ -252,6 +295,7 @@ export default function Records({ gameId, gameName, showToast }) {
             )}
 
             {data.note && <div className="card-meta">{data.note}</div>}
+            {bannerFor && <BannerPreview gameId={gameId} ids={bannerFor} onClose={() => setBannerFor(null)} showToast={showToast} />}
           </>
         )}
       </div>
