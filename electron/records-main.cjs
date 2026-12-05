@@ -73,7 +73,7 @@ function register(ipcMain, ctx) {
     const png = await banner.renderBanner(banner.bannerHtml(data, chars, opts), { BrowserWindow });
     const d = new Date();
     const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-    lastBanner = { png, name: `${data.role?.name || gameId}-${stamp}.png`.replace(/[\\/:*?"<>|]/g, '_') };
+    lastBanner = { png, name: `${opts.showName !== false && data.role?.name ? data.role.name : gameId}-${stamp}.png`.replace(/[\\/:*?"<>|]/g, '_') };
     const size = nativeImage.createFromBuffer(png).getSize();
     return { dataUrl: `data:image/png;base64,${png.toString('base64')}`, width: size.width, height: size.height, count: chars.length };
   });
@@ -89,9 +89,11 @@ function register(ipcMain, ctx) {
   });
   ipcMain.handle('records:copyBanner', async () => {
     if (!lastBanner) throw new Error('請先產生角色圖');
-    // Electron 45 起剪貼簿改成非同步的 ClipboardItem API（沒有 writeImage 了）
-    const { clipboard, ClipboardItem } = require('electron');
-    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([lastBanner.png], { type: 'image/png' }) })]);
+    // Electron 45 起剪貼簿改成非同步的 ClipboardItem API（沒有 writeImage 了）；舊版 Electron 才用 writeImage
+    const { clipboard, ClipboardItem, nativeImage } = require('electron');
+    if (typeof ClipboardItem === 'function') await clipboard.write([new ClipboardItem({ 'image/png': new Blob([lastBanner.png], { type: 'image/png' }) })]);
+    else if (typeof clipboard?.writeImage === 'function') clipboard.writeImage(nativeImage.createFromBuffer(lastBanner.png));
+    else throw new Error('這個環境不能把圖片放進剪貼簿，請改用「儲存 PNG」');
     return true;
   });
   ipcMain.handle('records:refresh', (_e, gameId, opts) => {

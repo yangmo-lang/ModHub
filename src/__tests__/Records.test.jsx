@@ -35,7 +35,7 @@ beforeAll(async () => {
   window.modhub = api;
   Records = (await import('../Records.jsx')).default;
 });
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); localStorage.clear(); });
 
 describe('Records', () => {
   it('還沒查過時顯示說明；登入後按查詢顯示角色與挑戰', async () => {
@@ -83,7 +83,7 @@ describe('Records', () => {
     fireEvent.change(screen.getByPlaceholderText(/搜尋角色/), { target: { value: '鏡' } });
     fireEvent.click(screen.getByText(/角色圖/));
     expect(await screen.findByText('角色圖預覽')).toBeTruthy();
-    expect(api.recordsRenderBanner).toHaveBeenCalledWith('SRMI', ['1212'], { group: true });
+    expect(api.recordsRenderBanner).toHaveBeenCalledWith('SRMI', ['1212'], { group: true, showName: true, showUid: true });
     expect(await screen.findByAltText('角色圖')).toBeTruthy();
     expect(screen.getByText(/3200×1200/)).toBeTruthy();
     fireEvent.click(screen.getByText('💾 儲存 PNG'));
@@ -91,7 +91,10 @@ describe('Records', () => {
     fireEvent.click(screen.getByText('📋 複製圖片'));
     await vi.waitFor(() => expect(api.recordsCopyBanner).toHaveBeenCalled());
     fireEvent.click(screen.getByLabelText(/依稀有度分段/));
-    await vi.waitFor(() => expect(api.recordsRenderBanner).toHaveBeenLastCalledWith('SRMI', ['1212'], { group: false }));
+    await vi.waitFor(() => expect(api.recordsRenderBanner).toHaveBeenLastCalledWith('SRMI', ['1212'], { group: false, showName: true, showUid: true }));
+    fireEvent.click(screen.getByLabelText(/顯示 UID/));
+    await vi.waitFor(() => expect(api.recordsRenderBanner).toHaveBeenLastCalledWith('SRMI', ['1212'], { group: false, showName: true, showUid: false }));
+    expect(JSON.parse(localStorage.getItem('modhub.recordsBanner')).showUid).toBe(false);
     fireEvent.click(screen.getByText('關閉'));
     expect(screen.queryByText('角色圖預覽')).toBeNull();
   });

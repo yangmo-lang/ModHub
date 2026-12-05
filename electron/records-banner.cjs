@@ -52,13 +52,17 @@ function card(c) {
     </div>`;
 }
 
-/** 橫幅 HTML（純函式，方便測試）；opts.group：依稀有度分段（預設開） */
+/** 橫幅 HTML（純函式，方便測試）；opts.group：依稀有度分段（預設開）；opts.showName / showUid：顯示玩家名稱 / UID（預設開） */
 function bannerHtml(data, characters = data?.characters || [], opts = {}) {
   const role = data?.role || {};
   const gid = data?.gameId;
   const accent = ACCENT[gid] || '#7c8cff';
   const stats = (data?.stats || []).slice(0, 6);
   const group = opts.group !== false;
+  // opts.showName / opts.showUid：是否顯示玩家名稱與 UID（預設都顯示）
+  const showName = opts.showName !== false;
+  const showUid = opts.showUid !== false;
+  const subLine = [showUid && role.uid ? `UID ${esc(role.uid)}` : '', role.server ? esc(role.server) : '', role.level ? `Lv.${esc(role.level)}` : ''].filter(Boolean).join(' · ');
   const sigCount = characters.filter((c) => String(c.badge || '').includes('+')).length;
 
   let body = '';
@@ -133,8 +137,8 @@ function bannerHtml(data, characters = data?.characters || [], opts = {}) {
   <header>
     <div class="who">
       <span class="game">${esc(GAME_NAME[gid] || '')}</span>
-      <h1>${esc(role.name || '—')}</h1>
-      <p>UID ${esc(role.uid || '')}${role.server ? ` · ${esc(role.server)}` : ''}${role.level ? ` · Lv.${esc(role.level)}` : ''}</p>
+      ${showName ? `<h1>${esc(role.name || '—')}</h1>` : `<h1>${esc(CHARS_WORD[gid] || '角色')}一覽</h1>`}
+      ${subLine ? `<p>${subLine}</p>` : ''}
     </div>
     <div class="stats">${stats.map((st) => `<div><span>${esc(st.label)}</span><b>${esc(st.value)}</b></div>`).join('')}</div>
   </header>
