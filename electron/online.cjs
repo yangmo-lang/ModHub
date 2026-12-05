@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const { app, dialog, shell, safeStorage, BrowserWindow } = require('electron');
 const gb = require('./sources/gamebanana.cjs');
 const nx = require('./sources/nexus.cjs');
+const favs = require('./online-favs.cjs');
 const net = require('./net.cjs');
 const installer = require('./installer.cjs');
 const scanner = require('./scanner.cjs');
@@ -119,6 +120,25 @@ function register(ipcMain, ctx) {
     return out;
   });
 
+  // ---- 收藏與追蹤作者 ----
+  const favStore = () => favs.createStore(path.join(app.getPath('userData'), 'online-favs.json'));
+  const favKeys = (gameId) => {
+    const d = favStore().read();
+    return {
+      mods: d.mods.filter((m) => m.gameId === gameId).map((m) => `${m.source}:${m.id}`),
+      authors: d.authors.map((a) => a.id),
+    };
+  };
+  ipcMain.handle('favs:keys', (_e, gameId) => favKeys(gameId));
+  ipcMain.handle('favs:toggleMod', (_e, gameId, item) => favStore().toggleMod(gameId, item));
+  ipcMain.handle('favs:toggleAuthor', (_e, author) => favStore().toggleAuthor(author));
+  ipcMain.handle('favs:mods', async (_e, gameId) => favs.refreshMods(favStore(), gameId, (id) => gb.info(id)));
+  ipcMain.handle('favs:feed', async (_e, gameId) => {
+    const r = await favs.authorFeed(favStore(), gameId, async (id) => (await gb.byAuthor(gameId, id)).items);
+    return { ...r, items: annotate(gameId, r.items) };
+  });
+  ipcMain.handle('favs:markSeen', (_e, gameId) => favStore().markSeen(gameId));
+
   ipcMain.handle('online:details', async (_e, gameId, source, modId) => {
     const d = source === 'nexus' ? await nx.details(gameId, modId) : await gb.details(modId);
     return annotate(gameId, [d])[0];
@@ -185,6 +205,15 @@ function register(ipcMain, ctx) {
   }
 
   ipcMain.handle('online:download', (_e, gameId, source, modId, fileId) => startDownload(gameId, source, modId, fileId));
+  // 依記錄的來源下載（分享的組合用）：原本的檔案還在就下載它，不然挑最新的
+  ipcMain.handle('online:downloadOrigin', async (_e, gameId, origin) => {
+    const { source, modId } = origin || {};
+    if (!['gamebanana', 'nexus'].includes(source) || !modId) throw new Error('沒有線上來源');
+    const d = source === 'nexus' ? await nx.details(gameId, modId) : await gb.details(modId);
+    const f = d.files.find((x) => x.id === String(origin.fileId)) || modUpdates.pickUpdateFile(d.files, origin);
+    if (!f) throw new Error('這個 MOD 目前沒有可下載的檔案');
+    return startDownload(gameId, source, modId, f.id, d);
+  });
 
   async function startDownload(gameId, source, modId, fileId, d) {
     d = d || (source === 'nexus' ? await nx.details(gameId, modId) : await gb.details(modId));

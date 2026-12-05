@@ -1,0 +1,570 @@
+// 本機 MOD 相關的 IPC：掃描、啟用 / 停用、分類與角色對應、按鍵、預設組合、刪除、
+// 多選批次操作、衝突偵測、備份管理、首頁總覽、開啟資料夾
+// 從 main.cjs 拆出來；main.cjs 只負責視窗、協定、其他功能的註冊與共用狀態（ctx）
+const path = require('node:path');
+const fs = require('node:fs');
+const { app, BrowserWindow, dialog, shell } = require('electron');
+const scanner = require('./scanner.cjs');
+const config = require('./config.cjs');
+const chars = require('./characters.cjs');
+const skland = require('./skland.cjs');
+const conflicts = require('./conflicts.cjs');
+const backups = require('./backups.cjs');
+const overviewLib = require('./overview.cjs');
+const modUpdates = require('./mod-updates.cjs');
+const presets = require('./presets.cjs');
+const launcher = require('./launcher.cjs');
+const { createModsWatcher } = require('./watcher.cjs');
+const eff = require('./eff.cjs');
+const keybinds = require('./keybinds.cjs');
+const { createUndo } = require('./undo.cjs');
+const health = require('./mod-health.cjs');
+const modOptions = require('./mod-options.cjs');
+const modTags = require('./mod-tags.cjs');
+const presetShare = require('./preset-share.cjs');
+
+const keyCache = new Map(); // ini 路徑 → 解析過的按鍵（依大小 + 修改時間失效）
+const hashCache = new Map(); // ini 路徑 → TextureOverride hash（衝突偵測用，同樣依大小 + 修改時間失效）
+
+/**
+ * @param ctx {
+ *   getSettings(), setSettings(next)（存檔）, gameById, gameLogo, effGameDir, effRoots,
+ *   matcherFor, getChars, clearChars(gameId), launchXxmi
+ * }
+ * @returns { scanOptions }
+ */
+function register(ipcMain, ctx) {
+  const { gameById, gameLogo, effGameDir, effRoots, matcherFor, getChars, launchXxmi } = ctx;
+  // settings 會被其他地方換掉（儲存設定），每次都重新取
+  const S = () => ctx.getSettings();
+  const undo = createUndo();
+  const nameOf = (p) => path.basename(p).replace(/^DISABLED_/i, '');
+
+  // 掃描選項：介面掃描與預設組合共用，兩邊對「哪些是分類、哪些是 MOD」的判斷才會一致
+  const scanOptions = (gameId) => {
+    const game = gameById(gameId);
+    const { c, matchCharacter, guessCharacter } = matcherFor(gameId);
+    return {
+      knownCategories: config.loadKnownCategories(S(), game),
+      characters: c?.data.characters,
+      matchCharacter: c ? matchCharacter : null,
+      guessCharacter: c ? guessCharacter : null,
+    };
+  };
+
+  // 外部（檔案總管等）改動 Mods 資料夾時通知介面；監看的是最近一次掃描的遊戲
+  const modsWatcher = createModsWatcher({
+    onChange: (gameId) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('mods:changed', { gameId }); },
+  });
+  app.on('will-quit', () => modsWatcher.stop());
+
+  // 終末地 EFF 的 MOD（gameId = 'EFF'）：角色資料沿用終末地
+  function scanEffMods() {
+    const dir = effGameDir();
+    const st = eff.status(dir);
+    const { c, guessCharacter } = matcherFor('EFMI');
+    const base = {
+      loader: 'eff',
+      eff: st,
+      modsDir: st.modsDir || '',
+      allCharacters: c ? c.data.characters.map((x) => ({ id: x.id, name: x.name, nameTw: x.nameTw, en: x.en, avatar: x.avatar || null, meta: x.meta || {} })) : [],
+      charDb: c ? { version: c.data.version, source: c.data.source, roleLabel: c.data.roleLabel, syncedAt: c.data.syncedAt, count: c.data.characters.length } : null,
+      charDbSupported: false, // 同步圖鑑在 XXMI 那邊做
+    };
+    if (!st.gameFound || !fs.existsSync(eff.effPaths(dir).plugin)) {
+      modsWatcher.stop();
+      return { ...base, missing: true, categories: [], mods: [] };
+    }
+    modsWatcher.set(eff.EFF_ID, eff.effPaths(dir).plugin); // 一次監看 mods 與 mods_disabled
+    const result = eff.scanEff(dir, { characters: c?.data.characters, guessCharacter: c ? guessCharacter : null });
+    for (const cat of result.categories) cat.displayName = cat.character ? cat.character.nameTw : chars.toTw(cat.name);
+    for (const m of result.mods) {
+      m.categoryTw = m.character ? m.character.nameTw : chars.toTw(m.category);
+      // EFF 也支援舊式 [Key…]；另外有 Ins 面板的滑桿 [ControlN]
+      m.keyCount = keybinds.modKeyBinds(m.path, keyCache).length;
+      m.controlCount = eff.modControls(m.path).length;
+    }
+    return { ...base, ...result };
+  }
+
+  ipcMain.handle('mods:scan', (_e, gameId) => {
+    if (gameId === eff.EFF_ID) return scanEffMods();
+    gameById(gameId);
+    const modsDir = config.modsDirFor(S(), gameId);
+    if (!fs.existsSync(modsDir)) { modsWatcher.stop(); return { modsDir, missing: true, categories: [], mods: [] }; }
+    modsWatcher.set(gameId, modsDir);
+    const { c } = matcherFor(gameId);
+    const result = scanner.scanMods(modsDir, scanOptions(gameId));
+    const manual = S().manualMap?.[gameId] || {};
+    for (const cat of result.categories) {
+      cat.displayName = cat.character ? cat.character.nameTw : chars.toTw(cat.name);
+      cat.manual = Object.prototype.hasOwnProperty.call(manual, cat.name);
+    }
+    const tagMap = tagStore().get(gameId);
+    for (const m of result.mods) {
+      const t = tagMap[presets.modKey(modsDir, m.path)];
+      m.tags = t?.tags || [];
+      m.note = t?.note || '';
+      m.categoryTw = chars.toTw(m.category);
+      m.keyCount = keybinds.modKeyBinds(m.path, keyCache).length; // ini 裡的 [Key…] 按鍵數（有快取）
+    }
+    return {
+      modsDir,
+      ...result,
+      allTags: tagStore().allTags(gameId),
+      allCharacters: c ? c.data.characters.map((x) => ({ id: x.id, name: x.name, nameTw: x.nameTw, en: x.en, avatar: x.avatar || null, meta: x.meta || {} })) : [],
+      charDb: c ? { version: c.data.version, source: c.data.source, roleLabel: c.data.roleLabel, syncedAt: c.data.syncedAt, count: c.data.characters.length } : null,
+      charDbSupported: Boolean(chars.SOURCES[gameId]),
+    };
+  });
+
+  ipcMain.handle('chars:sync', async (e, gameId) => {
+    gameById(gameId);
+    const data = await chars.syncCharacters(app.getPath('userData'), gameId, {
+      onProgress: (p) => e.sender.send('chars:progress', { gameId, ...p }),
+      loadEndfield: () => skland.loadEndfield(),
+    });
+    ctx.clearChars(gameId);
+    return { version: data.version, count: data.characters.length, failed: data.failed };
+  });
+
+  ipcMain.handle('chars:setMapping', (_e, gameId, folderName, charId) => {
+    gameById(gameId);
+    const all = { ...(S().manualMap || {}) };
+    const map = { ...(all[gameId] || {}) };
+    if (charId === null || charId === undefined) delete map[folderName];
+    else map[folderName] = String(charId);
+    all[gameId] = map;
+    ctx.setSettings({ ...S(), manualMap: all });
+    return true;
+  });
+
+  ipcMain.handle('mods:moveToCategory', (_e, gameId, modPath, target) => {
+    const to = moveOne(gameId, modPath, target);
+    undo.record(gameId, `移動「${nameOf(modPath)}」`, [{ from: modPath, to }]);
+    return to;
+  });
+  // 搬移或改名後，預設組合裡記的是舊路徑：換成新的，組合才不會把它列成「找不到」
+  function followPresets(gameId, root, oldPath, newPath) {
+    if (!newPath || newPath === oldPath) return 0;
+    const from = presets.modKey(root, oldPath);
+    const to = presets.modKey(root, newPath);
+    try { tagStore().renameKey(gameId, from, to); } catch {}
+    try { return presetStore().renameKey(gameId, from, to); } catch { return 0; }
+  }
+  const tagStore = () => modTags.createStore(path.join(app.getPath('userData'), 'mod-tags.json'));
+  // 標籤與備註：paths 可以一次很多個（多選加標籤）
+  ipcMain.handle('tags:update', (_e, gameId, paths, patch) => {
+    if (gameId === eff.EFF_ID) throw new Error('EFF 的 MOD 不支援標籤');
+    const root = config.modsDirFor(S(), gameById(gameId).id);
+    const keys = (Array.isArray(paths) ? paths : []).map((p) => { scanner.assertInside(root, p); return presets.modKey(root, p); });
+    return tagStore().update(gameId, keys, patch || {});
+  });
+
+  function moveOne(gameId, modPath, target) {
+    const root = config.modsDirFor(S(), gameById(gameId).id);
+    const to = moveRaw(gameId, root, modPath, target);
+    followPresets(gameId, root, modPath, to);
+    return to;
+  }
+  function moveRaw(gameId, root, modPath, target) {
+    // target: { charId } 移到角色資料夾；或 { categoryName } 移到既有分類
+    if (target.charId) {
+      const { c, byId, matchCharacter } = matcherFor(gameId);
+      const ch = c && byId.get(String(target.charId));
+      if (!ch) throw new Error('找不到角色資料，請先同步圖鑑');
+      // 若已有對應這個角色的資料夾（例如英文名），就用那個
+      const existing = fs.readdirSync(root, { withFileTypes: true })
+        .find((d) => d.isDirectory() && matchCharacter(d.name)?.id === ch.id && path.join(root, d.name) !== modPath);
+      return scanner.moveModToCategory(root, modPath, existing ? existing.name : ch.name, ch.avatar);
+    }
+    return scanner.moveModToCategory(root, modPath, target.categoryName, null);
+  }
+
+  ipcMain.handle('chars:createCategory', (_e, gameId, charId) => {
+    const root = config.modsDirFor(S(), gameById(gameId).id);
+    const c = getChars(gameId)?.data.characters.find((x) => x.id === charId);
+    if (!c) throw new Error('找不到角色資料，請先同步圖鑑');
+    return scanner.createCategory(root, c.name, c.avatar);
+  });
+
+  ipcMain.handle('chars:fillCovers', (_e, gameId) => {
+    const root = config.modsDirFor(S(), gameById(gameId).id);
+    const c = getChars(gameId);
+    if (!c) throw new Error('請先同步圖鑑');
+    const { categories } = scanner.scanMods(root, { matchCharacter: matcherFor(gameId).matchCharacter });
+    let written = 0;
+    for (const cat of categories) {
+      if (!cat.hasOwnCover && cat.character?.avatar && scanner.writeCover(root, cat.path, cat.character.avatar)) written++;
+    }
+    return written;
+  });
+
+  // MOD 的按鍵設定明細（ini 的 [Key…] 區段）
+  ipcMain.handle('mods:keys', (_e, gameId, modPath) => {
+    if (gameId === eff.EFF_ID) {
+      eff.locate(effGameDir(), modPath);
+      return [...keybinds.modKeyBinds(modPath, keyCache), ...eff.modControls(modPath).map((c) => ({ file: 'mod.ini', ...c }))];
+    }
+    scanner.assertInside(config.modsDirFor(S(), gameById(gameId).id), modPath);
+    return keybinds.modKeyBinds(modPath, keyCache);
+  });
+
+  const setEnabledRaw = (gameId, modPath, enabled) => {
+    if (gameId === eff.EFF_ID) return eff.setEnabled(effGameDir(), modPath, Boolean(enabled));
+    return scanner.setModEnabled(config.modsDirFor(S(), gameById(gameId).id), modPath, enabled);
+  };
+  ipcMain.handle('mods:setEnabled', (_e, gameId, modPath, enabled) => {
+    const to = setEnabledRaw(gameId, modPath, enabled);
+    undo.record(gameId, `${enabled ? '啟用' : '停用'}「${nameOf(modPath)}」`, [{ from: modPath, to }]);
+    return to;
+  });
+
+  // 透過 XXMI Launcher 啟動遊戲（opts.gui = 只開 XXMI 視窗）
+  ipcMain.handle('xxmi:launch', async (_e, gameId, opts) => {
+    const r = await launchXxmi(gameId, { gui: Boolean(opts?.gui) });
+    return { args: r.args };
+  });
+  ipcMain.handle('xxmi:available', () => fs.existsSync(launcher.launcherExe(S().xxmiRoot)));
+
+
+  // ---------- 預設組合 ----------
+  const presetStore = () => presets.createStore(path.join(app.getPath('userData'), 'presets.json'));
+  const presetRoot = (gameId) => {
+    const root = config.modsDirFor(S(), gameById(gameId).id);
+    if (!fs.existsSync(root)) throw new Error(`找不到 Mods 資料夾：${root}`);
+    return root;
+  };
+  const presetSummary = (p) => ({ id: p.id, name: p.name, count: p.enabled.length, createdAt: p.createdAt, updatedAt: p.updatedAt, auto: Boolean(p.auto) });
+  const planSummary = (plan) => ({
+    toEnable: plan.toEnable.map((m) => m.key),
+    toDisable: plan.toDisable.map((m) => m.key),
+    missing: plan.missing,
+    unchanged: plan.unchanged,
+  });
+
+  // ---- 分享組合：匯出 / 匯入 ----
+  const sharedMods = (gameId) => {
+    const root = presetRoot(gameId);
+    return scanner.scanMods(root, scanOptions(gameId)).mods.map((m) => ({ key: presets.modKey(root, m.path), name: m.name, category: m.category, origin: m.origin }));
+  };
+  let pendingShare = null;
+  ipcMain.handle('presets:export', async (e, gameId, id) => {
+    const p = presetStore().get(gameId, id);
+    if (!p) throw new Error('找不到這個組合');
+    const data = presetShare.buildShare(gameId, p, sharedMods(gameId));
+    const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), {
+      title: '分享預設組合',
+      defaultPath: path.join(app.getPath('documents'), `ModHub-${gameId}-${presetShare.safeFileName(p.name)}.json`),
+      filters: [{ name: 'ModHub 組合', extensions: ['json'] }],
+    });
+    if (r.canceled || !r.filePath) return null;
+    fs.writeFileSync(r.filePath, JSON.stringify(data, null, 1), 'utf8');
+    return { file: r.filePath, count: data.mods.length, withSource: data.mods.filter((m) => m.origin).length };
+  });
+  ipcMain.handle('presets:importPick', async (e, gameId) => {
+    const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), {
+      title: '匯入別人分享的預設組合',
+      properties: ['openFile'],
+      filters: [{ name: 'ModHub 組合', extensions: ['json'] }],
+    });
+    if (r.canceled || !r.filePaths[0]) return null;
+    let data;
+    try { data = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); } catch { throw new Error('讀不到檔案或不是 JSON'); }
+    presetShare.validateShare(data, gameById(gameId).id);
+    const items = presetShare.matchShare(data, sharedMods(gameId));
+    pendingShare = { gameId, name: String(data.name || '匯入的組合'), items };
+    return { name: pendingShare.name, items };
+  });
+  ipcMain.handle('presets:importCreate', (_e, gameId, name) => {
+    if (!pendingShare || pendingShare.gameId !== gameId) throw new Error('請先選擇要匯入的組合檔');
+    const store = presetStore();
+    const base = String(name || pendingShare.name).trim().slice(0, 50) || '匯入的組合';
+    const taken = new Set(store.list(gameId).map((p) => p.name));
+    let title = base;
+    for (let i = 2; taken.has(title); i++) title = `${base} (${i})`;
+    const p = store.create(gameId, title, presetShare.presetKeys(pendingShare.items));
+    pendingShare = null;
+    return presetSummary(p);
+  });
+
+  ipcMain.handle('presets:list', (_e, gameId) => presetStore().list(gameById(gameId).id).map(presetSummary));
+  ipcMain.handle('presets:create', (_e, gameId, name) => {
+    const root = presetRoot(gameId);
+    return presetSummary(presetStore().create(gameId, name, presets.snapshot(root, scanOptions(gameId))));
+  });
+  // patch: { name } 改名；{ capture: true } 用目前狀態覆蓋
+  ipcMain.handle('presets:update', (_e, gameId, id, patch = {}) => {
+    gameById(gameId);
+    const p = {};
+    if (patch.name !== undefined) p.name = patch.name;
+    if (patch.capture) p.enabled = presets.snapshot(presetRoot(gameId), scanOptions(gameId));
+    return presetSummary(presetStore().update(gameId, id, p));
+  });
+  ipcMain.handle('presets:remove', (_e, gameId, id) => presetStore().remove(gameById(gameId).id, id));
+  ipcMain.handle('presets:preview', (_e, gameId, id) => {
+    const root = presetRoot(gameId);
+    const p = presetStore().get(gameId, id);
+    if (!p) throw new Error('找不到這個組合');
+    return planSummary(presets.planApply(root, p.enabled, scanOptions(gameId)));
+  });
+  ipcMain.handle('presets:apply', (_e, gameId, id) => {
+    const root = presetRoot(gameId);
+    const store = presetStore();
+    const p = store.get(gameId, id);
+    if (!p) throw new Error('找不到這個組合');
+    const opts = scanOptions(gameId);
+    const plan = presets.planApply(root, p.enabled, opts);
+    if (!plan.toEnable.length && !plan.toDisable.length) return { enabled: 0, disabled: 0, missing: plan.missing, errors: [] };
+    // 套用前先記下目前狀態，套錯了可以用「套用前的狀態」切回來
+    if (id !== presets.BACKUP_ID) store.backup(gameId, presets.snapshot(root, opts));
+    return presets.applyPlan(root, plan);
+  });
+
+  // 刪除 MOD：確認後移到資源回收筒（不做永久刪除）
+  ipcMain.handle('mods:trash', async (e, gameId, modPath) => {
+    if (gameId === eff.EFF_ID) eff.locate(effGameDir(), modPath);
+    else scanner.assertInside(config.modsDirFor(S(), gameById(gameId).id), modPath);
+    if (!fs.statSync(modPath).isDirectory()) throw new Error('這不是 MOD 資料夾');
+    const name = path.basename(modPath).replace(/^DISABLED_/i, '');
+    const r = await dialog.showMessageBox(BrowserWindow.fromWebContents(e.sender), {
+      type: 'warning',
+      title: '刪除 MOD',
+      message: `要刪除「${name}」嗎？`,
+      detail: `資料夾會移到資源回收筒，需要時可以從資源回收筒還原。
+
+${modPath}`,
+      buttons: ['移到資源回收筒', '取消'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (r.response !== 0) return false;
+    await shell.trashItem(modPath);
+    return true;
+  });
+
+  // ---------- 改名與自訂預覽圖 ----------
+  ipcMain.handle('mods:rename', (_e, gameId, modPath, newName) => {
+    if (gameId === eff.EFF_ID) {
+      const loc = eff.locate(effGameDir(), modPath);
+      const clean = scanner.sanitizeFolderName(newName);
+      const target = path.join(path.dirname(modPath), clean);
+      if (target === modPath) return { path: modPath, presets: 0 };
+      if (fs.existsSync(target) && target.toLowerCase() !== modPath.toLowerCase()) throw new Error(`已有同名資料夾：${clean}`);
+      if (fs.existsSync(path.join(loc.other, path.relative(loc.root, target)))) throw new Error(`${loc.enabled ? 'mods_disabled' : 'mods'} 裡已有同名資料夾：${clean}`);
+      fs.renameSync(modPath, target);
+      undo.record(gameId, `改名「${nameOf(modPath)}」`, [{ from: modPath, to: target }]);
+      return { path: target, presets: 0 };
+    }
+    const root = config.modsDirFor(S(), gameById(gameId).id);
+    const target = scanner.renameMod(root, modPath, newName);
+    undo.record(gameId, `改名「${nameOf(modPath)}」`, [{ from: modPath, to: target }]);
+    return { path: target, presets: followPresets(gameId, root, modPath, target) };
+  });
+
+  // src：{ path } 圖片檔（拖進來的）、{ dataUrl } 貼上的圖片，或不給 → 跳出選檔視窗
+  ipcMain.handle('mods:setPreview', async (e, gameId, modPath, src) => {
+    let root;
+    if (gameId === eff.EFF_ID) { root = eff.locate(effGameDir(), modPath).root; } else {
+      root = config.modsDirFor(S(), gameById(gameId).id);
+      scanner.assertInside(root, modPath);
+    }
+    let buf;
+    let ext;
+    if (src?.dataUrl) {
+      const m = /^data:image\/(png|jpe?g|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(String(src.dataUrl));
+      if (!m) throw new Error('只支援 PNG / JPG / WebP / GIF 圖片');
+      buf = Buffer.from(m[2], 'base64');
+      ext = `.${m[1] === 'jpeg' ? 'jpg' : m[1]}`;
+    } else {
+      let file = src?.path;
+      if (!file) {
+        const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), {
+          title: '選擇預覽圖', properties: ['openFile'], filters: [{ name: '圖片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }],
+        });
+        if (r.canceled || !r.filePaths[0]) return null;
+        file = r.filePaths[0];
+      }
+      ext = path.extname(file).toLowerCase();
+      if (!scanner.IMAGE_EXT.has(ext)) throw new Error('只支援 PNG / JPG / WebP / GIF 圖片');
+      if (fs.statSync(file).size > 30 * 1024 * 1024) throw new Error('圖片太大（上限 30 MB）');
+      buf = fs.readFileSync(file);
+    }
+    if (buf.length > 30 * 1024 * 1024) throw new Error('圖片太大（上限 30 MB）');
+    // 舊的 _cover.* 移到資源回收筒，再寫新的
+    for (const old of scanner.modCoverFiles(modPath)) await shell.trashItem(old).catch(() => fs.rmSync(old, { force: true }));
+    return scanner.writeModCover(gameId === eff.EFF_ID ? path.dirname(root) : root, modPath, buf, ext);
+  });
+
+  // ---------- 多選批次操作 ----------
+  // 一個失敗不影響其他的；回傳 { done, errors: ['名稱：原因'] }
+  const eachMod = async (paths, fn) => {
+    const errors = [];
+    let done = 0;
+    for (const p of Array.isArray(paths) ? paths : []) {
+      try { await fn(p); done++; } catch (e) { errors.push(`${path.basename(p).replace(/^DISABLED_/i, '')}：${e.message}`); }
+    }
+    return { done, errors };
+  };
+  // opts.group：同一個 group 的多次呼叫復原時算一筆（例如「只啟用這個」先停用再啟用）
+  ipcMain.handle('mods:setEnabledMany', async (_e, gameId, paths, enabled, opts = {}) => {
+    const steps = [];
+    const r = await eachMod(paths, (p) => steps.push({ from: p, to: setEnabledRaw(gameId, p, enabled) }));
+    undo.record(gameId, opts.label || `${enabled ? '啟用' : '停用'} ${steps.length} 個 MOD`, steps, opts.group);
+    return r;
+  });
+  ipcMain.handle('mods:moveMany', async (_e, gameId, paths, target) => {
+    const steps = [];
+    const r = await eachMod(paths, (p) => steps.push({ from: p, to: moveOne(gameId, p, target) }));
+    undo.record(gameId, `移動 ${steps.length} 個 MOD`, steps);
+    return r;
+  });
+
+  // ---------- 復原 ----------
+  ipcMain.handle('mods:undoPeek', (_e, gameId) => undo.peek(gameId));
+  ipcMain.handle('mods:undo', (_e, gameId) => undo.undo(gameId, (from, to) => {
+    if (gameId === eff.EFF_ID) return;
+    followPresets(gameId, config.modsDirFor(S(), gameById(gameId).id), from, to);
+  }));
+  ipcMain.handle('mods:trashMany', async (e, gameId, paths) => {
+    const list = Array.isArray(paths) ? paths : [];
+    for (const p of list) {
+      if (gameId === eff.EFF_ID) eff.locate(effGameDir(), p);
+      else scanner.assertInside(config.modsDirFor(S(), gameById(gameId).id), p);
+    }
+    if (!list.length) return { done: 0, errors: [], cancelled: true };
+    const names = list.map((p) => path.basename(p).replace(/^DISABLED_/i, ''));
+    const r = await dialog.showMessageBox(BrowserWindow.fromWebContents(e.sender), {
+      type: 'warning',
+      title: '刪除 MOD',
+      message: `要刪除選取的 ${list.length} 個 MOD 嗎？`,
+      detail: `資料夾會移到資源回收筒，需要時可以從資源回收筒還原。\n\n${names.slice(0, 12).join('\n')}${names.length > 12 ? `\n…另外 ${names.length - 12} 個` : ''}`,
+      buttons: ['移到資源回收筒', '取消'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (r.response !== 0) return { done: 0, errors: [], cancelled: true };
+    return eachMod(list, (p) => shell.trashItem(p));
+  });
+
+  // ---------- MOD 衝突偵測（ini 的 TextureOverride hash） ----------
+  ipcMain.handle('mods:conflicts', (_e, gameId) => {
+    if (gameId === eff.EFF_ID) return { pairs: [], byMod: {} }; // EFF 的 MOD 格式不同，不檢查
+    const root = config.modsDirFor(S(), gameById(gameId).id);
+    if (!fs.existsSync(root)) return { pairs: [], byMod: {} };
+    const { mods } = scanner.scanMods(root);
+    return conflicts.findConflicts(mods, (p) => conflicts.modHashes(p, hashCache));
+  });
+
+  // ---------- MOD 選項的預設值（ini [Constants]，persist 的話連 d3dx_user.ini 一起改） ----------
+  const optionTarget = (gameId, modPath) => {
+    if (gameId === eff.EFF_ID) throw new Error('EFF 的 MOD 請在遊戲內按 Insert 調整');
+    const id = gameById(gameId).id;
+    scanner.assertInside(config.modsDirFor(S(), id), modPath);
+    return { importerDir: path.join(S().xxmiRoot, id) };
+  };
+  ipcMain.handle('mods:options', (_e, gameId, modPath) => {
+    if (gameId === eff.EFF_ID) return { options: [], edited: false };
+    const { importerDir } = optionTarget(gameId, modPath);
+    return { options: modOptions.modOptions(modPath, importerDir), edited: modOptions.hasEdits(modPath) };
+  });
+  ipcMain.handle('mods:setOption', (_e, gameId, modPath, file, name, value) => {
+    const { importerDir } = optionTarget(gameId, modPath);
+    return modOptions.setOption(modPath, importerDir, file, name, value);
+  });
+  ipcMain.handle('mods:resetOptions', (_e, gameId, modPath) => {
+    optionTarget(gameId, modPath);
+    return modOptions.resetOptions(modPath);
+  });
+
+  // ---------- 健康檢查與占用空間 ----------
+  ipcMain.handle('mods:health', async (e, gameId) => {
+    let mods;
+    if (gameId === eff.EFF_ID) mods = scanEffMods().mods || [];
+    else {
+      const root = config.modsDirFor(S(), gameById(gameId).id);
+      if (!fs.existsSync(root)) return { mods: [], duplicates: [], totalSize: 0, categories: [] };
+      mods = scanner.scanMods(root, scanOptions(gameId)).mods;
+    }
+    const r = await health.checkAll(mods, { onProgress: (p) => { if (!e.sender.isDestroyed()) e.sender.send('mods:healthProgress', p); } });
+    for (const m of r.mods) m.categoryTw = chars.toTw(m.category);
+    for (const c of r.categories) c.categoryTw = chars.toTw(c.category);
+    return r;
+  });
+
+  // ---------- 備份管理（更新 MOD 時被取代的舊版） ----------
+  const backupRoot = () => path.join(app.getPath('userData'), 'backups');
+  ipcMain.handle('backups:list', () => backups.list(backupRoot()));
+  ipcMain.handle('backups:remove', (_e, ids) => backups.remove(backupRoot(), Array.isArray(ids) ? ids : [], (p) => shell.trashItem(p)));
+  ipcMain.handle('backups:prune', (_e, keep) => backups.prune(backupRoot(), Math.max(1, Number(keep) || 1), (p) => shell.trashItem(p)));
+  ipcMain.handle('backups:open', (_e, id) => {
+    const root = backupRoot();
+    fs.mkdirSync(root, { recursive: true });
+    const target = id ? path.resolve(root, String(id)) : root;
+    if (target !== root && (!backups.list(root).some((b) => b.path === target))) throw new Error('找不到這份備份');
+    return shell.openPath(target);
+  });
+  ipcMain.handle('backups:restore', (_e, id) => {
+    const entry = backups.list(backupRoot()).find((b) => b.id === id);
+    if (!entry) throw new Error('找不到這份備份（可能已經刪除）');
+    const gameId = gameById(entry.gameId).id;
+    const modsRoot = config.modsDirFor(S(), gameId);
+    // 目前裝著同一個線上 MOD → 互換（等於退回上一版）
+    const current = entry.source && entry.modId && fs.existsSync(modsRoot)
+      ? scanner.scanMods(modsRoot).mods.find((m) => m.origin && m.origin.source === entry.source && m.origin.modId === entry.modId) || null
+      : null;
+    const dest = backups.restore(backupRoot(), id, { modsRoot, current });
+    return { path: dest, gameId, swapped: Boolean(current) };
+  });
+
+  // ---------- 首頁總覽 ----------
+  ipcMain.handle('overview:get', () => {
+    const ud = app.getPath('userData');
+    return config.GAMES.map((g) => {
+      const modsDir = config.modsDirFor(S(), g.id);
+      let mods = [];
+      const available = fs.existsSync(modsDir);
+      if (available) { try { mods = scanner.scanMods(modsDir).mods; } catch {} }
+      const installed = mods.filter((m) => m.origin).map((m) => ({ path: m.path, origin: m.origin }));
+      const upd = modUpdates.currentResult(ud, g.id, installed);
+      const cx = overviewLib.readCodexCache(ud, g.id);
+      return {
+        id: g.id,
+        name: g.name,
+        short: g.short,
+        logo: gameLogo(g.id),
+        features: g.features || null,
+        available,
+        mods: mods.length,
+        enabled: mods.filter((m) => m.enabled).length,
+        uncategorized: mods.filter((m) => m.category === '未分類').length,
+        tracked: installed.length,
+        updates: Object.values(upd.results).filter((r) => r.hasUpdate).length,
+        updatesCheckedAt: upd.checkedAt || null,
+        pools: cx ? overviewLib.currentPools(cx.preview) : [],
+        poolsFetchedAt: cx?.fetchedAt || null,
+        daily: config.hasFeature(g.id, 'daily') ? overviewLib.dailyBrief(g.id, S()) : null,
+      };
+    });
+  });
+
+  ipcMain.handle('shell:open', (_e, gameId, p) => {
+    if (gameId === eff.EFF_ID) {
+      // EFF：plugin/mods、plugin/mods_disabled 本身或裡面的 MOD
+      const roots = effRoots();
+      if (roots.some((r) => path.resolve(r) === path.resolve(p))) fs.mkdirSync(p, { recursive: true });
+      else eff.locate(effGameDir(), p);
+      return shell.openPath(p);
+    }
+    const root = config.modsDirFor(S(), gameById(gameId).id);
+    if (path.resolve(p) !== path.resolve(root)) scanner.assertInside(root, p);
+    return shell.openPath(p);
+  });
+
+
+  return { scanOptions };
+}
+
+module.exports = { register };

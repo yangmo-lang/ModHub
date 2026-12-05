@@ -107,6 +107,18 @@ function createStore(file) {
     get(gameId, id) {
       return list(gameId).find((p) => p.id === id) || null;
     },
+    /** MOD 改名或搬移後，把各組合裡的舊識別鍵換成新的；回傳改到的組合數 */
+    renameKey(gameId, oldKey, newKey) {
+      if (!oldKey || !newKey || oldKey === newKey) return 0;
+      let n = 0;
+      const items = list(gameId).map((p) => {
+        if (!p.enabled.includes(oldKey)) return p;
+        n++;
+        return { ...p, enabled: [...new Set(p.enabled.map((k) => (k === oldKey ? newKey : k)))].sort() };
+      });
+      if (n) save(gameId, items);
+      return n;
+    },
     /** 套用前自動備份（每個遊戲只留一份，會被下一次覆蓋） */
     backup(gameId, enabled) {
       const now = Date.now();

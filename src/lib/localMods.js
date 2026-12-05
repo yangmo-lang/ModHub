@@ -65,6 +65,11 @@ export function missingCharsOf(list = [], { q = '', sort = 'release', facet = EM
  * filter：all / on / off / update（有更新）/ conflict（有衝突）
  * extra：{ updates: Map<path, info>, conflicts: Map<path, [...]> }
  */
+/** 搜尋用的文字：名稱、分類、#標籤、備註（小寫） */
+function modText(m) {
+  return `${m.name} ${m.category} ${m.categoryTw || ''} ${(m.tags || []).map((t) => `#${t}`).join(' ')} ${m.note || ''}`.toLowerCase();
+}
+
 export function filterMods(mods = [], { category = ALL, filter = 'all', q = '', facet = EMPTY_FACET, visibleCatNames = null, updates = null, conflicts = null } = {}) {
   const narrowed = facetIsActive(facet) || facet.hasMods;
   return mods.filter((m) => {
@@ -74,7 +79,7 @@ export function filterMods(mods = [], { category = ALL, filter = 'all', q = '', 
     if (filter === 'off' && m.enabled) return false;
     if (filter === 'update' && !updates?.get(m.path)?.hasUpdate) return false;
     if (filter === 'conflict' && !conflicts?.get(m.path)?.length) return false;
-    if (q && !(`${m.name} ${m.category} ${m.categoryTw}`.toLowerCase().includes(q))) return false;
+    if (q && !modText(m).includes(q)) return false;
     return true;
   });
 }

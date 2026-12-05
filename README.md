@@ -3,7 +3,7 @@
 一體式 3DMigoto / XXMI MOD 管理器，支援崩壞：星穹鐵道、鳴潮、絕區零、終末地、原神（原神沒有自動每日）。Windows 桌面程式（Electron + React）。
 
 - **首頁總覽**：一頁看所有遊戲的 MOD 數、可更新數、卡池剩餘天數、抽卡保底與自動每日
-- **MOD 管理**：啟用 / 停用、多選批次操作、預設組合、按鍵說明、衝突偵測、線上下載安裝（GameBanana / Nexus Mods）與一鍵檢查更新、舊版備份與還原；終末地另支援 EFF
+- **MOD 管理**：啟用 / 停用（可復原）、多選批次操作、健康檢查與占用空間、改名與自訂預覽圖、卡片 / 清單顯示、預設組合、按鍵說明、衝突偵測、線上下載安裝（GameBanana / Nexus Mods）與一鍵檢查更新、舊版備份與還原；終末地另支援 EFF
 - **啟動遊戲**：透過 XXMI 載入 MOD 並啟動，Epic 版自動處理登入；可設定免 UAC 確認
 - **遊戲內疊加介面**：Alt+N 叫出置頂面板，不離開遊戲就能開關 MOD
 - **圖鑑 / 前瞻 / 卡池**、**養成計算**（星鐵 / 絕區零 / 原神可從 HoYoLAB 同步進度與背包）、**抽卡紀錄**（星鐵、絕區零、終末地、原神；含圖像化總覽、UIGF）
@@ -52,7 +52,7 @@
 npm install
 npm start        # 打包前端後啟動
 npm run dev      # 開發模式（Vite 熱更新）
-npm test         # 全部單元測試（主程序 node --test test/ + 介面 vitest）
+npm test         # 全部單元測試（主程序 node --test + 介面 vitest；Windows 以外的系統也能跑）
 npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 ```
 
@@ -82,6 +82,26 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 - 搜尋、依啟用狀態篩選、預覽圖、在檔案總管開啟
 - MOD 卡片：開關切換啟用（或雙擊預覽圖），右下角是移動 / 按鍵 / 開啟資料夾 / 刪除的圖示按鈕；未分類 MOD 的移動按鈕會醒目標示
 - 自動監看 Mods 資料夾：在檔案總管新增 / 刪除 / 改名 MOD 後，清單自動更新（`electron/watcher.cjs`）
+- **復原**（`electron/undo.cjs`）：啟用 / 停用、移動、改名、批次操作、「只啟用這個」之後，訊息旁邊出現「復原」按鈕，也可以按 Ctrl+Z（輸入框裡照常是文字復原）
+  - 這些操作都是資料夾改名，復原 = 改回原本的名稱 / 位置；預設組合的記錄跟著改回
+  - 最多記 30 步，只復原目前這個遊戲的；關掉 ModHub 就清空。刪除不在其中（從資源回收筒還原）
+- **MOD 檢查**（工具列「🩺 檢查」，`electron/mod-health.cjs`，只讀）：
+  - 問題：ini 用到的檔案（`filename = …`）不見、`[區段` 少了右括號、`if` / `endif` 對不起來、資料夾是空的、整個 MOD 沒有 ini
+  - 重複：同一個線上 MOD 裝了兩份（`.modhub.json` 的來源），或 ini 內容完全相同
+  - 空間：全部 MOD 的總大小、各分類大小長條圖、最大的 50 個 MOD
+  - 每一列都可以開資料夾、停用、刪除（移到資源回收筒），按名稱回到清單找到它
+- **標籤與備註**（`electron/mod-tags.cjs`，存在 `%APPDATA%\modhub\mod-tags.json`）：
+  - 卡片預覽圖右上角的標籤按鈕（滑過卡片時出現）：加標籤（Enter 確定、可以點常用標籤）、寫備註；多選時「標籤…」一次加到全部或從全部移除
+  - 卡片顯示 #標籤 與備註開頭；工具列下方列出常用標籤，點一下只看這個標籤，搜尋框也能打「#標籤」或搜備註文字
+  - 啟用 / 停用不影響；改名、移動、復原時跟著走；會一起匯出 / 匯入。EFF 的 MOD 不支援
+- **改名與自訂預覽圖**：
+  - 雙擊卡片標題直接改名（Enter 確定、Esc 取消）；改的是資料夾名稱，停用中的 MOD 保留 `DISABLED_` 前綴，預設組合裡的記錄會跟著改；不能用 Windows 不允許的字元或保留名稱
+  - 卡片預覽圖右上角的圖片按鈕選一張圖當預覽圖；也可以把圖片檔拖到卡片上，或選取一張卡片後 Ctrl + V 貼上剪貼簿的圖片
+  - 存成 MOD 資料夾裡的 `_cover.<副檔名>`（上限 30 MB），舊的預覽圖移到資源回收筒
+- **大量 MOD 的效能與顯示密度**：
+  - 預覽圖自動產生縮圖（`electron/thumbs.cjs`，存在 `%APPDATA%\modhub\thumbs\`，依路徑、大小、修改時間命名；超過 4000 張自動清掉最舊的）；150 KB 以下的原圖與 Electron 讀不了的格式直接用原圖
+  - 一次先顯示 120 張卡片，捲到底再載入下一批；畫面外的卡片不繪製
+  - 工具列切換「大卡片 / 小卡片 / 清單」三種密度，會記住選擇
 - **多選與批次操作**：
   - Ctrl + 點卡片、或點卡片左上角的勾選框開始多選；多選中直接點卡片就是選取，Shift + 點選一整段
   - Ctrl + A 全選目前清單，Esc 取消
@@ -102,6 +122,11 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
   - 讀出 MOD 各 ini 的 `[Key…]` 區段（`key`、`back`、`type`、`condition`、`$變數 = 值`），區段上方的 `;` 註解當說明
   - 卡片的按鍵按鈕顯示按鍵數，點開列出每個按鍵會切換什麼；遊戲內疊加介面的卡片 / 清單顯示「⌨ 按鍵數」，Esc 先關按鍵視窗
   - 略過 `DISABLED` 開頭的 ini，依檔案修改時間快取
+- **選項預設值**（按鍵視窗上方，`electron/mod-options.cjs`）：
+  - 有按鍵切換、又在 `[Constants]` 宣告的變數（例如 `global persist $swapvar = 0`）列成下拉選單，選了就改 ini 裡的初始值，進遊戲就是這個狀態
+  - 變數有 `persist` 時，遊戲記住的值存在 XXMI 的 `<遊戲>\d3dx_user.ini`（`$\mods\…\mod.ini\swapvar = 1`），會蓋過 ini，所以有存的話一起改；ini 有 `namespace = …` 時用它比對
+  - 只換數字，其餘位元組不動（GBK 等編碼的 ini 也安全）；第一次改之前把原檔複製成 `<檔名>.modhub-orig`，可以「還原原本的 ini」
+  - 最好在遊戲關著時改；遊戲開著時改完按 F10，但遊戲結束時可能把記住的值寫回 d3dx_user.ini
 - **自訂背景**（「設定 → 自訂背景」，`electron/background.cjs`）：
   - 選一張 PNG / JPG / WebP / GIF / BMP / AVIF（上限 50 MB）當主視窗背景，複製一份到 `%APPDATA%\modhub\background\`，原圖移動或刪除不影響；換圖或「移除背景」時刪掉舊的複本
   - 「介面遮罩」（0–95%）與「背景模糊」（0–30 px）拖動時即時預覽；有背景時遊戲欄、分類欄、工具列與 MOD 卡片改成半透明
@@ -131,6 +156,10 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 - 套用前先列出要啟用 / 停用的 MOD 與找不到的 MOD，並自動把當時狀態存成「套用前的狀態」，套錯了可以切回來
 - MOD 以「相對 Mods 的路徑、去掉 `DISABLED_`」辨識（例如 `流萤/SkinA`）；MOD 改名或移到其他分類後，組合裡的舊項目會列為找不到
 - 組合存在 `%APPDATA%\modhub\presets.json`（每個遊戲分開）
+- **分享組合**（`electron/preset-share.cjs`）：
+  - 組合的「分享」匯出成 JSON 檔，記下每個 MOD 的位置、名稱與線上來源（從 ModHub 下載的才有）
+  - 「匯入別人的組合…」：對照本機的 MOD（先比線上來源，再比位置，最後比名稱），列出已有、可下載、找不到
+  - 「下載缺少的 N 個」：依來源一個個開始下載（原本的檔案不在了就挑最新的），下載完照平常流程確認安裝；「建立組合」存成新的組合
 
 ### 線上下載（GameBanana / Nexus Mods）
 
@@ -148,6 +177,10 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
   - 預設不安裝 .exe / .dll / .bat 等可執行檔；ModHub 不執行壓縮檔裡的任何東西
   - MOD 資料夾寫入 `.modhub.json` 記錄來源，線上列表會標「已安裝 / 有更新」
   - 更新時舊版移到 `%APPDATA%\modhub\backups\`，保留原本的啟用 / 停用狀態；旁邊放一個說明檔記錄原本的位置
+- **收藏與追蹤作者**（`electron/online-favs.cjs`，存在 `%APPDATA%\modhub\online-favs.json`）：
+  - 卡片右下角或詳細資料的「☆ 收藏」；「★ 收藏」分頁列出這個遊戲收藏的 MOD，上次看過之後有更新的標「有更新」（GameBanana 用輕量 API 查，Nexus 只記收藏時的時間）
+  - GameBanana 的詳細資料在作者名稱旁按「＋追蹤」；「追蹤作者」分頁列出追蹤作者在這個遊戲的最新作品（`apiv11/Mod/Index` 依作者與遊戲篩選），上次看過之後新上傳的標「新」
+  - Nexus 的公開 API 沒有依作者查詢，只能收藏 MOD
 
 ### 備份管理
 
@@ -158,6 +191,25 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 - **刪除**：移到資源回收筒
 - 「每個 MOD 保留最近 N 份」：選了之後馬上清理一次，之後每次更新也自動清理（預設全部保留）
 - 終末地 EFF 的備份與 EFF 框架本體的備份只列出與刪除，不自動還原（按「開啟」手動處理）
+
+### 匯出 / 匯入設定與資料
+
+換電腦或重灌時用（「設定 → 匯出 / 匯入設定與資料」，`electron/data-transfer.cjs`）：
+
+- 匯出：設定、預設組合、角色手動對應、MOD 標籤與備註、抽卡紀錄、養成計畫存成一個 JSON 檔
+- 不帶走：Nexus API 金鑰（用 Windows 加密，換電腦解不開）、背景圖、官方帳號登入、「上次自動每日」這類每台電腦自己的狀態，以及圖鑑等可以重新下載的快取
+- 匯入：選檔後列出每一區有多少東西，勾選要匯入的項目；和目前的資料合併
+  - 抽卡紀錄：同帳號依紀錄合併，不會變少
+  - 預設組合、角色手動對應、MOD 標籤：同一個組合 / 資料夾 / MOD 以匯入的為準，其他保留
+  - 養成計畫：匯入檔裡有的遊戲整個換掉
+  - 設定：只收介面能改的設定（路徑、系統匣、自動每日、備份保留數、背景遮罩等）
+- 匯入前先把原本的檔案複製到 `%APPDATA%\modhub\import-backups\<時間>\`；匯入完介面自動重新載入
+
+### 錯誤紀錄與診斷資訊
+
+- 程式出錯時寫進 `%APPDATA%\modhub\logs\modhub.log`（`electron/logger.cjs`）：主程序未處理的例外、IPC 丟出的錯誤、介面的錯誤、子程序意外結束；超過 1 MB 換成 `modhub.1.log`
+- 介面某處壞掉時顯示錯誤訊息與「重新載入」，不會整個變空白
+- 「設定 → 錯誤紀錄 → 匯出診斷資訊」：版本、系統、各遊戲 Mods 資料夾是否存在、設定（不含金鑰）與最近 400 行紀錄存成文字檔；使用者資料夾與名稱會換成 `%USERPROFILE%`、`%USERNAME%`
 
 ## 啟動遊戲
 
@@ -634,7 +686,9 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 
 | 檔案 | 用途 |
 | --- | --- |
-| `main.cjs` | 視窗、IPC、`modimg://` 圖片協定（只允許 Mods、角色頭像與背景圖等 ModHub 管的資料夾）、透過 XXMI 開遊戲的流程 |
+| `main.cjs` | 視窗、`modimg://` 圖片協定（只允許 Mods、角色頭像與背景圖等 ModHub 管的資料夾）、設定、透過 XXMI 開遊戲的流程、各功能的註冊 |
+| `mods-main.cjs` | 本機 MOD 的 IPC：掃描、啟用 / 停用、分類與角色對應、預設組合、刪除、批次操作、衝突、備份、總覽、改名、自訂預覽圖 |
+| `thumbs.cjs` | 預覽圖縮圖快取（`modimg://` 帶 `w=` 時產生 JPEG 縮圖） |
 | `preload.cjs` | 提供給前端的 `window.modhub` API |
 | `config.cjs` | 遊戲定義、設定檔（存在 Electron userData） |
 | `scanner.cjs` | 掃描 Mods 與啟用 / 停用 |
@@ -644,6 +698,14 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `conflicts.cjs` | MOD 衝突偵測（ini 的 TextureOverride hash） |
 | `mod-updates.cjs` | 本機 MOD 檢查更新 |
 | `backups.cjs` | 更新時被取代的舊版：列出、還原、清理 |
+| `preset-share.cjs` | 預設組合的分享檔（匯出、對照本機、缺少的 MOD） |
+| `online-favs.cjs` | 線上下載的收藏與追蹤作者 |
+| `mod-tags.cjs` | MOD 標籤與備註 |
+| `mod-options.cjs` | MOD 選項預設值（ini [Constants] 與 d3dx_user.ini） |
+| `mod-health.cjs` | MOD 健康檢查（缺檔、ini 格式、重複）與占用空間 |
+| `undo.cjs` | 本機 MOD 操作的復原紀錄 |
+| `logger.cjs` | 錯誤紀錄檔與診斷資訊 |
+| `data-transfer.cjs` | 設定與資料的匯出 / 匯入（合併、匯入前備份） |
 | `overview.cjs` | 首頁總覽（讀各功能的快取） |
 | `background.cjs` | 自訂背景圖（複製、清理、遮罩與模糊數值） |
 | `characters.cjs`、`skland.cjs`、`endfield-en.cjs` | 角色圖鑑同步（nanoka.cc、森空島 wiki；終末地英文名讀官網） |

@@ -1,0 +1,84 @@
+import React, { useEffect, useMemo, useState } from 'react';
+
+/**
+ * 標籤與備註
+ * - 一個 MOD：直接編輯標籤與備註
+ * - 多個 MOD：加上標籤到全部、從全部移除某個標籤（備註不動）
+ */
+export default function TagDialog({ mods, allTags = [], onSave, onClose }) {
+  const single = mods.length === 1;
+  const union = useMemo(() => {
+    const m = new Map();
+    for (const x of mods) for (const t of x.tags || []) m.set(t, (m.get(t) || 0) + 1);
+    return [...m.entries()];
+  }, [mods]);
+  const [tags, setTags] = useState(single ? mods[0].tags || [] : []); // 單一：完整清單；多個：要加的
+  const [removed, setRemoved] = useState([]); // 多個：要移除的
+  const [note, setNote] = useState(single ? mods[0].note || '' : '');
+  const [input, setInput] = useState('');
+
+  useEffect(() => {
+    const k = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+
+  const add = (raw) => {
+    const t = String(raw || '').replace(/^#+/, '').trim();
+    if (!t || tags.some((x) => x.toLowerCase() === t.toLowerCase())) { setInput(''); return; }
+    setTags([...tags, t]);
+    setRemoved(removed.filter((x) => x !== t));
+    setInput('');
+  };
+  const suggestions = allTags.map((x) => x.tag).filter((t) => !tags.includes(t) && (!input || t.toLowerCase().includes(input.toLowerCase()))).slice(0, 12);
+  const save = () => {
+    const pending = input.trim() ? [...tags, input.trim()] : tags;
+    onSave(single ? { tags: pending, note } : { add: pending, remove: removed });
+  };
+
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal tag-dialog" onClick={(e) => e.stopPropagation()}>
+        <h3>{single ? `標籤與備註：${mods[0].name}` : `替 ${mods.length} 個 MOD 加標籤`}</h3>
+        <div className="tag-edit">
+          {tags.map((t) => (
+            <span key={t} className="tag-chip">#{t}<button className="link" aria-label={`移除 ${t}`} onClick={() => setTags(tags.filter((x) => x !== t))}>×</button></span>
+          ))}
+          <input value={input} placeholder="輸入標籤後按 Enter" aria-label="新增標籤" maxLength={20}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(input); }
+              if (e.key === 'Backspace' && !input && tags.length) setTags(tags.slice(0, -1));
+            }} />
+        </div>
+        {suggestions.length > 0 && (
+          <div className="tag-suggest">
+            <small className="muted">常用：</small>
+            {suggestions.map((t) => <button key={t} className="tag-chip ghost" onClick={() => add(t)}>#{t}</button>)}
+          </div>
+        )}
+        {!single && union.length > 0 && (
+          <div className="tag-suggest">
+            <small className="muted">從選取的 MOD 移除：</small>
+            {union.map(([t, n]) => (
+              <button key={t} className={`tag-chip ${removed.includes(t) ? 'removing' : 'ghost'}`} aria-pressed={removed.includes(t)}
+                onClick={() => setRemoved(removed.includes(t) ? removed.filter((x) => x !== t) : [...removed, t])}>
+                #{t} <small>{n}</small>
+              </button>
+            ))}
+          </div>
+        )}
+        {single && (
+          <label>備註
+            <textarea rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="例如：配 XX 武器用、作者說明的按鍵…" />
+          </label>
+        )}
+        <span className="card-meta">標籤可以在搜尋框打「#標籤」篩選，也可以點卡片上的標籤。</span>
+        <div className="row end">
+          <button className="btn ghost" onClick={onClose}>取消</button>
+          <button className="btn primary" onClick={save}>儲存</button>
+        </div>
+      </div>
+    </div>
+  );
+}

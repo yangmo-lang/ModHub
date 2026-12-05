@@ -1,6 +1,45 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api, errText } from './common.jsx';
 
+/** MOD 選項的預設值：改 ini 的 [Constants]（persist 的話連 d3dx_user.ini），不用每次進遊戲再按 */
+export function OptionsSection({ gameId, mod }) {
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const load = () => api.modOptions(gameId, mod.path).then(setData).catch((e) => setMsg({ kind: 'error', text: errText(e) }));
+  useEffect(() => { load(); }, [gameId, mod.path]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!data || (!data.options.length && !data.edited)) return null;
+  const run = async (fn, ok) => {
+    setBusy(true);
+    setMsg(null);
+    try { const r = await fn(); setMsg({ kind: 'info', text: ok(r) }); } catch (e) { setMsg({ kind: 'error', text: errText(e) }); } finally { setBusy(false); load(); }
+  };
+  const set = (o, v) => run(() => api.setModOption(gameId, mod.path, o.file, o.name, v),
+    (r) => `「${o.label}」預設改成 ${v}${r.userIni ? '（遊戲存的值也一起改了）' : ''}。遊戲開著的話按 F10 重新載入`);
+  return (
+    <section className="opt-section">
+      <h4 className="ctl-title">選項預設值</h4>
+      <span className="card-meta">選好之後，進遊戲就是這個狀態，不用再按鍵切換。最好在遊戲關著時改：遊戲開著時，遊戲結束可能會把它記住的值寫回去。第一次修改時，原本的 ini 會備份成 .modhub-orig。</span>
+      {data.options.map((o) => (
+        <div key={`${o.file}:${o.name}`} className="opt-row" title={`${o.file} · ${o.name}${o.persist ? ' · persist' : ''}`}>
+          <b>{o.label}</b>
+          {o.keys.length > 0 && <span className="opt-keys">{o.keys.map((k) => <kbd key={k}>{k}</kbd>)}</span>}
+          <span className="spacer" />
+          <select className="sel" aria-label={o.label} value={o.current} disabled={busy} onChange={(e) => set(o, e.target.value)}>
+            {(o.values.includes(o.current) ? o.values : [o.current, ...o.values]).map((v) => <option key={v} value={v}>{v}{v === o.default && o.saved && o.current !== o.default ? '（ini 預設）' : ''}</option>)}
+          </select>
+        </div>
+      ))}
+      {data.edited && (
+        <div className="row">
+          <button className="btn small ghost" disabled={busy} onClick={() => run(() => api.resetModOptions(gameId, mod.path), (n) => `已還原 ${n} 個 ini`)}>還原原本的 ini</button>
+        </div>
+      )}
+      {msg && <div className={msg.kind === 'error' ? 'error-text' : 'card-meta'}>{msg.text}</div>}
+    </section>
+  );
+}
+
 /** 一個 MOD 的按鍵設定（ini 的 [Key…] 區段）：哪個鍵會切換什麼 */
 export default function KeysDialog({ gameId, mod, onClose, compact = false }) {
   const [list, setList] = useState(null);
@@ -42,6 +81,7 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false }) {
         {!list && <div className="empty">讀取中…</div>}
         {list && !list.length && !err && <div className="empty">這個 MOD 沒有設定按鍵或滑桿</div>}
         <div className="keys-list">
+          {!compact && <OptionsSection gameId={gameId} mod={mod} />}
           {controls.length > 0 && (
             <section className="ctl-section">
               <h4 className="ctl-title">滑桿（EFF：遊戲內按 Insert 開面板調整，數值存在 state.ini）</h4>

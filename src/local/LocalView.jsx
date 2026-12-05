@@ -1,12 +1,23 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ModCard from '../ModCard.jsx';
 import EffBar from '../EffBar.jsx';
-import { api } from '../common.jsx';
+import HealthDialog from './HealthDialog.jsx';
+import TagDialog from './TagDialog.jsx';
+import { api, errText } from '../common.jsx';
 import { ago } from '../hooks.js';
 import { UNCAT, nextSelection, pruneSelection, soloPlan } from '../lib/localMods.js';
 
+const DENSITY_KEY = 'modhub.cardDensity';
+// 卡片密度：大卡片（預設）、小卡片、清單；縮圖寬度跟著換
+export const DENSITIES = [
+  ['large', '大卡片', '▦', 400],
+  ['small', '小卡片', '▪', 240],
+  ['list', '清單', '☰', 160],
+];
+const PAGE = 120; // 一次先畫這麼多張，捲到底再多畫一批（MOD 很多時不會一次建幾千個卡片）
+
 /** 多選時出現的操作列 */
-function BulkBar({ count, total, busy, isEff, onAll, onClear, onEnable, onDisable, onMove, onTrash, onUpdate, updatable }) {
+function BulkBar({ count, total, busy, isEff, onAll, onClear, onEnable, onDisable, onMove, onTrash, onUpdate, onTags, updatable }) {
   return (
     <div className="bulk-bar" role="toolbar" aria-label="多選操作">
       <b>已選 {count} 個</b>
@@ -16,6 +27,7 @@ function BulkBar({ count, total, busy, isEff, onAll, onClear, onEnable, onDisabl
       <button className="btn small" disabled={busy} onClick={onEnable}>啟用</button>
       <button className="btn small" disabled={busy} onClick={onDisable}>停用</button>
       {!isEff && <button className="btn small" disabled={busy} onClick={onMove}>移動到…</button>}
+      {!isEff && <button className="btn small" disabled={busy} onClick={onTags}>標籤…</button>}
       {updatable > 0 && <button className="btn small primary" disabled={busy} onClick={onUpdate}>更新 {updatable} 個</button>}
       <button className="btn small danger" disabled={busy} onClick={onTrash}>刪除</button>
     </div>
@@ -69,6 +81,25 @@ export default function LocalView({
   const [selected, setSelected] = useState(() => new Set());
   const [anchor, setAnchor] = useState(null);
   const [showConflicts, setShowConflicts] = useState(false);
+  const [showHealth, setShowHealth] = useState(false);
+  const [tagging, setTagging] = useState(null); // [mod]
+  const [healthKey, setHealthKey] = useState(0);
+  const [density, setDensityState] = useState(() => localStorage.getItem(DENSITY_KEY) || 'large');
+  const setDensity = (d) => { setDensityState(d); localStorage.setItem(DENSITY_KEY, d); };
+  const thumbWidth = (DENSITIES.find((x) => x[0] === density) || DENSITIES[0])[3];
+
+  // 分批畫卡片：清單換了（篩選、切分類）就從頭開始
+  const [limit, setLimit] = useState(PAGE);
+  useEffect(() => { setLimit(PAGE); }, [visibleMods.length, scanId, filter]);
+  const sentinel = useRef(null);
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return undefined;
+    const io = new IntersectionObserver((ents) => { if (ents.some((x) => x.isIntersecting)) setLimit((l) => l + PAGE); }, { rootMargin: '600px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [limit, visibleMods.length]);
+  const shown = visibleMods.length > limit ? visibleMods.slice(0, limit) : visibleMods;
   const { updates, updateCount, checking, checkUpdates, conflicts, conflictPairs, updatesCheckedAt } = insights;
 
   // 切遊戲 / 載入方式時清空；重新掃描後拿掉已不存在的
@@ -125,8 +156,9 @@ export default function LocalView({
 
   const solo = (m) => act(async () => {
     const plan = soloPlan(data.mods, m);
-    if (plan.disable.length) await api.setEnabledMany(scanId, plan.disable, false);
-    if (plan.enable.length) await api.setEnabledMany(scanId, plan.enable, true);
+    const opts = { group: `solo-${Date.now()}`, label: `只啟用「${m.name}」` };
+    if (plan.disable.length) await api.setEnabledMany(scanId, plan.disable, false, opts);
+    if (plan.enable.length) await api.setEnabledMany(scanId, plan.enable, true, opts);
     showToast(`「${m.categoryTw}」只啟用「${m.name}」，停用了 ${plan.disable.length} 個（遊戲內按 F10 重新載入）`);
   });
 
@@ -136,6 +168,33 @@ export default function LocalView({
     return (name) => m.get(name) || name;
   }, [data.categories]);
   const conflictsOf = (p) => conflicts.get(p)?.map((c) => ({ ...c, category: catLabel(c.category) }));
+
+  const rename = (m, name) => act(async () => {
+    const r = await api.renameMod(scanId, m.path, name);
+    showToast(`已改名為「${name}」${r.presets ? `，${r.presets} 個預設組合已跟著更新` : ''}`);
+  });
+  const setPreview = (m, src) => act(async () => {
+    const f = await api.setModPreview(scanId, m.path, src);
+    if (f) showToast(`已更換「${m.name}」的預覽圖（舊的 _cover 圖片在資源回收筒）`);
+  });
+
+  // 選取一張卡片時按 Ctrl+V：剪貼簿裡的圖片當預覽圖
+  useEffect(() => {
+    const onPaste = (e) => {
+      if (e.target.closest?.('input, textarea')) return;
+      if (selectedMods.length !== 1) return;
+      const item = [...(e.clipboardData?.items || [])].find((x) => x.type.startsWith('image/'));
+      if (!item) return;
+      e.preventDefault();
+      const file = item.getAsFile();
+      const reader = new FileReader();
+      reader.onload = () => setPreview(selectedMods[0], { dataUrl: String(reader.result) });
+      reader.onerror = () => showToast(`讀取剪貼簿圖片失敗：${errText(reader.error)}`, 'error');
+      reader.readAsDataURL(file);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
 
   const enabledInCat = useMemo(() => {
     const c = new Map();
@@ -163,10 +222,25 @@ export default function LocalView({
             {checking ? `檢查中… ${checking.total ? `${checking.done}/${checking.total}` : ''}` : '⇩ 檢查更新'}
           </button>
         )}
+        <div className="seg density-seg" role="group" aria-label="顯示方式">
+          {DENSITIES.map(([k, label, ico]) => (
+            <button key={k} className={density === k ? 'active' : ''} onClick={() => setDensity(k)} title={label} aria-label={label} aria-pressed={density === k}>{ico}</button>
+          ))}
+        </div>
+        {!data.missing && data.modsDir && <button className="btn" onClick={() => setShowHealth(true)} title="找出缺檔、ini 格式錯誤、重複安裝的 MOD，看每個 MOD 占多少空間">🩺 檢查</button>}
         {conflictPairs.length > 0 && <button className="btn warn-btn" onClick={() => setShowConflicts(true)} title="啟用中的 MOD 改到同一個模型">⚠ {conflictPairs.length} 組衝突</button>}
         {!isEff && !data.missing && data.modsDir && <button className="btn" onClick={() => setShowPresets(true)} disabled={busy} title="儲存或切換一組 MOD 的啟用狀態">🗂 預設組合</button>}
         {data.modsDir && !data.missing && <button className="btn" onClick={() => api.openPath(scanId, data.modsDir)}>📂 Mods 資料夾</button>}
       </header>
+
+      {!isEff && (data.allTags || []).length > 0 && (
+        <div className="tag-filter" role="group" aria-label="依標籤篩選">
+          {data.allTags.slice(0, 20).map(({ tag, count }) => {
+            const on = query.trim().toLowerCase() === `#${tag}`.toLowerCase();
+            return <button key={tag} className={`tag-chip ${on ? 'active' : 'ghost'}`} aria-pressed={on} onClick={() => setQuery(on ? '' : `#${tag}`)}>#{tag} <small>{count}</small></button>;
+          })}
+        </div>
+      )}
 
       {isEff && <EffBar eff={data.eff} showToast={showToast} onChanged={rescan} onSettings={onShowSettings} />}
 
@@ -181,7 +255,8 @@ export default function LocalView({
             setPicker({ mode: 'move', mods: selectedMods, mod: { name: `選取的 ${selectedMods.length} 個 MOD`, category: cats.length === 1 ? cats[0] : null } });
           }}
           onTrash={() => bulk(() => api.trashMany(scanId, paths()), '刪除', true)}
-          onUpdate={() => updateMany(updatable)} />
+          onUpdate={() => updateMany(updatable)}
+          onTags={() => setTagging(selectedMods)} />
       )}
 
       {data.missing ? (
@@ -191,8 +266,8 @@ export default function LocalView({
       ) : visibleMods.length === 0 ? (
         <div className="empty">{busy ? '掃描中…' : filter === 'update' ? '沒有可以更新的 MOD' : filter === 'conflict' ? '沒有偵測到衝突' : '沒有符合條件的 MOD'}</div>
       ) : (
-        <div className={`grid ${selecting ? 'selecting' : ''}`}>
-          {visibleMods.map((m) => (
+        <div className={`grid density-${density} ${selecting ? 'selecting' : ''}`}>
+          {shown.map((m) => (
             <ModCard key={m.id} m={m} busy={busy} uncategorized={m.category === UNCAT}
               suggestedName={m.suggestedCategory && (data.allCharacters?.find((c) => c.id === m.suggestedCharId)?.nameTw || m.suggestedCategory)}
               selected={selected.has(m.id)} selecting={selecting} onSelect={(o) => select(m, o)}
@@ -204,9 +279,35 @@ export default function LocalView({
               onPick={isEff ? null : () => setPicker({ mode: 'move', mod: m })}
               onOpen={() => api.openPath(scanId, m.path)}
               onKeys={() => setKeysFor(m)}
-              onTrash={() => trash(m)} />
+              onTrash={() => trash(m)}
+              onRename={(name) => rename(m, name)}
+              onSetPreview={() => setPreview(m)}
+              onTags={isEff ? null : () => setTagging([m])}
+              onTagClick={(t) => setQuery(query.trim().toLowerCase() === `#${t}`.toLowerCase() ? '' : `#${t}`)}
+              thumbWidth={thumbWidth} />
           ))}
+          {shown.length < visibleMods.length && (
+            <div ref={sentinel} className="grid-more">還有 {visibleMods.length - shown.length} 個，捲動載入…</div>
+          )}
         </div>
+      )}
+
+      {tagging && (
+        <TagDialog mods={tagging} allTags={data.allTags || []} onClose={() => setTagging(null)}
+          onSave={(patch) => {
+            const list = tagging;
+            setTagging(null);
+            act(() => api.updateTags(scanId, list.map((m) => m.path), patch), list.length === 1 ? `已更新「${list[0].name}」的標籤與備註` : `已更新 ${list.length} 個 MOD 的標籤`);
+          }} />
+      )}
+
+      {showHealth && (
+        <HealthDialog scanId={scanId} busy={busy} refreshKey={healthKey}
+          onClose={() => setShowHealth(false)}
+          onShow={(m) => { setShowHealth(false); setCategory(m.category); setQuery(m.name); setFilter('all'); }}
+          onOpen={(m) => api.openPath(scanId, m.path)}
+          onDisable={async (m) => { await act(() => api.setEnabled(scanId, m.path, false), `已停用：${m.name}（遊戲內按 F10 重新載入）`); setHealthKey((k) => k + 1); }}
+          onTrash={async (m) => { await trash(m); setHealthKey((k) => k + 1); }} />
       )}
 
       {showConflicts && (

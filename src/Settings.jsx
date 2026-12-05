@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { api, errText, img } from './common.jsx';
 import ElevatedSettings from './Elevated.jsx';
 import BackupSettings from './Backups.jsx';
+import DataTransfer from './DataTransfer.jsx';
 
 function NexusSettings() {
   const [st, setSt] = useState(null);
@@ -112,6 +113,26 @@ function OverlaySettings() {
   );
 }
 
+/** 錯誤紀錄與診斷資訊（回報問題用） */
+function DiagSettings() {
+  const [msg, setMsg] = useState('');
+  const run = async () => {
+    setMsg('');
+    try { const f = await api.diagExport(); if (f) setMsg(`已存到 ${f}`); } catch (e) { setMsg(errText(e)); }
+  };
+  return (
+    <div className="update-settings">
+      <b>錯誤紀錄</b>
+      <span className="card-meta">程式出錯時會記在紀錄檔。回報問題時附上診斷資訊（版本、系統、設定與最近的紀錄；不含金鑰，使用者名稱會遮掉）。</span>
+      <div className="row">
+        <button className="btn small" onClick={run}>匯出診斷資訊…</button>
+        <button className="btn small ghost" onClick={() => api.diagOpenLogs()}>開啟紀錄資料夾</button>
+      </div>
+      {msg && <span className="card-meta" style={{ wordBreak: 'break-all' }}>{msg}</span>}
+    </div>
+  );
+}
+
 export const BG_DEFAULTS = { bgDim: 60, bgBlur: 0 };
 
 /** 自訂背景：選圖、移除，遮罩濃度與模糊立即套用 */
@@ -210,6 +231,8 @@ export default function Settings({ settings, onClose, onSave, onBgChange }) {
         <div className="update-settings"><b>自動每日</b><span className="card-meta">設定在主畫面：選星鐵（三月七小助手）、絕區零（OneDragon）或終末地（MaaEnd）→「自動每日」分頁。</span></div>
         <NexusSettings />
         <BackupSettings keep={settings.backupKeep} />
+        <DataTransfer />
+        <DiagSettings />
         <UpdateSettings />
         <div className="row end">
           <button className="btn ghost" onClick={onClose}>取消</button>

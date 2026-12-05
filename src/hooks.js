@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 
-/** 畫面下方的提示訊息，3.5 秒後消失 */
+/** 畫面下方的提示訊息，3.5 秒後消失；帶 action（例如「復原」按鈕）時留 7 秒 */
 export function useToast() {
   const [toast, setToast] = useState(null);
-  const show = useCallback((msg, kind = 'info') => setToast({ msg, kind, id: Date.now() }), []);
+  const show = useCallback((msg, kind = 'info', action = null) => setToast({ msg, kind, action, id: Date.now() }), []);
   useEffect(() => {
     if (!toast) return undefined;
-    const t = setTimeout(() => setToast(null), 3500);
+    const t = setTimeout(() => setToast(null), toast.action ? 7000 : 3500);
     return () => clearTimeout(t);
   }, [toast]);
-  return [toast, show];
+  // 給目前這則訊息加上按鈕（例如操作完成後發現可以復原）
+  const attach = useCallback((action) => setToast((t) => (t ? { ...t, action, id: t.id } : t)), []);
+  return [toast, show, attach];
 }
 
 /** 位元組 → 好讀的大小 */
