@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { api, errText, img } from './common.jsx';
 import ElevatedSettings from './Elevated.jsx';
 import BackupSettings from './Backups.jsx';
+import DataTransfer from './DataTransfer.jsx';
 
 function NexusSettings() {
   const [st, setSt] = useState(null);
@@ -210,6 +211,7 @@ export default function Settings({ settings, onClose, onSave, onBgChange }) {
         <div className="update-settings"><b>自動每日</b><span className="card-meta">設定在主畫面：選星鐵（三月七小助手）、絕區零（OneDragon）或終末地（MaaEnd）→「自動每日」分頁。</span></div>
         <NexusSettings />
         <BackupSettings keep={settings.backupKeep} />
+        <DataTransfer />
         <UpdateSettings />
         <div className="row end">
           <button className="btn ghost" onClick={onClose}>取消</button>

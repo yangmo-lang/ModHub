@@ -167,6 +167,19 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 - 「每個 MOD 保留最近 N 份」：選了之後馬上清理一次，之後每次更新也自動清理（預設全部保留）
 - 終末地 EFF 的備份與 EFF 框架本體的備份只列出與刪除，不自動還原（按「開啟」手動處理）
 
+### 匯出 / 匯入設定與資料
+
+換電腦或重灌時用（「設定 → 匯出 / 匯入設定與資料」，`electron/data-transfer.cjs`）：
+
+- 匯出：設定、預設組合、角色手動對應、抽卡紀錄、養成計畫存成一個 JSON 檔
+- 不帶走：Nexus API 金鑰（用 Windows 加密，換電腦解不開）、背景圖、官方帳號登入、「上次自動每日」這類每台電腦自己的狀態，以及圖鑑等可以重新下載的快取
+- 匯入：選檔後列出每一區有多少東西，勾選要匯入的項目；和目前的資料合併
+  - 抽卡紀錄：同帳號依紀錄合併，不會變少
+  - 預設組合、角色手動對應：同一個組合 / 同一個資料夾以匯入的為準，其他保留
+  - 養成計畫：匯入檔裡有的遊戲整個換掉
+  - 設定：只收介面能改的設定（路徑、系統匣、自動每日、備份保留數、背景遮罩等）
+- 匯入前先把原本的檔案複製到 `%APPDATA%\modhub\import-backups\<時間>\`；匯入完介面自動重新載入
+
 ## 啟動遊戲
 
 ### 透過 XXMI 啟動
@@ -654,6 +667,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `conflicts.cjs` | MOD 衝突偵測（ini 的 TextureOverride hash） |
 | `mod-updates.cjs` | 本機 MOD 檢查更新 |
 | `backups.cjs` | 更新時被取代的舊版：列出、還原、清理 |
+| `data-transfer.cjs` | 設定與資料的匯出 / 匯入（合併、匯入前備份） |
 | `overview.cjs` | 首頁總覽（讀各功能的快取） |
 | `background.cjs` | 自訂背景圖（複製、清理、遮罩與模糊數值） |
 | `characters.cjs`、`skland.cjs`、`endfield-en.cjs` | 角色圖鑑同步（nanoka.cc、森空島 wiki；終末地英文名讀官網） |

@@ -6,6 +6,7 @@ const scanner = require('./scanner.cjs');
 const config = require('./config.cjs');
 const chars = require('./characters.cjs');
 const skland = require('./skland.cjs');
+const dataTransfer = require('./data-transfer.cjs');
 
 const charCache = new Map(); // gameId → { data, index }
 function getChars(gameId) {
@@ -217,6 +218,46 @@ app.whenReady().then(() => {
     settings = { ...settings, ...background.clampStyle(patch) };
     config.saveSettings(app.getPath('userData'), settings);
     return publicSettings();
+  });
+
+  // 設定與資料的匯出 / 匯入（換電腦、重灌用）
+  // 介面可改的設定 + 背景樣式 + 三月七小助手設定；不帶「上次執行」這類每台電腦自己的狀態
+  const TRANSFER_KEYS = [...RENDERER_KEYS, 'bgDim', 'bgBlur', ...Object.keys(require('./m7a.cjs').DEFAULTS)]
+    .filter((k) => !/Last(RunDate|ScheduleKey)$/.test(k));
+  let pendingImport = null;
+  ipcMain.handle('data:export', async () => {
+    const d = new Date();
+    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+    const r = await dialog.showSaveDialog(mainWin, {
+      title: '匯出 ModHub 設定與資料',
+      defaultPath: path.join(app.getPath('documents'), `ModHub-資料-${stamp}.json`),
+      filters: [{ name: 'ModHub 資料', extensions: ['json'] }],
+    });
+    if (r.canceled || !r.filePath) return null;
+    const data = dataTransfer.buildExport(app.getPath('userData'), settings, { settingKeys: TRANSFER_KEYS, version: app.getVersion() });
+    fs.writeFileSync(r.filePath, JSON.stringify(data, null, 1), 'utf8');
+    return { file: r.filePath, summary: dataTransfer.summarize(data) };
+  });
+  ipcMain.handle('data:importPick', async () => {
+    const r = await dialog.showOpenDialog(mainWin, {
+      title: '選擇 ModHub 匯出的資料檔',
+      properties: ['openFile'],
+      filters: [{ name: 'ModHub 資料', extensions: ['json'] }],
+    });
+    if (r.canceled || !r.filePaths[0]) return null;
+    let data;
+    try { data = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); } catch { throw new Error('讀不到檔案或不是 JSON'); }
+    dataTransfer.validate(data);
+    pendingImport = data;
+    return { file: r.filePaths[0], version: data.version, exportedAt: data.exportedAt, summary: dataTransfer.summarize(data) };
+  });
+  ipcMain.handle('data:importApply', (_e, sections) => {
+    if (!pendingImport) throw new Error('請先選擇要匯入的檔案');
+    const r = dataTransfer.applyImport(app.getPath('userData'), settings, pendingImport, sections, { settingKeys: TRANSFER_KEYS });
+    pendingImport = null;
+    settings = r.settings;
+    config.saveSettings(app.getPath('userData'), settings);
+    return { done: r.done, backupDir: r.backupDir };
   });
 
   ipcMain.handle('dialog:pickFolder', async () => {
