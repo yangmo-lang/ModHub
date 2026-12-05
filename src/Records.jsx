@@ -93,6 +93,7 @@ export default function Records({ gameId, gameName, showToast }) {
   const [tab, setTab] = useState('chars');
   const [chKey, setChKey] = useState('');
   const [q, setQ] = useState('');
+  const [exporting, setExporting] = useState(false);
 
   const refreshLogins = async () => { try { setLogins(await api.gachaLoginStatus(gameId)); } catch { setLogins([]); } };
   useEffect(() => {
@@ -209,7 +210,16 @@ export default function Records({ gameId, gameName, showToast }) {
 
             {tab === 'chars' && (
               <>
-                <input className="search rec-search" placeholder={`搜尋${T.chars}、屬性、武器…`} value={q} onChange={(e) => setQ(e.target.value)} />
+                <div className="rec-chars-bar">
+                  <input className="search rec-search" placeholder={`搜尋${T.chars}、屬性、武器…`} value={q} onChange={(e) => setQ(e.target.value)} />
+                  <button className="btn" disabled={exporting || !chars.length} title={q ? `只匯出搜尋到的 ${chars.length} 位` : `匯出全部 ${chars.length} 位`} onClick={async () => {
+                    setExporting(true);
+                    try {
+                      const p = await api.recordsExportBanner(gameId, q ? chars.map((c) => c.id || c.name) : null);
+                      if (p) showToast(`已匯出角色圖：${p}`);
+                    } catch (e) { showToast(`匯出失敗：${errText(e)}`, 'error'); } finally { setExporting(false); }
+                  }}>{exporting ? '產生中…' : `🖼 匯出${q ? '搜尋結果' : `${T.chars}`}圖`}</button>
+                </div>
                 {chars.length ? <div className="rec-chars">{chars.map((c) => <CharCard key={c.id || c.name} c={c} />)}</div> : <div className="card-meta">沒有符合的{T.chars}</div>}
               </>
             )}

@@ -326,3 +326,22 @@ test('原神：character/list 用 POST、其他用 GET，都帶 role_id/server �
   assert.deepStrictEqual(r.warnings, []);
   assert.ok(seen.find((x) => x.url.includes('spiralAbyss')).url.includes('role_id=8&server=os_asia'));
 });
+
+test('角色橫幅：玩家資訊、角標、武器，內容會跳脫', () => {
+  const banner = require('../electron/records-banner.cjs');
+  const html = banner.bannerHtml({
+    gameId: 'GIMI', fetchedAt: Date.UTC(2026, 11, 5), role: { uid: '8001', name: '<旅行者>', server: 'Asia', level: 60 },
+    stats: [{ label: '活躍天數', value: '1000' }],
+    characters: [
+      { id: '1', name: '胡桃', icon: 'https://x/a.png', level: 90, rarity: 5, badge: '1+1', weapon: { name: '護摩之杖', icon: 'https://x/w.png' } },
+      { id: '2', name: '行秋', icon: '', level: 90, rarity: 4, badge: '6', weapon: null },
+    ],
+  });
+  assert.ok(html.includes('&lt;旅行者&gt;') && !html.includes('<旅行者>'));
+  assert.match(html, /<em class="sig">1\+1<\/em>/);
+  assert.match(html, /<em class="">6<\/em>/);
+  assert.ok(html.includes('護摩之杖'));
+  assert.ok(html.includes('角色 2 位'));
+  assert.ok(html.includes('命座 + 專武精煉'));
+  assert.ok(html.includes('UID 8001'));
+});
