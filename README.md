@@ -1,11 +1,11 @@
 # ModHub
 
-一體式 3DMigoto / XXMI MOD 管理器，支援崩壞：星穹鐵道、鳴潮、絕區零、終末地、原神（原神只有 MOD 管理、線上下載、圖鑑 / 前瞻、養成計算）。Windows 桌面程式（Electron + React）。
+一體式 3DMigoto / XXMI MOD 管理器，支援崩壞：星穹鐵道、鳴潮、絕區零、終末地、原神（原神沒有抽卡紀錄與自動每日）。Windows 桌面程式（Electron + React）。
 
 - **MOD 管理**：啟用 / 停用、預設組合、按鍵說明、線上下載安裝（GameBanana / Nexus Mods）；終末地另支援 EFF
 - **啟動遊戲**：透過 XXMI 載入 MOD 並啟動，Epic 版自動處理登入；可設定免 UAC 確認
 - **遊戲內疊加介面**：Alt+N 叫出置頂面板，不離開遊戲就能開關 MOD
-- **圖鑑 / 前瞻 / 卡池**、**養成計算**（星鐵 / 絕區零可從 HoYoLAB 同步進度與背包）、**抽卡紀錄**（含圖像化總覽、UIGF）
+- **圖鑑 / 前瞻 / 卡池**、**養成計算**（星鐵 / 絕區零 / 原神可從 HoYoLAB 同步進度與背包）、**抽卡紀錄**（星鐵、絕區零、終末地；含圖像化總覽、UIGF）
 - **自動每日**：星鐵交給三月七小助手（March7thAssistant）、絕區零交給一條龍（OneDragon）、終末地交給 MaaEnd；在 ModHub 裡設定任務與定時
 - **終末地專用**：AIC 藍圖、互動地圖
 
@@ -60,7 +60,7 @@ npm test         # 單元測試（node --test test/）
 
 ### 本機 MOD
 
-- 讀取 `%APPDATA%\XXMI Launcher\<SRMI|WWMI|ZZMI|EFMI>\Mods`
+- 讀取 `%APPDATA%\XXMI Launcher\<SRMI|WWMI|ZZMI|EFMI|GIMI>\Mods`
 - 目錄慣例與 QAQ Manager 相同：`Mods\<角色>\<MOD>`，角色封面 `_cover.*`；有安裝 QAQ Manager 時讀取它的角色名單來辨識分類（唯讀）
 - 啟用 / 停用 = 資料夾加 / 去 `DISABLED_` 前綴（3DMigoto 會略過），遊戲內按 F10 重新載入
 - 刪除：確認後把 MOD 資料夾移到資源回收筒（可還原）
@@ -122,7 +122,7 @@ npm test         # 單元測試（node --test test/）
 
 ### 透過 XXMI 啟動
 
-- 分頁列右邊的「▶ 啟動<遊戲>」：與 XXMI 的「Quick Start」捷徑相同（`XXMI Launcher.exe --nogui --xxmi <SRMI|WWMI|ZZMI|EFMI>`），載入 MOD 並啟動遊戲
+- 分頁列右邊的「▶ 啟動<遊戲>」：與 XXMI 的「Quick Start」捷徑相同（`XXMI Launcher.exe --nogui --xxmi <SRMI|WWMI|ZZMI|EFMI|GIMI>`），載入 MOD 並啟動遊戲
 - 「XXMI」按鈕：開啟 XXMI Launcher 視窗並切到該遊戲
 - 找不到 `<XXMI 資料夾>\Resources\Bin\XXMI Launcher.exe` 時不顯示這兩個按鈕
 - XXMI Launcher 要求系統管理員權限。ModHub 透過 Windows Shell 啟動它（和雙擊捷徑一樣），每次都會跳出 UAC 詢問，按「否」會顯示提示；可用下面的[免確認啟動](#免確認啟動工作排程)省掉
@@ -145,7 +145,7 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 - 在工作排程器的 `\ModHub\` 資料夾建立「以最高權限執行」、沒有觸發條件的工作（`RunLevel=HighestAvailable`、`LogonType=InteractiveToken`）
 - 之後 ModHub 用 `schtasks /run` 啟動，不再跳 UAC（MaaEnd 自己的開機自動啟動也是同樣做法）
 - 建立的工作：
-  - `XXMI-<SRMI|WWMI|ZZMI|EFMI>`：`--nogui --xxmi`，用於「▶ 啟動」、系統匣與自動每日先開遊戲
+  - `XXMI-<SRMI|WWMI|ZZMI|EFMI|GIMI>`：`--nogui --xxmi`，用於「▶ 啟動」、系統匣與自動每日先開遊戲
   - `March7thAssistant`：目前選定的任務
   - `OneDragon`：目前的一條龍參數
   - `MaaEnd`：目前的實例
@@ -162,7 +162,7 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 
 - 在遊戲中按 **Alt+N**（可在「設定」改成其他組合鍵或停用）叫出置頂的小面板：搜尋、開關 MOD、切換預設組合；改完回遊戲按 F10 重新載入
 - 面板預設以圖片顯示（MOD 預覽圖、角色頭像，點卡片切換啟用），也可切成清單
-- 自動判斷正在執行的遊戲（StarRail.exe、ZenlessZoneZero.exe、Client-Win64-Shipping.exe、Endfield.exe），沒有就用 ModHub 目前的遊戲
+- 自動判斷正在執行的遊戲（StarRail.exe、ZenlessZoneZero.exe、Client-Win64-Shipping.exe、Endfield.exe、GenshinImpact.exe），沒有就用 ModHub 目前的遊戲
 - 再按一次快捷鍵、按 Esc 或點回遊戲就收起
 - 終末地多一個「地圖」模式：面板加寬顯示互動地圖；這個模式點回遊戲不會收起，用快捷鍵或 ✕ 收起
 - 自動每日的執行按鈕：星鐵「▶ 三月七」、絕區零「▶ 一條龍」、終末地「▶ MaaEnd」
@@ -173,7 +173,7 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 
 - 最小化或按 ✕ 時縮到系統匣（可在「設定」分別關掉），遊戲內面板的快捷鍵仍然有效
 - 點系統匣圖示開回主視窗；右鍵選單：開啟 ModHub、啟動遊戲、遊戲內面板、結束 ModHub
-- 「啟動遊戲」子選單：直接透過 XXMI 載入 MOD 並啟動四個遊戲之一，或只開啟 XXMI Launcher
+- 「啟動遊戲」子選單：直接透過 XXMI 載入 MOD 並啟動任一支援的遊戲，或只開啟 XXMI Launcher
 - 啟動失敗（找不到 XXMI、UAC 按了「否」）時，用系統匣通知顯示原因
 
 ## 圖鑑、前瞻與卡池
@@ -194,7 +194,7 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 ## 養成計算
 
 - 「養成計算」分頁：加入角色 / 光錐・武器・音擎，設定目前 → 目標的等級、突破、技能、行跡 / 節點，預設全滿
-- 右側資源彙總：所需材料；填入背包數量（星鐵 / 絕區零可[從 HoYoLAB 同步](#從-hoyolab-同步)）後顯示缺口
+- 右側資源彙總：所需材料；填入背包數量（星鐵 / 絕區零 / 原神可[從 HoYoLAB 同步](#從-hoyolab-同步)）後顯示缺口
   - 經驗會先扣背包裡的經驗道具，再換算成要刷的數量
   - 點材料可反查是哪些目標在用
 - 計畫存在 `%APPDATA%\modhub\planner\plans.json`（每個遊戲一份）
@@ -203,13 +203,14 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
   - 終末地：akedata（data.akedata.wiki）遊戲資料表，下載後整理成 `planner/endfield-<版本>.json`；材料圖示用森空島 wiki 對應名稱
   - 經驗曲線與經驗道具數值：`electron/planner/exp-constants.json`（由星鐵 / 鳴潮公開遊戲設定表與絕區零、原神道具說明整理）
 - 參考 CEP 終末地規劃器（end.canmoe.com）的功能設計；CEP 為 AGPL-3.0，ModHub **不含**它的程式碼或資料
+- 原神升級的摩拉依經驗書 / 魔礦換算（每 5 點角色經驗、每 10 點武器經驗 1 摩拉）
 - 已知限制：星鐵、鳴潮、絕區零角色升級時消耗的貨幣未計入（遊戲資料未提供）
 
 ### 從 HoYoLAB 同步
 
 `electron/planner/hoyosync.cjs`：
 
-- 需先在該遊戲的「抽卡紀錄 → 官方帳號」登入 HoYoLAB（原神沒有抽卡紀錄，在「養成計算」左上登入）
+- 需先登入 HoYoLAB：星鐵、絕區零在該遊戲的「抽卡紀錄 → 官方帳號」；原神沒有抽卡紀錄，在「養成計算」的「HoYoLAB 帳號」旁登入
   - 星鐵、絕區零、原神分開登入，分別存在 `persist:modhub-hoyolab-sr`、`persist:modhub-hoyolab`、`persist:modhub-hoyolab-gi`，可以是不同的 HoYoLAB 帳號
 - 星鐵進度：HoYoLAB 遊戲工具 `event/rpgcultivate`（`avatar/list`、`calc/avatar/detail`、`calc/compute`）→ 等級、技能、已點亮行跡、裝備光錐等級
 - 星鐵背包：透過隱藏的官方頁面 `act.hoyolab.com/sr/event/cultivation-tool/index.html` 呼叫 `POST /calc/compute`（帶 `uid`、`region`、`x-rpc-lang`），取得 `user_owns_materials`
@@ -220,11 +221,14 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
   - 官方只列持有 > 0 的素材：計算用到但沒列出的記為 0
   - 還沒擁有的代理人也會算（預先刷素材）；音擎掛在養成目標的代理人底下一起算，代理人不夠時用已擁有的第一個
   - 每次間隔約 1 秒，失敗重試一次（登入失效不重試）
-- 原神：HoYoLAB「養成計算器」`event/e20200928calculate`，透過隱藏的官方頁面 `act.hoyolab.com/ys/event/calculator-sea/index.html` 呼叫（需先在 HoYoLAB 養成計算器開啟一次同步，否則回 -502002）
-  - 進度：`v1/sync/avatar/list`（等級）、`v1/sync/avatar/detail`（天賦、裝備武器等級）
-  - 背包：每個養成目標算一次 1 級 → 滿級、天賦 1 → 10（`v1/avatar/skill_list` + `v3/batch_compute`），持有 = `overall_consume` 的 `num - lack_num`；素材夠用時只知道「至少 num」，所以記成 num
-  - 旅行者只同步進度，不算背包；還沒擁有的角色也會算背包
   - 頁面開不了或計算失敗只影響背包，進度照常同步；提示訊息顯示原因
+- 原神：進度與背包都用 HoYoLAB「養成計算器」`event/e20200928calculate`，在隱藏的官方頁面 `act.hoyolab.com/ys/event/calculator-sea/index.html` 裡呼叫（頁面開不了時改用登入分區直接呼叫）
+  - 需先在 HoYoLAB 養成計算器開啟一次同步，否則回 -502002
+- 原神進度：`v1/sync/avatar/list`（等級）、`v1/sync/avatar/detail`（天賦、裝備武器等級）；旅行者也會同步
+- 原神背包：每個養成目標算一次 1 級 → 滿級、天賦 1 → 10（`v1/avatar/skill_list` + `v3/batch_compute`，每次送 8 個）
+  - 持有 = `overall_consume` 的 `num - lack_num`；素材夠用時只知道「至少 num」，所以記成 num
+  - 還沒擁有的角色也會算，旅行者略過；武器掛在養成目標的角色底下一起算，角色不夠時用已擁有的第一個
+  - 計算失敗只影響背包，進度照常同步；提示訊息顯示原因
 - 進度：突破階段依等級推算最低值（官方沒提供）；只更新「目前」，原本的目標保留（低於目前時拉高）
 - 背包：只更新官方有回傳的材料，其他材料維持原本填的數量（例如絕區零官方只提供最高級經驗道具的數量，較低級的要自己填）
 
