@@ -1,11 +1,11 @@
-// 星鐵 / 鳴潮 / 絕區零：nanoka.cc 的詳細資料 → 共用養成模型
+// 星鐵 / 鳴潮 / 絕區零 / 原神：nanoka.cc 的詳細資料 → 共用養成模型
 const path = require('node:path');
 const { fetchJson } = require('../net.cjs');
 const { toTw } = require('../characters.cjs');
 const C = require('./exp-constants.json');
 
 const BASE = 'https://static.nanoka.cc';
-const GAME = { SRMI: 'hsr', WWMI: 'ww', ZZMI: 'zzz' };
+const GAME = { SRMI: 'hsr', WWMI: 'ww', ZZMI: 'zzz', GIMI: 'gi' };
 
 const clean = (s) => toTw(String(s ?? '').replace(/<[^>]+>/g, '').replace(/\{[^}]*\}/g, '').replace(/\\n/g, ' ').trim());
 const wwAsset = (p) => {
@@ -29,6 +29,12 @@ function expPools(gameId) {
       wwWeapon: { label: '武器經驗', items: C.ww.weaponExpItems, currencyId: C.ww.currencyId },
     };
   }
+  if (gameId === 'GIMI') {
+    return {
+      giChar: { label: '角色經驗', items: C.gi.charExpItems, currencyId: C.gi.currencyId },
+      giWeapon: { label: '武器經驗', items: C.gi.weaponExpItems, currencyId: C.gi.currencyId },
+    };
+  }
   return {
     zzzChar: { label: '代理人經驗', items: C.zzz.charExpItems, currencyId: C.zzz.currencyId },
     zzzWeapon: { label: '音擎經驗', items: C.zzz.weaponExpItems, currencyId: C.zzz.currencyId },
@@ -43,6 +49,7 @@ async function itemCatalog(gameId, version) {
   for (const [id, it] of Object.entries(raw)) {
     if (game === 'hsr') out[id] = { name: toTw(it.item_name), icon: `${BASE}/assets/hsr/itemfigures/${id}.webp`, rarity: HSR_RARITY[it.rarity] || 1 };
     else if (game === 'ww') out[id] = { name: toTw(it.name), icon: wwAsset(it.icon), rarity: it.rank || 1 };
+    else if (game === 'gi') out[id] = { name: toTw(it.name), icon: it.icon ? `${BASE}/assets/gi/${it.icon}.webp` : null, rarity: it.rank || 1 };
     else out[id] = { name: toTw(it.name), icon: zzzAsset(it.icon), rarity: it.rank || 1 };
   }
   return out;
@@ -209,10 +216,64 @@ function zzzWeapon(id, d, meta) {
   };
 }
 
+// ---------------- 原神 ----------------
+const GI_CAPS = [20, 40, 50, 60, 70, 80];
+const GI_RARITY = { QUALITY_ORANGE: 5, QUALITY_ORANGE_SP: 5, QUALITY_PURPLE: 4 };
+/** 原神的材料格式：{ mats: [{ id, count }], cost: 摩拉 } → 加上摩拉 */
+const giMats = (e) => {
+  const list = (e?.mats || []).filter((m) => m && m.id).map((m) => ({ id: String(m.id), count: Number(m.count) || 0 }));
+  if (e?.cost) list.push({ id: C.gi.currencyId, count: Number(e.cost) });
+  return list;
+};
+const giStages = (list) => {
+  const stages = [];
+  list.forEach((e, i) => {
+    const mats = giMats(e);
+    if (mats.length && i < GI_CAPS.length) stages.push({ stage: i + 1, level: GI_CAPS[i], materials: mats });
+  });
+  return stages;
+};
+
+function giCharacter(id, d, meta) {
+  const stages = giStages(d.materials?.ascensions || []);
+  // materials.talents[i] 對應 skills[i]；沒有花費的（衝刺類技能）略過。talents[i][n] = 升到 n+2 級
+  const skills = [];
+  (d.skills || []).forEach((sk, i) => {
+    const t = d.materials?.talents?.[i];
+    if (!Array.isArray(t) || !t.length) return;
+    const costs = {};
+    t.forEach((e, n) => { costs[n + 2] = giMats(e); });
+    skills.push({ id: String(sk.id ?? i), name: clean(sk.name) || `天賦 ${i + 1}`, minLevel: 1, maxLevel: t.length + 1, costs });
+  });
+  return {
+    game: 'GIMI', kind: 'character', id: String(id), name: meta.name || clean(d.name), icon: meta.icon, rarity: GI_RARITY[d.rarity] || meta.rarity,
+    currencyId: C.gi.currencyId, maxLevel: 90,
+    // level_exp[i] = 從 Lv.(i+1) 升到 Lv.(i+2)
+    levels: Array.from({ length: 89 }, (_, i) => ({ level: i + 1, exp: d.level_exp?.[i] || 0, pool: 'giChar', gold: 0 })),
+    stages, skills, nodes: [],
+    notes: ['天賦等級上限 10（不含命之座加成）；角色等級上限以 90 計算'],
+  };
+}
+
+function giWeapon(id, d, meta) {
+  const rarity = Number(d.rarity) || meta.rarity || 1;
+  const asc = Object.keys(d.materials || {}).sort((a, b) => a - b).map((k) => d.materials[k]);
+  const stages = giStages(asc);
+  const maxLevel = rarity <= 2 ? 70 : 90;
+  return {
+    game: 'GIMI', kind: 'weapon', id: String(id), name: meta.name || clean(d.name), icon: meta.icon, rarity,
+    currencyId: C.gi.currencyId, maxLevel,
+    // xp_requirements[L] = 從 L 級升到 L+1 級
+    levels: Array.from({ length: maxLevel - 1 }, (_, i) => ({ level: i + 1, exp: Number(d.xp_requirements?.[i + 1]) || 0, pool: 'giWeapon', gold: 0 })),
+    stages, skills: [], nodes: [],
+  };
+}
+
 const BUILDERS = {
   hsr: { character: ['character', hsrCharacter], weapon: ['lightcone', hsrLightcone] },
   ww: { character: ['character', wwCharacter], weapon: ['weapon', wwWeapon] },
   zzz: { character: ['character', zzzCharacter], weapon: ['weapon', zzzWeapon] },
+  gi: { character: ['character', giCharacter], weapon: ['weapon', giWeapon] },
 };
 
 /** 讀取一個角色 / 武器的養成模型 */
@@ -223,4 +284,4 @@ async function buildModel(gameId, kind, id, version, meta = {}) {
   return build(id, d, meta);
 }
 
-module.exports = { GAME, expPools, itemCatalog, buildModel, hsrCharacter, hsrLightcone, wwCharacter, wwWeapon, zzzCharacter, zzzWeapon };
+module.exports = { GAME, expPools, itemCatalog, buildModel, hsrCharacter, hsrLightcone, wwCharacter, wwWeapon, zzzCharacter, zzzWeapon, giCharacter, giWeapon };

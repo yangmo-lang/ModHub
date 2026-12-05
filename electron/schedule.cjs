@@ -1,6 +1,6 @@
 // 前瞻：卡池時間表與活動排程
 //
-// - 卡池（星鐵 / 鳴潮 / 絕區零）：bannerhistory.app 的「卡池時間表」頁面（Next.js，資料在頁面內嵌的 flight 資料裡）
+// - 卡池（星鐵 / 鳴潮 / 絕區零 / 原神）：bannerhistory.app 的「卡池時間表」頁面（Next.js，資料在頁面內嵌的 flight 資料裡）
 //   取最近結束的與尚未結束 / 尚未公布時間的卡池
 // - 活動（星鐵）：BWiki 首頁「本期UP&限時活動」（MediaWiki API 取 HTML，讀 eventTimer 的開始 / 結束時間）
 //   另外補上 BWiki 列出的光錐活動躍迁（bannerhistory 只有角色）
@@ -9,7 +9,7 @@
 const { UA } = require('./net.cjs');
 const { toTw } = require('./characters.cjs');
 
-const BH_PAGE = { SRMI: 'hsr', WWMI: 'wuwa', ZZMI: 'zzz' };
+const BH_PAGE = { SRMI: 'hsr', WWMI: 'wuwa', ZZMI: 'zzz', GIMI: 'genshin' };
 const BH_BASE = 'https://bannerhistory.app';
 const bhUrl = (gameId) => `${BH_BASE}/tw/${BH_PAGE[gameId]}-pickup-history`;
 const BWIKI_API = 'https://wiki.biligame.com/sr/api.php?action=parse&page=%E9%A6%96%E9%A1%B5&prop=text&format=json&formatversion=2';

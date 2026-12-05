@@ -6,7 +6,7 @@
 const { execFile } = require('node:child_process');
 
 const DEFAULT_HOTKEY = 'Alt+N';
-const GAME_EXE = { SRMI: 'StarRail.exe', ZZMI: 'ZenlessZoneZero.exe', WWMI: 'Client-Win64-Shipping.exe', EFMI: 'Endfield.exe' };
+const GAME_EXE = { SRMI: 'StarRail.exe', ZZMI: 'ZenlessZoneZero.exe', WWMI: 'Client-Win64-Shipping.exe', EFMI: 'Endfield.exe', GIMI: 'GenshinImpact.exe' };
 const WIDTH = 500;
 const WIDE_MAX = 1280; // 地圖模式：放寬面板
 

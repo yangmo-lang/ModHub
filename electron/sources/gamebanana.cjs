@@ -2,7 +2,7 @@
 const { fetchJson } = require('../net.cjs');
 
 const API = 'https://gamebanana.com/apiv11';
-const GAME_IDS = { SRMI: 18366, WWMI: 20357, ZZMI: 19567, EFMI: 21842 };
+const GAME_IDS = { SRMI: 18366, WWMI: 20357, ZZMI: 19567, EFMI: 21842, GIMI: 8552 };
 const SORTS = { new: 'new', updated: 'updated', popular: 'default' };
 
 function imageUrl(img, size = '530') {

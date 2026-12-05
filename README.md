@@ -1,6 +1,6 @@
 # ModHub
 
-一體式 3DMigoto / XXMI MOD 管理器，支援崩壞：星穹鐵道、鳴潮、絕區零、終末地。Windows 桌面程式（Electron + React）。
+一體式 3DMigoto / XXMI MOD 管理器，支援崩壞：星穹鐵道、鳴潮、絕區零、終末地、原神（原神只有 MOD 管理、線上下載、圖鑑 / 前瞻、養成計算）。Windows 桌面程式（Electron + React）。
 
 - **MOD 管理**：啟用 / 停用、預設組合、按鍵說明、線上下載安裝（GameBanana / Nexus Mods）；終末地另支援 EFF
 - **啟動遊戲**：透過 XXMI 載入 MOD 並啟動，Epic 版自動處理登入；可設定免 UAC 確認
@@ -79,12 +79,13 @@ npm test         # 單元測試（node --test test/）
 ### 角色分類
 
 - 角色名單來源：
-  - 星鐵 / 鳴潮 / 絕區零：nanoka.cc（`static.nanoka.cc/manifest.json` → `static.nanoka.cc/<hsr|ww|zzz>/<版本>/character.json`），用最新版本，含前瞻角色
+  - 星鐵 / 鳴潮 / 絕區零 / 原神：nanoka.cc（`static.nanoka.cc/manifest.json` → `static.nanoka.cc/<hsr|ww|zzz|gi>/<版本>/character.json`），用最新版本，含前瞻角色
   - 終末地：森空島 wiki（wiki.skland.com/endfield）。API 需要網頁簽名，所以用隱藏視窗載入頁面讀取干員目錄（`electron/skland.cjs`）
 - 首次開啟自動同步，之後可按「↻ 同步」更新；快取在 `%APPDATA%\modhub\characters\<遊戲>\`（角色清單與頭像，離線可用）
 - 以繁體中文顯示（opencc-js），資料夾名稱維持簡體以便與 QAQ 相容；搜尋繁簡皆可
 - 篩選：星級、屬性、命途・武器・特性・職業；排序：實裝、星級、名稱、MOD 數
-- 前瞻角色標「前瞻」（星鐵依實裝日期、終末地依 wiki 標記）
+- 前瞻角色標「前瞻」（星鐵、原神依實裝日期，終末地依 wiki 標記）
+- 原神旅行者依 QAQ 慣例收成「男主（空）/ 女主（熒）」，各元素合併
 - 角色資料夾比對：簡中名、英文名、QAQ 命名（`丹恒-饮月`、`刃-千治`、`男主/女主`…），忽略 `•·-` 與 `「」`
 - ✎ 手動對應角色資料夾（存在設定 `manualMap`），或標記「不是角色」
 - 未分類的 MOD 依名稱建議角色（例如 `baizhi_23a73 → 白芷`），可「移入」建議角色或任意分類資料夾
@@ -107,7 +108,7 @@ npm test         # 單元測試（node --test test/）
   - 簡體中文：本機用 opencc 轉繁體，不連網
   - 其他語言：送到 Google 翻譯公開端點（`translate.googleapis.com`，免金鑰），只送 MOD 網站上公開的說明文字
   - 翻譯前先把圖鑑裡的角色英文名換成中文名（例如 Firefly → 流螢）；程式開著時，同一段文字不重複翻譯（`electron/translate.cjs`）
-- GameBanana（apiv11，遊戲 ID 星鐵 18366、鳴潮 20357、絕區零 19567、終末地 21842）：直接下載，**校驗 MD5**，顯示掃毒結果
+- GameBanana（apiv11，遊戲 ID 星鐵 18366、鳴潮 20357、絕區零 19567、終末地 21842、原神 8552）：直接下載，**校驗 MD5**，顯示掃毒結果
 - Nexus Mods（v2 GraphQL 瀏覽；v1 下載）：
   - 需要使用者自己的 API 金鑰（在設定裡貼上，以 Windows DPAPI 加密存放）
   - Premium 會員可直接下載；免費會員依 Nexus 規定從網頁按「Mod Manager Download」，開啟「讓 ModHub 處理 nxm:// 連結」後 ModHub 會自動接手
@@ -178,14 +179,14 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 ## 圖鑑、前瞻與卡池
 
 - 「圖鑑 / 前瞻」分頁，資料快取在 `%APPDATA%\modhub\codex\`（6 小時，可按「↻ 更新」）
-- 星鐵 / 鳴潮 / 絕區零（nanoka.cc）：角色、光錐 / 武器 / 音擎、邦布；點開才抓中文詳細資料（`/<game>/<ver>/zh/<kind>/<id>.json`）
-  - 前瞻 = 最新資料版本（測試服）有、正式服版本沒有的項目；星鐵角色另看實裝日期
+- 星鐵 / 鳴潮 / 絕區零 / 原神（nanoka.cc）：角色、光錐 / 武器 / 音擎、邦布；點開才抓中文詳細資料（`/<game>/<ver>/zh/<kind>/<id>.json`）
+  - 前瞻 = 最新資料版本（測試服）有、正式服版本沒有的項目；星鐵、原神角色另看實裝日期
   - 鳴潮目前 nanoka 沒有測試服資料，所以沒有前瞻
 - 終末地（森空島 wiki）：干員、武器、裝扮；前瞻 = wiki 的「前瞻」標記，另列目前 UP 卡池（含剩餘時間）與活動
   - 「官方情報」只有在 wiki 頁面互動後才會載入，抓不到時就不顯示
 - 詳細視窗：左邊立繪、右邊資料；內容長時右欄可捲動，「本機 MOD / 找 MOD / 在網站查看」固定在底部
   - 可跳到本機該角色的 MOD，或按「找 MOD」直接帶入線上搜尋
-- **近期與未來卡池**（星鐵 / 鳴潮 / 絕區零，`electron/schedule.cjs`）：
+- **近期與未來卡池**（星鐵 / 鳴潮 / 絕區零 / 原神，`electron/schedule.cjs`）：
   - 卡池時間來自 [BannerHistory](https://bannerhistory.app/tw)：結束不到兩週、進行中、即將開始與時間未公布的卡池，標示進行中 / 即將開始 / 剩餘時間
   - 星鐵另從 [BWiki 首頁](https://wiki.biligame.com/sr/%E9%A6%96%E9%A1%B5)讀本期限時活動與光錐卡池（國服時間）
   - 卡池角色會對應到圖鑑，點了開詳細頁；來源讀不到時只顯示錯誤，不影響圖鑑其他部分
@@ -198,9 +199,9 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
   - 點材料可反查是哪些目標在用
 - 計畫存在 `%APPDATA%\modhub\planner\plans.json`（每個遊戲一份）
 - 資料來源：
-  - 星鐵 / 鳴潮 / 絕區零：nanoka 的 `/<game>/<ver>/zh/<kind>/<id>.json`（突破、技能、行跡材料）與 `item.json`（材料名稱圖示）
+  - 星鐵 / 鳴潮 / 絕區零 / 原神：nanoka 的 `/<game>/<ver>/zh/<kind>/<id>.json`（突破、技能、行跡材料；原神含突破與天賦的摩拉）與 `item.json`（材料名稱圖示）
   - 終末地：akedata（data.akedata.wiki）遊戲資料表，下載後整理成 `planner/endfield-<版本>.json`；材料圖示用森空島 wiki 對應名稱
-  - 經驗曲線與經驗道具數值：`electron/planner/exp-constants.json`（由星鐵 / 鳴潮公開遊戲設定表與絕區零道具說明整理）
+  - 經驗曲線與經驗道具數值：`electron/planner/exp-constants.json`（由星鐵 / 鳴潮公開遊戲設定表與絕區零、原神道具說明整理）
 - 參考 CEP 終末地規劃器（end.canmoe.com）的功能設計；CEP 為 AGPL-3.0，ModHub **不含**它的程式碼或資料
 - 已知限制：星鐵、鳴潮、絕區零角色升級時消耗的貨幣未計入（遊戲資料未提供）
 

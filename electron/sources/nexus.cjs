@@ -7,7 +7,7 @@ const { fetchJson } = require('../net.cjs');
 
 const GQL = 'https://api.nexusmods.com/v2/graphql';
 const V1 = 'https://api.nexusmods.com/v1';
-const DOMAINS = { SRMI: 'honkaistarrail', WWMI: 'wutheringwaves', ZZMI: 'zenlesszonezero', EFMI: 'arknightendfield' };
+const DOMAINS = { SRMI: 'honkaistarrail', WWMI: 'wutheringwaves', ZZMI: 'zenlesszonezero', EFMI: 'arknightendfield', GIMI: 'genshinimpact' };
 const SORTS = { new: { createdAt: { direction: 'DESC' } }, updated: { updatedAt: { direction: 'DESC' } }, popular: { endorsements: { direction: 'DESC' } } };
 const PAGE = 20;
 

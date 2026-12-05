@@ -198,6 +198,9 @@ export default function App() {
     if (gameId) api.saveSettings({ lastGame: gameId });
     if (gameId && gameId !== 'EFMI') setView((v) => (v === 'blueprint' || v === 'map' ? 'local' : v));
     if (gameId && gameId !== 'SRMI' && gameId !== 'ZZMI' && gameId !== 'EFMI') setView((v) => (v === 'daily' ? 'local' : v));
+    // 只開放部分分頁的遊戲（原神）：切過去時目前分頁不支援就回本機 MOD
+    const feats = state?.games.find((g) => g.id === gameId)?.features;
+    if (gameId && feats) setView((v) => (feats.includes(v) ? v : 'local'));
   }, [gameId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const syncChars = useCallback(async (silent = false) => {
@@ -224,6 +227,7 @@ export default function App() {
   }, [data, gameId, busy, syncing, syncChars]);
 
   const game = state?.games.find((g) => g.id === gameId);
+  const can = (f) => !game?.features || game.features.includes(f); // 這個遊戲有沒有這個分頁
   const q = query.trim().toLowerCase();
   const facetActive = Boolean(facet.element || facet.role || facet.rarity);
 
@@ -484,7 +488,7 @@ export default function App() {
           <button className={view === 'online' ? 'active' : ''} onClick={() => setView('online')}>線上下載</button>
           <button className={view === 'codex' ? 'active' : ''} onClick={() => setView('codex')}>圖鑑 / 前瞻</button>
           <button className={view === 'planner' ? 'active' : ''} onClick={() => setView('planner')}>養成計算</button>
-          <button className={view === 'gacha' ? 'active' : ''} onClick={() => setView('gacha')}>抽卡紀錄</button>
+          {can('gacha') && <button className={view === 'gacha' ? 'active' : ''} onClick={() => setView('gacha')}>抽卡紀錄</button>}
           {gameId === 'EFMI' && <button className={view === 'blueprint' ? 'active' : ''} onClick={() => setView('blueprint')}>藍圖</button>}
           {gameId === 'EFMI' && <button className={view === 'map' ? 'active' : ''} onClick={() => setView('map')}>互動地圖</button>}
           {(gameId === 'SRMI' || gameId === 'ZZMI' || gameId === 'EFMI') && <button className={view === 'daily' ? 'active' : ''} onClick={() => setView('daily')}>自動每日</button>}

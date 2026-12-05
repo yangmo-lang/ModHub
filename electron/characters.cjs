@@ -1,6 +1,6 @@
 // 角色圖鑑：同步角色名單、頭像與屬性，快取在本機
 //
-// 星鐵 / 鳴潮 / 絕區零 —— nanoka.cc 的靜態資料：
+// 星鐵 / 鳴潮 / 絕區零 / 原神 —— nanoka.cc 的靜態資料：
 //   https://static.nanoka.cc/manifest.json                  → 各遊戲最新資料版本（含前瞻）
 //   https://static.nanoka.cc/<game>/<version>/character.json → 角色清單（zh 為簡體，和 QAQ 資料夾命名一致）
 //   https://static.nanoka.cc/assets/<game>/...               → 頭像
@@ -17,8 +17,8 @@ const toTwText = OpenCC.Converter({ from: 'cn', to: 'tw' });
 const toTw = (s) => toTwText(String(s ?? '')).replace(/裡/g, '里');
 
 // XXMI 代號 → 圖鑑來源
-const SOURCES = { SRMI: 'hsr', WWMI: 'ww', ZZMI: 'zzz', EFMI: 'endfield' };
-const NANOKA_GAME = { SRMI: 'hsr', WWMI: 'ww', ZZMI: 'zzz' };
+const SOURCES = { SRMI: 'hsr', WWMI: 'ww', ZZMI: 'zzz', EFMI: 'endfield', GIMI: 'gi' };
+const NANOKA_GAME = { SRMI: 'hsr', WWMI: 'ww', ZZMI: 'zzz', GIMI: 'gi' };
 
 // ---- 屬性對照（顯示用，繁體） ----
 const META = {
@@ -38,7 +38,20 @@ const META = {
     role: { 1: '強攻', 2: '擊破', 3: '異常', 4: '支援', 5: '防護', 6: '命破' },
   },
   endfield: { roleLabel: '職業' },
+  gi: {
+    roleLabel: '武器',
+    element: { Pyro: '火', Hydro: '水', Anemo: '風', Electro: '雷', Dendro: '草', Cryo: '冰', Geo: '岩' },
+    role: { WEAPON_SWORD_ONE_HAND: '單手劍', WEAPON_CLAYMORE: '雙手劍', WEAPON_POLE: '長柄武器', WEAPON_BOW: '弓', WEAPON_CATALYST: '法器', WEAPON_CROSSBOW: '弩' },
+    rarity: { QUALITY_ORANGE: 5, QUALITY_ORANGE_SP: 5, QUALITY_PURPLE: 4 },
+  },
 };
+
+/** 原神的日期字串（"2021-07-21 00:00:00"，伺服器時間 UTC+8）→ 毫秒；1970 年代表沒有日期 */
+function giDate(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(String(s || ''));
+  if (!m || Number(m[1]) < 2000) return null;
+  return Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0) - 8, +(m[5] || 0));
+}
 
 function stripTags(s) {
   return String(s ?? '').replace(/<[^>]+>/g, '').trim();
@@ -79,6 +92,7 @@ function avatarUrl(game, id, c) {
     const m = /^\/Game\/Aki\/UI\/(.+?)(\.[^/]+)?$/.exec(c.icon || '');
     return m ? `${BASE}/assets/ww/${m[1]}.webp` : null;
   }
+  if (game === 'gi') return c.icon ? `${BASE}/assets/gi/${c.icon}.webp` : null;
   return null;
 }
 
@@ -86,6 +100,7 @@ function avatarUrl(game, id, c) {
 function trailblazerName(game, id, c) {
   if (game === 'hsr' && Number(id) >= 8001 && Number(id) <= 8999) return Number(id) % 2 === 1 ? '男主' : '女主';
   if (game === 'ww' && /漂泊者/.test(c.zh || '')) return /zhujuenan/i.test(c.background || '') ? '男主' : '女主';
+  if (game === 'gi' && /旅行者/.test(c.zh || '')) return /PlayerGirl/i.test(c.icon || '') ? '女主' : '男主';
   return null;
 }
 
@@ -110,6 +125,18 @@ function metaFor(game, id, c) {
     // rank 3 = A 級、4 = S 級 → 顯示成 4★ / 5★
     return { rarity: c.rank ? c.rank + 1 : null, element: M.element[c.element] || null, role: M.role[c.type] || null, release: null, order: Number(id), preview: false };
   }
+  if (game === 'gi') {
+    const release = giDate(c.release);
+    const traveler = /旅行者/.test(c.zh || '');
+    return {
+      rarity: M.rarity[c.rank] || null,
+      element: M.element[c.element] || null,
+      role: M.role[c.weapon] || null,
+      release,
+      order: release || (traveler ? 0 : Number.MAX_SAFE_INTEGER),
+      preview: release ? release > Date.now() : !traveler, // 沒有實裝日期的新角色 = 前瞻
+    };
+  }
   return {};
 }
 
@@ -126,12 +153,17 @@ const EXTRA_ALIASES = {
     1412: { name: '希格莉卡', aliases: ['西格莉卡'] },
     1109: { aliases: ['露琪拉'] },
   },
+  gi: {
+    10000052: { aliases: ['雷神', 'raiden', 'shogun'] },
+    10000075: { aliases: ['散兵', 'scaramouche', 'wanderer'] },
+    10000033: { aliases: ['公子', 'childe'] },
+  },
   zzz: {},
   endfield: {},
 };
 const TRAILBLAZER_ALIASES = {
-  男主: ['开拓者', '穹', 'caelus', 'trailblazer', '漂泊者', 'rover', 'wise', '哲', '管理员男', 'endministratormale', 'maleendministrator'],
-  女主: ['星', 'stelle', 'belle', '铃', '管理员女', 'endministratorfemale', 'femaleendministrator'],
+  男主: ['开拓者', '穹', 'caelus', 'trailblazer', '漂泊者', 'rover', 'wise', '哲', '管理员男', 'endministratormale', 'maleendministrator', '旅行者', 'traveler', '空', 'aether'],
+  女主: ['星', 'stelle', 'belle', '铃', '管理员女', 'endministratorfemale', 'femaleendministrator', '荧', 'lumine'],
 };
 
 function finishEntry(entry) {
@@ -149,6 +181,7 @@ function buildCharacterList(game, raw) {
     const en = stripTags(c.en);
     const tb = trailblazerName(game, id, c);
     if ((!zh || zh.includes('{')) && !tb) continue; // HSR 主角的名字是 {NICKNAME}
+    if (game === 'gi' && tb && (!c.element || c.element === 'None')) continue; // 原神：沒有元素的旅行者是佔位資料
     const extra = (EXTRA_ALIASES[game] || {})[id] || {};
     const name = tb || extra.name || folderSafeName(zh);
     const key = normalizeName(name);
@@ -393,6 +426,7 @@ function guessCharacter(index, folderName) {
 
 module.exports = {
   META,
+  giDate,
   SOURCES,
   NANOKA_GAME,
   toTw,

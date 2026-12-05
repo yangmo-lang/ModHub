@@ -1,7 +1,7 @@
 // 透過 XXMI Launcher 啟動遊戲
 //
 // 與 XXMI 自己建立的「<遊戲> Quick Start」捷徑相同：
-//   <XXMI 資料夾>\Resources\Bin\XXMI Launcher.exe --nogui --xxmi <SRMI|WWMI|ZZMI|EFMI>
+//   <XXMI 資料夾>\Resources\Bin\XXMI Launcher.exe --nogui --xxmi <SRMI|WWMI|ZZMI|EFMI|GIMI>
 // --nogui 會直接注入 3DMigoto 並啟動遊戲；不加則開啟 XXMI Launcher 視窗並切到該遊戲。
 //
 // XXMI Launcher.exe 的 manifest 要求系統管理員權限（requireAdministrator）。
@@ -11,7 +11,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
-const GAME_IDS = new Set(['SRMI', 'WWMI', 'ZZMI', 'EFMI']);
+const GAME_IDS = new Set(['SRMI', 'WWMI', 'ZZMI', 'EFMI', 'GIMI']);
 
 function launcherExe(xxmiRoot) {
   return path.join(xxmiRoot, 'Resources', 'Bin', 'XXMI Launcher.exe');

@@ -4,8 +4,8 @@ const api = window.modhub;
 const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const fmt = (n) => Number(n || 0).toLocaleString();
 const KIND = { character: '角色', weapon: '武器' };
-const WEAPON_LABEL = { SRMI: '光錐', WWMI: '武器', ZZMI: '音擎', EFMI: '武器' };
-const STAGE_LABEL = { SRMI: '晉階', WWMI: '突破', ZZMI: '突破', EFMI: '精英化 / 突破' };
+const WEAPON_LABEL = { SRMI: '光錐', WWMI: '武器', ZZMI: '音擎', EFMI: '武器', GIMI: '武器' };
+const STAGE_LABEL = { SRMI: '晉階', WWMI: '突破', ZZMI: '突破', EFMI: '精英化 / 突破', GIMI: '突破' };
 
 function Icon({ src, name, size = 40, className = '' }) {
   return src

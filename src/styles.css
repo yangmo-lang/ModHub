@@ -41,6 +41,7 @@ input { font: inherit; }
 .badge-wwmi { background: linear-gradient(135deg, #10282f, #2f7d82 60%, #d9e6e0); }
 .badge-zzmi { background: linear-gradient(135deg, #111, #3a3a3a 55%, #c8f03c); }
 .badge-efmi { background: linear-gradient(135deg, #1b1f24, #4b5563 55%, #f2c94c); }
+.badge-gimi { background: linear-gradient(135deg, #1d2a4a, #4f7fbf 55%, #f0d58c); }
 .game-id { font-size: 11px; color: var(--muted); }
 .spacer { flex: 1; }
 .settings-btn { font-size: 13px; }

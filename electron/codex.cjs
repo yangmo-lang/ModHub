@@ -1,4 +1,4 @@
-// 圖鑑與前瞻：把 nanoka.cc（星鐵/鳴潮/絕區零）和森空島 wiki（終末地）整理成同一種格式
+// 圖鑑與前瞻：把 nanoka.cc（星鐵/鳴潮/絕區零/原神）和森空島 wiki（終末地）整理成同一種格式
 //
 // 回傳 { gameId, source, versions, fetchedAt, sections: [{ kind, label, items }], preview: {...} }
 // item: { id, kind, name, zh, en, rarity, rarityLabel, element, role, icon, portrait, desc, release, preview, url, skins? }
@@ -9,11 +9,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { fetchJson } = require('./net.cjs');
-const { META, toTw, toTwText } = require('./characters.cjs');
+const { META, toTw, toTwText, giDate } = require('./characters.cjs');
 const schedule = require('./schedule.cjs');
 
 const BASE = 'https://static.nanoka.cc';
-const NANOKA_GAME = { SRMI: 'hsr', WWMI: 'ww', ZZMI: 'zzz' };
+const NANOKA_GAME = { SRMI: 'hsr', WWMI: 'ww', ZZMI: 'zzz', GIMI: 'gi' };
 const TTL = 6 * 60 * 60 * 1000;
 
 // ---- 文字清理 ----
@@ -38,6 +38,9 @@ function wwAsset(p) {
 }
 
 const ZZZ_RANK = { 2: 'B', 3: 'A', 4: 'S' };
+const giAsset = (icon) => (icon ? `${BASE}/assets/gi/${icon}.webp` : null);
+// 原神旅行者：每個元素一筆（10000005-x 空、10000007-x 熒）
+const giTraveler = (c) => (/旅行者/.test(c.zh || '') ? (/PlayerGirl/i.test(c.icon || '') ? '熒' : '空') : null);
 // 絕區零的 icon 有時是完整路徑（UI/Sprite/.../BangbooGarageRole49.png），只取檔名
 const zzzIcon = (icon) => (icon ? `${BASE}/assets/zzz/${path.basename(String(icon), path.extname(String(icon)))}.webp` : null);
 
@@ -153,6 +156,41 @@ const NANOKA_KINDS = {
       }),
     },
   ],
+  gi: [
+    {
+      kind: 'character', label: '角色', file: 'character',
+      map: (id, c) => {
+        const tb = giTraveler(c);
+        const element = META.gi.element[c.element] || null;
+        if (tb && !element) return {}; // 沒有元素的旅行者是佔位資料
+        const release = giDate(c.release);
+        return {
+          name: tb ? `旅行者・${element || '無屬性'}（${tb}）` : twName(c.zh),
+          en: cleanText(c.en),
+          rarity: META.gi.rarity[c.rank] || null,
+          element,
+          role: META.gi.role[c.weapon] || null,
+          icon: giAsset(c.icon),
+          portrait: c.icon ? giAsset(String(c.icon).replace(/^UI_AvatarIcon_/, 'UI_Gacha_AvatarImg_')) : null,
+          descEn: cleanText(c.desc),
+          release,
+          previewByDate: release ? release > Date.now() : !tb,
+          url: `https://gi.nanoka.cc/character/${id}`,
+        };
+      },
+    },
+    {
+      kind: 'weapon', label: '武器', file: 'weapon',
+      map: (id, c) => (c.skin || c.type === 'ITEM_TPS_WEAPON' ? {} : {
+        name: twName(c.zh), en: cleanText(c.en),
+        rarity: c.rank || null,
+        role: META.gi.role[c.type] || null,
+        icon: giAsset(c.icon), portrait: giAsset(c.icon),
+        descEn: cleanText(c.desc),
+        url: `https://gi.nanoka.cc/weapon/${id}`,
+      }),
+    },
+  ],
 };
 
 function versionKey(v) {
@@ -190,7 +228,7 @@ async function nanokaCodex(gameId) {
       if (!c || (!c.zh && !c.en)) continue;
       const base = def.map(id, c);
       if (!base.name || base.name.includes('{')) continue;
-      const preview = Boolean((liveIds && !liveIds.has(id)) || (def.kind === 'character' && game === 'hsr' && base.previewByDate));
+      const preview = Boolean((liveIds && !liveIds.has(id)) || (def.kind === 'character' && (game === 'hsr' || game === 'gi') && base.previewByDate));
       delete base.previewByDate;
       items.push({ id: String(id), kind: def.kind, zh: cleanText(c.zh), ...base, preview, order: Number(id) || 0 });
     }
@@ -199,7 +237,7 @@ async function nanokaCodex(gameId) {
     await Promise.all(noIcon.map(async (x) => {
       try {
         const d = await fetchJson(`${BASE}/${game}/${encodeURIComponent(latest)}/zh/${def.file}/${x.id}.json`);
-        if (d.icon) x.icon = x.portrait = game === 'zzz' ? zzzIcon(d.icon) : wwAsset(d.icon);
+        if (d.icon) x.icon = x.portrait = game === 'zzz' ? zzzIcon(d.icon) : game === 'gi' ? giAsset(d.icon) : wwAsset(d.icon);
       } catch {}
     }));
     items.sort((a, b) => (b.release || 0) - (a.release || 0) || b.order - a.order);
@@ -263,6 +301,20 @@ async function nanokaDetail(gameId, kind, id, version) {
       if (d.desc2) effect = { name: '效果', desc: fx(d.desc2) };
     } else {
       desc = tw(d.desc);
+    }
+  } else if (game === 'gi') {
+    desc = tw(d.desc);
+    if (kind === 'character') {
+      const ci = d.chara_info || {};
+      add('稱號', ci.title);
+      add('神之眼', ci.vision);
+      add('命之座', ci.constellation);
+      add('所屬', ci.native);
+      if (Array.isArray(ci.birth) && ci.birth[0]) facts.push(['生日', `${ci.birth[0]} 月 ${ci.birth[1]} 日`]);
+      if (ci.detail && ci.detail !== d.desc) desc = tw(ci.detail);
+    } else if (kind === 'weapon' && d.refinement) {
+      const r = d.refinement['1'] || Object.values(d.refinement)[0];
+      if (r) effect = { name: `${twName(r.name)}（精煉 1 階）`, desc: tw(r.desc) };
     }
   }
   return { desc: desc.trim(), facts, effect };
