@@ -21,7 +21,7 @@ export default function Welcome({ onDone, onClose }) {
   const [root, setRoot] = useState('');
   const [err, setErr] = useState('');
   useEffect(() => {
-    api.onboardDetect().then((d) => {
+    api.xxmiDetect().then((d) => {
       setDet(d);
       const ok = d.currentInfo && (d.currentInfo.exe || d.currentInfo.games.length);
       setRoot(ok ? d.current : d.found[0]?.root || d.current);

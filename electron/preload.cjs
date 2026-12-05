@@ -131,7 +131,7 @@ contextBridge.exposeInMainWorld('modhub', {
   archiveMods: (gameId, paths) => ipcRenderer.invoke('archive:archive', gameId, paths),
   archiveRestore: (gameId, id) => ipcRenderer.invoke('archive:restore', gameId, id),
   archiveRemove: (id) => ipcRenderer.invoke('archive:remove', id),
-  onboardDetect: () => ipcRenderer.invoke('onboard:detect'),
+  xxmiDetect: () => ipcRenderer.invoke('onboard:detect'),
   listScreenshots: (gameId) => ipcRenderer.invoke('shots:list', gameId),
   setZoom: (f) => webFrame.setZoomFactor(Math.min(1.5, Math.max(0.75, Number(f) || 1))), // 設定 → 外觀 → 字體大小
   prelaunchCheck: (gameId) => ipcRenderer.invoke('prelaunch:check', gameId),
