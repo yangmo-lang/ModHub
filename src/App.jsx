@@ -457,6 +457,11 @@ export default function App() {
           missingChars={missingChars} showMissing={showMissing} setShowMissing={setShowMissing} createCat={createCat}
           onEditCategory={(c) => setPicker({ mode: 'map', category: c })}
           conflictsByCat={insights.conflictsByCat}
+          onDropMods={isEff ? null : (target, label, paths) => act(async () => {
+            const r = await api.moveMany(gameId, paths, target);
+            if (r.errors.length) showToast(`移入「${label}」${r.done} 個，${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
+            else showToast(`已將 ${r.done} 個 MOD 移入「${label}」`);
+          })}
         />
       )}
 

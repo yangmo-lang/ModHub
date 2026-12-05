@@ -33,7 +33,7 @@ export function Icon({ name, size = 17 }) {
  */
 export default function ModCard({
   m, busy, uncategorized, suggestedName, onToggle, onMoveSuggested, onPick, onOpen, onTrash, onKeys,
-  selected = false, selecting = false, onSelect, update, onUpdate, conflicts, onSolo, onRename, onSetPreview, onTags, onTagClick, thumbWidth = 400,
+  selected = false, selecting = false, onSelect, onDragStart, update, onUpdate, conflicts, onSolo, onRename, onSetPreview, onTags, onTagClick, thumbWidth = 400,
 }) {
   // 改名：雙擊名稱進入編輯，Enter 或點別處儲存、Esc 取消
   const [editing, setEditing] = useState(false);
@@ -78,7 +78,8 @@ export default function ModCard({
     }
   };
   return (
-    <article className={`card ${m.enabled ? 'on' : 'off'} ${selected ? 'selected' : ''} ${selecting ? 'selecting' : ''} ${hasUpdate ? 'has-update' : ''} ${conflicts?.length ? 'has-conflict' : ''}`} onClick={onCardClick} onMouseDown={onMouseDown} aria-selected={selected}>
+    <article className={`card ${m.enabled ? 'on' : 'off'} ${selected ? 'selected' : ''} ${selecting ? 'selecting' : ''} ${hasUpdate ? 'has-update' : ''} ${conflicts?.length ? 'has-conflict' : ''}`} onClick={onCardClick} onMouseDown={onMouseDown} aria-selected={selected}
+      draggable={Boolean(onDragStart) && !editing} onDragStart={onDragStart}>
       <div className="thumb" data-mod-path={m.path} onDoubleClick={selecting ? undefined : onToggle}
         onMouseEnter={() => setHover(true)} onMouseLeave={() => { setHover(false); }}
         title={selecting ? '點一下選取或取消' : '雙擊切換啟用；Ctrl / Shift + 點可以多選；把圖片拖到這裡可以換預覽圖'}>

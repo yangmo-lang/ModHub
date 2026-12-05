@@ -1,12 +1,32 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { hasMods, readPaths } from '../lib/dragMods.js';
 import { Avatar, metaLine } from '../common.jsx';
 import { ALL, SORTS, EMPTY_FACET } from '../lib/localMods.js';
 
 const SOURCE_LABEL = { 'nanoka.cc': 'nanoka', 'wiki.skland.com': '森空島 wiki' };
 
-function CatRow({ c, active, showEdit, onSelect, onEdit, conflictCount }) {
+/** 拖 MOD 卡片進來：target 是 moveMany 的目標（{ categoryName } 或 { charId }） */
+function useDropTarget(onDropMods, target, label) {
+  const [over, setOver] = useState(false);
+  if (!onDropMods || !target) return [false, {}];
+  return [over, {
+    onDragOver: (e) => { if (!hasMods(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (!over) setOver(true); },
+    onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); },
+    onDrop: (e) => {
+      if (!hasMods(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOver(false);
+      const paths = readPaths(e);
+      if (paths.length) onDropMods(target, label, paths);
+    },
+  }];
+}
+
+function CatRow({ c, active, showEdit, onSelect, onEdit, conflictCount, onDropMods }) {
+  const [over, drop] = useDropTarget(onDropMods, c.virtual ? null : { categoryName: c.name }, c.displayName);
   return (
-    <div className={`cat ${active ? 'active' : ''}`} onClick={() => onSelect(c.name)} role="button">
+    <div className={`cat ${active ? 'active' : ''} ${over ? 'drop-over' : ''}`} onClick={() => onSelect(c.name)} role="button" {...drop}>
       <Avatar src={c.cover} name={c.displayName} />
       <div className="cat-text">
         <b title={c.name !== c.displayName ? `資料夾：${c.name}` : c.name}>
@@ -31,13 +51,13 @@ export default function Sidebar({
   game, gameId, isEff, setLoader, data, totalOn, visibleCount, syncing, busy, coversToFill,
   syncChars, fillCovers, sort, setSort, facet, setFacet, facetOptions, facetActive,
   category, setCategory, charCats, otherCats, missingChars, showMissing, setShowMissing, createCat, onEditCategory,
-  conflictsByCat,
+  conflictsByCat, onDropMods,
 }) {
   const roleLabel = data.charDb?.roleLabel || '類型';
   const row = (c) => (
     <CatRow key={c.name} c={c} active={category === c.name} onSelect={setCategory}
       showEdit={!c.virtual && !c.grouped && Boolean(data.charDb)} onEdit={onEditCategory}
-      conflictCount={conflictsByCat?.get(c.name) || 0} />
+      conflictCount={conflictsByCat?.get(c.name) || 0} onDropMods={onDropMods} />
   );
   return (
     <aside className="cats">
@@ -102,17 +122,23 @@ export default function Sidebar({
             {showMissing ? '▾' : '▸'} 尚未建立資料夾的角色（{missingChars.length}）
           </button>
         )}
-        {showMissing && missingChars.map((c) => (
-          <div key={c.id} className="cat ghost">
-            <Avatar src={c.avatar} name={c.nameTw} />
-            <div className="cat-text">
-              <b>{c.nameTw}{c.meta?.preview && <span className="badge preview">前瞻</span>}</b>
-              <small>{metaLine(c.meta) || c.en}</small>
-            </div>
-            <button className="add" onClick={() => createCat(c)} disabled={busy} title={`在 Mods 建立「${c.name}」資料夾並放入頭像`}>＋</button>
-          </div>
-        ))}
+        {showMissing && missingChars.map((c) => <MissingRow key={c.id} c={c} busy={busy} createCat={createCat} onDropMods={onDropMods} />)}
       </div>
     </aside>
+  );
+}
+
+/** 尚未建立資料夾的角色：按 ＋ 建立；也可以把 MOD 拖進來（建立資料夾並移入） */
+function MissingRow({ c, busy, createCat, onDropMods }) {
+  const [over, drop] = useDropTarget(onDropMods, { charId: c.id }, c.nameTw);
+  return (
+    <div className={`cat ghost ${over ? 'drop-over' : ''}`} {...drop}>
+      <Avatar src={c.avatar} name={c.nameTw} />
+      <div className="cat-text">
+        <b>{c.nameTw}{c.meta?.preview && <span className="badge preview">前瞻</span>}</b>
+        <small>{metaLine(c.meta) || c.en}</small>
+      </div>
+      <button className="add" onClick={() => createCat(c)} disabled={busy} title={`在 Mods 建立「${c.name}」資料夾並放入頭像`}>＋</button>
+    </div>
   );
 }

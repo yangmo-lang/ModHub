@@ -119,6 +119,7 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
   - Ctrl + A 全選目前清單，Esc 取消
   - 上方操作列：啟用、停用、移動到…、更新（選到有更新的 MOD 時）、刪除（一次確認，移到資源回收筒）
   - 卡片的「只啟用這個」圖示按鈕：同分類其他啟用中的 MOD 全部停用（同分類還有其他啟用中的 MOD 才出現）
+  - **拖曳移動**：把卡片拖到左側的角色 / 分類上就移過去；拖的是已選取的卡片時一起移動；拖到「尚未建立資料夾的角色」會先建立資料夾（`src/lib/dragMods.js`）；可以復原。EFF 不支援
 - **衝突偵測**（`electron/conflicts.cjs`）：
   - 讀啟用中 MOD 的 ini，找出 `[TextureOverride…]` 用到同一個 hash 的 MOD（改到同一個模型 / 貼圖，遊戲裡通常只會顯示其中一個）
   - 只看 TextureOverride（ShaderOverride 常是共用修正，算進來誤報太多）；超過 30 個 MOD 共用的 hash 視為共用資源不算；略過 DISABLED 開頭的 ini；依檔案修改時間快取

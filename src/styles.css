@@ -1128,3 +1128,7 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .thumb-dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, 0.45); box-shadow: 0 0 2px rgba(0, 0, 0, 0.6); }
 .thumb-dots i.on { background: #fff; }
 .grid.density-list .thumb-nav, .grid.density-list .thumb-dots { display: none; }
+
+/* 拖 MOD 卡片到左側分類 */
+.cat.drop-over { background: var(--panel-2); box-shadow: inset 0 0 0 2px var(--accent); }
+.card[draggable='true'] { -webkit-user-drag: element; }

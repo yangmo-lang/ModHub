@@ -7,6 +7,7 @@ import RandomDialog from './RandomDialog.jsx';
 import { api, errText } from '../common.jsx';
 import { ago } from '../hooks.js';
 import { UNCAT, nextSelection, pruneSelection, soloPlan } from '../lib/localMods.js';
+import { MOD_MIME, dragPaths } from '../lib/dragMods.js';
 
 const DENSITY_KEY = 'modhub.cardDensity';
 // 卡片密度：大卡片（預設）、小卡片、清單；縮圖寬度跟著換
@@ -274,6 +275,11 @@ export default function LocalView({
             <ModCard key={m.id} m={m} busy={busy} uncategorized={m.category === UNCAT}
               suggestedName={m.suggestedCategory && (data.allCharacters?.find((c) => c.id === m.suggestedCharId)?.nameTw || m.suggestedCategory)}
               selected={selected.has(m.id)} selecting={selecting} onSelect={(o) => select(m, o)}
+              onDragStart={isEff ? null : (e) => {
+                const paths = dragPaths(m, selected, selectedMods);
+                e.dataTransfer.setData(MOD_MIME, JSON.stringify(paths));
+                e.dataTransfer.effectAllowed = 'move';
+              }}
               update={updates.get(m.path)} onUpdate={() => startUpdate(m)}
               conflicts={conflictsOf(m.path)}
               onSolo={m.category !== UNCAT && (enabledInCat.get(m.category) || 0) - (m.enabled ? 1 : 0) > 0 ? () => solo(m) : null}
