@@ -99,3 +99,18 @@ describe('Records', () => {
     expect(screen.queryByText('角色圖預覽')).toBeNull();
   });
 });
+
+describe('Records 歷史', () => {
+  it('每期一列、顯示和前一期的差異，點一列展開', async () => {
+    api.recordsHistory = vi.fn(async () => [{ key: 'moc', title: '忘卻之庭', entries: [
+      { id: 'moc|b', key: 'moc', title: '忘卻之庭', name: '第二期', begin: '2026/12/01 04:00', end: '2026/12/15 04:00', hasData: true, summary: [{ label: '星數', value: '36' }], floors: [], diff: { 星數: 3 } },
+      { id: 'moc|a', key: 'moc', title: '忘卻之庭', name: '第一期', begin: '2026/11/15 04:00', end: '2026/12/01 04:00', hasData: true, summary: [{ label: '星數', value: '33' }], floors: [], diff: null },
+    ] }]);
+    const { History } = await import('../Records.jsx');
+    render(<History gameId="SRMI" uid="800000001" charMap={new Map()} />);
+    expect(await screen.findByText('▲3')).toBeTruthy();
+    expect(screen.getByText('2 期')).toBeTruthy();
+    fireEvent.click(screen.getByText('第一期'));
+    expect(await screen.findByText('2026/11/15')).toBeTruthy();
+  });
+});
