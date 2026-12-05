@@ -1,0 +1,243 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { api, errText } from './common.jsx';
+
+// 戰績：角色狀況與深淵類挑戰（星鐵、絕區零、終末地）
+const TEXT = {
+  SRMI: { source: 'HoYoLAB 戰績', chars: '角色', challenges: '忘卻之庭、虛構敘事、末日幻影、異相仲裁', setting: 'HoYoLAB「戰績 → 設定」打開「在戰績上展示」與「角色詳情」' },
+  ZZMI: { source: 'HoYoLAB 戰績', chars: '代理人', challenges: '式輿防衛戰、危局強襲戰', setting: 'HoYoLAB「戰績 → 設定」打開「在戰績上展示」與「角色詳情」' },
+  EFMI: { source: 'SKPORT（國服：森空島）', chars: '幹員', challenges: '', setting: '' },
+};
+const pad2 = (n) => String(n).padStart(2, '0');
+const fmtAt = (t) => { if (!t) return ''; const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+const rarityClass = (r) => `r-${String(r || '').toLowerCase()}`;
+
+function Face({ m, size = 44 }) {
+  const [bad, setBad] = useState(false);
+  return (
+    <div className={`rec-face ${rarityClass(m.rarity)}`} style={{ width: size, height: size }} title={`${m.name || ''} Lv.${m.level}${m.rank ? ` · ${m.rank}` : ''}`}>
+      {m.icon && !bad ? <img src={m.icon} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(true)} /> : <span>{(m.name || '?').slice(0, 1)}</span>}
+      <small>{m.level}</small>
+    </div>
+  );
+}
+
+function CharCard({ c }) {
+  return (
+    <div className="rec-char">
+      <Face m={c} size={56} />
+      <div className="rec-char-text">
+        <b>{c.name}</b>
+        <span className="card-meta">Lv.{c.level} · {c.rank}{c.stage ? ` · ${c.stage}` : ''}</span>
+        {(c.element || c.profession) && <span className="card-meta">{[c.element, c.profession].filter(Boolean).join(' · ')}</span>}
+        {c.weapon && <span className="card-meta rec-weapon" title={c.weapon.name}>⚔ {c.weapon.name} Lv.{c.weapon.level} · {c.weapon.refine}</span>}
+        {c.skills && <span className="card-meta">技能 {c.skills}</span>}
+      </div>
+    </div>
+  );
+}
+
+function Challenge({ ch }) {
+  return (
+    <div className="rec-challenge">
+      <div className="rec-ch-head">
+        <h3>{ch.title}<span className="rec-period">{ch.period}</span></h3>
+        {ch.name && <span className="rec-ch-name">{ch.name}</span>}
+        {(ch.begin || ch.end) && <span className="card-meta">{ch.begin} – {ch.end}</span>}
+      </div>
+      {ch.summary.length > 0 && (
+        <div className="rec-stats small">
+          {ch.summary.map((s) => <div key={s.label} className="rec-stat"><span>{s.label}</span><b>{s.value}</b></div>)}
+        </div>
+      )}
+      {!ch.hasData ? <div className="card-meta rec-nodata">這一期沒有挑戰紀錄</div> : (
+        <div className="rec-floors">
+          {ch.floors.map((f, i) => (
+            <div key={i} className="rec-floor">
+              <div className="rec-floor-head">
+                {f.icon && <img className="rec-boss" src={f.icon} alt="" referrerPolicy="no-referrer" />}
+                <b>{f.name}</b>
+                {f.result && <span className="rec-result">{f.result}</span>}
+                {f.detail && <span className="card-meta">{f.detail}</span>}
+                <div className="spacer" />
+                {f.time && <span className="card-meta">{f.time}</span>}
+              </div>
+              {f.teams.map((t, j) => (
+                <div key={j} className="rec-team">
+                  {t.label && <span className="card-meta rec-team-label">{t.label}</span>}
+                  {t.members.map((m, k) => <Face key={k} m={m} />)}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function Records({ gameId, gameName, showToast }) {
+  const T = TEXT[gameId];
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [stage, setStage] = useState('');
+  const [error, setError] = useState('');
+  const [logins, setLogins] = useState(null);
+  const [loginBusy, setLoginBusy] = useState('');
+  const [tab, setTab] = useState('chars');
+  const [chKey, setChKey] = useState('');
+  const [q, setQ] = useState('');
+
+  const refreshLogins = async () => { try { setLogins(await api.gachaLoginStatus(gameId)); } catch { setLogins([]); } };
+  useEffect(() => {
+    setData(null); setError(''); setLogins(null); setChKey(''); setQ('');
+    api.recordsGet(gameId).then(setData).catch(() => {});
+    refreshLogins();
+    const off = api.onRecordsProgress?.((p) => { if (p.gameId === gameId) setStage(p.stage); });
+    return () => off?.();
+  }, [gameId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const loggedIn = (logins || []).some((l) => l.loggedIn);
+  const query = async (uid) => {
+    setBusy(true); setError(''); setStage('');
+    try {
+      const r = await api.recordsRefresh(gameId, uid ? { uid } : {});
+      setData(r);
+      if (r.warnings?.length) showToast(`部分資料讀不到：${r.warnings[0]}`, 'error');
+    } catch (e) { setError(errText(e)); } finally { setBusy(false); setStage(''); }
+  };
+  const doLogin = async (provider) => {
+    setLoginBusy(provider);
+    try {
+      const s = await api.gachaLogin(gameId, provider);
+      showToast(s.loggedIn ? `已登入 ${s.label}` : '登入視窗已關閉，尚未登入', s.loggedIn ? 'info' : 'error');
+      await refreshLogins();
+    } catch (e) { showToast(errText(e), 'error'); } finally { setLoginBusy(''); }
+  };
+  const doLogout = async (provider) => {
+    setLoginBusy(provider);
+    try { await api.gachaLogout(gameId, provider); showToast('已登出'); await refreshLogins(); } finally { setLoginBusy(''); }
+  };
+
+  const chars = useMemo(() => {
+    const list = data?.characters || [];
+    const s = q.trim().toLowerCase();
+    return s ? list.filter((c) => `${c.name} ${c.element || ''} ${c.profession || ''} ${c.weapon?.name || ''}`.toLowerCase().includes(s)) : list;
+  }, [data, q]);
+  const challenges = data?.challenges || [];
+  const chId = (c) => `${c.key}:${c.period}`;
+  const current = challenges.find((c) => chId(c) === chKey) || challenges[0];
+  const hasDomains = (data?.domains || []).length > 0;
+
+  if (!T) return <div className="gacha"><div className="empty">{gameName}還沒有戰績查詢</div></div>;
+
+  return (
+    <div className="gacha records">
+      <header className="toolbar">
+        {data?.roles?.length > 1 && (
+          <select className="sel" value={data.role?.uid || ''} disabled={busy} onChange={(e) => query(e.target.value)}>
+            {data.roles.map((r) => <option key={r.uid} value={r.uid}>{r.name || r.uid}{r.server ? ` · ${r.server}` : ''}</option>)}
+          </select>
+        )}
+        <button className="btn primary" onClick={() => query(data?.role?.uid)} disabled={busy || logins === null || !loggedIn}>{busy ? '查詢中…' : data ? '↻ 重新查詢' : '查詢戰績'}</button>
+        {busy && stage && <span className="codex-src">{stage}</span>}
+        <div className="spacer" />
+        {data?.fetchedAt && !busy && <span className="codex-src">資料時間 {fmtAt(data.fetchedAt)} · 來源 {T.source}</span>}
+      </header>
+
+      <div className="account-bar">
+        <b>官方帳號</b>
+        {logins === null && <span className="card-meta">檢查登入狀態…</span>}
+        {(logins || []).map((l) => (
+          <div key={l.provider} className={`acct ${l.loggedIn ? 'on' : ''}`}>
+            <span className="acct-name">{l.label}</span>
+            {l.loggedIn
+              ? <span className="card-meta">已登入{l.roles?.length ? `：${l.roles.map((r) => `${r.name || r.uid}${r.server ? `（${r.server}）` : ''}`).join('、')}` : ''}</span>
+              : <span className="card-meta">未登入</span>}
+            {l.loggedIn
+              ? <button className="link" disabled={!!loginBusy} onClick={() => doLogout(l.provider)}>登出</button>
+              : <button className="btn small" disabled={!!loginBusy} onClick={() => doLogin(l.provider)}>{loginBusy === l.provider ? '登入視窗已開啟…' : '登入'}</button>}
+          </div>
+        ))}
+        <span className="card-meta acct-note" title="和抽卡紀錄共用同一個登入；帳號密碼只輸入在官方網頁上">🔒 和抽卡紀錄共用登入</span>
+      </div>
+
+      <div className="gacha-body">
+        {error && (
+          <div className="warn-box big">
+            {error}
+            {T.setting && /10102|公開/.test(error) && <div className="steps">到 {T.setting}，再回來按「重新查詢」。</div>}
+          </div>
+        )}
+
+        {!data && !error && (
+          <div className="gacha-intro">
+            <h3>{gameName}戰績</h3>
+            <p>查看{T.chars}的等級、{gameId === 'EFMI' ? '潛能、突破' : gameId === 'SRMI' ? '星魂' : '影畫'}與裝備{T.challenges ? `，以及${T.challenges}每一層的星數和隊伍` : '，以及理智、通行證、地區發展等帳號概況'}。</p>
+            <ol>
+              <li>先在上方登入{gameId === 'EFMI' ? '鷹角通行證' : ' HoYoLAB'}（和抽卡紀錄是同一個登入）。</li>
+              {T.setting && <li>確認 {T.setting}。</li>}
+              <li>按「查詢戰績」。資料會留在本機，下次打開直接看得到。</li>
+            </ol>
+          </div>
+        )}
+
+        {data && (
+          <>
+            <div className="rec-role">
+              <div>
+                <b className="rec-role-name">{data.role?.name || '—'}</b>
+                <span className="card-meta">UID {data.role?.uid}{data.role?.server ? ` · ${data.role.server}` : ''}{data.role?.level ? ` · Lv.${data.role.level}` : ''}</span>
+              </div>
+              <div className="rec-stats">
+                {(data.stats || []).map((s) => <div key={s.label} className="rec-stat"><span>{s.label}</span><b>{s.value}</b></div>)}
+              </div>
+            </div>
+            {data.warnings?.length > 0 && <div className="warn-box">部分資料讀不到：{data.warnings.join('；')}</div>}
+
+            <div className="seg rec-tabs">
+              <button className={tab === 'chars' ? 'active' : ''} onClick={() => setTab('chars')}>{T.chars}（{data.characters?.length || 0}）</button>
+              {(challenges.length > 0 || gameId !== 'EFMI') && <button className={tab === 'challenges' ? 'active' : ''} onClick={() => setTab('challenges')}>挑戰紀錄</button>}
+              {hasDomains && <button className={tab === 'domains' ? 'active' : ''} onClick={() => setTab('domains')}>地區發展</button>}
+            </div>
+
+            {tab === 'chars' && (
+              <>
+                <input className="search rec-search" placeholder={`搜尋${T.chars}、屬性、武器…`} value={q} onChange={(e) => setQ(e.target.value)} />
+                {chars.length ? <div className="rec-chars">{chars.map((c) => <CharCard key={c.id || c.name} c={c} />)}</div> : <div className="card-meta">沒有符合的{T.chars}</div>}
+              </>
+            )}
+
+            {tab === 'challenges' && (
+              challenges.length ? (
+                <>
+                  <div className="rec-ch-tabs">
+                    {challenges.map((c) => (
+                      <button key={chId(c)} className={`chip-btn ${current && chId(current) === chId(c) ? 'active' : ''} ${c.hasData ? '' : 'dim'}`} onClick={() => setChKey(chId(c))}>
+                        {c.title} · {c.period}
+                      </button>
+                    ))}
+                  </div>
+                  {current && <Challenge ch={current} />}
+                </>
+              ) : <div className="card-meta">沒有讀到挑戰紀錄</div>
+            )}
+
+            {tab === 'domains' && (
+              <div className="rec-domains">
+                {data.domains.map((d) => (
+                  <div key={d.name} className="rec-domain">
+                    <b>{d.name}{d.level != null ? ` · Lv.${d.level}` : ''}</b>
+                    {d.settlements.length > 0 && <span className="card-meta">{d.settlements.join('、')}</span>}
+                    {Object.keys(d.collections).length > 0 && <span className="card-meta">{Object.entries(d.collections).map(([k, v]) => `${k} ${v}`).join(' · ')}</span>}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {data.note && <div className="card-meta">{data.note}</div>}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

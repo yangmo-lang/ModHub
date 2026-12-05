@@ -4,6 +4,7 @@ import Codex from './Codex.jsx';
 import Blueprint from './Blueprint.jsx';
 import Planner from './Planner.jsx';
 import Gacha from './Gacha.jsx';
+import Records from './Records.jsx';
 import MapView from './MapView.jsx';
 import KeysDialog from './KeysDialog.jsx';
 import AutoDaily from './AutoDaily.jsx';
@@ -28,6 +29,7 @@ import { ALL, EMPTY_FACET, facetIsActive, facetOptionsOf, splitCategories, missi
 
 const LOADER_KEY = 'modhub.efmiLoader';
 const DAILY_GAMES = new Set(['SRMI', 'ZZMI', 'EFMI']);
+const RECORD_GAMES = new Set(['SRMI', 'ZZMI', 'EFMI']); // 戰績（角色狀況與深淵類挑戰）
 
 export default function App() {
   const [state, setState] = useState(null);
@@ -47,7 +49,7 @@ export default function App() {
   const [facet, setFacet] = useState(EMPTY_FACET);
   const [keysFor, setKeysFor] = useState(null); // 顯示按鍵設定的 MOD
   const [picker, setPicker] = useState(null); // { mode: 'map', category } | { mode: 'move', mod }
-  const [view, setView] = useState('local'); // 'home'（總覽）| 'local' | 'online' | 'codex' | 'planner' | 'gacha' | 'blueprint' | 'map' | 'daily'
+  const [view, setView] = useState('local'); // 'home'（總覽）| 'local' | 'online' | 'codex' | 'planner' | 'gacha' | 'records' | 'blueprint' | 'map' | 'daily'
   const pendingOpen = useRef(null); // 從總覽切到別的遊戲時，等切換完再套用的篩選（{ filter, category, checkUpdates }）
   const [mapOpened, setMapOpened] = useState(false); // 開過地圖後保留 <webview>，切分頁回來不用重新載入
   useEffect(() => { if (view === 'map') setMapOpened(true); }, [view]);
@@ -164,6 +166,7 @@ export default function App() {
     if (gameId) api.saveSettings({ lastGame: gameId });
     if (gameId && gameId !== 'EFMI') setView((v) => (v === 'blueprint' || v === 'map' ? 'local' : v));
     if (gameId && !DAILY_GAMES.has(gameId)) setView((v) => (v === 'daily' ? 'local' : v));
+    if (gameId && !RECORD_GAMES.has(gameId)) setView((v) => (v === 'records' ? 'local' : v));
     // 只開放部分分頁的遊戲（原神）：切過去時目前分頁不支援就回本機 MOD
     const feats = state?.games.find((g) => g.id === gameId)?.features;
     if (gameId && feats) setView((v) => (v === 'home' || feats.includes(v) ? v : 'local'));
@@ -355,7 +358,7 @@ export default function App() {
     const out = [];
     const VIEWS = [
       ['local', '本機 MOD', 'local mods'], ['online', '線上下載', 'online gamebanana download'], ['codex', '圖鑑 / 前瞻', 'codex'],
-      ['planner', '養成計算', 'planner'], ['gacha', '抽卡紀錄', 'gacha pity 保底'],
+      ['planner', '養成計算', 'planner'], ['gacha', '抽卡紀錄', 'gacha pity 保底'], ['records', '戰績', 'records abyss 深淵 忘卻之庭 式輿 角色'],
       ['blueprint', '藍圖', 'blueprint'], ['map', '互動地圖', 'map'], ['daily', '自動每日', 'daily'],
     ];
     const showLocal = (opts = {}) => {
@@ -366,7 +369,7 @@ export default function App() {
     };
     out.push({ id: 'v:home', group: '分頁', label: '總覽', keywords: 'home overview', run: () => setView('home') });
     for (const [v, label, kw] of VIEWS) {
-      if (!can(v) || ((v === 'blueprint' || v === 'map') && gameId !== 'EFMI') || (v === 'daily' && !DAILY_GAMES.has(gameId))) continue;
+      if (!can(v) || ((v === 'blueprint' || v === 'map') && gameId !== 'EFMI') || (v === 'daily' && !DAILY_GAMES.has(gameId)) || (v === 'records' && !RECORD_GAMES.has(gameId))) continue;
       out.push({ id: `v:${v}`, group: '分頁', label, hint: game?.short, keywords: kw, run: () => setView(v) });
     }
     for (const g of state?.games || []) {
@@ -432,7 +435,7 @@ export default function App() {
   const isHome = view === 'home';
   return (
     <div
-      className={`app ${bgImage ? 'has-bg' : ''} ${dragOver ? 'drag' : ''} ${isHome || view === 'planner' || view === 'gacha' || view === 'blueprint' || view === 'daily' ? 'no-cats' : ''}`}
+      className={`app ${bgImage ? 'has-bg' : ''} ${dragOver ? 'drag' : ''} ${isHome || view === 'planner' || view === 'gacha' || view === 'records' || view === 'blueprint' || view === 'daily' ? 'no-cats' : ''}`}
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragOver(true); } }}
       onDragLeave={(e) => { if (e.currentTarget === e.target || !e.relatedTarget) setDragOver(false); }}
       onDrop={onDrop}
@@ -491,6 +494,7 @@ export default function App() {
           <button className={view === 'codex' ? 'active' : ''} onClick={() => setView('codex')}>圖鑑 / 前瞻</button>
           <button className={view === 'planner' ? 'active' : ''} onClick={() => setView('planner')}>養成計算</button>
           {can('gacha') && <button className={view === 'gacha' ? 'active' : ''} onClick={() => setView('gacha')}>抽卡紀錄</button>}
+          {RECORD_GAMES.has(gameId) && <button className={view === 'records' ? 'active' : ''} onClick={() => setView('records')}>戰績</button>}
           {gameId === 'EFMI' && <button className={view === 'blueprint' ? 'active' : ''} onClick={() => setView('blueprint')}>藍圖</button>}
           {gameId === 'EFMI' && <button className={view === 'map' ? 'active' : ''} onClick={() => setView('map')}>互動地圖</button>}
           {DAILY_GAMES.has(gameId) && <button className={view === 'daily' ? 'active' : ''} onClick={() => setView('daily')}>自動每日</button>}
@@ -515,6 +519,8 @@ export default function App() {
           <MaaEndDaily key={gameId} showToast={showToast} />
         ) : view === 'blueprint' && gameId === 'EFMI' ? (
           <Blueprint showToast={showToast} />
+        ) : view === 'records' && RECORD_GAMES.has(gameId) ? (
+          <Records key={gameId} gameId={gameId} gameName={game?.name || ''} showToast={showToast} />
         ) : view === 'gacha' ? (
           <Gacha gameId={gameId} gameName={game?.name || ''} showToast={showToast} />
         ) : view === 'planner' ? (
