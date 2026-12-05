@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ModCard from '../ModCard.jsx';
 import EffBar from '../EffBar.jsx';
+import HealthDialog from './HealthDialog.jsx';
 import { api, errText } from '../common.jsx';
 import { ago } from '../hooks.js';
 import { UNCAT, nextSelection, pruneSelection, soloPlan } from '../lib/localMods.js';
@@ -78,6 +79,8 @@ export default function LocalView({
   const [selected, setSelected] = useState(() => new Set());
   const [anchor, setAnchor] = useState(null);
   const [showConflicts, setShowConflicts] = useState(false);
+  const [showHealth, setShowHealth] = useState(false);
+  const [healthKey, setHealthKey] = useState(0);
   const [density, setDensityState] = useState(() => localStorage.getItem(DENSITY_KEY) || 'large');
   const setDensity = (d) => { setDensityState(d); localStorage.setItem(DENSITY_KEY, d); };
   const thumbWidth = (DENSITIES.find((x) => x[0] === density) || DENSITIES[0])[3];
@@ -221,6 +224,7 @@ export default function LocalView({
             <button key={k} className={density === k ? 'active' : ''} onClick={() => setDensity(k)} title={label} aria-label={label} aria-pressed={density === k}>{ico}</button>
           ))}
         </div>
+        {!data.missing && data.modsDir && <button className="btn" onClick={() => setShowHealth(true)} title="找出缺檔、ini 格式錯誤、重複安裝的 MOD，看每個 MOD 占多少空間">🩺 檢查</button>}
         {conflictPairs.length > 0 && <button className="btn warn-btn" onClick={() => setShowConflicts(true)} title="啟用中的 MOD 改到同一個模型">⚠ {conflictPairs.length} 組衝突</button>}
         {!isEff && !data.missing && data.modsDir && <button className="btn" onClick={() => setShowPresets(true)} disabled={busy} title="儲存或切換一組 MOD 的啟用狀態">🗂 預設組合</button>}
         {data.modsDir && !data.missing && <button className="btn" onClick={() => api.openPath(scanId, data.modsDir)}>📂 Mods 資料夾</button>}
@@ -271,6 +275,15 @@ export default function LocalView({
             <div ref={sentinel} className="grid-more">還有 {visibleMods.length - shown.length} 個，捲動載入…</div>
           )}
         </div>
+      )}
+
+      {showHealth && (
+        <HealthDialog scanId={scanId} busy={busy} refreshKey={healthKey}
+          onClose={() => setShowHealth(false)}
+          onShow={(m) => { setShowHealth(false); setCategory(m.category); setQuery(m.name); setFilter('all'); }}
+          onOpen={(m) => api.openPath(scanId, m.path)}
+          onDisable={async (m) => { await act(() => api.setEnabled(scanId, m.path, false), `已停用：${m.name}（遊戲內按 F10 重新載入）`); setHealthKey((k) => k + 1); }}
+          onTrash={async (m) => { await trash(m); setHealthKey((k) => k + 1); }} />
       )}
 
       {showConflicts && (

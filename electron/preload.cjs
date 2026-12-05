@@ -94,6 +94,8 @@ contextBridge.exposeInMainWorld('modhub', {
 
   // 多選批次操作、衝突偵測
   setEnabledMany: (gameId, paths, enabled, opts) => ipcRenderer.invoke('mods:setEnabledMany', gameId, paths, enabled, opts),
+  modHealth: (gameId) => ipcRenderer.invoke('mods:health', gameId),
+  onModHealthProgress: on('mods:healthProgress'),
   undoPeek: (gameId) => ipcRenderer.invoke('mods:undoPeek', gameId),
   undoMod: (gameId) => ipcRenderer.invoke('mods:undo', gameId),
   moveMany: (gameId, paths, target) => ipcRenderer.invoke('mods:moveMany', gameId, paths, target),

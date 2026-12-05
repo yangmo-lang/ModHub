@@ -18,6 +18,7 @@ const { createModsWatcher } = require('./watcher.cjs');
 const eff = require('./eff.cjs');
 const keybinds = require('./keybinds.cjs');
 const { createUndo } = require('./undo.cjs');
+const health = require('./mod-health.cjs');
 
 const keyCache = new Map(); // ini 路徑 → 解析過的按鍵（依大小 + 修改時間失效）
 const hashCache = new Map(); // ini 路徑 → TextureOverride hash（衝突偵測用，同樣依大小 + 修改時間失效）
@@ -391,6 +392,21 @@ ${modPath}`,
     if (!fs.existsSync(root)) return { pairs: [], byMod: {} };
     const { mods } = scanner.scanMods(root);
     return conflicts.findConflicts(mods, (p) => conflicts.modHashes(p, hashCache));
+  });
+
+  // ---------- 健康檢查與占用空間 ----------
+  ipcMain.handle('mods:health', async (e, gameId) => {
+    let mods;
+    if (gameId === eff.EFF_ID) mods = scanEffMods().mods || [];
+    else {
+      const root = config.modsDirFor(S(), gameById(gameId).id);
+      if (!fs.existsSync(root)) return { mods: [], duplicates: [], totalSize: 0, categories: [] };
+      mods = scanner.scanMods(root, scanOptions(gameId)).mods;
+    }
+    const r = await health.checkAll(mods, { onProgress: (p) => { if (!e.sender.isDestroyed()) e.sender.send('mods:healthProgress', p); } });
+    for (const m of r.mods) m.categoryTw = chars.toTw(m.category);
+    for (const c of r.categories) c.categoryTw = chars.toTw(c.category);
+    return r;
   });
 
   // ---------- 備份管理（更新 MOD 時被取代的舊版） ----------
