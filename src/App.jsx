@@ -5,51 +5,25 @@ import Blueprint from './Blueprint.jsx';
 import Planner from './Planner.jsx';
 import Gacha from './Gacha.jsx';
 import MapView from './MapView.jsx';
-import EffBar from './EffBar.jsx';
 import KeysDialog from './KeysDialog.jsx';
 import AutoDaily from './AutoDaily.jsx';
 import MaaEndDaily from './MaaEndDaily.jsx';
 import M7aDaily from './M7aDaily.jsx';
 import Presets from './Presets.jsx';
+import Overview from './Overview.jsx';
 import { JobsPanel, InstallDialog } from './Jobs.jsx';
 import Picker from './Picker.jsx';
-import ModCard from './ModCard.jsx';
+import Sidebar from './local/Sidebar.jsx';
+import LocalView from './local/LocalView.jsx';
+import useModInsights from './local/useModInsights.js';
 import Settings, { useUpdate, UpdateBar, BG_DEFAULTS } from './Settings.jsx';
-import { api, img, errText, metaLine, Avatar } from './common.jsx';
+import { api, img, errText } from './common.jsx';
+import { useToast } from './hooks.js';
+import useDailyToasts from './useDailyToasts.js';
+import { ALL, EMPTY_FACET, facetIsActive, facetOptionsOf, splitCategories, missingCharsOf, filterMods } from './lib/localMods.js';
 
-const ALL = '__all__';
-const UNCAT = '未分類';
 const LOADER_KEY = 'modhub.efmiLoader';
-const SOURCE_LABEL = { 'nanoka.cc': 'nanoka', 'wiki.skland.com': '森空島 wiki' };
-
-function useToast() {
-  const [toast, setToast] = useState(null);
-  const show = useCallback((msg, kind = 'info') => setToast({ msg, kind, id: Date.now() }), []);
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3500);
-    return () => clearTimeout(t);
-  }, [toast]);
-  return [toast, show];
-}
-
-const SORTS = [
-  ['release', '實裝（新→舊）'],
-  ['rarity', '星級'],
-  ['name', '名稱'],
-  ['mods', 'MOD 數量'],
-];
-
-function sortChars(list, sort, getMeta, getName, getCount) {
-  const arr = [...list];
-  const byName = (a, b) => getName(a).localeCompare(getName(b), 'zh-Hant');
-  const order = (x) => getMeta(x)?.order ?? 0;
-  if (sort === 'name') arr.sort(byName);
-  else if (sort === 'rarity') arr.sort((a, b) => (getMeta(b)?.rarity || 0) - (getMeta(a)?.rarity || 0) || order(b) - order(a));
-  else if (sort === 'mods') arr.sort((a, b) => getCount(b) - getCount(a) || byName(a, b));
-  else arr.sort((a, b) => order(b) - order(a) || byName(a, b));
-  return arr;
-}
+const DAILY_GAMES = new Set(['SRMI', 'ZZMI', 'EFMI']);
 
 export default function App() {
   const [state, setState] = useState(null);
@@ -66,10 +40,11 @@ export default function App() {
   const [launching, setLaunching] = useState(false);
   const [syncing, setSyncing] = useState(null);
   const [sort, setSort] = useState('release');
-  const [facet, setFacet] = useState({ element: '', role: '', rarity: '', hasMods: false });
+  const [facet, setFacet] = useState(EMPTY_FACET);
   const [keysFor, setKeysFor] = useState(null); // 顯示按鍵設定的 MOD
   const [picker, setPicker] = useState(null); // { mode: 'map', category } | { mode: 'move', mod }
-  const [view, setView] = useState('local'); // 'local' | 'online' | 'codex' | 'planner' | 'gacha' | 'blueprint' | 'map'
+  const [view, setView] = useState('local'); // 'home'（總覽）| 'local' | 'online' | 'codex' | 'planner' | 'gacha' | 'blueprint' | 'map' | 'daily'
+  const pendingOpen = useRef(null); // 從總覽切到別的遊戲時，等切換完再套用的篩選（{ filter, category, checkUpdates }）
   const [mapOpened, setMapOpened] = useState(false); // 開過地圖後保留 <webview>，切分頁回來不用重新載入
   useEffect(() => { if (view === 'map') setMapOpened(true); }, [view]);
   const [onlineSeed, setOnlineSeed] = useState(null); // 從圖鑑「找 MOD」帶過去的搜尋字
@@ -161,20 +136,7 @@ export default function App() {
     [rescan],
   );
 
-  // 絕區零一條龍（定時或疊加介面啟動）的結果
-  useEffect(() => {
-    const offS = api.onOdStarted(({ reason }) => showToast(reason === 'schedule' ? '已依排程啟動 OneDragon 一條龍' : '已啟動 OneDragon 一條龍'));
-    const offE = api.onOdError(({ message, reason }) => showToast(`${reason === 'schedule' ? '一條龍定時執行' : '一條龍'}失敗：${message}`, 'error'));
-    const offGP = api.onOdGamePathFilled(({ instances, path, region }) => showToast(`已幫 OneDragon 填入${[path && '遊戲路徑', region && '遊戲區服'].filter(Boolean).join('與') || '設定'}（實例 ${instances.join('、')}）`));
-    const offMS = api.onMeStarted(({ reason, instance }) => showToast(`${reason === 'schedule' ? '已依排程啟動' : '已啟動'} MaaEnd（${instance}）`));
-    const offME = api.onMeError(({ message, reason }) => showToast(`${reason === 'schedule' ? 'MaaEnd 定時執行' : 'MaaEnd'}失敗：${message}`, 'error'));
-    const offM7S = api.onM7aStarted(({ reason, task }) => showToast(`${reason === 'schedule' ? '已依排程啟動' : '已啟動'}三月七小助手（${task}）`));
-    const offM7E = api.onM7aError(({ message, reason }) => showToast(`${reason === 'schedule' ? '三月七小助手定時執行' : '三月七小助手'}失敗：${message}`, 'error'));
-    // 定時排隊：其他自動每日工具還在跑時先等（electron/daily-queue.cjs）
-    const offDW = api.onDailyWaiting(({ tool, others }) => showToast(`${tool}的定時已到，等 ${others.join('、')} 結束後再開始（若它已跑完但視窗還開著，關掉就會開始）`));
-    const offDR = api.onDailyResume(({ tool, waitedMs, timedOut, others }) => showToast(timedOut ? `${others.join('、')} 超過 ${Math.round(waitedMs / 3600000)} 小時還沒結束，照常開始${tool}的定時` : `${tool}的定時開始執行（等了 ${Math.max(1, Math.round(waitedMs / 60000))} 分鐘）`, timedOut ? 'error' : undefined));
-    return () => { offS(); offE(); offGP(); offMS(); offME(); offM7S(); offM7E(); offDW(); offDR(); };
-  }, [showToast]);
+  useDailyToasts(showToast); // 自動每日工具的啟動 / 失敗 / 排隊提示
 
   // 終末地切換 XXMI / EFF
   const firstLoader = useRef(true);
@@ -191,16 +153,17 @@ export default function App() {
     setQuery('');
     setSyncing(null);
     setBusy(false);
-    setFacet({ element: '', role: '', rarity: '', hasMods: false });
+    setFacet(EMPTY_FACET);
     setData({ categories: [], mods: [] });
     setShowPresets(false);
     rescan();
     if (gameId) api.saveSettings({ lastGame: gameId });
     if (gameId && gameId !== 'EFMI') setView((v) => (v === 'blueprint' || v === 'map' ? 'local' : v));
-    if (gameId && gameId !== 'SRMI' && gameId !== 'ZZMI' && gameId !== 'EFMI') setView((v) => (v === 'daily' ? 'local' : v));
+    if (gameId && !DAILY_GAMES.has(gameId)) setView((v) => (v === 'daily' ? 'local' : v));
     // 只開放部分分頁的遊戲（原神）：切過去時目前分頁不支援就回本機 MOD
     const feats = state?.games.find((g) => g.id === gameId)?.features;
-    if (gameId && feats) setView((v) => (feats.includes(v) ? v : 'local'));
+    if (gameId && feats) setView((v) => (v === 'home' || feats.includes(v) ? v : 'local'));
+    applyPendingOpen();
   }, [gameId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const syncChars = useCallback(async (silent = false) => {
@@ -229,61 +192,37 @@ export default function App() {
   const game = state?.games.find((g) => g.id === gameId);
   const can = (f) => !game?.features || game.features.includes(f); // 這個遊戲有沒有這個分頁
   const q = query.trim().toLowerCase();
-  const facetActive = Boolean(facet.element || facet.role || facet.rarity);
+  const facetActive = facetIsActive(facet);
+  const insights = useModInsights({ gameId, scanId, data, showToast });
 
-  // 篩選選項（從圖鑑資料產生）
-  const facetOptions = useMemo(() => {
-    const chars = data.allCharacters || [];
-    const uniq = (k) => [...new Set(chars.map((c) => c.meta?.[k]).filter(Boolean))];
-    return {
-      element: uniq('element'),
-      role: uniq('role'),
-      rarity: uniq('rarity').sort((a, b) => b - a),
-    };
-  }, [data.allCharacters]);
-
-  const passFacet = useCallback((meta) => {
-    if (!facetActive) return true;
-    if (!meta) return false;
-    if (facet.element && meta.element !== facet.element) return false;
-    if (facet.role && meta.role !== facet.role) return false;
-    if (facet.rarity && String(meta.rarity) !== facet.rarity) return false;
-    return true;
-  }, [facet, facetActive]);
-
-  const catMatchesQuery = useCallback(
-    (c) => !q || `${c.name} ${c.displayName} ${c.character?.en || ''}`.toLowerCase().includes(q)
-      || data.mods.some((m) => m.category === c.name && m.name.toLowerCase().includes(q)),
-    [q, data.mods],
+  const facetOptions = useMemo(() => facetOptionsOf(data.allCharacters || []), [data.allCharacters]);
+  const { charCats, otherCats } = useMemo(() => splitCategories(data, { q, sort, facet }), [data, q, sort, facet]);
+  const missingChars = useMemo(() => missingCharsOf(data.missingCharacters || [], { q, sort, facet }), [data.missingCharacters, q, sort, facet]);
+  const visibleCatNames = useMemo(() => new Set([...charCats, ...otherCats].map((c) => c.name)), [charCats, otherCats]);
+  const visibleMods = useMemo(
+    () => filterMods(data.mods, { category, filter, q, facet, visibleCatNames, updates: insights.updates, conflicts: insights.conflicts }),
+    [data.mods, category, filter, q, facet, visibleCatNames, insights.updates, insights.conflicts],
   );
 
-  const { charCats, otherCats } = useMemo(() => {
-    const real = data.categories.filter((c) => !c.virtual);
-    let charCats = real.filter((c) => c.character && passFacet(c.character.meta) && catMatchesQuery(c));
-    if (facet.hasMods) charCats = charCats.filter((c) => c.total > 0);
-    charCats = sortChars(charCats, sort, (c) => c.character.meta, (c) => c.displayName, (c) => c.total);
-    const otherCats = facetActive ? [] : data.categories.filter((c) => (!c.character || c.virtual) && catMatchesQuery(c) && (!facet.hasMods || c.total > 0));
-    return { charCats, otherCats };
-  }, [data, sort, facet.hasMods, facetActive, passFacet, catMatchesQuery]);
-
-  const missingChars = useMemo(() => {
-    if (facet.hasMods) return [];
-    const list = (data.missingCharacters || []).filter(
-      (c) => passFacet(c.meta) && (!q || `${c.name} ${c.nameTw} ${c.en}`.toLowerCase().includes(q)),
-    );
-    return sortChars(list, sort === 'mods' ? 'release' : sort, (c) => c.meta, (c) => c.nameTw, () => 0);
-  }, [data.missingCharacters, sort, facet.hasMods, passFacet, q]);
-
-  const visibleCatNames = useMemo(() => new Set([...charCats, ...otherCats].map((c) => c.name)), [charCats, otherCats]);
-
-  const visibleMods = useMemo(() => data.mods.filter((m) => {
-    if (category !== ALL && m.category !== category) return false;
-    if (category === ALL && (facetActive || facet.hasMods) && !visibleCatNames.has(m.category)) return false;
-    if (filter === 'on' && !m.enabled) return false;
-    if (filter === 'off' && m.enabled) return false;
-    if (q && !(`${m.name} ${m.category} ${m.categoryTw}`.toLowerCase().includes(q))) return false;
-    return true;
-  }), [data.mods, category, filter, q, facetActive, facet.hasMods, visibleCatNames]);
+  // 總覽 → 某個遊戲的某個分頁（同一個遊戲直接套用；換遊戲時等切換的重設跑完再套用）
+  function applyPendingOpen() {
+    const o = pendingOpen.current;
+    if (!o) return;
+    pendingOpen.current = null;
+    if (o.filter) setFilter(o.filter);
+    if (o.category) setCategory(o.category);
+    if (o.checkUpdates) wantCheck.current = true;
+  }
+  const wantCheck = useRef(false);
+  useEffect(() => {
+    if (wantCheck.current && data.gameId === gameId && !busy) { wantCheck.current = false; insights.checkUpdates(); }
+  }, [data, gameId, busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openFromOverview = (g, v, opts = {}) => {
+    pendingOpen.current = { filter: opts.filter || (v === 'local' ? 'all' : undefined), category: opts.category, checkUpdates: opts.checkUpdates };
+    setView(v);
+    if (g === gameId) applyPendingOpen();
+    else setGameId(g);
+  };
 
   const act = async (fn, okMsg) => {
     setBusy(true);
@@ -317,7 +256,6 @@ export default function App() {
   const moveMod = (mod, target, label) => act(() => api.moveToCategory(gameId, mod.path, target), `已將 ${mod.name} 移入「${label}」`);
 
   const coversToFill = data.categories.filter((c) => !c.hasOwnCover && c.character?.avatar).length;
-  const roleLabel = data.charDb?.roleLabel || '類型';
 
   const installFiles = async (paths) => {
     if (!paths.length) return;
@@ -359,27 +297,10 @@ export default function App() {
     '--tint': (bgDim * 0.55).toFixed(3),
   } : undefined;
 
-  const CatRow = ({ c }) => (
-    <div className={`cat ${category === c.name ? 'active' : ''}`} onClick={() => setCategory(c.name)} role="button">
-      <Avatar src={c.cover} name={c.displayName} />
-      <div className="cat-text">
-        <b title={c.name !== c.displayName ? `資料夾：${c.name}` : c.name}>
-          {c.displayName}
-          {c.character?.meta?.preview && <span className="badge preview">前瞻</span>}
-          {c.manual && <span className="badge manual" title="手動對應">手動</span>}
-        </b>
-        <small>{c.enabled}/{c.total}{c.character ? ` · ${metaLine(c.character.meta) || c.character.en}` : ''}</small>
-      </div>
-      {c.enabled > 1 && c.character && <span className="warn" title="同一角色啟用了多個 MOD，可能互相衝突">!</span>}
-      {!c.virtual && !c.grouped && data.charDb && (
-        <button className="edit" title="手動對應角色" onClick={(e) => { e.stopPropagation(); setPicker({ mode: 'map', category: c }); }}>✎</button>
-      )}
-    </div>
-  );
-
+  const isHome = view === 'home';
   return (
     <div
-      className={`app ${bgImage ? 'has-bg' : ''} ${dragOver ? 'drag' : ''} ${view === 'planner' || view === 'gacha' || view === 'blueprint' || view === 'daily' ? 'no-cats' : ''}`}
+      className={`app ${bgImage ? 'has-bg' : ''} ${dragOver ? 'drag' : ''} ${isHome || view === 'planner' || view === 'gacha' || view === 'blueprint' || view === 'daily' ? 'no-cats' : ''}`}
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragOver(true); } }}
       onDragLeave={(e) => { if (e.currentTarget === e.target || !e.relatedTarget) setDragOver(false); }}
       onDrop={onDrop}
@@ -394,9 +315,13 @@ export default function App() {
       {dragOver && <div className="drop-hint">放開以安裝到「{game?.name}」（zip / 7z / rar）</div>}
       <nav className="games">
         <div className="brand">Mod<span>Hub</span></div>
+        <button className={`game home-btn ${isHome ? 'active' : ''}`} onClick={() => setView('home')} title="所有遊戲的 MOD、更新、卡池與保底">
+          <span className="home-ico" aria-hidden="true">⌂</span>
+          <span className="game-id">總覽</span>
+        </button>
         {state.games.map((g) => (
-          <button key={g.id} className={`game ${g.id === gameId ? 'active' : ''} ${g.available ? '' : 'missing'}`}
-            onClick={() => setGameId(g.id)} title={`${g.name}${g.available ? '' : `（找不到 ${g.modsDir}）`}`}>
+          <button key={g.id} className={`game ${!isHome && g.id === gameId ? 'active' : ''} ${g.available ? '' : 'missing'}`}
+            onClick={() => { setGameId(g.id); if (isHome) setView('local'); }} title={`${g.name}${g.available ? '' : `（找不到 ${g.modsDir}）`}`}>
             {g.logo
               ? <img className="game-logo" src={img(g.logo)} alt={g.name} draggable="false" />
               : <span className={`game-logo game-badge badge-${g.id.toLowerCase()}`} title="找不到 XXMI Launcher 的遊戲圖塊，請在設定確認 XXMI 資料夾">{g.short}</span>}
@@ -407,91 +332,30 @@ export default function App() {
         <button className="game settings-btn" onClick={() => setShowSettings(true)}>⚙ 設定</button>
       </nav>
 
-      <aside className="cats">
-        <div className="cats-head">
-          <h2>{game?.name}</h2>
-          {gameId === 'EFMI' && (
-            <div className="seg loader-seg" title="終末地有兩種 MOD 載入方式，各自管理">
-              <button className={!isEff ? 'active' : ''} onClick={() => setLoader('xxmi')}>XXMI</button>
-              <button className={isEff ? 'active' : ''} onClick={() => setLoader('eff')}>EFF</button>
-            </div>
-          )}
-          <p>{data.mods.length} 個 MOD · {totalOn} 個啟用</p>
-          {data.charDbSupported && (
-            <div className="chardb">
-              <span title={data.charDb ? `同步於 ${new Date(data.charDb.syncedAt).toLocaleString()}` : ''}>
-                {syncing
-                  ? `同步圖鑑中… ${syncing.total ? `${syncing.done}/${syncing.total}` : ''}`
-                  : data.charDb
-                    ? `${SOURCE_LABEL[data.charDb.source] || data.charDb.source} 圖鑑 ${data.charDb.version} · ${data.charDb.count} 位`
-                    : '尚未同步角色圖鑑'}
-              </span>
-              <div className="chardb-actions">
-                <button className="link" onClick={() => syncChars(false)} disabled={!!syncing}>↻ 同步</button>
-                {coversToFill > 0 && (
-                  <button className="link" onClick={fillCovers} disabled={busy} title="把圖鑑頭像存成角色資料夾的 _cover（QAQ 也看得到）">補 {coversToFill} 個封面</button>
-                )}
-              </div>
-            </div>
-          )}
-          {data.charDb && (
-            <div className="facets">
-              <select value={sort} onChange={(e) => setSort(e.target.value)} title="排序">
-                {SORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
-              <select value={facet.rarity} onChange={(e) => setFacet((f) => ({ ...f, rarity: e.target.value }))}>
-                <option value="">全部星級</option>
-                {facetOptions.rarity.map((r) => <option key={r} value={String(r)}>{r}★</option>)}
-              </select>
-              <select value={facet.element} onChange={(e) => setFacet((f) => ({ ...f, element: e.target.value }))}>
-                <option value="">全部屬性</option>
-                {facetOptions.element.map((x) => <option key={x}>{x}</option>)}
-              </select>
-              <select value={facet.role} onChange={(e) => setFacet((f) => ({ ...f, role: e.target.value }))}>
-                <option value="">全部{roleLabel}</option>
-                {facetOptions.role.map((x) => <option key={x}>{x}</option>)}
-              </select>
-              <label className="check"><input type="checkbox" checked={facet.hasMods} onChange={(e) => setFacet((f) => ({ ...f, hasMods: e.target.checked }))} />只看有 MOD</label>
-              {(facetActive || facet.hasMods) && <button className="link" onClick={() => setFacet({ element: '', role: '', rarity: '', hasMods: false })}>清除</button>}
-            </div>
-          )}
-        </div>
-        <div className="cat-list">
-          <div className={`cat ${category === ALL ? 'active' : ''}`} onClick={() => setCategory(ALL)} role="button">
-            <div className="cat-cover all">全</div>
-            <div className="cat-text"><b>全部</b><small>{visibleMods.length}</small></div>
-          </div>
-          {charCats.map((c) => <CatRow key={c.name} c={c} />)}
-          {otherCats.length > 0 && charCats.length > 0 && <div className="section-label">其他分類</div>}
-          {otherCats.map((c) => <CatRow key={c.name} c={c} />)}
-          {missingChars.length > 0 && (
-            <button className="missing-toggle" onClick={() => setShowMissing((v) => !v)}>
-              {showMissing ? '▾' : '▸'} 尚未建立資料夾的角色（{missingChars.length}）
-            </button>
-          )}
-          {showMissing && missingChars.map((c) => (
-            <div key={c.id} className="cat ghost">
-              <Avatar src={c.avatar} name={c.nameTw} />
-              <div className="cat-text">
-                <b>{c.nameTw}{c.meta?.preview && <span className="badge preview">前瞻</span>}</b>
-                <small>{metaLine(c.meta) || c.en}</small>
-              </div>
-              <button className="add" onClick={() => createCat(c)} disabled={busy} title={`在 Mods 建立「${c.name}」資料夾並放入頭像`}>＋</button>
-            </div>
-          ))}
-        </div>
-      </aside>
+      {!isHome && (
+        <Sidebar
+          game={game} gameId={gameId} isEff={isEff} setLoader={setLoader} data={data} totalOn={totalOn} visibleCount={visibleMods.length}
+          syncing={syncing} busy={busy} coversToFill={coversToFill} syncChars={syncChars} fillCovers={fillCovers}
+          sort={sort} setSort={setSort} facet={facet} setFacet={setFacet} facetOptions={facetOptions} facetActive={facetActive}
+          category={category} setCategory={setCategory} charCats={charCats} otherCats={otherCats}
+          missingChars={missingChars} showMissing={showMissing} setShowMissing={setShowMissing} createCat={createCat}
+          onEditCategory={(c) => setPicker({ mode: 'map', category: c })}
+          conflictsByCat={insights.conflictsByCat}
+        />
+      )}
 
       <main className="main">
+        {isHome ? <Overview onOpen={openFromOverview} /> : (
+        <>
         <div className="viewtabs">
-          <button className={view === 'local' ? 'active' : ''} onClick={() => setView('local')}>本機 MOD</button>
+          <button className={view === 'local' ? 'active' : ''} onClick={() => setView('local')}>本機 MOD{insights.updateCount ? <span className="tab-badge" title="可以更新的 MOD">{insights.updateCount}</span> : null}</button>
           <button className={view === 'online' ? 'active' : ''} onClick={() => setView('online')}>線上下載</button>
           <button className={view === 'codex' ? 'active' : ''} onClick={() => setView('codex')}>圖鑑 / 前瞻</button>
           <button className={view === 'planner' ? 'active' : ''} onClick={() => setView('planner')}>養成計算</button>
           {can('gacha') && <button className={view === 'gacha' ? 'active' : ''} onClick={() => setView('gacha')}>抽卡紀錄</button>}
           {gameId === 'EFMI' && <button className={view === 'blueprint' ? 'active' : ''} onClick={() => setView('blueprint')}>藍圖</button>}
           {gameId === 'EFMI' && <button className={view === 'map' ? 'active' : ''} onClick={() => setView('map')}>互動地圖</button>}
-          {(gameId === 'SRMI' || gameId === 'ZZMI' || gameId === 'EFMI') && <button className={view === 'daily' ? 'active' : ''} onClick={() => setView('daily')}>自動每日</button>}
+          {DAILY_GAMES.has(gameId) && <button className={view === 'daily' ? 'active' : ''} onClick={() => setView('daily')}>自動每日</button>}
           <div className="spacer" />
           <button className="btn small" onClick={async () => { const r = await api.pickArchives(gameId); if (r.length) showToast(`準備安裝 ${r.length} 個壓縮檔`); }}>📦 從壓縮檔安裝</button>
           {xxmiOk && (
@@ -528,40 +392,13 @@ export default function App() {
         ) : view === 'online' ? (
           <Online gameId={gameId} characters={data.allCharacters || []} showAdult={showAdult} setShowAdult={setShowAdult} showToast={showToast} seed={onlineSeed} />
         ) : (
-        <>
-        <header className="toolbar">
-          <input className="search" placeholder="搜尋角色或 MOD 名稱（繁簡皆可）…" value={query} onChange={(e) => setQuery(e.target.value)} />
-          <div className="seg">
-            {[['all', '全部'], ['on', '已啟用'], ['off', '已停用']].map(([k, label]) => (
-              <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>{label}</button>
-            ))}
-          </div>
-          <button className="btn" onClick={rescan} disabled={busy}>{busy ? '掃描中…' : '↻ 重新掃描'}</button>
-          {!isEff && !data.missing && data.modsDir && <button className="btn" onClick={() => setShowPresets(true)} disabled={busy} title="儲存或切換一組 MOD 的啟用狀態">🗂 預設組合</button>}
-          {data.modsDir && !data.missing && <button className="btn" onClick={() => api.openPath(scanId, data.modsDir)}>📂 Mods 資料夾</button>}
-        </header>
-
-        {isEff && <EffBar eff={data.eff} showToast={showToast} onChanged={rescan} onSettings={() => setShowSettings(true)} />}
-
-        {data.missing ? (
-          isEff
-            ? <div className="empty">找不到終末地的遊戲資料夾{data.eff?.gameDir ? <>：<code>{data.eff.gameDir}</code></> : ''}<br />請到「設定」指定 EFF 遊戲資料夾（Endfield.exe 所在的資料夾）。</div>
-            : <div className="empty">找不到 Mods 資料夾：<code>{data.modsDir}</code><br />請到「設定」確認 XXMI Launcher 路徑。</div>
-        ) : visibleMods.length === 0 ? (
-          <div className="empty">{busy ? '掃描中…' : '沒有符合條件的 MOD'}</div>
-        ) : (
-          <div className="grid">
-            {visibleMods.map((m) => (
-              <ModCard key={m.id} m={m} busy={busy} uncategorized={m.category === UNCAT}
-                suggestedName={m.suggestedCategory && (data.allCharacters?.find((c) => c.id === m.suggestedCharId)?.nameTw || m.suggestedCategory)}
-                onToggle={() => toggle(m)}
-                onMoveSuggested={() => moveMod(m, { charId: m.suggestedCharId }, m.suggestedCategory)}
-                onPick={isEff ? null : () => setPicker({ mode: 'move', mod: m })}
-                onOpen={() => api.openPath(scanId, m.path)}
-                onKeys={() => setKeysFor(m)}
-                onTrash={() => trash(m)} />
-            ))}
-          </div>
+          <LocalView
+            gameId={gameId} scanId={scanId} isEff={isEff} data={data} busy={busy} visibleMods={visibleMods}
+            query={query} setQuery={setQuery} filter={filter} setFilter={setFilter}
+            rescan={rescan} setShowPresets={setShowPresets} onShowSettings={() => setShowSettings(true)} showToast={showToast}
+            act={act} setPicker={setPicker} setKeysFor={setKeysFor} setCategory={setCategory}
+            toggle={toggle} trash={trash} moveMod={moveMod} insights={insights}
+          />
         )}
         </>
         )}
@@ -593,7 +430,17 @@ export default function App() {
           categories={data.categories.filter((c) => !c.virtual)}
           onClose={() => setPicker(null)}
           onMap={(charId) => { applyMapping(picker.category, charId); setPicker(null); }}
-          onMove={(target, label) => { moveMod(picker.mod, target, label); setPicker(null); }}
+          onMove={(target, label) => {
+            if (picker.mods) {
+              const mods = picker.mods;
+              act(async () => {
+                const r = await api.moveMany(gameId, mods.map((m) => m.path), target);
+                if (r.errors.length) showToast(`移入「${label}」${r.done} 個，${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
+                else showToast(`已將 ${r.done} 個 MOD 移入「${label}」`);
+              });
+            } else moveMod(picker.mod, target, label);
+            setPicker(null);
+          }}
         />
       )}
 

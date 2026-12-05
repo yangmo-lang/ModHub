@@ -1,0 +1,220 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import ModCard from '../ModCard.jsx';
+import EffBar from '../EffBar.jsx';
+import { api } from '../common.jsx';
+import { ago } from '../hooks.js';
+import { UNCAT, nextSelection, pruneSelection, soloPlan } from '../lib/localMods.js';
+
+/** 多選時出現的操作列 */
+function BulkBar({ count, total, busy, isEff, onAll, onClear, onEnable, onDisable, onMove, onTrash, onUpdate, updatable }) {
+  return (
+    <div className="bulk-bar" role="toolbar" aria-label="多選操作">
+      <b>已選 {count} 個</b>
+      {count < total && <button className="link" onClick={onAll}>全選目前清單（{total}）</button>}
+      <button className="link" onClick={onClear}>取消選取</button>
+      <div className="spacer" />
+      <button className="btn small" disabled={busy} onClick={onEnable}>啟用</button>
+      <button className="btn small" disabled={busy} onClick={onDisable}>停用</button>
+      {!isEff && <button className="btn small" disabled={busy} onClick={onMove}>移動到…</button>}
+      {updatable > 0 && <button className="btn small primary" disabled={busy} onClick={onUpdate}>更新 {updatable} 個</button>}
+      <button className="btn small danger" disabled={busy} onClick={onTrash}>刪除</button>
+    </div>
+  );
+}
+
+/** 衝突清單：兩兩列出改到同一個模型的 MOD，各自可以停用 */
+function ConflictsDialog({ pairs, busy, catLabel = (x) => x, onDisable, onShow, onClose }) {
+  useEffect(() => {
+    const k = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal conflicts" onClick={(e) => e.stopPropagation()}>
+        <h3>MOD 衝突（{pairs.length} 組）</h3>
+        <span className="card-meta">下面每一組的兩個 MOD 都在 ini 裡改了同一個模型或貼圖（[TextureOverride…] 的 hash 相同），同時啟用時遊戲裡通常只會看到其中一個，或互相蓋掉。停用不要的那個即可；按名稱可以在清單裡找到它。</span>
+        {pairs.length === 0 ? <div className="empty small">目前沒有偵測到衝突</div> : (
+          <div className="cf-list">
+            {pairs.map((p) => (
+              <div className="cf-row" key={`${p.a.path}|${p.b.path}`}>
+                {[p.a, p.b].map((m, i) => (
+                  <React.Fragment key={m.path}>
+                    {i === 1 && <span className="cf-vs" title={`共用 ${p.shared} 個 hash`}>⇄ {p.shared}</span>}
+                    <div className="cf-mod">
+                      <button className="link" onClick={() => onShow(m)} title={m.path}>{m.name}</button>
+                      <small>{catLabel(m.category)}</small>
+                      <button className="btn small" disabled={busy} onClick={() => onDisable(m)}>停用</button>
+                    </div>
+                  </React.Fragment>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="row end"><button className="btn" onClick={onClose}>關閉</button></div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 本機 MOD 右側：工具列、EFF 列、多選操作列、MOD 卡片
+ */
+export default function LocalView({
+  gameId, scanId, isEff, data, busy, visibleMods, query, setQuery, filter, setFilter,
+  rescan, setShowPresets, onShowSettings, showToast, act, setPicker, setKeysFor, setCategory,
+  toggle, trash, moveMod, insights,
+}) {
+  const [selected, setSelected] = useState(() => new Set());
+  const [anchor, setAnchor] = useState(null);
+  const [showConflicts, setShowConflicts] = useState(false);
+  const { updates, updateCount, checking, checkUpdates, conflicts, conflictPairs, updatesCheckedAt } = insights;
+
+  // 切遊戲 / 載入方式時清空；重新掃描後拿掉已不存在的
+  useEffect(() => { setSelected(new Set()); setAnchor(null); }, [scanId]);
+  useEffect(() => { setSelected((s) => pruneSelection(s, data.mods)); }, [data.mods]);
+
+  const selecting = selected.size > 0;
+  const selectedMods = useMemo(() => data.mods.filter((m) => selected.has(m.id)), [data.mods, selected]);
+  const updatable = selectedMods.filter((m) => updates.get(m.path)?.hasUpdate);
+
+  // Esc 取消選取、Ctrl+A 全選目前清單（輸入框裡不攔）
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.target.closest?.('input, textarea, select, .modal')) return;
+      if (e.key === 'Escape' && selected.size) { setSelected(new Set()); e.preventDefault(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && visibleMods.length) {
+        setSelected(new Set(visibleMods.map((m) => m.id)));
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selected, visibleMods]);
+
+  const select = (m, { shift }) => {
+    const r = nextSelection(selected, visibleMods, m.id, { shift, anchor });
+    setSelected(r.selected);
+    setAnchor(r.anchor);
+  };
+  const paths = () => selectedMods.map((m) => m.path);
+  const report = (r, verb) => {
+    if (r.cancelled) return;
+    if (r.errors.length) showToast(`${verb} ${r.done} 個，${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
+    else showToast(`已${verb} ${r.done} 個 MOD${verb === '刪除' ? '（在資源回收筒）' : '（遊戲內按 F10 重新載入）'}`);
+  };
+  const bulk = (fn, verb, clear = false) => act(async () => {
+    const r = await fn();
+    report(r, verb);
+    if (clear && !r.cancelled) setSelected(new Set());
+  });
+
+  const startUpdate = async (m) => {
+    try {
+      const r = await api.updatesStart(gameId, m.path);
+      if (r?.needsBrowser) {
+        showToast('Nexus 免費會員要從網頁按「Mod Manager Download」，已開啟 MOD 頁面', 'error');
+        if (r.pageUrl) api.openExternal(r.pageUrl);
+      } else showToast(`開始下載「${m.name}」的新版，下載完會請你確認安裝`);
+    } catch (e) {
+      showToast(String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'error');
+    }
+  };
+  const updateMany = async (list) => { for (const m of list) await startUpdate(m); };
+
+  const solo = (m) => act(async () => {
+    const plan = soloPlan(data.mods, m);
+    if (plan.disable.length) await api.setEnabledMany(scanId, plan.disable, false);
+    if (plan.enable.length) await api.setEnabledMany(scanId, plan.enable, true);
+    showToast(`「${m.categoryTw}」只啟用「${m.name}」，停用了 ${plan.disable.length} 個（遊戲內按 F10 重新載入）`);
+  });
+
+  // 衝突清單顯示分類的繁中名稱
+  const catLabel = useMemo(() => {
+    const m = new Map((data.categories || []).map((c) => [c.name, c.displayName || c.name]));
+    return (name) => m.get(name) || name;
+  }, [data.categories]);
+  const conflictsOf = (p) => conflicts.get(p)?.map((c) => ({ ...c, category: catLabel(c.category) }));
+
+  const enabledInCat = useMemo(() => {
+    const c = new Map();
+    for (const m of data.mods) if (m.enabled) c.set(m.category, (c.get(m.category) || 0) + 1);
+    return c;
+  }, [data.mods]);
+
+  const filters = [['all', '全部'], ['on', '已啟用'], ['off', '已停用']];
+  if (updateCount || filter === 'update') filters.push(['update', `有更新 ${updateCount}`]);
+  if (filter === 'conflict') filters.push(['conflict', `衝突 ${conflicts.size}`]); // 從衝突清單按名稱過來時才出現
+
+  return (
+    <>
+      <header className="toolbar">
+        <input className="search" placeholder="搜尋角色或 MOD 名稱（繁簡皆可）…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <div className="seg">
+          {filters.map(([k, label]) => (
+            <button key={k} className={`${filter === k ? 'active' : ''} ${k === 'update' ? 'seg-update' : k === 'conflict' ? 'seg-conflict' : ''}`} onClick={() => setFilter(k)}>{label}</button>
+          ))}
+        </div>
+        <button className="btn" onClick={() => rescan()} disabled={busy}>{busy ? '掃描中…' : '↻ 重新掃描'}</button>
+        {!data.missing && data.modsDir && (
+          <button className="btn" onClick={checkUpdates} disabled={!!checking}
+            title={`查 GameBanana / Nexus 上有沒有新版（只限從 ModHub 下載安裝的 MOD）${updatesCheckedAt ? `\n上次檢查：${ago(updatesCheckedAt)}` : ''}`}>
+            {checking ? `檢查中… ${checking.total ? `${checking.done}/${checking.total}` : ''}` : '⇩ 檢查更新'}
+          </button>
+        )}
+        {conflictPairs.length > 0 && <button className="btn warn-btn" onClick={() => setShowConflicts(true)} title="啟用中的 MOD 改到同一個模型">⚠ {conflictPairs.length} 組衝突</button>}
+        {!isEff && !data.missing && data.modsDir && <button className="btn" onClick={() => setShowPresets(true)} disabled={busy} title="儲存或切換一組 MOD 的啟用狀態">🗂 預設組合</button>}
+        {data.modsDir && !data.missing && <button className="btn" onClick={() => api.openPath(scanId, data.modsDir)}>📂 Mods 資料夾</button>}
+      </header>
+
+      {isEff && <EffBar eff={data.eff} showToast={showToast} onChanged={rescan} onSettings={onShowSettings} />}
+
+      {selecting && (
+        <BulkBar count={selected.size} total={visibleMods.length} busy={busy} isEff={isEff} updatable={updatable.length}
+          onAll={() => setSelected(new Set(visibleMods.map((m) => m.id)))}
+          onClear={() => setSelected(new Set())}
+          onEnable={() => bulk(() => api.setEnabledMany(scanId, paths(), true), '啟用')}
+          onDisable={() => bulk(() => api.setEnabledMany(scanId, paths(), false), '停用')}
+          onMove={() => {
+            const cats = [...new Set(selectedMods.map((m) => m.category))];
+            setPicker({ mode: 'move', mods: selectedMods, mod: { name: `選取的 ${selectedMods.length} 個 MOD`, category: cats.length === 1 ? cats[0] : null } });
+          }}
+          onTrash={() => bulk(() => api.trashMany(scanId, paths()), '刪除', true)}
+          onUpdate={() => updateMany(updatable)} />
+      )}
+
+      {data.missing ? (
+        isEff
+          ? <div className="empty">找不到終末地的遊戲資料夾{data.eff?.gameDir ? <>：<code>{data.eff.gameDir}</code></> : ''}<br />請到「設定」指定 EFF 遊戲資料夾（Endfield.exe 所在的資料夾）。</div>
+          : <div className="empty">找不到 Mods 資料夾：<code>{data.modsDir}</code><br />請到「設定」確認 XXMI Launcher 路徑。</div>
+      ) : visibleMods.length === 0 ? (
+        <div className="empty">{busy ? '掃描中…' : filter === 'update' ? '沒有可以更新的 MOD' : filter === 'conflict' ? '沒有偵測到衝突' : '沒有符合條件的 MOD'}</div>
+      ) : (
+        <div className={`grid ${selecting ? 'selecting' : ''}`}>
+          {visibleMods.map((m) => (
+            <ModCard key={m.id} m={m} busy={busy} uncategorized={m.category === UNCAT}
+              suggestedName={m.suggestedCategory && (data.allCharacters?.find((c) => c.id === m.suggestedCharId)?.nameTw || m.suggestedCategory)}
+              selected={selected.has(m.id)} selecting={selecting} onSelect={(o) => select(m, o)}
+              update={updates.get(m.path)} onUpdate={() => startUpdate(m)}
+              conflicts={conflictsOf(m.path)}
+              onSolo={m.category !== UNCAT && (enabledInCat.get(m.category) || 0) - (m.enabled ? 1 : 0) > 0 ? () => solo(m) : null}
+              onToggle={() => toggle(m)}
+              onMoveSuggested={() => moveMod(m, { charId: m.suggestedCharId }, m.suggestedCategory)}
+              onPick={isEff ? null : () => setPicker({ mode: 'move', mod: m })}
+              onOpen={() => api.openPath(scanId, m.path)}
+              onKeys={() => setKeysFor(m)}
+              onTrash={() => trash(m)} />
+          ))}
+        </div>
+      )}
+
+      {showConflicts && (
+        <ConflictsDialog pairs={conflictPairs} busy={busy} catLabel={catLabel}
+          onClose={() => setShowConflicts(false)}
+          onShow={(m) => { setShowConflicts(false); setCategory(m.category); setQuery(''); setFilter('conflict'); }}
+          onDisable={(m) => act(() => api.setEnabled(scanId, m.path, false), `已停用：${m.name}（遊戲內按 F10 重新載入）`)} />
+      )}
+    </>
+  );
+}

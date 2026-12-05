@@ -1,0 +1,116 @@
+import React, { useEffect, useState } from 'react';
+import { api, errText, img } from './common.jsx';
+import { ago } from './hooks.js';
+
+/** 保底進度條 */
+function Pity({ p }) {
+  const pct = Math.min(100, Math.round((p.pity / p.pityMax) * 100));
+  return (
+    <div className="ov-pity" title={`距離保底 ${p.pityMax - p.pity} 抽${p.banner ? ` · 本期已抽 ${p.banner.paid}/${p.banner.max}` : ''}`}>
+      <span className="ov-pity-label">{p.label}</span>
+      <div className={`ov-bar ${pct >= 75 ? 'hot' : ''}`}><i style={{ width: `${pct}%` }} /></div>
+      <span className="ov-pity-num">{p.pity}<small>/{p.pityMax}</small></span>
+    </div>
+  );
+}
+
+function dailyText(d) {
+  if (!d) return null;
+  if (!d.scheduled) return `${d.tool}：沒有設定定時`;
+  const today = new Date();
+  const key = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const ranToday = d.lastKey && d.lastKey.startsWith(key);
+  return `${d.tool}：每天 ${d.time}${ranToday ? ' · 今天已執行' : ''}`;
+}
+
+/**
+ * 首頁總覽：所有遊戲一頁看完（只讀快取，不連網）
+ * onOpen(gameId, view, opts)：切到那個遊戲的某個分頁（opts.filter = 'update' 會直接篩出有更新的 MOD）
+ */
+export default function Overview({ onOpen }) {
+  const [games, setGames] = useState(null);
+  const [gacha, setGacha] = useState({});
+  const [err, setErr] = useState('');
+  const load = () => {
+    setErr('');
+    Promise.all([api.overviewGet(), api.gachaOverview().catch(() => ({}))])
+      .then(([g, gc]) => { setGames(g); setGacha(gc || {}); })
+      .catch((e) => setErr(errText(e)));
+  };
+  useEffect(load, []);
+
+  if (err) return <div className="empty">讀取總覽失敗：{err}<br /><button className="btn" onClick={load}>重試</button></div>;
+  if (!games) return <div className="empty">載入中…</div>;
+  const totalUpdates = games.reduce((s, g) => s + g.updates, 0);
+  const totalMods = games.reduce((s, g) => s + g.mods, 0);
+
+  return (
+    <div className="overview">
+      <header className="ov-head">
+        <div>
+          <h2>總覽</h2>
+          <span className="card-meta">{totalMods} 個 MOD{totalUpdates ? ` · ${totalUpdates} 個可以更新` : ''} · 卡池與抽卡資料來自各分頁上次讀取的結果</span>
+        </div>
+        <button className="btn" onClick={load}>↻ 重新整理</button>
+      </header>
+      <div className="ov-grid">
+        {games.map((g) => {
+          const gc = gacha[g.id];
+          const pools = (gc?.summary?.pools || []).filter((p) => p.pityMax && p.total > 0);
+          const can = (f) => !g.features || g.features.includes(f);
+          return (
+            <section key={g.id} className={`ov-card ${g.available ? '' : 'missing'}`}>
+              <button className="ov-logo" onClick={() => onOpen(g.id, 'local')} title={`切到${g.name}`}>
+                {g.logo ? <img src={img(g.logo)} alt="" draggable="false" /> : <span className={`game-badge badge-${g.id.toLowerCase()}`}>{g.short}</span>}
+              </button>
+              <div className="ov-body">
+                <h3>{g.name}</h3>
+                {g.available ? (
+                  <div className="ov-stats">
+                    <button className="ov-stat" onClick={() => onOpen(g.id, 'local')}><b>{g.mods}</b><small>MOD</small></button>
+                    <button className="ov-stat" onClick={() => onOpen(g.id, 'local', { filter: 'on' })}><b>{g.enabled}</b><small>啟用中</small></button>
+                    {g.uncategorized > 0 && <button className="ov-stat attn" onClick={() => onOpen(g.id, 'local', { category: '未分類' })} title="還沒放進角色資料夾的 MOD"><b>{g.uncategorized}</b><small>未分類</small></button>}
+                    <button className={`ov-stat ${g.updates ? 'update' : ''}`} onClick={() => onOpen(g.id, 'local', { filter: g.updates ? 'update' : undefined, checkUpdates: !g.updates })}
+                      title={g.updatesCheckedAt ? `上次檢查：${ago(g.updatesCheckedAt)}（共 ${g.tracked} 個有記錄來源）` : '還沒檢查過：按一下切過去並檢查'}>
+                      <b>{g.updatesCheckedAt ? g.updates : '–'}</b><small>{g.updatesCheckedAt ? '可更新' : '未檢查'}</small>
+                    </button>
+                  </div>
+                ) : <div className="card-meta">找不到 Mods 資料夾（XXMI 還沒裝這個遊戲？）</div>}
+
+                {can('codex') && (
+                  <div className="ov-section">
+                    <div className="ov-label">卡池<button className="link" onClick={() => onOpen(g.id, 'codex')}>{g.poolsFetchedAt ? '看圖鑑 / 前瞻' : '讀取卡池'}</button></div>
+                    {g.pools.length ? g.pools.map((p, i) => (
+                      <div key={i} className={`ov-pool ${p.upcoming ? 'upcoming' : ''}`}>
+                        <span className="ov-pool-name" title={`${p.type} · ${p.name}`}>{p.items.length ? p.items.map((x) => x.name).join('、') : p.name || p.type}</span>
+                        <span className={`ov-pool-time ${!p.upcoming && p.daysLeft <= 3 ? 'soon' : ''}`}>
+                          {p.upcoming ? `${new Date(p.start).toLocaleDateString([], { month: 'numeric', day: 'numeric' })} 開始` : p.daysLeft <= 0 ? '今天結束' : `剩 ${p.daysLeft} 天`}
+                        </span>
+                      </div>
+                    )) : <span className="card-meta">{g.poolsFetchedAt ? '目前沒有卡池資料' : '還沒讀取過，打開「圖鑑 / 前瞻」後就會顯示'}</span>}
+                  </div>
+                )}
+
+                {gc !== undefined && can('gacha') && (
+                  <div className="ov-section">
+                    <div className="ov-label">抽卡保底<button className="link" onClick={() => onOpen(g.id, 'gacha')}>{gc ? '看紀錄' : '匯入紀錄'}</button></div>
+                    {pools.length ? pools.slice(0, 3).map((p) => <Pity key={p.pool || p.label} p={p} />)
+                      : <span className="card-meta">{gc ? '沒有可以顯示的卡池' : '還沒有抽卡紀錄'}</span>}
+                    {gc?.updatedAt && <span className="card-meta">{gc.account?.name || gc.account?.uid || ''} · 更新於 {ago(gc.updatedAt)}</span>}
+                  </div>
+                )}
+
+                {g.daily && (
+                  <div className="ov-section">
+                    <div className="ov-label">自動每日<button className="link" onClick={() => onOpen(g.id, 'daily')}>設定</button></div>
+                    <span className={`card-meta ${g.daily.scheduled ? 'ov-on' : ''}`}>{dailyText(g.daily)}</span>
+                  </div>
+                )}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,87 @@
+import React from 'react';
+import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup, act as rtlAct } from '@testing-library/react';
+
+// common.jsx 在載入時讀 window.modhub，所以先塞假的 API 再載入元件
+const api = {
+  setEnabledMany: vi.fn(async (_g, paths) => ({ done: paths.length, errors: [] })),
+  trashMany: vi.fn(async () => ({ done: 0, errors: [], cancelled: true })),
+  updatesStart: vi.fn(async () => ({ id: 'job' })),
+  openPath: vi.fn(),
+  overviewGet: vi.fn(async () => [{
+    id: 'SRMI', name: '崩壞：星穹鐵道', short: '星鐵', logo: null, features: null, available: true,
+    mods: 12, enabled: 5, uncategorized: 2, tracked: 3, updates: 1, updatesCheckedAt: Date.now(),
+    pools: [{ type: '角色卡池', name: '3.8', end: Date.now() + 2 * 86400000, daysLeft: 2, upcoming: false, items: [{ name: '流螢' }] }],
+    daily: { tool: '三月七小助手', scheduled: true, time: '05:30', lastKey: '' },
+  }]),
+  gachaOverview: vi.fn(async () => ({ SRMI: { account: { name: '開拓者' }, updatedAt: Date.now(), summary: { pools: [{ label: '角色活動躍遷', pity: 70, pityMax: 90, total: 100 }] } } })),
+};
+let LocalView;
+let Overview;
+beforeAll(async () => {
+  window.modhub = api;
+  LocalView = (await import('../local/LocalView.jsx')).default;
+  Overview = (await import('../Overview.jsx')).default;
+});
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+const mods = ['A', 'B', 'C'].map((n, i) => ({ id: n, path: n, name: n, folderName: n, category: '流萤', categoryTw: '流螢', enabled: i !== 1, iniCount: 1, mtime: 0 }));
+const insights = { updates: new Map([['C', { hasUpdate: true, remoteVersion: '2.0', remoteUpdatedAt: 0 }]]), updateCount: 1, checking: null, checkUpdates: vi.fn(), conflicts: new Map(), conflictPairs: [], updatesCheckedAt: 0 };
+
+function renderView(extra = {}) {
+  const act = async (fn) => { await fn(); };
+  const props = {
+    gameId: 'SRMI', scanId: 'SRMI', isEff: false, data: { gameId: 'SRMI', mods, categories: [], modsDir: 'M' }, busy: false, visibleMods: mods,
+    query: '', setQuery: vi.fn(), filter: 'all', setFilter: vi.fn(), rescan: vi.fn(), setShowPresets: vi.fn(), onShowSettings: vi.fn(),
+    showToast: vi.fn(), act, setPicker: vi.fn(), setKeysFor: vi.fn(), setCategory: vi.fn(), toggle: vi.fn(), trash: vi.fn(), moveMod: vi.fn(), insights, ...extra,
+  };
+  return { props, ...render(<LocalView {...props} />) };
+}
+
+describe('LocalView 多選', () => {
+  it('Shift 選一段後批次停用', async () => {
+    const { props } = renderView();
+    fireEvent.click(screen.getByLabelText('選取 A'));
+    fireEvent.click(screen.getByText('C', { selector: '.card-title' }), { shiftKey: true });
+    expect(screen.getByText('已選 3 個')).toBeTruthy();
+    await rtlAct(async () => { fireEvent.click(screen.getByText('停用', { selector: '.bulk-bar button' })); });
+    expect(api.setEnabledMany).toHaveBeenCalledWith('SRMI', ['A', 'B', 'C'], false);
+    expect(props.showToast).toHaveBeenCalledWith(expect.stringContaining('已停用 3 個 MOD'));
+  });
+
+  it('選到有更新的 MOD 時出現「更新 1 個」，Esc 取消選取', async () => {
+    renderView();
+    fireEvent.click(screen.getByLabelText('選取 C'));
+    await rtlAct(async () => { fireEvent.click(screen.getByText('更新 1 個')); });
+    expect(api.updatesStart).toHaveBeenCalledWith('SRMI', 'C');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByText(/已選/)).toBeNull();
+  });
+
+  it('「只啟用這個」停用同分類其他啟用中的 MOD', async () => {
+    renderView();
+    const buttons = screen.getAllByLabelText('只啟用這個');
+    await rtlAct(async () => { fireEvent.click(buttons[0]); }); // A：停用 C
+    expect(api.setEnabledMany).toHaveBeenCalledWith('SRMI', ['C'], false);
+  });
+
+  it('有更新時篩選列出現「有更新 1」', () => {
+    const { props } = renderView();
+    fireEvent.click(screen.getByText('有更新 1'));
+    expect(props.setFilter).toHaveBeenCalledWith('update');
+  });
+});
+
+describe('Overview', () => {
+  it('列出 MOD 數、可更新、卡池剩餘天數與保底，點了會切到對應分頁', async () => {
+    const onOpen = vi.fn();
+    render(<Overview onOpen={onOpen} />);
+    expect(await screen.findByText('崩壞：星穹鐵道')).toBeTruthy();
+    expect(screen.getByText('剩 2 天')).toBeTruthy();
+    expect(screen.getByText('流螢')).toBeTruthy();
+    expect(screen.getByText('70')).toBeTruthy();
+    expect(screen.getByText(/三月七小助手：每天 05:30/)).toBeTruthy();
+    fireEvent.click(screen.getByText('可更新').closest('button'));
+    expect(onOpen).toHaveBeenCalledWith('SRMI', 'local', { filter: 'update', checkUpdates: false });
+  });
+});

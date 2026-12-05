@@ -1,0 +1,77 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { api, errText } from './common.jsx';
+import { ago, formatSize } from './hooks.js';
+
+const KEEP_OPTIONS = [[0, '全部保留'], [1, '最近 1 份'], [2, '最近 2 份'], [3, '最近 3 份'], [5, '最近 5 份']];
+const GAME_NAME = { SRMI: '星鐵', WWMI: '鳴潮', ZZMI: '絕區零', EFMI: '終末地', GIMI: '原神', EFF: '終末地 EFF' };
+
+/**
+ * 設定裡的「備份」：更新 MOD 時被取代的舊版
+ * - 還原（目前裝著同一個 MOD 時會互換，等於退回上一版）
+ * - 刪除（移到資源回收筒）、每個 MOD 只保留最近 N 份
+ */
+export default function BackupSettings({ keep: keepInit = 0 }) {
+  const [list, setList] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [keep, setKeep] = useState(Number(keepInit) || 0);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const load = () => api.backupsList().then(setList).catch((e) => setMsg({ kind: 'error', text: errText(e) }));
+  useEffect(() => { load(); }, []);
+  const total = useMemo(() => (list || []).reduce((s, b) => s + b.size, 0), [list]);
+
+  const run = async (fn) => {
+    setBusy(true);
+    setMsg(null);
+    try { const t = await fn(); if (t) setMsg({ kind: 'info', text: t }); } catch (e) { setMsg({ kind: 'error', text: errText(e) }); } finally { setBusy(false); load(); }
+  };
+  const saveKeep = (v) => {
+    setKeep(v);
+    run(async () => {
+      await api.saveSettings({ backupKeep: v });
+      if (v > 0) {
+        const n = await api.backupsPrune(v);
+        return `之後每次更新 MOD，每個 MOD 只保留最近 ${v} 份備份${n ? `；已把 ${n} 份較舊的移到資源回收筒` : ''}`;
+      }
+      return '備份會全部保留';
+    });
+  };
+
+  return (
+    <div className="update-settings backups">
+      <b>MOD 備份</b>
+      <span className="card-meta">
+        更新 MOD 時舊版會先備份，{list ? `目前 ${list.length} 份、共 ${formatSize(total)}` : '讀取中…'}。
+      </span>
+      <div className="row">
+        <label className="inline">每個 MOD
+          <select value={keep} disabled={busy} onChange={(e) => saveKeep(Number(e.target.value))}>
+            {KEEP_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </label>
+        <button className="btn small" onClick={() => setOpen((v) => !v)} disabled={!list?.length}>{open ? '收起' : '管理備份'}</button>
+        <button className="link" onClick={() => api.backupsOpen()}>開啟資料夾</button>
+      </div>
+      {msg && <div className={msg.kind === 'error' ? 'error-text' : 'card-meta ok-text'}>{msg.text}</div>}
+      {open && list && (
+        <div className="bk-list">
+          {list.map((b) => (
+            <div key={b.id} className="bk-row">
+              <div className="bk-main">
+                <b title={b.path}>{b.name}{b.version ? <small> v{String(b.version).replace(/^v/i, '')}</small> : null}</b>
+                <small>{GAME_NAME[b.gameId] || b.gameId}{b.originalRel ? ` · ${b.originalRel.split(/[\\/]/)[0]}` : ''} · {ago(b.createdAt)} · {formatSize(b.size)}</small>
+              </div>
+              {b.restorable
+                ? <button className="btn small" disabled={busy} title="放回 Mods；目前裝著同一個 MOD 時，會和目前的版本互換" onClick={() => run(async () => {
+                  const r = await api.backupsRestore(b.id);
+                  return r.swapped ? `已還原「${b.name}」，原本的版本換進備份（遊戲內按 F10 重新載入）` : `已還原「${b.name}」到 ${r.path}`;
+                })}>還原</button>
+                : <button className="btn small" onClick={() => api.backupsOpen(b.id)} title="EFF 的備份請手動處理">開啟</button>}
+              <button className="btn small danger" disabled={busy} title="移到資源回收筒" onClick={() => run(async () => { await api.backupsRemove([b.id]); return `已把「${b.name}」的備份移到資源回收筒`; })}>刪除</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
