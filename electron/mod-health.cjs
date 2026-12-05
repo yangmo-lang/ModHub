@@ -60,10 +60,46 @@ function checkIniText(text) {
   return { issues, refs };
 }
 
+/**
+ * MOD 資料夾裡所有檔案的索引（小寫完整路徑，和 Windows 一樣不分大小寫）
+ * 大型 MOD 的 ini 會引用上萬個檔案，逐一 existsSync 很慢（星鐵 43 個 MOD 約 7 秒）；掃一次資料夾再查表只要零點幾秒
+ */
+function fileIndex(dir) {
+  const set = new Set();
+  const walk = (d, depth) => {
+    let entries;
+    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const full = path.join(d, e.name);
+      if (e.isDirectory()) { if (depth < 12) walk(full, depth + 1); } else set.add(full.toLowerCase());
+    }
+  };
+  walk(path.resolve(dir), 0);
+  return set;
+}
+
+/** 檔案是否存在：在 MOD 資料夾裡的查索引，資料夾外（例如 ..\共用資源）的照常查並記住 */
+function makeExists(modDir) {
+  const root = path.resolve(modDir).toLowerCase() + path.sep;
+  let index = null;
+  const outside = new Map();
+  return (target) => {
+    const k = target.toLowerCase();
+    if (k.startsWith(root)) {
+      index ||= fileIndex(modDir);
+      // 索引沒有時再實際查一次（連結、太深的資料夾），結果和逐一 existsSync 完全相同
+      return index.has(k) || fs.existsSync(target);
+    }
+    if (!outside.has(k)) outside.set(k, fs.existsSync(target));
+    return outside.get(k);
+  };
+}
+
 /** 檢查一個 MOD 資料夾；回傳 { issues, iniCount, fingerprint } */
 function checkMod(modDir) {
   const issues = [];
   const inis = listInis(modDir);
+  const exists = makeExists(modDir);
   const hash = crypto.createHash('sha1');
   for (const ini of inis) {
     let buf;
@@ -81,7 +117,7 @@ function checkMod(modDir) {
       if (/^[a-z]+:\\|^\\\\|\$|%/i.test(ref.file)) continue; // 絕對路徑、變數：不檢查
       const target = path.resolve(path.dirname(ini), ref.file.replace(/\\/g, path.sep));
       if (missing.has(target)) continue;
-      if (!fs.existsSync(target)) {
+      if (!exists(target)) {
         missing.add(target);
         issues.push({ kind: 'missing', text: `缺少檔案：${ref.file}`, file: rel, line: ref.line });
       }
@@ -145,4 +181,4 @@ function categorySizes(list) {
   return [...m.values()].sort((a, b) => b.size - a.size);
 }
 
-module.exports = { dirStats, checkIniText, checkMod, checkAll, findDuplicates, categorySizes };
+module.exports = { dirStats, checkIniText, checkMod, checkAll, findDuplicates, categorySizes, fileIndex };

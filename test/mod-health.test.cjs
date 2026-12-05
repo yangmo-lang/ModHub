@@ -53,3 +53,25 @@ test('findDuplicates：同一個線上來源；兩種理由都成立只列一次
   assert.strictEqual(r.length, 1);
   assert.match(r[0].reason, /gamebanana #42/);
 });
+
+test('checkMod：用資料夾索引查引用的檔案（子資料夾、大小寫不同、資料夾外的共用檔都正確）', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-health-idx-'));
+  try {
+    const mod = path.join(root, 'Mods', 'A', 'Skin');
+    w(path.join(mod, 'Skin.ini'), [
+      '[ResourceA]', String.raw`filename = Tex\Body.dds`,
+      '[ResourceB]', String.raw`filename = tex\FACE.DDS`,
+      '[ResourceC]', String.raw`filename = ..\Shared\common.dds`,
+      '[ResourceD]', String.raw`filename = Tex\Missing.dds`,
+      '[ResourceE]', String.raw`filename = ..\Shared\gone.dds`,
+    ].join('\n'));
+    w(path.join(mod, 'Tex', 'Body.dds'), 'x');
+    w(path.join(mod, 'Tex', 'face.dds'), 'x');
+    w(path.join(root, 'Mods', 'A', 'Shared', 'common.dds'), 'x');
+    const r = h.checkMod(mod);
+    const missing = r.issues.filter((i) => i.kind === 'missing').map((i) => i.text).sort();
+    // 只回報真的不存在的；大小寫不同照 Windows（3DMigoto）的規則算存在
+    assert.deepStrictEqual(missing, [String.raw`缺少檔案：..\Shared\gone.dds`, String.raw`缺少檔案：Tex\Missing.dds`].sort());
+    assert.ok(h.fileIndex(mod).has(path.join(path.resolve(mod), 'Tex', 'Body.dds').toLowerCase()));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
