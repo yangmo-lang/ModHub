@@ -11,7 +11,7 @@ const trayOptions = (settings) => ({
 });
 
 /** 系統匣選單內容（純資料，方便測試）；games = [{ id, name }]，onLaunch(gameId, { gui }) */
-function menuTemplate({ hotkey, games = [], onShow, onOverlay, onLaunch, onQuit }) {
+function menuTemplate({ hotkey, games = [], presets = [], onShow, onOverlay, onLaunch, onApplyPreset, onQuit }) {
   const launchItems = games.length && onLaunch ? [{
     label: '啟動遊戲',
     submenu: [
@@ -20,9 +20,19 @@ function menuTemplate({ hotkey, games = [], onShow, onOverlay, onLaunch, onQuit 
       ...games.map((g) => ({ label: `在 XXMI Launcher 開啟：${g.short || g.name}`, click: () => onLaunch(g.id, { gui: true }) })),
     ],
   }] : [];
+  // presets = [{ gameId, name, items: [{ id, name, count, auto }] }]：有組合的遊戲才列
+  const withPresets = presets.filter((g) => g.items?.length);
+  const presetItems = withPresets.length && onApplyPreset ? [{
+    label: '套用預設組合',
+    submenu: withPresets.map((g) => ({
+      label: g.name,
+      submenu: g.items.map((p) => ({ label: `${p.name}${p.auto ? '（自動）' : ''}　${p.count} 個`, click: () => onApplyPreset(g.gameId, p.id, p.name) })),
+    })),
+  }] : [];
   return [
     { label: '開啟 ModHub', click: onShow },
     ...launchItems,
+    ...presetItems,
     { label: hotkey ? `遊戲內面板（${hotkey}）` : '遊戲內面板', click: onOverlay },
     { type: 'separator' },
     { label: '結束 ModHub', click: onQuit },
@@ -30,7 +40,8 @@ function menuTemplate({ hotkey, games = [], onShow, onOverlay, onLaunch, onQuit 
 }
 
 /**
- * @param ctx { Tray, Menu, icon, getWindow(), getSettings(), getHotkey(), games?, onLaunch?(gameId, { gui }) → Promise, onOverlay(), onQuit() }
+ * @param ctx { Tray, Menu, icon, getWindow(), getSettings(), getHotkey(), games?, onLaunch?(gameId, { gui }) → Promise,
+ *   getPresets?() → [{ gameId, name, items }], onApplyPreset?(gameId, id) → Promise<{ enabled, disabled, missing }>, onOverlay(), onQuit() }
  */
 function createTray(ctx) {
   const tray = new ctx.Tray(ctx.icon);
@@ -56,16 +67,35 @@ function createTray(ctx) {
       .catch((e) => balloon('無法啟動遊戲', String(e?.message || e), 'error'));
   }
 
+  /** 從系統匣套用組合；結果用氣球提示（主視窗可能是隱藏的） */
+  function applyPreset(gameId, id, name) {
+    return Promise.resolve()
+      .then(() => ctx.onApplyPreset(gameId, id))
+      .then((r) => balloon(`已套用「${name}」`, `啟用 ${r?.enabled || 0} 個、停用 ${r?.disabled || 0} 個${r?.missing?.length ? `，${r.missing.length} 個找不到` : ''}。遊戲內按 F10 重新載入。`))
+      .catch((e) => balloon('無法套用組合', String(e?.message || e), 'error'));
+  }
+
   function refreshMenu() {
+    let presets = [];
+    try { presets = ctx.getPresets ? ctx.getPresets() : []; } catch { presets = []; }
     tray.setContextMenu(ctx.Menu.buildFromTemplate(menuTemplate({
       hotkey: ctx.getHotkey(),
       games: ctx.games || [],
+      presets,
       onShow: showWindow,
       onOverlay: ctx.onOverlay,
       onLaunch: ctx.onLaunch ? launch : null,
+      onApplyPreset: ctx.onApplyPreset ? applyPreset : null,
       onQuit: ctx.onQuit,
     })));
   }
+  // 滑鼠移到圖示上時重建選單（組合可能在別處改過），最多 3 秒一次
+  let lastRefresh = 0;
+  tray.on('mouse-move', () => {
+    if (Date.now() - lastRefresh < 3000) return;
+    lastRefresh = Date.now();
+    refreshMenu();
+  });
 
   /** 第一次縮到系統匣時提示一次，避免以為程式被關掉了 */
   function hintOnce() {
@@ -94,7 +124,7 @@ function createTray(ctx) {
   tray.on('double-click', showWindow);
   refreshMenu();
 
-  return { attach, refreshMenu, showWindow, launch, destroy: () => tray.destroy() };
+  return { attach, refreshMenu, showWindow, launch, applyPreset, destroy: () => tray.destroy() };
 }
 
 module.exports = { createTray, menuTemplate, trayOptions, DEFAULTS };

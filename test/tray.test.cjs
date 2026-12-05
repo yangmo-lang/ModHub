@@ -94,3 +94,38 @@ test('從系統匣啟動失敗時用氣球提示', async () => {
   assert.equal(trays[0].balloons.at(-1).title, '無法啟動遊戲');
   assert.match(trays[0].balloons.at(-1).content, /找不到 XXMI/);
 });
+
+test('套用預設組合子選單：只列有組合的遊戲，點了呼叫 onApplyPreset', () => {
+  const calls = [];
+  const t = menuTemplate({
+    hotkey: '',
+    presets: [
+      { gameId: 'SRMI', name: '星鐵', items: [{ id: 'p1', name: '日常', count: 12 }, { id: '__backup', name: '套用前的狀態', count: 9, auto: true }] },
+      { gameId: 'ZZMI', name: '絕區零', items: [] },
+    ],
+    onApplyPreset: (g, id, name) => calls.push([g, id, name]),
+  });
+  const sub = t.find((x) => x.label === '套用預設組合').submenu;
+  assert.deepEqual(sub.map((x) => x.label), ['星鐵']);
+  assert.deepEqual(sub[0].submenu.map((x) => x.label), ['日常　12 個', '套用前的狀態（自動）　9 個']);
+  sub[0].submenu[0].click();
+  assert.deepEqual(calls, [['SRMI', 'p1', '日常']]);
+  assert.ok(!menuTemplate({ presets: [{ gameId: 'ZZMI', name: 'x', items: [] }], onApplyPreset() {} }).some((x) => x.label === '套用預設組合'));
+});
+
+test('從系統匣套用：成功與失敗都用氣球提示', async () => {
+  const { trays, Tray, Menu, Win } = fakes();
+  const win = new Win();
+  let fail = false;
+  const t = createTray({
+    Tray, Menu, icon: 'x', getWindow: () => win, getSettings: () => ({}), getHotkey: () => '', onOverlay() {}, onQuit() {},
+    getPresets: () => [{ gameId: 'SRMI', name: '星鐵', items: [{ id: 'p', name: '日常', count: 1 }] }],
+    onApplyPreset: async () => { if (fail) throw new Error('找不到 Mods 資料夾'); return { enabled: 2, disabled: 3, missing: [] }; },
+  });
+  assert.ok(trays[0].menu.some((x) => x.label === '套用預設組合'));
+  await t.applyPreset('SRMI', 'p', '日常');
+  assert.match(trays[0].balloons.at(-1).content, /啟用 2 個、停用 3 個/);
+  fail = true;
+  await t.applyPreset('SRMI', 'p', '日常');
+  assert.equal(trays[0].balloons.at(-1).iconType, 'error');
+});

@@ -459,7 +459,8 @@ app.whenReady().then(() => {
   for (const l of pendingNxm.splice(0)) handleNxm(l);
 
   // ---------- 本機 MOD（electron/mods-main.cjs） ----------
-  modsMain.register(ipcMain, {
+  const modsApi = modsMain.register(ipcMain, {
+    onPresetsChanged: () => tray?.refreshMenu(),
     getSettings: () => settings,
     setSettings: (next) => { settings = next; config.saveSettings(app.getPath('userData'), settings); },
     gameById, gameLogo, effGameDir, effRoots, matcherFor, getChars,
@@ -508,6 +509,8 @@ app.whenReady().then(() => {
     getHotkey: () => overlay?.hotkey || '',
     games: config.GAMES.map((g) => ({ id: g.id, name: g.name, short: g.short })),
     onLaunch: (gameId, opts) => launchXxmi(gameId, { gui: Boolean(opts?.gui) }),
+    getPresets: () => modsApi.presetMenu(),
+    onApplyPreset: (gameId, id) => modsApi.applyPreset(gameId, id),
     onOverlay: () => overlay?.show(),
     onQuit: () => { quitting = true; app.quit(); },
   });

@@ -285,6 +285,7 @@ function register(ipcMain, ctx) {
     let title = base;
     for (let i = 2; taken.has(title); i++) title = `${base} (${i})`;
     const p = store.create(gameId, title, presetShare.presetKeys(pendingShare.items));
+    changed();
     pendingShare = null;
     return presetSummary(p);
   });
@@ -292,7 +293,9 @@ function register(ipcMain, ctx) {
   ipcMain.handle('presets:list', (_e, gameId) => presetStore().list(gameById(gameId).id).map(presetSummary));
   ipcMain.handle('presets:create', (_e, gameId, name) => {
     const root = presetRoot(gameId);
-    return presetSummary(presetStore().create(gameId, name, presets.snapshot(root, scanOptions(gameId))));
+    const created = presetSummary(presetStore().create(gameId, name, presets.snapshot(root, scanOptions(gameId))));
+    changed();
+    return created;
   });
   // patch: { name } 改名；{ capture: true } 用目前狀態覆蓋
   ipcMain.handle('presets:update', (_e, gameId, id, patch = {}) => {
@@ -300,16 +303,19 @@ function register(ipcMain, ctx) {
     const p = {};
     if (patch.name !== undefined) p.name = patch.name;
     if (patch.capture) p.enabled = presets.snapshot(presetRoot(gameId), scanOptions(gameId));
-    return presetSummary(presetStore().update(gameId, id, p));
+    const updated = presetSummary(presetStore().update(gameId, id, p));
+    changed();
+    return updated;
   });
-  ipcMain.handle('presets:remove', (_e, gameId, id) => presetStore().remove(gameById(gameId).id, id));
+  ipcMain.handle('presets:remove', (_e, gameId, id) => { const r = presetStore().remove(gameById(gameId).id, id); changed(); return r; });
   ipcMain.handle('presets:preview', (_e, gameId, id) => {
     const root = presetRoot(gameId);
     const p = presetStore().get(gameId, id);
     if (!p) throw new Error('找不到這個組合');
     return planSummary(presets.planApply(root, p.enabled, scanOptions(gameId)));
   });
-  ipcMain.handle('presets:apply', (_e, gameId, id) => {
+  ipcMain.handle('presets:apply', (_e, gameId, id) => applyPreset(gameId, id));
+  function applyPreset(gameId, id) {
     const root = presetRoot(gameId);
     const store = presetStore();
     const p = store.get(gameId, id);
@@ -319,8 +325,17 @@ function register(ipcMain, ctx) {
     if (!plan.toEnable.length && !plan.toDisable.length) return { enabled: 0, disabled: 0, missing: plan.missing, errors: [] };
     // 套用前先記下目前狀態，套錯了可以用「套用前的狀態」切回來
     if (id !== presets.BACKUP_ID) store.backup(gameId, presets.snapshot(root, opts));
-    return presets.applyPlan(root, plan);
-  });
+    const r = presets.applyPlan(root, plan);
+    changed();
+    return r;
+  }
+  // 系統匣選單用：每個遊戲的組合（沒有 Mods 資料夾的遊戲略過）
+  function presetMenu() {
+    const all = presetStore();
+    return config.GAMES.filter((g) => fs.existsSync(config.modsDirFor(S(), g.id)))
+      .map((g) => ({ gameId: g.id, name: g.name, items: all.list(g.id).map(presetSummary) }));
+  }
+  const changed = () => { try { ctx.onPresetsChanged?.(); } catch {} };
 
   // 刪除 MOD：確認後移到資源回收筒（不做永久刪除）
   ipcMain.handle('mods:trash', async (e, gameId, modPath) => {
@@ -575,7 +590,7 @@ ${modPath}`,
   });
 
 
-  return { scanOptions };
+  return { scanOptions, applyPreset, presetMenu };
 }
 
 module.exports = { register };
