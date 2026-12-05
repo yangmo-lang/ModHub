@@ -45,13 +45,17 @@ function userKey(importerDir, iniPath, text, name) {
   return `$\\${ns}\\${name.replace(/^\$/, '')}`.toLowerCase();
 }
 
+// d3dx_user.ini 的鍵是 UTF-8（路徑常有中文，例如 $\mods\仪玄\…）。檔案用 latin1 讀寫以保留每個位元組，
+// 比對鍵時再把那一段轉回 UTF-8，否則含中文的路徑永遠對不上
+const userIniKey = (latinKey) => Buffer.from(latinKey, 'latin1').toString('utf8').toLowerCase();
+
 function readUserIni(file) {
   const map = new Map();
   let text = '';
   try { text = fs.readFileSync(file, 'latin1'); } catch { return { map, exists: false }; }
   text.split(/\r?\n/).forEach((raw) => {
     const m = /^\s*(\$\\[^=]+?)\s*=\s*([^\s;]+)/.exec(raw);
-    if (m) map.set(m[1].toLowerCase(), m[2]);
+    if (m) map.set(userIniKey(m[1]), m[2]);
   });
   return { map, exists: true };
 }
@@ -133,26 +137,41 @@ function setOption(modDir, importerDir, file, name, value) {
   fs.writeFileSync(ini, Buffer.from(next, 'latin1'));
 
   // d3dx_user.ini 有存這個變數時一起改，不然遊戲會用存起來的舊值
-  let userIni = false;
-  if (decl.persist && importerDir) {
-    const uf = path.join(importerDir, 'd3dx_user.ini');
-    let ut = null;
-    try { ut = fs.readFileSync(uf, 'latin1'); } catch {}
-    if (ut !== null) {
-      const key = userKey(importerDir, ini, text, decl.name);
-      const lines = ut.split(/(\r?\n)/);
-      for (let i = 0; i < lines.length; i += 2) {
-        const m = /^(\s*)(\$\\[^=]+?)(\s*=\s*)([^\s;]+)(.*)$/.exec(lines[i]);
-        if (m && m[2].toLowerCase() === key) { lines[i] = `${m[1]}${m[2]}${m[3]}${v}${m[5]}`; userIni = true; }
-      }
-      if (userIni) fs.writeFileSync(uf, Buffer.from(lines.join(''), 'latin1'));
-    }
-  }
+  const userIni = decl.persist ? syncUserIni(importerDir, ini, text, new Map([[decl.name.toLowerCase(), v]])) : false;
   return { userIni };
 }
 
-/** 有改過的 ini（有 .modhub-orig 備份）→ 還原；回傳還原的檔數 */
-function resetOptions(modDir) {
+/**
+ * 把 d3dx_user.ini 裡這個 ini 的變數改成指定的值（只改已經存在的行）
+ * @param values Map<小寫變數名, 值>
+ * @returns d3dx_user.ini 裡有沒有這些變數（有的話已改成指定的值）
+ */
+function syncUserIni(importerDir, ini, text, values) {
+  if (!importerDir || !values.size) return false;
+  const uf = path.join(importerDir, 'd3dx_user.ini');
+  let ut = null;
+  try { ut = fs.readFileSync(uf, 'latin1'); } catch { return false; }
+  const want = new Map();
+  for (const [name, v] of values) want.set(userKey(importerDir, ini, text, name), v);
+  let found = false;
+  let changed = false;
+  const lines = ut.split(/(\r?\n)/);
+  for (let i = 0; i < lines.length; i += 2) {
+    const m = /^(\s*)(\$\\[^=]+?)(\s*=\s*)([^\s;]+)(.*)$/.exec(lines[i]);
+    const v = m ? want.get(userIniKey(m[2])) : undefined;
+    if (v === undefined) continue;
+    found = true;
+    if (m[4] !== v) { lines[i] = `${m[1]}${m[2]}${m[3]}${v}${m[5]}`; changed = true; }
+  }
+  if (changed) fs.writeFileSync(uf, Buffer.from(lines.join(''), 'latin1'));
+  return found;
+}
+
+/**
+ * 有改過的 ini（有 .modhub-orig 備份）→ 還原；回傳還原的檔數
+ * 給 importerDir 時，d3dx_user.ini 裡這些 ini 的 persist 變數也改回原本 ini 的值（不然遊戲照樣用改過的值）
+ */
+function resetOptions(modDir, importerDir) {
   let n = 0;
   const walk = (d, depth) => {
     let entries;
@@ -161,9 +180,17 @@ function resetOptions(modDir) {
       const full = path.join(d, e.name);
       if (e.isDirectory() && depth < 6) walk(full, depth + 1);
       else if (e.isFile() && e.name.endsWith(ORIG_EXT)) {
-        fs.copyFileSync(full, full.slice(0, -ORIG_EXT.length));
+        const ini = full.slice(0, -ORIG_EXT.length);
+        fs.copyFileSync(full, ini);
         fs.rmSync(full, { force: true });
         n++;
+        if (importerDir) {
+          try {
+            const text = decodeIni(fs.readFileSync(ini));
+            const values = new Map(parseConstants(text).filter((c) => c.persist && NUM_RE.test(c.value)).map((c) => [c.name.toLowerCase(), c.value]));
+            syncUserIni(importerDir, ini, text, values);
+          } catch {}
+        }
       }
     }
   };

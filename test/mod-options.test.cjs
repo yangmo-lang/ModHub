@@ -70,6 +70,23 @@ test('setOption：GBK 編碼的 ini 其他位元組不變；擋掉非數字與 M
   assert.throws(() => o.setOption(mod, imp, '../../x.ini', '$a', '1'), /不在這個 MOD/);
 });
 
+test('d3dx_user.ini 的中文路徑（UTF-8）：讀得到存檔值、setOption 一起改、resetOptions 改回原本的值', () => {
+  const imp = fs.mkdtempSync(path.join(os.tmpdir(), 'opt-'));
+  const mod = path.join(imp, 'Mods', '流萤', '泳装');
+  fs.mkdirSync(mod, { recursive: true });
+  fs.writeFileSync(path.join(mod, 'mod.ini'), INI);
+  const uf = path.join(imp, 'd3dx_user.ini');
+  const other = '$\\mods\\其他\\x.ini\\swapvar = 2\r\n';
+  fs.writeFileSync(uf, `$\\mods\\流萤\\泳装\\mod.ini\\swapvar = 2\r\n${other}`, 'utf8');
+  assert.strictEqual(o.modOptions(mod, imp)[0].current, '2');
+  assert.strictEqual(o.modOptions(mod, imp)[0].saved, true);
+  assert.deepStrictEqual(o.setOption(mod, imp, 'mod.ini', '$swapvar', '1'), { userIni: true });
+  assert.strictEqual(fs.readFileSync(uf, 'utf8'), `$\\mods\\流萤\\泳装\\mod.ini\\swapvar = 1\r\n${other}`);
+  assert.strictEqual(o.resetOptions(mod, imp), 1);
+  // 還原後遊戲用的值也回到 ini 原本的預設值
+  assert.strictEqual(fs.readFileSync(uf, 'utf8'), `$\\mods\\流萤\\泳装\\mod.ini\\swapvar = 0\r\n${other}`);
+});
+
 test('namespace = … 優先於路徑', () => {
   assert.strictEqual(o.userKey('C:\\imp', 'C:\\imp\\Mods\\a\\m.ini', 'namespace = My\\NS\n[Constants]', '$v'), '$\\my\\ns\\v');
 });

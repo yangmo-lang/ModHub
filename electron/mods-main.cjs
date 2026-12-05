@@ -514,8 +514,8 @@ ${modPath}`,
     return modOptions.setOption(modPath, importerDir, file, name, value);
   });
   ipcMain.handle('mods:resetOptions', (_e, gameId, modPath) => {
-    optionTarget(gameId, modPath);
-    return modOptions.resetOptions(modPath);
+    const { importerDir } = optionTarget(gameId, modPath);
+    return modOptions.resetOptions(modPath, importerDir);
   });
 
   // ---------- 隨機換裝 ----------
