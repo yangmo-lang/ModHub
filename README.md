@@ -735,9 +735,9 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 **src/**（React 介面）：
 
 - `main.jsx` 進入點、`App.jsx` 主畫面（遊戲欄、分頁切換、對話框）、`styles.css` 樣式、`common.jsx` 共用元件（例如任務列的「⚙ 設定」與上移 / 下移按鈕）、`hooks.js`（提示訊息、大小與時間格式）
-- `local/`：本機 MOD 頁，`Sidebar.jsx`（左側分類）、`LocalView.jsx`（工具列、多選操作列、卡片、衝突清單）、`useModInsights.js`（檢查更新與衝突的狀態）
-- `lib/localMods.js`：本機 MOD 的純函式（分類排序、篩選、多選），測試在 `__tests__/`
-- `Overview.jsx` 首頁總覽、`Backups.jsx` 設定裡的備份管理、`useDailyToasts.js` 自動每日的提示
+- `local/`：本機 MOD 頁，`Sidebar.jsx`（左側分類）、`LocalView.jsx`（工具列、多選操作列、卡片、衝突清單）、`useModInsights.js`（檢查更新與衝突的狀態）、`HealthDialog.jsx`（MOD 檢查結果）、`TagDialog.jsx`（標籤與備註）
+- `lib/localMods.js`：本機 MOD 的純函式（分類排序、篩選、多選），測試在 `__tests__/`（`test-setup.js` 是測試用的 localStorage 替身）
+- `Overview.jsx` 首頁總覽、`Backups.jsx` 設定裡的備份管理、`DataTransfer.jsx` 匯出 / 匯入設定與資料、`useDailyToasts.js` 自動每日的提示
 - 其他各自一個檔案：`ModCard`、`Picker`、`Settings`、`Presets`、`KeysDialog`、`Online`、`Jobs`、`Codex`、`Planner`、`Gacha`、
   `M7aDaily` / `M7aTasks`、`AutoDaily` / `OneDragonTasks` / `OneDragonSettingsForm`、`MaaEndDaily` / `MaaEndTasks`、`Elevated`、`EffBar`、`Blueprint`、`MapView`、`Overlay`
 
