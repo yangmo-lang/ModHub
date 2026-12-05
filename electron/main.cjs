@@ -49,6 +49,7 @@ const maaendMain = require('./maaend-main.cjs');
 const m7aMain = require('./m7a-main.cjs');
 const elevated = require('./elevated.cjs');
 const elevatedMain = require('./elevated-main.cjs');
+const background = require('./background.cjs');
 const keyCache = new Map(); // ini 路徑 → 解析過的按鍵（依大小 + 修改時間失效）
 
 const isDev = process.argv.includes('--dev');
@@ -105,6 +106,7 @@ function allModsRoots() {
     ...config.GAMES.map((g) => config.modsDirFor(settings, g.id)),
     ...effRoots(),
     path.join(app.getPath('userData'), 'characters'),
+    background.bgDir(app.getPath('userData')),
     tilesDir(),
   ];
 }
@@ -183,6 +185,32 @@ app.whenReady().then(() => {
   ipcMain.handle('settings:save', (_e, patch) => {
     const clean = Object.fromEntries(Object.entries(patch || {}).filter(([k]) => RENDERER_KEYS.has(k)));
     settings = { ...settings, ...clean };
+    config.saveSettings(app.getPath('userData'), settings);
+    return publicSettings();
+  });
+
+  // 自訂背景：圖片複製到 userData/background；遮罩與模糊由介面調整
+  ipcMain.handle('bg:pick', async () => {
+    const r = await dialog.showOpenDialog(mainWin, {
+      title: '選擇背景圖片',
+      properties: ['openFile'],
+      filters: [{ name: '圖片', extensions: background.IMAGE_EXTS }],
+    });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const bgImage = background.importBackground(app.getPath('userData'), r.filePaths[0]);
+    settings = { ...settings, bgImage };
+    config.saveSettings(app.getPath('userData'), settings);
+    return publicSettings();
+  });
+  ipcMain.handle('bg:clear', () => {
+    background.clearBackground(app.getPath('userData'));
+    const { bgImage, ...rest } = settings;
+    settings = rest;
+    config.saveSettings(app.getPath('userData'), settings);
+    return publicSettings();
+  });
+  ipcMain.handle('bg:style', (_e, patch) => {
+    settings = { ...settings, ...background.clampStyle(patch) };
     config.saveSettings(app.getPath('userData'), settings);
     return publicSettings();
   });

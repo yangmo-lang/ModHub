@@ -14,7 +14,7 @@ import Presets from './Presets.jsx';
 import { JobsPanel, InstallDialog } from './Jobs.jsx';
 import Picker from './Picker.jsx';
 import ModCard from './ModCard.jsx';
-import Settings, { useUpdate, UpdateBar } from './Settings.jsx';
+import Settings, { useUpdate, UpdateBar, BG_DEFAULTS } from './Settings.jsx';
 import { api, img, errText, metaLine, Avatar } from './common.jsx';
 
 const ALL = '__all__';
@@ -345,6 +345,15 @@ export default function App() {
 
   if (!state) return <div className="loading">載入中…</div>;
   const totalOn = data.mods.filter((m) => m.enabled).length;
+  // 自訂背景：遮罩 0–95% 對應面板不透明度；模糊時把圖放大一點，避免邊緣透出底色
+  const bgImage = state.settings.bgImage;
+  const bgDim = (state.settings.bgDim ?? BG_DEFAULTS.bgDim) / 100;
+  const bgBlur = state.settings.bgBlur ?? BG_DEFAULTS.bgBlur;
+  const bgVars = bgImage ? {
+    '--glass': (0.35 + bgDim * 0.6).toFixed(3),
+    '--glass-card': Math.min(0.97, 0.5 + bgDim * 0.5).toFixed(3),
+    '--tint': (bgDim * 0.55).toFixed(3),
+  } : undefined;
 
   const CatRow = ({ c }) => (
     <div className={`cat ${category === c.name ? 'active' : ''}`} onClick={() => setCategory(c.name)} role="button">
@@ -366,11 +375,18 @@ export default function App() {
 
   return (
     <div
-      className={`app ${dragOver ? 'drag' : ''} ${view === 'planner' || view === 'gacha' || view === 'blueprint' || view === 'daily' ? 'no-cats' : ''}`}
+      className={`app ${bgImage ? 'has-bg' : ''} ${dragOver ? 'drag' : ''} ${view === 'planner' || view === 'gacha' || view === 'blueprint' || view === 'daily' ? 'no-cats' : ''}`}
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragOver(true); } }}
       onDragLeave={(e) => { if (e.currentTarget === e.target || !e.relatedTarget) setDragOver(false); }}
       onDrop={onDrop}
+      style={bgVars}
     >
+      {bgImage && (
+        <>
+          <div className="app-bg" style={{ backgroundImage: `url("${img(bgImage)}")`, inset: -bgBlur * 2, filter: bgBlur ? `blur(${bgBlur}px)` : undefined }} />
+          <div className="app-bg-tint" />
+        </>
+      )}
       {dragOver && <div className="drop-hint">放開以安裝到「{game?.name}」（zip / 7z / rar）</div>}
       <nav className="games">
         <div className="brand">Mod<span>Hub</span></div>
@@ -597,6 +613,7 @@ export default function App() {
 
       {showSettings && (
         <Settings settings={state.settings} onClose={() => setShowSettings(false)}
+          onBgChange={(ns) => setState((s) => ({ ...s, settings: ns }))}
           onSave={async (patch) => { await api.saveSettings(patch); await loadState(); setShowSettings(false); rescan(); }} />
       )}
 

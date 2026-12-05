@@ -10,6 +10,9 @@ contextBridge.exposeInMainWorld('modhub', {
   getState: () => ipcRenderer.invoke('state:get'),
   saveSettings: (patch) => ipcRenderer.invoke('settings:save', patch),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
+  bgPick: () => ipcRenderer.invoke('bg:pick'),
+  bgClear: () => ipcRenderer.invoke('bg:clear'),
+  bgStyle: (patch) => ipcRenderer.invoke('bg:style', patch),
   scan: (gameId) => ipcRenderer.invoke('mods:scan', gameId),
   onModsChanged: on('mods:changed'),
 

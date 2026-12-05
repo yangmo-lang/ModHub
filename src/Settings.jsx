@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { api, errText } from './common.jsx';
+import React, { useEffect, useRef, useState } from 'react';
+import { api, errText, img } from './common.jsx';
 import ElevatedSettings from './Elevated.jsx';
 
 function NexusSettings() {
@@ -111,7 +111,65 @@ function OverlaySettings() {
   );
 }
 
-export default function Settings({ settings, onClose, onSave }) {
+export const BG_DEFAULTS = { bgDim: 60, bgBlur: 0 };
+
+/** 自訂背景：選圖、移除，遮罩濃度與模糊立即套用 */
+function BackgroundSettings({ settings, onChange }) {
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const timer = useRef(null);
+  const dim = settings.bgDim ?? BG_DEFAULTS.bgDim;
+  const blur = settings.bgBlur ?? BG_DEFAULTS.bgBlur;
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const run = async (fn) => {
+    setErr('');
+    setBusy(true);
+    try { const s = await fn(); if (s) onChange(s); } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
+  };
+  // 拖動滑桿時先即時預覽，停下來再存檔
+  const slide = (patch) => {
+    onChange({ ...settings, ...patch });
+    clearTimeout(timer.current);
+    const next = { bgDim: dim, bgBlur: blur, ...patch };
+    timer.current = setTimeout(() => api.bgStyle(next).catch(() => {}), 300);
+  };
+
+  return (
+    <div className="update-settings bg-settings">
+      <b>自訂背景</b>
+      <div className="bg-row">
+        <div className="bg-preview" style={settings.bgImage ? { backgroundImage: `url("${img(settings.bgImage)}")` } : undefined}>
+          {!settings.bgImage && '預設'}
+        </div>
+        <div className="bg-ctl">
+          <div className="row">
+            <button className="btn small" disabled={busy} onClick={() => run(() => api.bgPick())}>{settings.bgImage ? '更換圖片…' : '選擇圖片…'}</button>
+            {settings.bgImage && <button className="btn small" disabled={busy} onClick={() => run(() => api.bgClear())}>移除背景</button>}
+          </div>
+          {settings.bgImage && (
+            <>
+              <label className="bg-slider" title="越高介面越不透明、文字越清楚">
+                <span>介面遮罩</span>
+                <input type="range" min="0" max="95" value={dim} onChange={(e) => slide({ bgDim: Number(e.target.value) })} />
+                <output>{dim}%</output>
+              </label>
+              <label className="bg-slider">
+                <span>背景模糊</span>
+                <input type="range" min="0" max="30" value={blur} onChange={(e) => slide({ bgBlur: Number(e.target.value) })} />
+                <output>{blur}px</output>
+              </label>
+            </>
+          )}
+        </div>
+      </div>
+      <span className="card-meta">支援 PNG / JPG / WebP / GIF，圖片會複製一份到 ModHub 的設定資料夾；變更立即套用。</span>
+      {err && <div className="error-text">{err}</div>}
+    </div>
+  );
+}
+
+export default function Settings({ settings, onClose, onSave, onBgChange }) {
   const [xxmiRoot, setXxmiRoot] = useState(settings.xxmiRoot);
   const [qaqRoot, setQaqRoot] = useState(settings.qaqRoot);
   const [trayOnMinimize, setTrayOnMinimize] = useState(settings.trayOnMinimize ?? true);
@@ -139,6 +197,7 @@ export default function Settings({ settings, onClose, onSave }) {
             <button className="btn" onClick={() => pick(setEffGameDir)}>瀏覽</button>
           </div>
         </label>
+        {onBgChange && <BackgroundSettings settings={settings} onChange={onBgChange} />}
         <OverlaySettings />
         <div className="update-settings">
           <b>系統匣</b>
