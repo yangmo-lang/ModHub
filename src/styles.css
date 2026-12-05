@@ -1150,3 +1150,8 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .archive-row { cursor: pointer; flex-direction: row !important; align-items: center; }
 .archive-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
 .archive-hint { display: flex; gap: 8px; align-items: center; }
+
+/* 遊戲內面板：隨機換裝與復原 */
+.ov-group-dice { border: 0; background: transparent; font-size: 14px; padding: 0 4px; border-radius: 6px; opacity: 0.7; }
+.ov-group-dice:hover:not(:disabled) { opacity: 1; background: var(--panel-2); }
+.ov-msg .link { margin-left: 8px; }

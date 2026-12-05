@@ -30,11 +30,14 @@ export default function Overlay() {
   const [keysFor, setKeysFor] = useState(null); // 顯示按鍵設定的 MOD
   const keysRef = useRef(null);
   keysRef.current = keysFor;
-  const [msg, setMsg] = useState(null); // { text, kind }
+  const [msg, setMsg] = useState(null); // { text, kind, undo? }
+  const [randomTag, setRandomTag] = useState(''); // 主畫面「🎲 隨機」存的標籤（每個遊戲分開）
   const [hotkey, setHotkey] = useState('');
   const searchRef = useRef(null);
   const gameRef = useRef(null);
   gameRef.current = gameId;
+  const settingsRef = useRef({});
+  useEffect(() => { setRandomTag(settingsRef.current.randomOnLaunch?.[gameId]?.tag || ''); }, [gameId, games]);
 
   const load = useCallback(async (g) => {
     if (!g) return;
@@ -49,7 +52,7 @@ export default function Overlay() {
   }, []);
 
   useEffect(() => {
-    api.getState().then((s) => setGames(s.games)).catch(() => {});
+    api.getState().then((s) => { setGames(s.games); settingsRef.current = s.settings || {}; }).catch(() => {});
     api.overlayGetHotkey().then((h) => setHotkey(h.hotkey || '')).catch(() => {});
     const off = api.onOverlayShow(({ gameId: g, detected: det }) => {
       setRunning(det ? g : null);
@@ -98,6 +101,21 @@ export default function Overlay() {
     });
   });
 
+  // 🎲 隨機換裝：整個遊戲，或只換某個角色（分組標題的 🎲）；換完可以「復原」
+  const randomize = (category) => run(async () => {
+    const r = await api.randomOutfit(gameId, { tag: randomTag, category });
+    if (r.errors?.length) setMsg({ text: `換了 ${r.categories} 個角色，${r.errors.length} 個失敗：${r.errors[0]}`, kind: 'error' });
+    else if (!r.categories) setMsg({ text: randomTag ? `沒有標籤 #${randomTag} 的 MOD 可以換` : '沒有可以換的 MOD', kind: 'info' });
+    else {
+      const what = category ? `換成「${r.picked?.[0] || ''}」` : `${r.categories} 個角色換好了`;
+      setMsg({ text: `🎲 ${what}，回遊戲按 F10 重新載入`, kind: 'info', undo: true });
+    }
+  });
+  const undoLast = () => run(async () => {
+    const r = await api.undoMod(gameId);
+    setMsg({ text: r ? `已復原：${r.label}，回遊戲按 F10 重新載入` : '沒有可以復原的操作', kind: r?.errors?.length ? 'error' : 'info' });
+  });
+
   const groups = useMemo(() => {
     if (!data?.mods) return [];
     const q = query.trim().toLowerCase();
@@ -106,7 +124,7 @@ export default function Overlay() {
     for (const m of data.mods) {
       if (onlyOn && !m.enabled) continue;
       if (q && !`${m.name} ${m.category} ${m.categoryTw}`.toLowerCase().includes(q)) continue;
-      if (!byCat.has(m.category)) byCat.set(m.category, { name: m.categoryTw || m.category, cover: catInfo.get(m.category)?.cover || null, mods: [] });
+      if (!byCat.has(m.category)) byCat.set(m.category, { key: m.category, name: m.categoryTw || m.category, cover: catInfo.get(m.category)?.cover || null, mods: [] });
       byCat.get(m.category).mods.push(m);
     }
     return [...byCat.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
@@ -185,6 +203,12 @@ export default function Overlay() {
         </div>
       </div>
 
+      <div className="ov-presets">
+        <button className="ov-chip ov-dice" disabled={busy} onClick={() => randomize('')}
+          title={`每個角色隨機挑一個 MOD${randomTag ? `（只從 #${randomTag} 挑，主畫面「🎲 隨機」可以改）` : ''}`}>🎲 隨機換裝{randomTag ? ` #${randomTag}` : ''}</button>
+        <button className="ov-chip" disabled={busy} onClick={undoLast} title="復原上一個操作（啟用 / 停用、套用組合、隨機換裝…）">↶ 復原</button>
+      </div>
+
       {presetList.length > 0 && (
         <div className="ov-presets">
           <span>預設組合</span>
@@ -195,7 +219,12 @@ export default function Overlay() {
         </div>
       )}
 
-      {msg && <div className={`ov-msg ${msg.kind}`}>{msg.text}</div>}
+      {msg && (
+        <div className={`ov-msg ${msg.kind}`}>
+          {msg.text}
+          {msg.undo && <button className="link" disabled={busy} onClick={undoLast}>復原</button>}
+        </div>
+      )}
 
       <div className="ov-list">
         {!data && <div className="empty">讀取中…</div>}
@@ -207,6 +236,9 @@ export default function Overlay() {
               {g.cover ? <img className="ov-avatar" src={img(g.cover)} alt="" /> : <span className="ov-avatar">{g.name.slice(0, 1)}</span>}
               <b>{g.name}</b>
               <span>{g.mods.filter((m) => m.enabled).length}/{g.mods.length}</span>
+              {g.mods.length > 1 && (
+                <button className="ov-group-dice" disabled={busy} onClick={() => randomize(g.key)} title={`「${g.name}」隨機換一個 MOD`} aria-label={`${g.name} 隨機換一個`}>🎲</button>
+              )}
             </h4>
             {view === 'grid' ? (
               <div className="ov-grid">

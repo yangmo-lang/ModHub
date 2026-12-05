@@ -28,3 +28,16 @@ test('只有一個候選而且已啟用：不變動', () => {
   const r = planRandom([{ path: 'Z/z', category: 'Z', enabled: true }], { rng: () => 0.5 });
   assert.deepStrictEqual([r.enable, r.disable], [[], []]);
 });
+
+test('指定 category 時只換那個分類（未分類也可以）', () => {
+  const mods = [
+    { path: 'a1', category: 'A', enabled: true }, { path: 'a2', category: 'A', enabled: false },
+    { path: 'b1', category: 'B', enabled: true }, { path: 'b2', category: 'B', enabled: false },
+    { path: 'u1', category: '未分類', enabled: false }, { path: 'u2', category: '未分類', enabled: true },
+  ];
+  const r = planRandom(mods, { category: 'B', rng: () => 0 });
+  assert.deepEqual(r.categories, [{ category: 'B', picked: 'b2' }]);
+  assert.deepEqual(r.enable, ['b2']);
+  assert.deepEqual(r.disable, ['b1']);
+  assert.deepEqual(planRandom(mods, { category: '未分類', rng: () => 0 }).enable, ['u1']);
+});

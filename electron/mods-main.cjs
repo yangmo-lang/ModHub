@@ -519,13 +519,13 @@ ${modPath}`,
   });
 
   // ---------- 隨機換裝 ----------
-  async function randomize(gameId, { tag = '' } = {}) {
+  async function randomize(gameId, { tag = '', category = '' } = {}) {
     const id = gameById(gameId).id;
     const root = config.modsDirFor(S(), id);
     if (!fs.existsSync(root)) throw new Error(`找不到 Mods 資料夾：${root}`);
     const tagMap = tagStore().get(id);
     const mods = scanner.scanMods(root, scanOptions(id)).mods.map((m) => ({ ...m, tags: tagMap[presets.modKey(root, m.path)]?.tags || [] }));
-    const plan = randomOutfit.planRandom(mods, { tag });
+    const plan = randomOutfit.planRandom(mods, { tag, category });
     const steps = [];
     const errors = [];
     for (const [list, on] of [[plan.disable, false], [plan.enable, true]]) {
@@ -533,8 +533,9 @@ ${modPath}`,
         try { steps.push({ from: p, to: setEnabledRaw(id, p, on) }); } catch (e) { errors.push(`${nameOf(p)}：${e.message}`); }
       }
     }
-    undo.record(id, tag ? `隨機換裝（#${tag.replace(/^#/, '')}）` : '隨機換裝', steps);
-    return { categories: plan.categories.length, enabled: plan.enable.length, disabled: plan.disable.length, errors };
+    undo.record(id, `${category ? `隨機換裝「${chars.toTw(category)}」` : '隨機換裝'}${tag ? `（#${tag.replace(/^#/, '')}）` : ''}`, steps);
+    const picked = plan.categories.map((c) => nameOf(c.picked));
+    return { categories: plan.categories.length, enabled: plan.enable.length, disabled: plan.disable.length, errors, picked };
   }
   ipcMain.handle('mods:random', (_e, gameId, opts) => randomize(gameId, opts || {}));
 
