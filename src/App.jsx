@@ -17,6 +17,7 @@ import Sidebar from './local/Sidebar.jsx';
 import LocalView from './local/LocalView.jsx';
 import PrelaunchDialog from './PrelaunchDialog.jsx';
 import CommandPalette from './CommandPalette.jsx';
+import Welcome from './Welcome.jsx';
 import useModInsights from './local/useModInsights.js';
 import Settings, { useUpdate, UpdateBar, BG_DEFAULTS } from './Settings.jsx';
 import { api, img, errText } from './common.jsx';
@@ -398,6 +399,14 @@ export default function App() {
     return out;
   };
   useAppearance({ theme: state?.settings?.theme, fontSize: state?.settings?.fontSize });
+  // 第一次使用：還沒看過導引、而且一個遊戲的 Mods 資料夾都找不到時自動跳出
+  const [welcome, setWelcome] = useState(false);
+  const welcomeChecked = useRef(false);
+  useEffect(() => {
+    if (!state || welcomeChecked.current) return;
+    welcomeChecked.current = true;
+    if (!state.settings.onboarded && !state.games.some((g) => g.available)) setWelcome(true);
+  }, [state]);
   const gameNames = Object.fromEntries((state?.games || []).map((g) => [g.id, g.short]));
 
   if (!state) return <div className="loading">載入中…</div>;
@@ -521,6 +530,7 @@ export default function App() {
             toggle={toggle} trash={trash} moveMod={moveMod} insights={insights}
             settings={state?.settings || {}} gameName={game?.short || ''}
             onSaveSettings={async (patch) => { await api.saveSettings(patch); await loadState(); }}
+            onOpenOnline={() => setView('online')} onShowWelcome={() => setWelcome(true)}
           />
         )}
         </>
@@ -587,6 +597,7 @@ export default function App() {
 
       {showSettings && (
         <Settings settings={state.settings} onClose={() => setShowSettings(false)}
+          onShowWelcome={() => { setShowSettings(false); setWelcome(true); }}
           onBgChange={(ns) => setState((s) => ({ ...s, settings: ns }))}
           onSave={async (patch) => { await api.saveSettings(patch); await loadState(); setShowSettings(false); rescan(); }} />
       )}
@@ -610,6 +621,17 @@ export default function App() {
             await loadState();
             showToast('已關閉開遊戲前檢查（可以在「設定 → 啟動遊戲」再打開）');
             launchGame(false, { skipCheck: true });
+          }} />
+      )}
+
+      {welcome && (
+        <Welcome onClose={() => setWelcome(false)}
+          onDone={async (patch) => {
+            setWelcome(false);
+            await api.saveSettings(patch).catch(() => {});
+            await loadState();
+            rescan();
+            if (patch.xxmiRoot) showToast(`已改用 XXMI 資料夾：${patch.xxmiRoot}`);
           }} />
       )}
 

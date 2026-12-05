@@ -150,3 +150,20 @@ describe('換預覽圖：最近的截圖', () => {
   });
 });
 
+describe('LocalView 空白畫面', () => {
+  it('還沒有 MOD 時帶去線上下載；找不到 Mods 時帶去設定', () => {
+    const onOpenOnline = vi.fn();
+    const { unmount } = renderView({ data: { gameId: 'SRMI', mods: [], categories: [], modsDir: 'M' }, visibleMods: [], onOpenOnline });
+    expect(screen.getByText('這個遊戲還沒有 MOD')).toBeTruthy();
+    fireEvent.click(screen.getByText('去線上下載'));
+    expect(onOpenOnline).toHaveBeenCalled();
+    unmount();
+    const onShowWelcome = vi.fn();
+    const { props } = renderView({ data: { gameId: 'SRMI', mods: [], categories: [], modsDir: 'M', missing: true }, visibleMods: [], onShowWelcome });
+    fireEvent.click(screen.getByText('開啟設定'));
+    expect(props.onShowSettings).toHaveBeenCalled();
+    fireEvent.click(screen.getByText('自動尋找 XXMI…'));
+    expect(onShowWelcome).toHaveBeenCalled();
+  });
+});
+

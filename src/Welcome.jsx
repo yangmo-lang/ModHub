@@ -1,0 +1,88 @@
+import React, { useEffect, useState } from 'react';
+import { api, errText } from './common.jsx';
+
+const GAME_NAME = { SRMI: '星鐵', WWMI: '鳴潮', ZZMI: '絕區零', EFMI: '終末地', GIMI: '原神' };
+const TOUR = [
+  ['📁', '本機 MOD', '左邊選角色、右邊開關 MOD；雙擊預覽圖或按空白鍵切換，Ctrl+Z 復原。卡片可以拖到左邊的角色上移動'],
+  ['⬇', '線上下載', '在 GameBanana 找 MOD，一鍵下載、自動放進角色資料夾；也可以把 zip / 7z / rar 直接拖進視窗'],
+  ['🗂', '預設組合與 🎲 隨機', '把一整套 MOD 存起來隨時切換，或讓每個角色隨機換一套'],
+  ['⌨', 'Ctrl+K', '任何畫面按 Ctrl+K 搜尋：切遊戲、找角色或 MOD、執行常用動作'],
+  ['🎮', '遊戲內面板', '遊戲中按 Alt+N 叫出小面板開關 MOD，回遊戲按 F10 重新載入'],
+  ['📊', '抽卡與養成', '抽卡紀錄、保底與花費統計，養成材料計算與要刷幾天'],
+];
+
+/**
+ * 第一次使用的導引：先確認 XXMI 的位置（自動找常見位置），再帶一遍主要功能
+ * onDone(patch)：存設定（onboarded，以及選了別的 XXMI 資料夾時的 xxmiRoot）
+ */
+export default function Welcome({ onDone, onClose }) {
+  const [step, setStep] = useState(0);
+  const [det, setDet] = useState(null);
+  const [root, setRoot] = useState('');
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    api.onboardDetect().then((d) => {
+      setDet(d);
+      const ok = d.currentInfo && (d.currentInfo.exe || d.currentInfo.games.length);
+      setRoot(ok ? d.current : d.found[0]?.root || d.current);
+    }).catch((e) => setErr(errText(e)));
+  }, []);
+  const pick = async () => { const p = await api.pickFolder(); if (p) setRoot(p); };
+  const finish = () => onDone({ onboarded: true, ...(det && root && root !== det.current ? { xxmiRoot: root } : {}) });
+  const options = det ? [...(det.currentInfo ? [det.currentInfo] : []), ...det.found.filter((f) => f.root.toLowerCase() !== det.current.toLowerCase())] : [];
+
+  return (
+    <div className="modal-bg">
+      <div className="modal welcome" role="dialog" aria-label="歡迎使用 ModHub">
+        {step === 0 ? (
+          <>
+            <h3>歡迎使用 ModHub</h3>
+            <span className="card-meta">ModHub 管理 XXMI Launcher 的 MOD（星鐵、鳴潮、絕區零、終末地、原神）。先確認 XXMI 裝在哪裡：</span>
+            {err && <div className="error-text">{err}</div>}
+            {!det && !err && <div className="card-meta">尋找 XXMI 中…</div>}
+            {det && (
+              <div className="wl-roots">
+                {options.map((o) => (
+                  <label key={o.root} className={`wl-root ${root === o.root ? 'on' : ''}`}>
+                    <input type="radio" name="xxmi" checked={root === o.root} onChange={() => setRoot(o.root)} />
+                    <span>
+                      <b>{o.root}</b>
+                      <small>{o.exe ? '找到 XXMI Launcher' : '沒有 XXMI Launcher.exe'}{o.games.length ? ` · 有 MOD：${o.games.map((g) => GAME_NAME[g] || g).join('、')}` : ' · 還沒有 MOD 資料夾'}</small>
+                    </span>
+                  </label>
+                ))}
+                {options.length === 0 && (
+                  <div className="info-box">
+                    在常見位置找不到 XXMI Launcher。還沒裝的話，先到 XXMI 的官方 GitHub 下載安裝，打開一次遊戲讓它建立 Mods 資料夾；裝在別的地方的話按「選擇資料夾…」。
+                  </div>
+                )}
+                {root && !options.some((o) => o.root === root) && (
+                  <div className="wl-root on"><span><b>{root}</b><small>自己選的資料夾</small></span></div>
+                )}
+              </div>
+            )}
+            <div className="row end">
+              <button className="btn ghost" onClick={onClose}>之後再說</button>
+              <button className="btn" onClick={pick}>選擇資料夾…</button>
+              <button className="btn primary" disabled={!root} onClick={() => setStep(1)}>下一步</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <h3>主要功能</h3>
+            <div className="wl-tour">
+              {TOUR.map(([ico, title, text]) => (
+                <div key={title} className="wl-item"><span className="wl-ico">{ico}</span><div><b>{title}</b><small>{text}</small></div></div>
+              ))}
+            </div>
+            <span className="card-meta">之後可以在「設定 → 外觀」重新看這份導引。</span>
+            <div className="row end">
+              <button className="btn ghost" onClick={() => setStep(0)}>上一步</button>
+              <button className="btn primary" onClick={finish}>開始使用</button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

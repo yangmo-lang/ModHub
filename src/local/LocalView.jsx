@@ -80,7 +80,7 @@ function ConflictsDialog({ pairs, busy, catLabel = (x) => x, onDisable, onShow, 
 export default function LocalView({
   gameId, scanId, isEff, data, busy, visibleMods, query, setQuery, filter, setFilter,
   rescan, setShowPresets, onShowSettings, showToast, act, setPicker, setKeysFor, setCategory,
-  toggle, trash, moveMod, insights, settings = {}, gameName = '', onSaveSettings,
+  toggle, trash, moveMod, insights, settings = {}, gameName = '', onSaveSettings, onOpenOnline, onShowWelcome,
 }) {
   const [selected, setSelected] = useState(() => new Set());
   const [anchor, setAnchor] = useState(null);
@@ -312,7 +312,31 @@ export default function LocalView({
       {data.missing ? (
         isEff
           ? <div className="empty">找不到終末地的遊戲資料夾{data.eff?.gameDir ? <>：<code>{data.eff.gameDir}</code></> : ''}<br />請到「設定」指定 EFF 遊戲資料夾（Endfield.exe 所在的資料夾）。</div>
-          : <div className="empty">找不到 Mods 資料夾：<code>{data.modsDir}</code><br />請到「設定」確認 XXMI Launcher 路徑。</div>
+          : (
+            <div className="empty guide">
+              <b>找不到 Mods 資料夾</b>
+              <code>{data.modsDir}</code>
+              <span>XXMI Launcher 裝在別的地方的話，到「設定」改 XXMI 資料夾；還沒用 XXMI 開過這個遊戲的話，先開一次，它會建立 Mods 資料夾。</span>
+              <div className="row">
+                <button className="btn primary" onClick={onShowSettings}>開啟設定</button>
+                {onShowWelcome && <button className="btn" onClick={onShowWelcome}>自動尋找 XXMI…</button>}
+              </div>
+            </div>
+          )
+      ) : data.mods.length === 0 && !busy ? (
+        <div className="empty guide">
+          <b>這個遊戲還沒有 MOD</b>
+          <span>可以這樣開始：</span>
+          <ul>
+            <li>到「線上下載」搜尋角色，按下載就會自動放進角色資料夾</li>
+            <li>把下載好的 zip / 7z / rar 直接拖進這個視窗，或按上方「📦 從壓縮檔安裝」</li>
+            <li>已經有 MOD 資料夾的話，放進 <code>{data.modsDir}</code> 就會自動出現</li>
+          </ul>
+          <div className="row">
+            {onOpenOnline && <button className="btn primary" onClick={onOpenOnline}>去線上下載</button>}
+            <button className="btn" onClick={() => api.openPath(scanId, data.modsDir)}>📂 開啟 Mods 資料夾</button>
+          </div>
+        </div>
       ) : visibleMods.length === 0 ? (
         <div className="empty">{busy ? '掃描中…' : filter === 'update' ? '沒有可以更新的 MOD' : filter === 'conflict' ? '沒有偵測到衝突' : '沒有符合條件的 MOD'}</div>
       ) : (

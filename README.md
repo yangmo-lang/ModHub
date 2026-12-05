@@ -37,6 +37,12 @@
 - `ModHub-Setup-<版本>.exe`：安裝版，會自動更新
 - `ModHub-<版本>-portable.exe`：免安裝版，有新版時只提示到 Releases 頁面下載
 
+### 第一次使用
+
+- 一個遊戲的 Mods 資料夾都找不到時，自動跳出導引（`src/Welcome.jsx`、`electron/onboarding.cjs`）：在常見位置（`%APPDATA%`、`%LOCALAPPDATA%`、使用者資料夾、桌面、文件、各磁碟根目錄與 `Games`、`Program Files` 底下的 `XXMI Launcher`）找 XXMI，列出每個位置有哪些遊戲的 MOD，選一個或自己選資料夾，接著帶一遍主要功能
+- 看完存成設定 `onboarded`，之後不再自動跳出；「設定 → 外觀」可以重新看（也會重新尋找 XXMI）
+- 本機 MOD 頁：找不到 Mods 資料夾時有「開啟設定」「自動尋找 XXMI…」；遊戲還沒有 MOD 時說明怎麼開始（線上下載、拖壓縮檔進來、直接放進 Mods 資料夾）
+
 ### 程式更新
 
 `electron/updater.cjs`：
@@ -770,6 +776,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `mod-options.cjs` | MOD 選項預設值（ini [Constants] 與 d3dx_user.ini） |
 | `random-outfit.cjs` | 隨機換裝 |
 | `archive.cjs` | 封存久沒用的 MOD（7z）、停用時間紀錄 |
+| `onboarding.cjs` | 第一次使用：在常見位置找 XXMI Launcher |
 | `screenshots.cjs` | 找遊戲 / Windows 的截圖資料夾，換預覽圖時列出最近的截圖 |
 | `prelaunch.cjs` | 開遊戲前檢查（衝突、缺檔、有新版） |
 | `mod-health.cjs` | MOD 健康檢查（缺檔、ini 格式、重複）與占用空間 |
@@ -812,6 +819,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 - `FarmDays.jsx` + `lib/farm.js`：養成計算的「要刷幾天」
 - `GiToday.jsx` + `lib/giDomains.js`：原神天賦書開放日、首頁「今天能刷」
 - `theme.js`：外觀（主題與字體大小）
+- `Welcome.jsx`：第一次使用導引
 - `lib/localMods.js`：本機 MOD 的純函式（分類排序、篩選、多選），測試在 `__tests__/`（`test-setup.js` 是測試用的 localStorage 替身）
 - `Overview.jsx` 首頁總覽、`Backups.jsx` 設定裡的備份管理、`DataTransfer.jsx` 匯出 / 匯入設定與資料、`useDailyToasts.js` 自動每日的提示
 - 其他各自一個檔案：`ModCard`、`Picker`、`Settings`、`Presets`、`KeysDialog`、`Online`、`Jobs`、`Codex`、`Planner`、`Gacha`、

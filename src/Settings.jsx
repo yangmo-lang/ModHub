@@ -139,7 +139,7 @@ export const BG_DEFAULTS = { bgDim: 60, bgBlur: 0 };
 /** 自訂背景：選圖、移除，遮罩濃度與模糊立即套用 */
 
 /** 外觀：主題與字體大小，選了立刻套用並存檔 */
-export function AppearanceSettings({ settings, onChange }) {
+export function AppearanceSettings({ settings, onChange, onShowWelcome }) {
   const set = (patch) => {
     onChange({ ...settings, ...patch });
     api.saveSettings(patch).catch(() => {});
@@ -167,6 +167,7 @@ export function AppearanceSettings({ settings, onChange }) {
         {settings.screenshotDir && <button type="button" className="btn small ghost" onClick={() => set({ screenshotDir: '' })}>改回自動</button>}
       </div>
       <span className="card-meta">換 MOD 預覽圖時會列出這裡最近的截圖。</span>
+      {onShowWelcome && <div className="row"><button type="button" className="btn small" onClick={onShowWelcome}>重新看第一次使用導引（也會重新尋找 XXMI）</button></div>}
     </div>
   );
 }
@@ -226,7 +227,7 @@ function BackgroundSettings({ settings, onChange }) {
   );
 }
 
-export default function Settings({ settings, onClose, onSave, onBgChange }) {
+export default function Settings({ settings, onClose, onSave, onBgChange, onShowWelcome }) {
   const [xxmiRoot, setXxmiRoot] = useState(settings.xxmiRoot);
   const [qaqRoot, setQaqRoot] = useState(settings.qaqRoot);
   const [trayOnMinimize, setTrayOnMinimize] = useState(settings.trayOnMinimize ?? true);
@@ -255,7 +256,7 @@ export default function Settings({ settings, onClose, onSave, onBgChange }) {
             <button className="btn" onClick={() => pick(setEffGameDir)}>瀏覽</button>
           </div>
         </label>
-        {onBgChange && <AppearanceSettings settings={settings} onChange={onBgChange} />}
+        {onBgChange && <AppearanceSettings settings={settings} onChange={onBgChange} onShowWelcome={onShowWelcome} />}
         {onBgChange && <BackgroundSettings settings={settings} onChange={onBgChange} />}
         <div className="update-settings">
           <b>啟動遊戲</b>
