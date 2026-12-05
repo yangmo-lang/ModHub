@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import GachaPlanner from './GachaPlanner.jsx';
+import GachaSpend from './GachaSpend.jsx';
 
 const api = window.modhub;
 const UIGF_GAMES = new Set(['SRMI', 'ZZMI', 'GIMI']);
@@ -18,6 +19,7 @@ const fmtDay = (t) => {
 };
 const fmtFull = (t) => (t ? new Date(t).toLocaleString() : '');
 const HOYO = (g) => g === 'ZZMI' || g === 'SRMI' || g === 'GIMI';
+const SPEND = '__spend'; // 抽卡分頁「💰 花費」
 const pct = (x) => (x == null ? '—' : `${(x * 100).toFixed(2)}%`);
 
 const GAME_TEXT = {
@@ -66,7 +68,7 @@ export default function Gacha({ gameId, gameName, showToast }) {
     if (!id) { setVis(null); return; }
     const v = await api.gachaVisual(gameId, id);
     setVis(v);
-    setGroupKey((k) => (v?.groups.some((g) => g.key === k) ? k : v?.groups[0]?.key || ''));
+    setGroupKey((k) => (k === SPEND || v?.groups.some((g) => g.key === k) ? k : v?.groups[0]?.key || ''));
   };
   const loadAccounts = async (preferId) => {
     const list = await api.gachaAccounts(gameId);
@@ -199,7 +201,7 @@ export default function Gacha({ gameId, gameName, showToast }) {
             <div className="g-title">
               <h1>{vis.account.name || '我'} 的抽卡數據統計</h1>
               <div className="g-sub">
-                {group?.label || ''} — 更新於 {fmtFull(vis.updatedAt)}
+                {groupKey === SPEND ? '花費' : group?.label || ''} — 更新於 {fmtFull(vis.updatedAt)}
                 {vis.totals.source === 'official' && <span className="g-src">含 HoYoLAB 官方統計（全部版本）</span>}
                 {vis.totals.history && <span className="g-src">含{vis.totals.history}補充的早期卡池（只有出貨摘要）</span>}
               </div>
@@ -227,9 +229,11 @@ export default function Gacha({ gameId, gameName, showToast }) {
                   {g.label}<small>{g.pulls ? g.pulls.toLocaleString() : ''}</small>
                 </button>
               ))}
+              <button className={groupKey === SPEND ? 'active' : ''} onClick={() => setGroupKey(SPEND)} title="每月抽了幾抽、換算貨幣與台幣">💰 花費</button>
             </div>
 
-            {group && <GroupView gameId={gameId} group={group} T={T} onOpen={(banner) => setDetail({ group, banner })} />}
+            {groupKey === SPEND && <GachaSpend gameId={gameId} accountId={accountId} T={T} />}
+            {group && groupKey !== SPEND && <GroupView gameId={gameId} group={group} T={T} onOpen={(banner) => setDetail({ group, banner })} />}
 
             {vis.totals.source === 'records' && HOYO(gameId) && (
               <p className="card-meta center">{gameId === 'ZZMI' ? '提示：登入 HoYoLAB 後按「用帳號更新」，可取得官方統計（全部版本、UP 判定與每期卡池）。' : '提示：'}逐抽紀錄 API 只保留約 6 個月，請定期更新。</p>

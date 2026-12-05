@@ -418,6 +418,15 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
   - 總覽分「限定角色」與「限定武器 / 光錐 / 音擎」，各卡池頁也有
 - 沒有官方統計時，限定池依抽卡時間分期（6 天沒抽或超過 21 天算下一期），卡池名稱 = 該期出的 UP；保底跨期累計
 
+### 花費統計
+
+抽卡紀錄頁卡池分頁最後的「💰 花費」（`src/GachaSpend.jsx`、`src/lib/gachaSpend.js`）：
+
+- 付費抽數、換算遊戲貨幣（原石 / 星瓊 / 菲林 160 一抽，終末地嵌晶玉 500 一抽）、等值台幣
+- 台幣預設每抽 NT$81（原神 / 星鐵 / 絕區零最大包 6,480 = NT$3,290，不含首儲雙倍、月卡），終末地預設 0；可以改，每個遊戲分開記
+- 每月抽數長條圖（限定角色 / 限定武器 / 常駐 / 其他分色，沒抽的月份也列出來）與抽最兇的 3 個月
+- 只算逐抽紀錄裡的付費抽：終末地的加急尋訪、gift 不算，終末地武器池用武庫配額不換算台幣；原神 / 星鐵 / 絕區零用免費抽卡券抽的分不出來，會一起算
+
 ### 抽卡規劃
 
 限定角色 / 武器池的卡池頁最上面有「🎯 抽卡規劃」（`src/GachaPlanner.jsx`、`src/lib/gachaOdds.js`）：
@@ -792,6 +801,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 - `local/`：本機 MOD 頁，`Sidebar.jsx`（左側分類）、`LocalView.jsx`（工具列、多選操作列、卡片、衝突清單）、`useModInsights.js`（檢查更新與衝突的狀態）、`HealthDialog.jsx`（MOD 檢查結果）、`TagDialog.jsx`（標籤與備註）
 - `CommandPalette.jsx` + `lib/palette.js`：Ctrl+K 指令面板與它的搜尋排序
 - `GachaPlanner.jsx` + `lib/gachaOdds.js`：抽卡規劃（機率分布計算）
+- `GachaSpend.jsx` + `lib/gachaSpend.js`：抽卡花費統計
 - `FarmDays.jsx` + `lib/farm.js`：養成計算的「要刷幾天」
 - `theme.js`：外觀（主題與字體大小）
 - `lib/localMods.js`：本機 MOD 的純函式（分類排序、篩選、多選），測試在 `__tests__/`（`test-setup.js` 是測試用的 localStorage 替身）
