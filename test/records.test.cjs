@@ -227,6 +227,7 @@ test('絕區零：危局強襲戰用 uid/region，其他用 role_id/server；代
   const info = seen.filter((u) => u.includes('avatar/info'));
   assert.strictEqual(info.length, 2);
   assert.strictEqual(new URL(info[0]).searchParams.getAll('id_list[]').length, 8);
+  assert.ok(info[0].includes('id_list[]=1000') && !info[0].includes('%5B'), '中括號不能編碼');
   const mem = seen.find((u) => u.includes('hadal_mem_detail_v2'));
   assert.ok(mem.includes('uid=13') && mem.includes('region=prod_gf_jp'));
   assert.ok(seen.find((u) => u.includes('hadal_info_v2')).includes('role_id=13'));
@@ -245,4 +246,22 @@ test('星鐵挑戰：上期的名稱與日期取對應的那一期（官方 grou
   // 虛構敘事 / 末日幻影：沒有 schedule_id，依期別
   assert.equal(rec.hsrChallenge('pf', '虛構敘事', { groups, all_floor_detail: [] }, '上期').name, '上期名稱');
   assert.equal(rec.hsrChallenge('pf', '虛構敘事', { groups, all_floor_detail: [] }, '本期').name, '本期名稱');
+});
+
+test('絕區零：代理人詳情整批失敗時改成一個一個查，查不到的列在警告', async () => {
+  const fetchJson = async (url) => {
+    const u = new URL(url);
+    const p = u.pathname.split('/api/zzz/')[1];
+    if (p === 'avatar/basic') return { retcode: 0, data: { avatar_list: [{ id: 1, level: 60, rank: 0, rarity: 'S' }, { id: 2, level: 60, rank: 0, rarity: 'A' }] } };
+    if (p === 'avatar/info') {
+      const ids = u.searchParams.getAll('id_list[]');
+      if (ids.length > 1 || ids[0] === '2') return { retcode: -400005, message: '參數錯誤' };
+      return { retcode: 0, data: { avatar_list: [{ id: 1, weapon: { name: 'W', level: 60, star: 1 } }] } };
+    }
+    return { retcode: 0, data: {} };
+  };
+  const r = await rec.fetchZzz({ role: { uid: '13', region: 'prod_gf_jp' }, fetchJson });
+  assert.strictEqual(r.characters.find((c) => c.id === '1').weapon.name, 'W');
+  assert.strictEqual(r.characters.find((c) => c.id === '2').weapon, null);
+  assert.match(r.warnings.join(), /1 位代理人沒有音擎/);
 });
