@@ -338,10 +338,12 @@ test('角色橫幅：玩家資訊、角標、武器，內容會跳脫', () => {
     ],
   });
   assert.ok(html.includes('&lt;旅行者&gt;') && !html.includes('<旅行者>'));
-  assert.match(html, /<em class="sig">1\+1<\/em>/);
-  assert.match(html, /<em class="">6<\/em>/);
+  assert.match(html, /<div class="c sig">[\s\S]*?<em>1\+1<\/em>/);
+  assert.match(html, /<div class="c">[\s\S]*?<em>6<\/em>/);
+  assert.ok(html.indexOf('5 星') < html.indexOf('4 星'), '依稀有度分段，高的在前');
   assert.ok(html.includes('護摩之杖'));
   assert.ok(html.includes('角色 2 位'));
-  assert.ok(html.includes('命座 + 專武精煉'));
+  assert.ok(html.includes('命座<em>+</em>專武精煉'));
+  assert.ok(html.includes('專武 1 位'));
   assert.ok(html.includes('UID 8001'));
 });

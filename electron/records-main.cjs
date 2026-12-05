@@ -57,25 +57,38 @@ function register(ipcMain, ctx) {
   }
 
   ipcMain.handle('records:get', (_e, gameId) => readAll()[gameId] || null);
-  // 角色匯出成橫幅圖：ids 是畫面上目前顯示的角色（有搜尋時只匯出搜尋結果），沒給就全部
-  ipcMain.handle('records:exportBanner', async (e, gameId, ids) => {
+  // 角色匯出成橫幅圖：先產生預覽（PNG 留在記憶體），再由使用者決定存檔或複製
+  // ids 是畫面上目前顯示的角色（有搜尋時只匯出搜尋結果），沒給就全部；opts.group 依稀有度分段
+  let lastBanner = null; // { png, name }
+  ipcMain.handle('records:renderBanner', async (_e, gameId, ids, opts = {}) => {
     const data = readAll()[gameId];
     if (!data?.characters?.length) throw new Error('還沒有角色資料，請先查詢戰績');
     const pick = Array.isArray(ids) && ids.length ? new Set(ids.map(String)) : null;
     const chars = pick ? data.characters.filter((c) => pick.has(String(c.id || c.name))) : data.characters;
-    const { BrowserWindow, dialog } = require('electron');
+    const { BrowserWindow, nativeImage } = require('electron');
     const banner = require('./records-banner.cjs');
+    const png = await banner.renderBanner(banner.bannerHtml(data, chars, opts), { BrowserWindow });
     const d = new Date();
     const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+    lastBanner = { png, name: `${data.role?.name || gameId}-${stamp}.png`.replace(/[\\/:*?"<>|]/g, '_') };
+    const size = nativeImage.createFromBuffer(png).getSize();
+    return { dataUrl: `data:image/png;base64,${png.toString('base64')}`, width: size.width, height: size.height, count: chars.length };
+  });
+  ipcMain.handle('records:saveBanner', async (e) => {
+    if (!lastBanner) throw new Error('請先產生角色圖');
+    const { BrowserWindow, dialog } = require('electron');
     const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), {
-      title: '匯出角色圖',
-      defaultPath: `${data.role?.name || gameId}-${stamp}.png`.replace(/[\\/:*?"<>|]/g, '_'),
-      filters: [{ name: 'PNG 圖片', extensions: ['png'] }],
+      title: '儲存角色圖', defaultPath: lastBanner.name, filters: [{ name: 'PNG 圖片', extensions: ['png'] }],
     });
     if (r.canceled || !r.filePath) return null;
-    const png = await banner.renderBanner(banner.bannerHtml(data, chars), { BrowserWindow });
-    fs.writeFileSync(r.filePath, png);
+    fs.writeFileSync(r.filePath, lastBanner.png);
     return r.filePath;
+  });
+  ipcMain.handle('records:copyBanner', () => {
+    if (!lastBanner) throw new Error('請先產生角色圖');
+    const { clipboard, nativeImage } = require('electron');
+    clipboard.writeImage(nativeImage.createFromBuffer(lastBanner.png));
+    return true;
   });
   ipcMain.handle('records:refresh', (_e, gameId, opts) => {
     // 同一個遊戲同時只查一次
