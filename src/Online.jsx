@@ -26,6 +26,9 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
   const [favKeys, setFavKeys] = useState({ mods: [], authors: [] });
   const [favList, setFavList] = useState(null);
   const [feed, setFeed] = useState(null);
+  const [author, setAuthor] = useState(null); // 正在看的作者 { id, name, avatar }
+  const openAuthor = (a) => { if (a?.id) { setDetail(null); setAuthor({ id: String(a.id), name: a.name || '', avatar: a.avatar || '' }); } };
+  useEffect(() => { setAuthor(null); }, [gameId]);
   const refreshKeys = useCallback(() => api.favKeys?.(gameId).then(setFavKeys).catch(() => {}), [gameId]);
   useEffect(() => { refreshKeys(); }, [refreshKeys]);
   useEffect(() => {
@@ -121,10 +124,10 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
       <header className="toolbar">
         <div className="seg" role="tablist" aria-label="線上下載">
           {[['browse', '瀏覽'], ['favs', `★ 收藏${favKeys.mods.length ? ` ${favKeys.mods.length}` : ''}`], ['authors', '追蹤作者']].map(([k, l]) => (
-            <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'active' : ''} onClick={() => setView(k)}>{l}</button>
+            <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'active' : ''} onClick={() => { setView(k); setAuthor(null); }}>{l}</button>
           ))}
         </div>
-        {view === 'browse' && <>
+        {view === 'browse' && !author && <>
         <div className="seg">
           {SOURCES.map(([k, l]) => <button key={k} className={source === k ? 'active' : ''} onClick={() => setSource(k)}>{l}</button>)}
         </div>
@@ -142,7 +145,13 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
         <label className="check"><input type="checkbox" checked={showAdult} onChange={(e) => setShowAdult(e.target.checked)} />顯示成人內容</label>
       </header>
 
-      {view === 'favs' && (
+      {author && (
+        <AuthorPage gameId={gameId} author={author} showAdult={showAdult} onBack={() => setAuthor(null)}
+          following={favKeys.authors.includes(author.id)} onFollow={toggleAuthor}
+          isFav={isFav} onFav={toggleFav} onOpen={openDetail} />
+      )}
+
+      {!author && view === 'favs' && (
         <div className="online-body">
           {!favList && <div className="empty small">讀取中…</div>}
           {favList?.error && <div className="empty">讀取失敗：{favList.error}</div>}
@@ -150,7 +159,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
           {Array.isArray(favList) && favList.length > 0 && (
             <div className="grid">
               {favList.filter((x) => showAdult || !x.adult).map((it) => (
-                <OnlineCard key={`${it.source}:${it.id}`} it={{ ...it, likes: undefined }} fav onFav={() => toggleFav(it)} onOpen={() => openDetail(it)}
+                <OnlineCard key={`${it.source}:${it.id}`} it={{ ...it, likes: undefined }} fav onFav={() => toggleFav(it)} onOpen={() => openDetail(it)} onAuthor={openAuthor}
                   badge={it.hasNew ? '有更新' : null} />
               ))}
             </div>
@@ -158,7 +167,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
         </div>
       )}
 
-      {view === 'authors' && (
+      {!author && view === 'authors' && (
         <div className="online-body">
           {!feed && <div className="empty small">讀取中…</div>}
           {feed && (
@@ -167,7 +176,9 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
                 {feed.authors.length === 0 && <span className="card-meta">還沒有追蹤作者。打開 GameBanana 的 MOD 詳細資料，按作者旁的「＋追蹤」。</span>}
                 {feed.authors.map((a) => (
                   <span key={a.id} className="author-chip">
-                    {a.avatar && <img src={a.avatar} alt="" referrerPolicy="no-referrer" />}{a.name}
+                    <button className="link author-open" title={`看 ${a.name} 發布的 MOD`} onClick={() => openAuthor(a)}>
+                      {a.avatar && <img src={a.avatar} alt="" referrerPolicy="no-referrer" />}{a.name}
+                    </button>
                     <button className="link" aria-label={`取消追蹤 ${a.name}`} title="取消追蹤" onClick={() => toggleAuthor(a)}>×</button>
                   </span>
                 ))}
@@ -176,7 +187,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
               {feed.errors?.length > 0 && <div className="card-meta">部分作者讀取失敗：{feed.errors.slice(0, 3).join('；')}</div>}
               <div className="grid">
                 {feed.items.filter((x) => showAdult || !x.adult).map((it) => (
-                  <OnlineCard key={`${it.source}:${it.id}`} it={it} fav={isFav(it)} onFav={() => toggleFav(it)} onOpen={() => openDetail(it)} badge={it.isNew ? '新' : null} />
+                  <OnlineCard key={`${it.source}:${it.id}`} it={it} fav={isFav(it)} onFav={() => toggleFav(it)} onOpen={() => openDetail(it)} onAuthor={openAuthor} badge={it.isNew ? '新' : null} />
                 ))}
               </div>
             </>
@@ -184,7 +195,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
         </div>
       )}
 
-      {view === 'browse' && (
+      {!author && view === 'browse' && (
       <div className="online-body">
         {error && <div className="empty">讀取失敗：{error}</div>}
         {!error && (
@@ -194,7 +205,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
               {hidden > 0 && <span>（已隱藏 {hidden} 個成人內容）</span>}
             </div>
             <div className="grid">
-              {visible.map((it) => <OnlineCard key={it.id} it={it} fav={isFav(it)} onFav={() => toggleFav(it)} onOpen={() => openDetail(it)} />)}
+              {visible.map((it) => <OnlineCard key={it.id} it={it} fav={isFav(it)} onFav={() => toggleFav(it)} onOpen={() => openDetail(it)} onAuthor={openAuthor} />)}
             </div>
             {loading && <div className="empty small">載入中…</div>}
             {!loading && hasMore && <div className="more"><button className="btn" onClick={() => load(page + 1, true)}>載入更多</button></div>}
@@ -207,7 +218,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
       {detail && (
         <Detail gameId={gameId} detail={detail} source={source} onClose={() => setDetail(null)} onDownload={download}
           fav={isFav(detail.data || detail.item)} onFav={() => toggleFav(detail.data || detail.item)}
-          following={favKeys.authors} onFollow={toggleAuthor} />
+          following={favKeys.authors} onFollow={toggleAuthor} onAuthor={openAuthor} />
       )}
     </div>
   );
@@ -264,7 +275,7 @@ function TranslateBar({ t, hasText }) {
 }
 
 /** 線上 MOD 卡片（瀏覽、收藏、追蹤作者共用） */
-function OnlineCard({ it, fav, onFav, onOpen, badge }) {
+function OnlineCard({ it, fav, onFav, onOpen, onAuthor, badge }) {
   return (
     <article className="card online-card" onClick={onOpen}>
       <div className="thumb">
@@ -277,14 +288,14 @@ function OnlineCard({ it, fav, onFav, onOpen, badge }) {
       </div>
       <div className="card-body">
         <div className="card-title" title={it.name}>{it.name}</div>
-        <div className="card-meta">{it.author} · {fmtDate(it.updatedAt)}</div>
+        <div className="card-meta"><AuthorName it={it} onAuthor={onAuthor} /> · {fmtDate(it.updatedAt)}</div>
         {it.likes !== undefined && <div className="card-meta">♥ {it.likes}{it.downloads ? ` · ⬇ ${it.downloads}` : ''}{it.category ? ` · ${it.category}` : ''}</div>}
       </div>
     </article>
   );
 }
 
-function Detail({ gameId, detail, source, onClose, onDownload, fav, onFav, following = [], onFollow }) {
+function Detail({ gameId, detail, source, onClose, onDownload, fav, onFav, following = [], onFollow, onAuthor }) {
   const d = detail.data;
   const [img, setImg] = useState(0);
   const t = useTranslation(gameId, d);
@@ -297,7 +308,7 @@ function Detail({ gameId, detail, source, onClose, onDownload, fav, onFav, follo
           <div>
             <h3>{it.name}</h3>
             <div className="card-meta">
-              {it.author}
+              <AuthorName it={it} onAuthor={onAuthor} />
               {onFollow && it.source === 'gamebanana' && it.authorId && (
                 <button className="link follow-btn" onClick={() => onFollow({ id: it.authorId, name: it.author, avatar: it.authorAvatar })}>
                   {following.includes(it.authorId) ? '✓ 已追蹤' : '＋追蹤'}
@@ -368,6 +379,93 @@ function Detail({ gameId, detail, source, onClose, onDownload, fav, onFav, follo
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** 作者名字：GameBanana 有作者 id 時可以點，打開作者頁 */
+function AuthorName({ it, onAuthor }) {
+  if (!it.author) return null;
+  const a = { id: it.authorId, name: it.author, avatar: it.authorAvatar };
+  if (!onAuthor || it.source !== 'gamebanana' || !it.authorId) return <span className="author-name">{it.author}</span>;
+  return (
+    <button type="button" className="link author-link" title={`看 ${it.author} 發布的 MOD`}
+      onClick={(e) => { e.stopPropagation(); onAuthor(a); }}>
+      {it.authorAvatar && <img src={it.authorAvatar} alt="" referrerPolicy="no-referrer" />}
+      {it.author}
+    </button>
+  );
+}
+
+const fmtJoin = (t) => (t ? new Date(t).toLocaleDateString('zh-TW', { year: 'numeric', month: 'long' }) : '');
+
+/** 作者頁：作者資料 + 他在這個遊戲發布的 MOD */
+function AuthorPage({ gameId, author, showAdult, onBack, following, onFollow, isFav, onFav, onOpen }) {
+  const [profile, setProfile] = useState(null);
+  const [items, setItems] = useState([]);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [total, setTotal] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async (p) => {
+    setLoading(true);
+    setError('');
+    try {
+      const r = await api.authorPage(gameId, author.id, p);
+      if (p === 1 && r.profile) setProfile(r.profile);
+      setItems((prev) => (p === 1 ? r.items : [...prev, ...r.items.filter((x) => !prev.some((y) => y.id === x.id))]));
+      setHasMore(Boolean(r.hasMore));
+      if (r.total != null) setTotal(r.total);
+      setPage(p);
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [gameId, author.id]);
+  useEffect(() => { setProfile(null); setItems([]); setTotal(null); load(1); }, [load]);
+
+  const name = profile?.name || author.name;
+  const avatar = profile?.avatar || author.avatar;
+  const roles = profile?.roles || [];
+  const url = profile?.url || `https://gamebanana.com/members/${encodeURIComponent(author.id)}`;
+  const visible = showAdult ? items : items.filter((x) => !x.adult);
+  const hidden = items.length - visible.length;
+  const latest = items.reduce((m, x) => Math.max(m, x.updatedAt || 0), 0);
+
+  return (
+    <div className="online-body author-page">
+      <div className="author-head">
+        <button className="btn ghost" onClick={onBack} aria-label="返回">← 返回</button>
+        {avatar ? <img className="author-avatar" src={avatar} alt="" referrerPolicy="no-referrer" /> : <div className="author-avatar noimg">{(name || '?').slice(0, 1)}</div>}
+        <div className="author-info">
+          <h3>{name}{profile?.online && <span className="author-online" title="目前在線上">●</span>}</h3>
+          {roles.length > 0 && (
+            <div className="author-roles">{roles.map((r) => <span key={r} className="chip">{r}</span>)}</div>
+          )}
+          <div className="card-meta">
+            GameBanana 作者
+            {total != null && ` · 這個遊戲共 ${total} 個 MOD`}
+            {latest > 0 && ` · 最近更新 ${fmtDate(latest)}`}
+            {profile?.joinedAt > 0 && ` · ${fmtJoin(profile.joinedAt)} 加入`}
+            {profile?.location && ` · ${profile.location}`}
+          </div>
+        </div>
+        <div className="row">
+          <button className="btn" aria-pressed={following} onClick={() => onFollow({ id: author.id, name, avatar })}>{following ? '✓ 已追蹤' : '＋追蹤'}</button>
+          <button className="btn" onClick={() => api.openExternal(url)}>在 GameBanana 開啟</button>
+        </div>
+      </div>
+      {error && <div className="empty">讀取失敗：{error}</div>}
+      {hidden > 0 && <div className="online-meta"><span>（已隱藏 {hidden} 個成人內容）</span></div>}
+      <div className="grid">
+        {visible.map((it) => <OnlineCard key={it.id} it={it} fav={isFav(it)} onFav={() => onFav(it)} onOpen={() => onOpen(it)} />)}
+      </div>
+      {loading && <div className="empty small">載入中…</div>}
+      {!loading && hasMore && <div className="more"><button className="btn" onClick={() => load(page + 1)}>載入更多</button></div>}
+      {!loading && !error && !items.length && <div className="empty">這位作者在這個遊戲還沒有發布 MOD</div>}
     </div>
   );
 }

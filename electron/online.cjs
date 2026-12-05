@@ -139,6 +139,16 @@ function register(ipcMain, ctx) {
   });
   ipcMain.handle('favs:markSeen', (_e, gameId, kind) => favStore().markSeen(gameId, kind === 'mods' || kind === 'authors' ? kind : undefined));
 
+  // 作者頁：第一頁順便抓作者資料（抓不到不影響 MOD 列表）
+  ipcMain.handle('online:author', async (_e, gameId, authorId, page) => {
+    const pg = Math.max(1, Number(page) || 1);
+    const [mods, profile] = await Promise.all([
+      gb.byAuthor(gameId, authorId, { page: pg, perPage: 20 }),
+      pg === 1 ? gb.member(authorId).catch(() => null) : Promise.resolve(null),
+    ]);
+    return { ...mods, items: annotate(gameId, mods.items), profile };
+  });
+
   ipcMain.handle('online:details', async (_e, gameId, source, modId) => {
     const d = source === 'nexus' ? await nx.details(gameId, modId) : await gb.details(modId);
     return annotate(gameId, [d])[0];
