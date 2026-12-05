@@ -9,6 +9,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const OpenCC = require('opencc-js');
+const endfieldEn = require('./endfield-en.cjs');
 
 const BASE = 'https://static.nanoka.cc';
 const UA = 'ModHub/0.1 (+local mod manager)';
@@ -234,7 +235,19 @@ const ENDFIELD_EN = {
  * @param {Array} items     catalog 裡「干员」的 items
  * @param {Array} tagTree   filterTagTree（星級/職業/屬性/武器的代碼對照）
  */
-function buildEndfieldList(items, tagTree) {
+/**
+ * 終末地英文名：先查手動表 ENDFIELD_EN，沒有再查從官網自動取得的對照（electron/endfield-en.cjs）
+ * @param auto { [中文名]: 英文名 }（簡中 / 繁中）
+ */
+function endfieldEnFor(zh, auto = {}) {
+  const n = normalizeName(zh);
+  if (ENDFIELD_EN[n] || ENDFIELD_EN[zh]) return ENDFIELD_EN[n] || ENDFIELD_EN[zh];
+  if (auto[zh]) return auto[zh];
+  for (const [k, v] of Object.entries(auto)) if (normalizeName(k) === n) return v;
+  return '';
+}
+
+function buildEndfieldList(items, tagTree, autoEn = {}) {
   const tagName = {};
   const groupOf = {};
   for (const g of tagTree || []) {
@@ -255,7 +268,7 @@ function buildEndfieldList(items, tagTree) {
     };
     const tb = /管理员\s*[(（]\s*男/.test(raw) ? '男主' : /管理员\s*[(（]\s*女/.test(raw) ? '女主' : null;
     const name = tb || folderSafeName(raw);
-    const en = ENDFIELD_EN[normalizeName(raw)] || ENDFIELD_EN[raw] || '';
+    const en = tb ? (ENDFIELD_EN[normalizeName(raw)] || ENDFIELD_EN[raw] || '') : endfieldEnFor(raw, autoEn);
     out.push({
       id: String(it.itemId),
       name,
@@ -303,22 +316,46 @@ function loadCache(userDataDir, gameId) {
   } catch {
     return null;
   }
-  if (gameId === 'EFMI') applyEndfieldEn(data);
+  if (gameId === 'EFMI') applyEndfieldEn(data, loadEndfieldEn(userDataDir));
   return data;
 }
 
 /**
  * 終末地英文名只在同步時寫進快取；對照表之後補上的名字，讀快取時也套用（不用重新同步）
  */
-function applyEndfieldEn(data) {
+function applyEndfieldEn(data, autoEn = {}) {
   for (const c of data?.characters || []) {
     if (c.en || !c.zh || c.name === '男主' || c.name === '女主') continue;
-    const en = ENDFIELD_EN[normalizeName(c.zh)] || ENDFIELD_EN[c.zh];
+    const en = endfieldEnFor(c.zh, autoEn);
     if (!en) continue;
     c.en = en;
     c.aliases = [...new Set([...(c.aliases || []), normalizeName(en)])];
   }
   return data;
+}
+
+// 從官網自動取得的終末地英文名，存在 characters\EFMI\en-names.json
+function endfieldEnFile(userDataDir) {
+  return path.join(cacheDir(userDataDir, 'EFMI'), 'en-names.json');
+}
+function loadEndfieldEn(userDataDir) {
+  try { return JSON.parse(fs.readFileSync(endfieldEnFile(userDataDir), 'utf8')).names || {}; } catch { return {}; }
+}
+/** 同步圖鑑時順便更新；失敗就沿用上次的結果 */
+async function refreshEndfieldEn(userDataDir, fetchText = defaultFetchText) {
+  try {
+    const names = await endfieldEn.fetchOperatorNames(fetchText);
+    fs.mkdirSync(path.dirname(endfieldEnFile(userDataDir)), { recursive: true });
+    fs.writeFileSync(endfieldEnFile(userDataDir), JSON.stringify({ fetchedAt: new Date().toISOString(), source: endfieldEn.SITE, names }, null, 2), 'utf8');
+    return names;
+  } catch {
+    return loadEndfieldEn(userDataDir);
+  }
+}
+async function defaultFetchText(url) {
+  const r = await fetch(url, { headers: { 'User-Agent': UA } });
+  if (!r.ok) throw new Error(`下載失敗 ${r.status}：${url}`);
+  return r.text();
 }
 
 async function loadNanoka(gameId) {
@@ -340,7 +377,8 @@ async function syncCharacters(userDataDir, gameId, { onProgress, loadEndfield } 
     result = await loadNanoka(gameId);
   } else if (gameId === 'EFMI' && loadEndfield) {
     const { items, tagTree } = await loadEndfield();
-    result = { source: 'wiki.skland.com', version: new Date().toISOString().slice(0, 10), characters: buildEndfieldList(items, tagTree) };
+    const autoEn = await refreshEndfieldEn(userDataDir);
+    result = { source: 'wiki.skland.com', version: new Date().toISOString().slice(0, 10), characters: buildEndfieldList(items, tagTree, autoEn) };
   } else {
     throw new Error(`${gameId} 目前沒有圖鑑來源`);
   }
@@ -435,6 +473,8 @@ module.exports = {
   folderSafeName,
   buildCharacterList,
   buildEndfieldList,
+  endfieldEnFor,
+  loadEndfieldEn,
   syncCharacters,
   loadCache,
   buildIndex,
