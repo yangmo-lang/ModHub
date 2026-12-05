@@ -39,6 +39,7 @@ const gacha = require('./gacha/index.cjs');
 const recordsMain = require('./records-main.cjs');
 const updater = require('./updater.cjs');
 const blueprint = require('./blueprint.cjs');
+const bpConvert = require('./bp-convert.cjs');
 const launcher = require('./launcher.cjs');
 const overlayMod = require('./overlay.cjs');
 const trayMod = require('./tray.cjs');
@@ -339,6 +340,8 @@ app.whenReady().then(() => {
 
   // ---- 終末地 AIC 藍圖（終末地一圖流） ----
   blueprint.register(ipcMain, { userData: () => app.getPath('userData') });
+  // ---- 終末地藍圖跨服轉換（AKEBluePrint） ----
+  bpConvert.register(ipcMain, { userData: () => app.getPath('userData') });
 
   // ---- 自動更新 ----
   updater.register(ipcMain, {

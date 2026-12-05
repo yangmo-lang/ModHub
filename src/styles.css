@@ -1254,3 +1254,25 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .rec-domain { display: flex; flex-direction: column; gap: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
 .rec-weapon { display: flex; align-items: center; gap: 4px; }
 .rec-weapon img { width: 20px; height: 20px; object-fit: contain; flex: none; }
+/* 藍圖跨服轉換 */
+.bpc-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 760px; }
+.bpc-form .btn { margin: 0; }
+.bpc-field { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.bpc-field select, .bpc-code { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.bpc-code { flex: 1; min-width: 220px; font-family: Consolas, 'Cascadia Mono', monospace; letter-spacing: 0.5px; }
+.bpc-swap { padding: 4px 8px; }
+.bpc-card { display: flex; flex-direction: column; gap: 6px; max-width: 760px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.bpc-row { display: flex; align-items: center; gap: 10px; }
+.bpc-name { font-weight: 600; }
+.bpc-state { font-size: 12px; color: var(--muted); }
+.bpc-state.succeeded { color: #4ade80; }
+.bpc-state.failed { color: #f87171; }
+.bpc-state.running, .bpc-state.queued { color: var(--accent-2); }
+.bpc-hist { display: flex; align-items: center; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 13px; }
+.bpc-hist.active { border-color: var(--accent); }
+.bpc-hist-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bpc-hist-acts { display: flex; align-items: center; gap: 10px; }
+.bpc-hist-acts .btn.small { margin: 0; }
+.bpc-recent summary { cursor: pointer; color: var(--accent); font-size: 14px; margin: 10px 0 6px; }
+.bp-acts { display: flex; gap: 6px; }
+.bp-acts .btn.small { margin: 0; }

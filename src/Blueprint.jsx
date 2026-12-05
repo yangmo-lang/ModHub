@@ -1,12 +1,32 @@
 import React, { useEffect, useState } from 'react';
+import BlueprintConvert from './BlueprintConvert.jsx';
 
 const api = window.modhub;
 const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const fmtFull = (t) => (t ? new Date(t).toLocaleString() : '');
 const SERVER_KEY = 'modhub.blueprint.server';
+const MODE_KEY = 'modhub.blueprint.mode';
+
+/** 藍圖分頁：藍圖庫（一圖流）／跨服轉換（AKEBluePrint） */
+export default function Blueprint({ showToast }) {
+  const [mode, setMode] = useState(() => (localStorage.getItem(MODE_KEY) === 'convert' ? 'convert' : 'library'));
+  const [prefill, setPrefill] = useState(null);
+  const pick = (m) => { setMode(m); localStorage.setItem(MODE_KEY, m); };
+  // 藍圖庫的碼按「轉換」：帶到跨服轉換（一圖流的歐美服 key 是 eu-us）
+  const toConvert = (code, region) => { setPrefill({ code, source: region === 'eu-us' ? 'eu' : region, n: Date.now() }); pick('convert'); };
+  const modeSwitch = (
+    <div className="seg">
+      <button className={mode === 'library' ? 'active' : ''} onClick={() => pick('library')}>藍圖庫</button>
+      <button className={mode === 'convert' ? 'active' : ''} onClick={() => pick('convert')}>跨服轉換</button>
+    </div>
+  );
+  return mode === 'convert'
+    ? <BlueprintConvert showToast={showToast} modeSwitch={modeSwitch} prefill={prefill} />
+    : <BlueprintLibrary showToast={showToast} modeSwitch={modeSwitch} onConvert={toConvert} />;
+}
 
 /** 終末地 AIC 藍圖：執行時讀取「終末地一圖流」的公開資料，ModHub 不內建內容 */
-export default function Blueprint({ showToast }) {
+function BlueprintLibrary({ showToast, modeSwitch, onConvert }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -36,6 +56,7 @@ export default function Blueprint({ showToast }) {
   return (
     <div className="blueprint">
       <header className="toolbar">
+        {modeSwitch}
         {data && (
           <div className="seg">
             {data.regions.map((r) => (
@@ -64,7 +85,7 @@ export default function Blueprint({ showToast }) {
         {data && (
           <>
             <h2 className="bp-title">{data.title || '終末地 AIC 藍圖'}</h2>
-            <p className="card-meta">在遊戲內 AIC 的藍圖介面貼上藍圖碼即可匯入。請選擇你的伺服器：國服、亞服、歐美服的藍圖碼不通用。</p>
+            <p className="card-meta">在遊戲內 AIC 的藍圖介面貼上藍圖碼即可匯入。請選擇你的伺服器：國服、亞服、歐美服的藍圖碼不通用，其他伺服器的碼可以到「跨服轉換」換成你的伺服器。</p>
 
             {region && (
               <div className="bp-list">
@@ -74,7 +95,10 @@ export default function Blueprint({ showToast }) {
                     <div key={i} className="bp-item">
                       <span className="bp-label">{e.label}</span>
                       <code className="bp-code">{e.code}</code>
-                      <button className={`btn small ${copied === e.code ? 'primary' : ''}`} onClick={() => copy(e.code, e.label)}>{copied === e.code ? '已複製' : '複製'}</button>
+                      <span className="bp-acts">
+                        {['cn', 'asia', 'eu-us'].includes(region.key) && <button className="btn small" onClick={() => onConvert(e.code, region.key)} title="轉成其他伺服器的藍圖碼">轉換</button>}
+                        <button className={`btn small ${copied === e.code ? 'primary' : ''}`} onClick={() => copy(e.code, e.label)}>{copied === e.code ? '已複製' : '複製'}</button>
+                      </span>
                     </div>
                   )))}
               </div>

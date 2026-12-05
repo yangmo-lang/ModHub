@@ -9,7 +9,7 @@
 - **介面與設定**：Ctrl+K 指令面板、深色 / 淺色主題與字體大小、自訂背景、設定與資料的匯出 / 匯入、錯誤紀錄
 - **圖鑑 / 前瞻 / 卡池**、**養成計算**（星鐵 / 絕區零 / 原神可從 HoYoLAB 同步進度與背包；換算要刷幾天）、**抽卡紀錄**（星鐵、絕區零、終末地、原神；含圖像化總覽、UIGF、花費統計、抽卡規劃）、**戰績**（星鐵、絕區零、終末地：角色狀況與深淵類挑戰）
 - **自動每日**：星鐵交給三月七小助手（March7thAssistant）、絕區零交給一條龍（OneDragon）、終末地交給 MaaEnd；在 ModHub 裡設定任務與定時（原神沒有）
-- **終末地專用**：EFF 框架、AIC 藍圖、互動地圖
+- **終末地專用**：EFF 框架、AIC 藍圖（含跨服轉換）、互動地圖
 
 ## 目錄
 
@@ -886,6 +886,18 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
   - 解析不依賴固定排版（欄位順序、型別註記、陣列寫法改變都能讀）
   - 預設位置讀不到時，先試上次成功的位置，再列出 repo 檔案樹找含 `blueprint` 的檔案（`aic/` 優先），找到就改讀新位置並在畫面上標示
 
+#### 跨服轉換
+
+`electron/bp-convert.cjs`、`src/BlueprintConvert.jsx`：
+
+- 藍圖分頁上方切換「藍圖庫 / 跨服轉換」；藍圖庫裡每個藍圖碼也有「轉換」按鈕，會把碼帶到跨服轉換
+- 選來源與目標伺服器（國服 / 亞服 / 歐美服）、貼上藍圖碼，按「轉換」產生目標伺服器的新藍圖碼；「預覽」先看藍圖名稱、大小與設施數量
+  - 國服碼以 `EF01` 開頭，亞服 / 歐美服以 `EFO01` 開頭；貼上的碼和來源對不上時自動改來源
+  - 新的碼要經過遊戲的分享審核，畫面每 3 秒更新進度，完成後可直接複製
+  - 顯示目標伺服器可用的轉換帳號數；可展開「其他玩家最近轉換的藍圖」
+- 轉換服務：[AKEBluePrint](https://blueprint.akedata.wiki/)（API `blueprint-api.akedata.wiki`），由該服務用自己的遊戲帳號讀取來源藍圖、在目標伺服器重新分享。ModHub 只呼叫它公開的介面，不內建它的程式；藍圖碼會送到該服務
+- 自己送出的任務記在 `%APPDATA%\modhub\blueprints\conversions.json`（最多 50 筆），關掉再開會接著追蹤還沒完成的任務
+
 ### 互動地圖
 
 `electron/maps.cjs`、`src/MapView.jsx`：
@@ -953,7 +965,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `maaend-bypass.cjs` | 繞過隱藏 UID 的 MOD 檢查（MaaEnd v3.4.0 起已移除這項檢查） |
 | `maaend-zhtw.cjs` | 還原舊版 ModHub 改過的 OCR 字典 |
 | `eff.cjs`、`eff-main.cjs` | 終末地 EFF |
-| `blueprint.cjs`、`maps.cjs` | 終末地 AIC 藍圖、互動地圖 |
+| `blueprint.cjs`、`bp-convert.cjs`、`maps.cjs` | 終末地 AIC 藍圖、藍圖跨服轉換、互動地圖 |
 
 **src/**（React 介面）
 
@@ -987,7 +999,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `M7aDaily.jsx`、`M7aTasks.jsx` | 星鐵三月七小助手：分頁、任務清單與細項設定 |
 | `AutoDaily.jsx`、`OneDragonTasks.jsx`、`OneDragonSettingsForm.jsx` | 絕區零一條龍：分頁與副本計畫、任務清單、任務設定表單 |
 | `MaaEndDaily.jsx`、`MaaEndTasks.jsx` | 終末地 MaaEnd：分頁、任務清單與選項 |
-| `EffBar.jsx`、`Blueprint.jsx`、`MapView.jsx` | 終末地 EFF 狀態與安裝；AIC 藍圖；互動地圖（主視窗與疊加介面共用） |
+| `EffBar.jsx`、`Blueprint.jsx`、`BlueprintConvert.jsx`、`MapView.jsx` | 終末地 EFF 狀態與安裝；AIC 藍圖；藍圖跨服轉換；互動地圖（主視窗與疊加介面共用） |
 | `lib/localMods.js` | 本機 MOD 的純函式（分類排序、篩選、多選） |
 | `lib/kbNav.js`、`lib/dragMods.js` | 本機 MOD 的鍵盤操作、拖曳移動 |
 | `lib/palette.js` | 指令面板的搜尋排序 |
