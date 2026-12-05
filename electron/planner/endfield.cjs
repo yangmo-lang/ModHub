@@ -123,14 +123,27 @@ function buildFromTables(t, version) {
   return { version, builtAt: Date.now(), pools, items, characters, weapons };
 }
 
-/** 下載最新版資料表並整理（有快取就直接用） */
-async function loadEndfield(userDataDir, { force = false, onProgress } = {}) {
+// 同一個資料夾還有 planner/index.cjs 的圖示快取 endfield-icons.json，不是遊戲資料
+const ICONS_FILE = 'endfield-icons.json';
+const isDataFile = (f) => /^endfield-.*\.json$/.test(f) && f !== ICONS_FILE;
+
+/** 已下載的遊戲資料檔，最新寫入的排最後 */
+function cachedDataFiles(dir) {
+  const mtime = (f) => { try { return fs.statSync(path.join(dir, f)).mtimeMs; } catch { return 0; } };
+  return fs.readdirSync(dir).filter(isDataFile).sort((a, b) => mtime(a) - mtime(b) || a.localeCompare(b));
+}
+
+/**
+ * 下載最新版資料表並整理（有快取就直接用）
+ * fetchManifest / fetchTableFn 預設連 akedata，測試時換成假的
+ */
+async function loadEndfield(userDataDir, { force = false, onProgress, fetchManifest = () => fetchJson(`${CDN}/manifest.json`), fetchTableFn = fetchTable } = {}) {
   const dir = path.join(userDataDir, 'planner');
   fs.mkdirSync(dir, { recursive: true });
   let manifest = null;
-  try { manifest = await fetchJson(`${CDN}/manifest.json`); } catch {}
+  try { manifest = await fetchManifest(); } catch {}
   const latest = manifest && (manifest.versions || []).find((v) => v.id === manifest.latest);
-  const cached = fs.readdirSync(dir).filter((f) => /^endfield-.*\.json$/.test(f)).sort().pop();
+  const cached = cachedDataFiles(dir).pop();
   const wantFile = latest ? `endfield-${latest.id.replace(/[^\w.@-]/g, '_')}.json` : cached;
   if (!force && wantFile && fs.existsSync(path.join(dir, wantFile))) return JSON.parse(fs.readFileSync(path.join(dir, wantFile), 'utf8'));
   if (!latest) {
@@ -140,13 +153,14 @@ async function loadEndfield(userDataDir, { force = false, onProgress } = {}) {
   const t = {};
   for (let i = 0; i < TABLES.length; i++) {
     onProgress?.({ done: i, total: TABLES.length, table: TABLES[i] });
-    t[TABLES[i]] = await fetchTable(latest.tableCfgPath, TABLES[i]);
+    t[TABLES[i]] = await fetchTableFn(latest.tableCfgPath, TABLES[i]);
   }
   onProgress?.({ done: TABLES.length, total: TABLES.length });
   const data = buildFromTables(t, latest.gameVersion || latest.id);
-  for (const f of fs.readdirSync(dir)) if (/^endfield-.*\.json$/.test(f)) fs.rmSync(path.join(dir, f), { force: true });
+  // 先寫新檔再清舊版，寫入失敗時舊資料還在；圖示快取不動
   fs.writeFileSync(path.join(dir, wantFile), JSON.stringify(data));
+  for (const f of cachedDataFiles(dir)) if (f !== wantFile) fs.rmSync(path.join(dir, f), { force: true });
   return data;
 }
 
-module.exports = { loadEndfield, buildFromTables, safeParse };
+module.exports = { loadEndfield, buildFromTables, safeParse, cachedDataFiles, ICONS_FILE, TABLES };
