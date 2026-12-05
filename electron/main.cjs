@@ -385,8 +385,9 @@ app.whenReady().then(() => {
     const gui = Boolean(opts.gui);
     if (gui) return launcher.launch(settings.xxmiRoot, id, { gui });
     // 隨機換裝：設定成「每次啟動前自動換」的遊戲，先換一套再開
+    //（介面的「▶ 啟動」會先換好再做開遊戲前檢查，這時帶 randomDone，不再換第二次）
     const rnd = settings.randomOnLaunch?.[id];
-    if (rnd?.on) {
+    if (rnd?.on && !opts.randomDone) {
       try { await modsApi.randomize(id, { tag: rnd.tag || '' }); } catch (e) { logger.write('WARN', `隨機換裝失敗（${id}）`, e); }
     }
     // Epic 版：遊戲還沒開、Epic 啟動器也沒在執行時，先在背景開啟啟動器（遊戲要向它取得登入，否則會自己關掉）

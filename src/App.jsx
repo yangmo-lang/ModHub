@@ -316,16 +316,23 @@ export default function App() {
   const dismissJob = (j) => api.cancelJob(j.id);
   // 開遊戲前先檢查（設定 prelaunchCheck 可以關掉）；XXMI 視窗（gui）不檢查
   const [prelaunch, setPrelaunch] = useState(null);
-  const launchGame = async (gui, { skipCheck = false } = {}) => {
+  const launchGame = async (gui, { skipCheck = false, randomDone = false } = {}) => {
+    let rnd = randomDone;
     if (!gui && !skipCheck && state?.settings?.prelaunchCheck !== false && !isEff) {
       setLaunching(true);
+      // 設定成「每次啟動前自動換」的遊戲：先換好再檢查，檢查的才是這次真的會載入的 MOD（換過就不在啟動時再換）
+      const auto = state?.settings?.randomOnLaunch?.[gameId];
+      if (auto?.on && !rnd) {
+        await api.randomOutfit(gameId, { tag: auto.tag || '' }).catch(() => null);
+        rnd = true;
+      }
       const r = await api.prelaunchCheck(gameId).catch(() => null);
       setLaunching(false);
-      if (r?.total) { setPrelaunch(r); return; }
+      if (r?.total) { setPrelaunch({ ...r, randomDone: rnd }); return; }
     }
     setLaunching(true);
     try {
-      await api.xxmiLaunch(gameId, { gui });
+      await api.xxmiLaunch(gameId, { gui, randomDone: rnd });
       showToast(gui ? `已開啟 XXMI Launcher（${game?.short}）` : `正在透過 XXMI 啟動「${game?.name}」…`);
     } catch (e) {
       showToast(errText(e), 'error');
@@ -607,7 +614,7 @@ export default function App() {
       {prelaunch && (
         <PrelaunchDialog result={prelaunch} gameName={game?.short || ''}
           onClose={() => setPrelaunch(null)}
-          onLaunch={() => { setPrelaunch(null); launchGame(false, { skipCheck: true }); }}
+          onLaunch={() => { const done = prelaunch.randomDone; setPrelaunch(null); launchGame(false, { skipCheck: true, randomDone: done }); }}
           onFix={() => {
             const r = prelaunch;
             setPrelaunch(null);
@@ -616,11 +623,12 @@ export default function App() {
             else if (r.updates.length && !r.issues.length && !r.conflicts.length) setFilter('update');
           }}
           onDisableCheck={async () => {
+            const done = prelaunch.randomDone;
             setPrelaunch(null);
             await api.saveSettings({ prelaunchCheck: false }).catch(() => {});
             await loadState();
             showToast('已關閉開遊戲前檢查（可以在「設定 → 啟動遊戲」再打開）');
-            launchGame(false, { skipCheck: true });
+            launchGame(false, { skipCheck: true, randomDone: done });
           }} />
       )}
 

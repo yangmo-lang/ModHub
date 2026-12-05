@@ -233,7 +233,7 @@ function register(ipcMain, ctx) {
 
   // 透過 XXMI Launcher 啟動遊戲（opts.gui = 只開 XXMI 視窗）
   ipcMain.handle('xxmi:launch', async (_e, gameId, opts) => {
-    const r = await launchXxmi(gameId, { gui: Boolean(opts?.gui) });
+    const r = await launchXxmi(gameId, { gui: Boolean(opts?.gui), randomDone: Boolean(opts?.randomDone) });
     return { args: r.args };
   });
   ipcMain.handle('xxmi:available', () => fs.existsSync(launcher.launcherExe(S().xxmiRoot)));
