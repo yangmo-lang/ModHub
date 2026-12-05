@@ -5,7 +5,7 @@
 // 需要時再用該分區的 cookie 呼叫官方 API 換取臨時憑證。「登出」= 清除該分區。
 const https = require('node:https');
 const { BrowserWindow, session } = require('electron');
-const { UA } = require('../net.cjs');
+const { UA, retryFetch, withRetry } = require('../net.cjs');
 
 const PROVIDERS = {
   // 終末地（鷹角通行證）
@@ -126,13 +126,16 @@ async function sfetchJson(provider, url, init = {}) {
   if (method !== 'GET' || Object.keys(headers).some((k) => /^(origin|referer)$/i.test(k))) {
     return netRequestJson(provider, url, method, headers, init.body);
   }
-  const ac = new AbortController();
-  return withTimeout((async () => {
-    const r = await ses(provider).fetch(url, { ...init, credentials: 'include', headers, signal: ac.signal });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    scheduleFlush(provider); // 官方 API 可能換發 cookie
-    return r.json();
-  })(), REQUEST_TIMEOUT_MS, timeoutMsg(url), () => ac.abort());
+  // GET 遇到斷線、逾時、HTTP 429/5xx 自動重試
+  return withRetry(() => {
+    const ac = new AbortController();
+    return withTimeout((async () => {
+      const r = await ses(provider).fetch(url, { ...init, credentials: 'include', headers, signal: ac.signal });
+      if (!r.ok) { const e = new Error(`HTTP ${r.status}`); e.status = r.status; throw e; }
+      scheduleFlush(provider); // 官方 API 可能換發 cookie
+      return r.json();
+    })(), REQUEST_TIMEOUT_MS, timeoutMsg(url), () => ac.abort());
+  });
 }
 
 const flushTimers = {};
@@ -170,7 +173,7 @@ async function hgRoles(provider) {
   if (!acc) return null;
   const oauth = await hgOAuth(provider, acc);
   const q = new URLSearchParams({ token: oauth, appCode: 'endfield' });
-  const r = await fetch(`https://binding-api-account-prod.${provider}.com/account/binding/v1/binding_list?${q}`, { headers: { 'User-Agent': UA } });
+  const r = await retryFetch(`https://binding-api-account-prod.${provider}.com/account/binding/v1/binding_list?${q}`, { headers: { 'User-Agent': UA } });
   const j = await r.json();
   if (j.status !== 0) throw new Error('讀取終末地角色失敗');
   const app = (j.data?.list || []).find((x) => x.appCode === 'endfield') || j.data?.list?.[0];

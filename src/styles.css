@@ -1341,3 +1341,6 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .toolbar .btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 .gplan-view { display: flex; flex-direction: column; gap: 14px; }
 .gplan-view .gplan { margin-bottom: 0; }
+.lazy-loading { padding: 40px; text-align: center; color: var(--muted, #888); }
+.stale-box { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; } .stale-box .btn { margin-left: auto; flex-shrink: 0; }
+.bar.paused span { opacity: 0.45; }

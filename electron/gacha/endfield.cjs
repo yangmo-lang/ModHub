@@ -7,7 +7,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { UA } = require('../net.cjs');
+const { UA, retryFetch } = require('../net.cjs');
 const { toTw } = require('../characters.cjs');
 
 const CHAR_POOLS = {
@@ -61,7 +61,7 @@ function findFromLog() {
 }
 
 async function getJson(url, init = {}) {
-  const r = await fetch(url, { ...init, headers: { 'User-Agent': UA, Accept: 'application/json', ...(init.headers || {}) } });
+  const r = await retryFetch(url, { ...init, headers: { 'User-Agent': UA, Accept: 'application/json', ...(init.headers || {}) } });
   if (!r.ok) throw new Error(`HTTP ${r.status}（${new URL(url).pathname}）`);
   return r.json();
 }

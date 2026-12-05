@@ -5,7 +5,7 @@
 // 原始表約 20 MB，下載後只保留整理好的精簡結果（planner/endfield-<版本>.json）
 const fs = require('node:fs');
 const path = require('node:path');
-const { fetchJson, UA } = require('../net.cjs');
+const { fetchJson, UA, retryFetch } = require('../net.cjs');
 
 const CDN = 'https://data.akedata.wiki';
 const TABLES = ['CharGrowthTable', 'CharLevelUpTable', 'ItemTable', 'I18nTextTable_TC', 'ExpItemDataMap', 'WeaponBasicTable', 'WeaponUpgradeTemplateTable', 'WeaponBreakThroughTemplateTable', 'WeaponExpItemTable'];
@@ -17,7 +17,7 @@ function safeParse(text) {
 }
 
 async function fetchTable(versionPath, name) {
-  const r = await fetch(`${CDN}/${versionPath}/${name}.json`, { headers: { 'User-Agent': UA } });
+  const r = await retryFetch(`${CDN}/${versionPath}/${name}.json`, { headers: { 'User-Agent': UA } });
   if (!r.ok) throw new Error(`akedata ${name} HTTP ${r.status}`);
   return safeParse(await r.text());
 }

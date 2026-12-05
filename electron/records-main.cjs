@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const records = require('./records.cjs');
+const { retryFetch } = require('./net.cjs');
 
 const HOYO_BIZ = { SRMI: 'hkrpg_global', ZZMI: 'nap_global', GIMI: 'hk4e_global' };
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36';
@@ -9,7 +10,11 @@ const TIMEOUT_MS = 30000;
 
 /** SKPORT 用一般 fetch（不需要瀏覽器 cookie，憑證都在 header） */
 async function httpJson(url, init = {}) {
-  const r = await fetch(url, { ...init, headers: { 'User-Agent': BROWSER_UA, ...(init.headers || {}) }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  // 斷線、逾時、伺服器忙（5xx）自動重試；SKPORT 的 POST 只是換憑證，重送也安全
+  const r = await retryFetch(url, { ...init, headers: { 'User-Agent': BROWSER_UA, ...(init.headers || {}) } }, {
+    retryPost: true,
+    fetchImpl: (u, i) => fetch(u, { ...i, signal: AbortSignal.timeout(TIMEOUT_MS) }), // 每次重試各自計時
+  });
   const text = await r.text();
   try { return JSON.parse(text); } catch { throw new Error(`${new URL(url).hostname} 回應不是 JSON（HTTP ${r.status}）`); }
 }

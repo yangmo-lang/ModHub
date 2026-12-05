@@ -1,15 +1,16 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Online from './Online.jsx';
-import Codex from './Codex.jsx';
-import Blueprint from './Blueprint.jsx';
-import Planner from './Planner.jsx';
-import Gacha from './Gacha.jsx';
-import Records from './Records.jsx';
-import MapView from './MapView.jsx';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+// 分頁按需載入：點到才下載那一頁的程式，第一次開啟比較快
+const Online = lazy(() => import('./Online.jsx'));
+const Codex = lazy(() => import('./Codex.jsx'));
+const Blueprint = lazy(() => import('./Blueprint.jsx'));
+const Planner = lazy(() => import('./Planner.jsx'));
+const Gacha = lazy(() => import('./Gacha.jsx'));
+const Records = lazy(() => import('./Records.jsx'));
+const MapView = lazy(() => import('./MapView.jsx'));
 import KeysDialog from './KeysDialog.jsx';
-import AutoDaily from './AutoDaily.jsx';
-import MaaEndDaily from './MaaEndDaily.jsx';
-import M7aDaily from './M7aDaily.jsx';
+const AutoDaily = lazy(() => import('./AutoDaily.jsx'));
+const MaaEndDaily = lazy(() => import('./MaaEndDaily.jsx'));
+const M7aDaily = lazy(() => import('./M7aDaily.jsx'));
 import Presets from './Presets.jsx';
 import Overview from './Overview.jsx';
 import { JobsPanel, InstallDialog } from './Jobs.jsx';
@@ -513,6 +514,7 @@ export default function App() {
             </span>
           )}
         </div>
+        <Suspense fallback={<div className="lazy-loading">載入中…</div>}>
         {mapOpened && gameId === 'EFMI' && (
           <div className="map-host" style={{ display: view === 'map' ? 'flex' : 'none' }}><MapView gameId="EFMI" /></div>
         )}
@@ -552,6 +554,7 @@ export default function App() {
             onOpenOnline={() => setView('online')} onShowWelcome={() => setWelcome(true)}
           />
         )}
+        </Suspense>
         </>
         )}
       </main>

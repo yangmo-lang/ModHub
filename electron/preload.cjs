@@ -206,6 +206,8 @@ contextBridge.exposeInMainWorld('modhub', {
   listJobs: () => ipcRenderer.invoke('jobs:list'),
   installJob: (id, opts) => ipcRenderer.invoke('jobs:install', id, opts),
   cancelJob: (id) => ipcRenderer.invoke('jobs:cancel', id),
+  pauseJob: (id) => ipcRenderer.invoke('jobs:pause', id),
+  resumeJob: (id) => ipcRenderer.invoke('jobs:resume', id),
   onJobUpdate: on('jobs:update'),
   onJobRemoved: on('jobs:removed'),
   onJobFocus: on('jobs:focus'),

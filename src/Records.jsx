@@ -350,6 +350,7 @@ export default function Records({ gameId, gameName, showToast }) {
           <div className="warn-box big">
             {error}
             {T.setting && /10102|公開/.test(error) && <div className="steps">到 {T.setting}，再回來按「重新查詢」。</div>}
+            {data?.fetchedAt && <div className="steps">下面顯示的是 {fmtAt(data.fetchedAt)} 查到的資料。</div>}
           </div>
         )}
 

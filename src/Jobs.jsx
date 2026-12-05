@@ -5,7 +5,7 @@ const api = window.modhub;
 const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const STATUS = {
   queued: '等待中', downloading: '下載中', verifying: '校驗中', extracting: '解壓中', ready: '待安裝',
-  installing: '安裝中', done: '已安裝', error: '失敗', cancelled: '已取消',
+  installing: '安裝中', done: '已安裝', error: '失敗', cancelled: '已取消', paused: '已暫停',
 };
 const SOURCE = { gamebanana: 'GameBanana', nexus: 'Nexus', local: '本機檔案' };
 
@@ -28,12 +28,15 @@ export function JobsPanel({ jobs, onInstall, onDismiss, gameNames }) {
                 <div className="job-title" title={j.title}>{j.title}</div>
                 <div className="job-sub">
                   {gameNames[j.gameId]} · {SOURCE[j.source]} · {STATUS[j.status]}
-                  {j.status === 'downloading' && ` ${pct}%（${fmtSize(j.received)} / ${fmtSize(j.total || 0)}）`}
+                  {['downloading', 'paused'].includes(j.status) || j.resumable ? ` ${pct}%（${fmtSize(j.received)} / ${fmtSize(j.total || 0)}）` : ''}
+                  {j.status === 'downloading' && j.retrying ? ` · 連線中斷，第 ${j.retrying} 次重新連線…` : ''}
                 </div>
-                {j.status === 'downloading' && <div className="bar"><span style={{ width: `${pct}%` }} /></div>}
+                {(['downloading', 'paused'].includes(j.status) || j.resumable) && <div className={`bar ${j.status !== 'downloading' ? 'paused' : ''}`}><span style={{ width: `${pct}%` }} /></div>}
                 {j.error && <div className="error-text">{j.error}</div>}
                 <div className="job-actions">
                   {j.status === 'ready' && <button className="link" onClick={() => onInstall(j)}>安裝…</button>}
+                  {j.status === 'downloading' && <button className="link" onClick={() => api.pauseJob(j.id)}>暫停</button>}
+                  {(j.status === 'paused' || (j.status === 'error' && j.resumable)) && <button className="link" onClick={() => api.resumeJob(j.id)}>{j.status === 'paused' ? '繼續' : '從中斷處繼續'}</button>}
                   {j.status === 'done' && <button className="link" onClick={() => api.openPath(j.installedLoader === 'eff' ? 'EFF' : j.gameId, j.installedPath)}>開啟資料夾</button>}
                   <button className="link" onClick={() => onDismiss(j)}>
                     {['downloading', 'verifying', 'queued'].includes(j.status) ? '取消' : '移除'}
