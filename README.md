@@ -217,6 +217,7 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 
 - 分頁列右邊的「▶ 啟動<遊戲>」：與 XXMI 的「Quick Start」捷徑相同（`XXMI Launcher.exe --nogui --xxmi <SRMI|WWMI|ZZMI|EFMI|GIMI>`），載入 MOD 並啟動遊戲
 - 「XXMI」按鈕：開啟 XXMI Launcher 視窗並切到該遊戲
+- **開遊戲前先檢查**（`electron/prelaunch.cjs`）：按「▶ 啟動」時先看啟用中的 MOD 有沒有衝突、缺檔 / ini 格式錯誤、新版（只讀本機檔案與上次檢查更新的結果，不連網），有的話跳出提醒，可以「先處理」或「仍然啟動」；「設定 → 啟動遊戲」可以關掉，從系統匣啟動時不檢查
 - 找不到 `<XXMI 資料夾>\Resources\Bin\XXMI Launcher.exe` 時不顯示這兩個按鈕
 - XXMI Launcher 要求系統管理員權限。ModHub 透過 Windows Shell 啟動它（和雙擊捷徑一樣），每次都會跳出 UAC 詢問，按「否」會顯示提示；可用下面的[免確認啟動](#免確認啟動工作排程)省掉
 
@@ -702,6 +703,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `online-favs.cjs` | 線上下載的收藏與追蹤作者 |
 | `mod-tags.cjs` | MOD 標籤與備註 |
 | `mod-options.cjs` | MOD 選項預設值（ini [Constants] 與 d3dx_user.ini） |
+| `prelaunch.cjs` | 開遊戲前檢查（衝突、缺檔、有新版） |
 | `mod-health.cjs` | MOD 健康檢查（缺檔、ini 格式、重複）與占用空間 |
 | `undo.cjs` | 本機 MOD 操作的復原紀錄 |
 | `logger.cjs` | 錯誤紀錄檔與診斷資訊 |

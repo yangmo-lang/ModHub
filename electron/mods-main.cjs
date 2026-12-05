@@ -22,6 +22,7 @@ const health = require('./mod-health.cjs');
 const modOptions = require('./mod-options.cjs');
 const modTags = require('./mod-tags.cjs');
 const presetShare = require('./preset-share.cjs');
+const prelaunch = require('./prelaunch.cjs');
 
 const keyCache = new Map(); // ini 路徑 → 解析過的按鍵（依大小 + 修改時間失效）
 const hashCache = new Map(); // ini 路徑 → TextureOverride hash（衝突偵測用，同樣依大小 + 修改時間失效）
@@ -477,6 +478,16 @@ ${modPath}`,
   ipcMain.handle('mods:resetOptions', (_e, gameId, modPath) => {
     optionTarget(gameId, modPath);
     return modOptions.resetOptions(modPath);
+  });
+
+  // ---------- 開遊戲前先檢查 ----------
+  ipcMain.handle('prelaunch:check', (_e, gameId) => {
+    const id = gameById(gameId).id;
+    const root = config.modsDirFor(S(), id);
+    if (!fs.existsSync(root)) return { conflicts: [], issues: [], updates: [], total: 0 };
+    const mods = scanner.scanMods(root, scanOptions(id)).mods;
+    const updates = modUpdates.currentResult(app.getPath('userData'), id, mods).results;
+    return prelaunch.check(mods, { hashesOf: (p) => conflicts.modHashes(p, hashCache), updates });
   });
 
   // ---------- 健康檢查與占用空間 ----------

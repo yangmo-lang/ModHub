@@ -15,6 +15,7 @@ import { JobsPanel, InstallDialog } from './Jobs.jsx';
 import Picker from './Picker.jsx';
 import Sidebar from './local/Sidebar.jsx';
 import LocalView from './local/LocalView.jsx';
+import PrelaunchDialog from './PrelaunchDialog.jsx';
 import useModInsights from './local/useModInsights.js';
 import Settings, { useUpdate, UpdateBar, BG_DEFAULTS } from './Settings.jsx';
 import { api, img, errText } from './common.jsx';
@@ -310,7 +311,15 @@ export default function App() {
     installFiles(files);
   };
   const dismissJob = (j) => api.cancelJob(j.id);
-  const launchGame = async (gui) => {
+  // 開遊戲前先檢查（設定 prelaunchCheck 可以關掉）；XXMI 視窗（gui）不檢查
+  const [prelaunch, setPrelaunch] = useState(null);
+  const launchGame = async (gui, { skipCheck = false } = {}) => {
+    if (!gui && !skipCheck && state?.settings?.prelaunchCheck !== false && !isEff) {
+      setLaunching(true);
+      const r = await api.prelaunchCheck(gameId).catch(() => null);
+      setLaunching(false);
+      if (r?.total) { setPrelaunch(r); return; }
+    }
     setLaunching(true);
     try {
       await api.xxmiLaunch(gameId, { gui });
@@ -507,6 +516,26 @@ export default function App() {
       )}
 
       {!updateHidden && <UpdateBar update={update} onHide={() => setUpdateHidden(true)} />}
+
+      {prelaunch && (
+        <PrelaunchDialog result={prelaunch} gameName={game?.short || ''}
+          onClose={() => setPrelaunch(null)}
+          onLaunch={() => { setPrelaunch(null); launchGame(false, { skipCheck: true }); }}
+          onFix={() => {
+            const r = prelaunch;
+            setPrelaunch(null);
+            setView('local');
+            if (r.conflicts.length && !r.issues.length && !r.updates.length) setFilter('conflict');
+            else if (r.updates.length && !r.issues.length && !r.conflicts.length) setFilter('update');
+          }}
+          onDisableCheck={async () => {
+            setPrelaunch(null);
+            await api.saveSettings({ prelaunchCheck: false }).catch(() => {});
+            await loadState();
+            showToast('已關閉開遊戲前檢查（可以在「設定 → 啟動遊戲」再打開）');
+            launchGame(false, { skipCheck: true });
+          }} />
+      )}
 
       {toast && (
         <div key={toast.id} className={`toast ${toast.kind}`}>

@@ -196,6 +196,7 @@ export default function Settings({ settings, onClose, onSave, onBgChange }) {
   const [qaqRoot, setQaqRoot] = useState(settings.qaqRoot);
   const [trayOnMinimize, setTrayOnMinimize] = useState(settings.trayOnMinimize ?? true);
   const [trayOnClose, setTrayOnClose] = useState(settings.trayOnClose ?? true);
+  const [prelaunchCheck, setPrelaunchCheck] = useState(settings.prelaunchCheck ?? true);
   const [effGameDir, setEffGameDir] = useState(settings.effGameDir || '');
   const [effAuto, setEffAuto] = useState('');
   useEffect(() => { api.effStatus().then((s) => setEffAuto(settings.effGameDir ? '' : s.gameDir || '')).catch(() => {}); }, [settings.effGameDir]);
@@ -220,6 +221,11 @@ export default function Settings({ settings, onClose, onSave, onBgChange }) {
           </div>
         </label>
         {onBgChange && <BackgroundSettings settings={settings} onChange={onBgChange} />}
+        <div className="update-settings">
+          <b>啟動遊戲</b>
+          <label className="check"><input type="checkbox" checked={prelaunchCheck} onChange={(e) => setPrelaunchCheck(e.target.checked)} />按「▶ 啟動」前先檢查啟用中的 MOD（衝突、缺檔、有新版），有問題時先提醒</label>
+          <span className="card-meta">只看本機的檔案與上次「檢查更新」的結果，不會連網；從系統匣啟動時不檢查。</span>
+        </div>
         <OverlaySettings />
         <div className="update-settings">
           <b>系統匣</b>
@@ -236,7 +242,7 @@ export default function Settings({ settings, onClose, onSave, onBgChange }) {
         <UpdateSettings />
         <div className="row end">
           <button className="btn ghost" onClick={onClose}>取消</button>
-          <button className="btn primary" onClick={() => onSave({ xxmiRoot, qaqRoot, trayOnMinimize, trayOnClose, effGameDir: effGameDir.trim() })}>儲存</button>
+          <button className="btn primary" onClick={() => onSave({ xxmiRoot, qaqRoot, trayOnMinimize, trayOnClose, prelaunchCheck, effGameDir: effGameDir.trim() })}>儲存</button>
         </div>
       </div>
     </div>

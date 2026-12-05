@@ -1003,3 +1003,9 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .opt-row select { width: 96px; }
 .opt-section .ctl-title { margin: 0; }
 .tag-filter { padding-top: 2px; }
+/* 開遊戲前檢查 */
+.modal.prelaunch { width: min(560px, 94vw); display: flex; flex-direction: column; gap: 10px; }
+.pl-list { display: flex; flex-direction: column; gap: 10px; max-height: 50vh; overflow: auto; }
+.pl-list section { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.pl-list ul { margin: 4px 0 0; padding-left: 18px; font-size: 13px; }
+.prelaunch .row.end .spacer { flex: 1; }

@@ -1,0 +1,52 @@
+import React, { useEffect } from 'react';
+
+/**
+ * 開遊戲前的提醒：啟用中的 MOD 有衝突、缺檔、有新版
+ * 「仍然啟動」照常開遊戲；「先處理」回到本機 MOD；可以勾「以後不要檢查」（設定裡也能改回來）
+ */
+export default function PrelaunchDialog({ result, gameName, onLaunch, onFix, onClose, onDisableCheck }) {
+  useEffect(() => {
+    const k = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+  const { conflicts = [], issues = [], updates = [] } = result;
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal prelaunch" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="開遊戲前的檢查">
+        <h3>啟動{gameName}前的檢查</h3>
+        <span className="card-meta">啟用中的 MOD 有下面這些狀況，可以先處理，也可以直接啟動。</span>
+        <div className="pl-list">
+          {conflicts.length > 0 && (
+            <section>
+              <b>⚠ {conflicts.length} 組衝突</b>
+              <small className="muted">改到同一個模型，遊戲裡可能只會看到其中一個</small>
+              <ul>{conflicts.slice(0, 5).map((p) => <li key={`${p.a.path}|${p.b.path}`}>{p.a.name} ⇄ {p.b.name}</li>)}</ul>
+              {conflicts.length > 5 && <small className="muted">…另外 {conflicts.length - 5} 組</small>}
+            </section>
+          )}
+          {issues.length > 0 && (
+            <section>
+              <b>🩺 {issues.length} 個 MOD 可能壞掉</b>
+              <ul>{issues.slice(0, 5).map((m) => <li key={m.path}>{m.name}：{m.issues[0]?.text}{m.issues.length + m.more > 1 ? ` 等 ${m.issues.length + m.more} 個問題` : ''}</li>)}</ul>
+              {issues.length > 5 && <small className="muted">…另外 {issues.length - 5} 個</small>}
+            </section>
+          )}
+          {updates.length > 0 && (
+            <section>
+              <b>⇩ {updates.length} 個 MOD 有新版</b>
+              <ul>{updates.slice(0, 5).map((m) => <li key={m.path}>{m.name}{m.remoteVersion ? ` → ${m.remoteVersion}` : ''}</li>)}</ul>
+              {updates.length > 5 && <small className="muted">…另外 {updates.length - 5} 個</small>}
+            </section>
+          )}
+        </div>
+        <div className="row end">
+          <button className="link" onClick={onDisableCheck} title="可以在「設定 → 啟動遊戲」再打開">以後不要檢查</button>
+          <span className="spacer" />
+          <button className="btn" onClick={onFix}>先處理</button>
+          <button className="btn primary" onClick={onLaunch} autoFocus>仍然啟動</button>
+        </div>
+      </div>
+    </div>
+  );
+}
