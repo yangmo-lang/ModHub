@@ -1,0 +1,118 @@
+import React from 'react';
+import { Avatar, metaLine } from '../common.jsx';
+import { ALL, SORTS, EMPTY_FACET } from '../lib/localMods.js';
+
+const SOURCE_LABEL = { 'nanoka.cc': 'nanoka', 'wiki.skland.com': '森空島 wiki' };
+
+function CatRow({ c, active, showEdit, onSelect, onEdit, conflictCount }) {
+  return (
+    <div className={`cat ${active ? 'active' : ''}`} onClick={() => onSelect(c.name)} role="button">
+      <Avatar src={c.cover} name={c.displayName} />
+      <div className="cat-text">
+        <b title={c.name !== c.displayName ? `資料夾：${c.name}` : c.name}>
+          {c.displayName}
+          {c.character?.meta?.preview && <span className="badge preview">前瞻</span>}
+          {c.manual && <span className="badge manual" title="手動對應">手動</span>}
+        </b>
+        <small>{c.enabled}/{c.total}{c.character ? ` · ${metaLine(c.character.meta) || c.character.en}` : ''}</small>
+      </div>
+      {conflictCount > 0
+        ? <span className="warn" title={`這個分類有 ${conflictCount} 個啟用中的 MOD 和其他 MOD 改到同一個模型（ini 的 hash 相同）`}>!</span>
+        : c.enabled > 1 && c.character && <span className="warn soft" title="同一角色啟用了多個 MOD，可能互相衝突">!</span>}
+      {showEdit && (
+        <button className="edit" title="手動對應角色" onClick={(e) => { e.stopPropagation(); onEdit(c); }}>✎</button>
+      )}
+    </div>
+  );
+}
+
+/** 本機 MOD 左側：遊戲名稱、圖鑑同步、篩選、分類清單、尚未建立資料夾的角色 */
+export default function Sidebar({
+  game, gameId, isEff, setLoader, data, totalOn, visibleCount, syncing, busy, coversToFill,
+  syncChars, fillCovers, sort, setSort, facet, setFacet, facetOptions, facetActive,
+  category, setCategory, charCats, otherCats, missingChars, showMissing, setShowMissing, createCat, onEditCategory,
+  conflictsByCat,
+}) {
+  const roleLabel = data.charDb?.roleLabel || '類型';
+  const row = (c) => (
+    <CatRow key={c.name} c={c} active={category === c.name} onSelect={setCategory}
+      showEdit={!c.virtual && !c.grouped && Boolean(data.charDb)} onEdit={onEditCategory}
+      conflictCount={conflictsByCat?.get(c.name) || 0} />
+  );
+  return (
+    <aside className="cats">
+      <div className="cats-head">
+        <h2>{game?.name}</h2>
+        {gameId === 'EFMI' && (
+          <div className="seg loader-seg" title="終末地有兩種 MOD 載入方式，各自管理">
+            <button className={!isEff ? 'active' : ''} onClick={() => setLoader('xxmi')}>XXMI</button>
+            <button className={isEff ? 'active' : ''} onClick={() => setLoader('eff')}>EFF</button>
+          </div>
+        )}
+        <p>{data.mods.length} 個 MOD · {totalOn} 個啟用</p>
+        {data.charDbSupported && (
+          <div className="chardb">
+            <span title={data.charDb ? `同步於 ${new Date(data.charDb.syncedAt).toLocaleString()}` : ''}>
+              {syncing
+                ? `同步圖鑑中… ${syncing.total ? `${syncing.done}/${syncing.total}` : ''}`
+                : data.charDb
+                  ? `${SOURCE_LABEL[data.charDb.source] || data.charDb.source} 圖鑑 ${data.charDb.version} · ${data.charDb.count} 位`
+                  : '尚未同步角色圖鑑'}
+            </span>
+            <div className="chardb-actions">
+              <button className="link" onClick={() => syncChars(false)} disabled={!!syncing}>↻ 同步</button>
+              {coversToFill > 0 && (
+                <button className="link" onClick={fillCovers} disabled={busy} title="把圖鑑頭像存成角色資料夾的 _cover（QAQ 也看得到）">補 {coversToFill} 個封面</button>
+              )}
+            </div>
+          </div>
+        )}
+        {data.charDb && (
+          <div className="facets">
+            <select value={sort} onChange={(e) => setSort(e.target.value)} title="排序">
+              {SORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+            <select value={facet.rarity} onChange={(e) => setFacet((f) => ({ ...f, rarity: e.target.value }))}>
+              <option value="">全部星級</option>
+              {facetOptions.rarity.map((r) => <option key={r} value={String(r)}>{r}★</option>)}
+            </select>
+            <select value={facet.element} onChange={(e) => setFacet((f) => ({ ...f, element: e.target.value }))}>
+              <option value="">全部屬性</option>
+              {facetOptions.element.map((x) => <option key={x}>{x}</option>)}
+            </select>
+            <select value={facet.role} onChange={(e) => setFacet((f) => ({ ...f, role: e.target.value }))}>
+              <option value="">全部{roleLabel}</option>
+              {facetOptions.role.map((x) => <option key={x}>{x}</option>)}
+            </select>
+            <label className="check"><input type="checkbox" checked={facet.hasMods} onChange={(e) => setFacet((f) => ({ ...f, hasMods: e.target.checked }))} />只看有 MOD</label>
+            {(facetActive || facet.hasMods) && <button className="link" onClick={() => setFacet(EMPTY_FACET)}>清除</button>}
+          </div>
+        )}
+      </div>
+      <div className="cat-list">
+        <div className={`cat ${category === ALL ? 'active' : ''}`} onClick={() => setCategory(ALL)} role="button">
+          <div className="cat-cover all">全</div>
+          <div className="cat-text"><b>全部</b><small>{visibleCount}</small></div>
+        </div>
+        {charCats.map(row)}
+        {otherCats.length > 0 && charCats.length > 0 && <div className="section-label">其他分類</div>}
+        {otherCats.map(row)}
+        {missingChars.length > 0 && (
+          <button className="missing-toggle" onClick={() => setShowMissing((v) => !v)}>
+            {showMissing ? '▾' : '▸'} 尚未建立資料夾的角色（{missingChars.length}）
+          </button>
+        )}
+        {showMissing && missingChars.map((c) => (
+          <div key={c.id} className="cat ghost">
+            <Avatar src={c.avatar} name={c.nameTw} />
+            <div className="cat-text">
+              <b>{c.nameTw}{c.meta?.preview && <span className="badge preview">前瞻</span>}</b>
+              <small>{metaLine(c.meta) || c.en}</small>
+            </div>
+            <button className="add" onClick={() => createCat(c)} disabled={busy} title={`在 Mods 建立「${c.name}」資料夾並放入頭像`}>＋</button>
+          </div>
+        ))}
+      </div>
+    </aside>
+  );
+}

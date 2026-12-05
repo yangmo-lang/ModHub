@@ -1,0 +1,81 @@
+import { describe, it, expect } from 'vitest';
+import { ALL, EMPTY_FACET, sortChars, splitCategories, missingCharsOf, filterMods, nextSelection, pruneSelection, soloPlan, facetOptionsOf, passFacet } from '../lib/localMods.js';
+
+const cat = (name, o = {}) => ({ name, displayName: o.displayName || name, total: o.total ?? 1, enabled: o.enabled ?? 0, character: o.character || null, virtual: o.virtual });
+const mod = (id, category, o = {}) => ({ id, path: id, name: o.name || id, category, categoryTw: category, enabled: o.enabled ?? true });
+
+describe('分類排序與篩選', () => {
+  const chars = [
+    cat('流萤', { displayName: '流螢', total: 3, character: { en: 'Firefly', meta: { rarity: 5, element: '火', role: '毀滅', order: 30 } } }),
+    cat('三月七', { total: 0, character: { en: 'March 7th', meta: { rarity: 4, element: '冰', role: '存護', order: 1 } } }),
+    cat('黄泉', { displayName: '黃泉', total: 1, character: { en: 'Acheron', meta: { rarity: 5, element: '雷', role: '虛無', order: 40 } } }),
+    cat('UI'),
+  ];
+  const data = { categories: chars, mods: [mod('a', '流萤', { name: 'Swimsuit' }), mod('b', 'UI')] };
+
+  it('預設依實裝新到舊、角色與其他分類分開', () => {
+    const r = splitCategories(data);
+    expect(r.charCats.map((c) => c.name)).toEqual(['黄泉', '流萤', '三月七']);
+    expect(r.otherCats.map((c) => c.name)).toEqual(['UI']);
+  });
+
+  it('星級排序、只看有 MOD、屬性篩選時隱藏其他分類', () => {
+    expect(sortChars(chars.slice(0, 3), 'rarity', (c) => c.character.meta, (c) => c.displayName, (c) => c.total).map((c) => c.name)).toEqual(['黄泉', '流萤', '三月七']);
+    expect(splitCategories(data, { facet: { ...EMPTY_FACET, hasMods: true } }).charCats.map((c) => c.name)).toEqual(['黄泉', '流萤']);
+    const r = splitCategories(data, { facet: { ...EMPTY_FACET, element: '火' } });
+    expect(r.charCats.map((c) => c.name)).toEqual(['流萤']);
+    expect(r.otherCats).toEqual([]);
+  });
+
+  it('搜尋比對英文名與分類裡的 MOD 名稱', () => {
+    expect(splitCategories(data, { q: 'acheron' }).charCats.map((c) => c.name)).toEqual(['黄泉']);
+    expect(splitCategories(data, { q: 'swimsuit' }).charCats.map((c) => c.name)).toEqual(['流萤']);
+  });
+
+  it('篩選選項與 passFacet', () => {
+    const o = facetOptionsOf([{ meta: { rarity: 4, element: '冰' } }, { meta: { rarity: 5, element: '冰' } }]);
+    expect(o).toEqual({ element: ['冰'], role: [], rarity: [5, 4] });
+    expect(passFacet({ ...EMPTY_FACET, rarity: '5' }, { rarity: 5 })).toBe(true);
+    expect(passFacet({ ...EMPTY_FACET, rarity: '5' }, null)).toBe(false);
+  });
+
+  it('尚未建立資料夾的角色：只看有 MOD 時不列', () => {
+    const list = [{ id: '1', name: 'a', nameTw: '甲', en: 'A', meta: { order: 1 } }, { id: '2', name: 'b', nameTw: '乙', en: 'B', meta: { order: 2 } }];
+    expect(missingCharsOf(list).map((c) => c.id)).toEqual(['2', '1']);
+    expect(missingCharsOf(list, { facet: { ...EMPTY_FACET, hasMods: true } })).toEqual([]);
+  });
+});
+
+describe('MOD 清單篩選', () => {
+  const mods = [mod('a', '流萤'), mod('b', '流萤', { enabled: false }), mod('c', 'UI')];
+  it('分類、啟用狀態、有更新、衝突', () => {
+    expect(filterMods(mods, { category: '流萤' }).map((m) => m.id)).toEqual(['a', 'b']);
+    expect(filterMods(mods, { filter: 'off' }).map((m) => m.id)).toEqual(['b']);
+    expect(filterMods(mods, { filter: 'update', updates: new Map([['c', { hasUpdate: true }], ['a', { hasUpdate: false }]]) }).map((m) => m.id)).toEqual(['c']);
+    expect(filterMods(mods, { filter: 'conflict', conflicts: new Map([['a', [{ path: 'c' }]]]) }).map((m) => m.id)).toEqual(['a']);
+    expect(filterMods(mods, { category: ALL, facet: { ...EMPTY_FACET, hasMods: true }, visibleCatNames: new Set(['UI']) }).map((m) => m.id)).toEqual(['c']);
+  });
+});
+
+describe('多選', () => {
+  const list = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id }));
+  it('點一下切換、Shift 選一整段', () => {
+    let r = nextSelection(new Set(), list, 'b');
+    expect([...r.selected]).toEqual(['b']);
+    r = nextSelection(r.selected, list, 'd', { shift: true, anchor: r.anchor });
+    expect([...r.selected].sort()).toEqual(['b', 'c', 'd']);
+    r = nextSelection(r.selected, list, 'c');
+    expect([...r.selected].sort()).toEqual(['b', 'd']);
+  });
+  it('重新掃描後拿掉不存在的；沒變時回傳同一個 Set', () => {
+    const s = new Set(['a', 'x']);
+    expect([...pruneSelection(s, list)]).toEqual(['a']);
+    const same = new Set(['a']);
+    expect(pruneSelection(same, list)).toBe(same);
+  });
+  it('只啟用這個：停用同分類其他啟用中的', () => {
+    const mods = [mod('a', '流萤'), mod('b', '流萤', { enabled: false }), mod('c', '流萤'), mod('d', 'UI')];
+    expect(soloPlan(mods, mods[1])).toEqual({ disable: ['a', 'c'], enable: ['b'] });
+    expect(soloPlan(mods, mods[0])).toEqual({ disable: ['c'], enable: [] });
+  });
+});

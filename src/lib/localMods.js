@@ -1,0 +1,117 @@
+// 本機 MOD 頁的純函式：分類排序、篩選、多選。不碰 React 也不碰 window.modhub，方便單元測試（src/__tests__）
+
+export const ALL = '__all__';
+export const UNCAT = '未分類';
+export const EMPTY_FACET = { element: '', role: '', rarity: '', hasMods: false };
+
+export const SORTS = [
+  ['release', '實裝（新→舊）'],
+  ['rarity', '星級'],
+  ['name', '名稱'],
+  ['mods', 'MOD 數量'],
+];
+
+export function sortChars(list, sort, getMeta, getName, getCount) {
+  const arr = [...list];
+  const byName = (a, b) => getName(a).localeCompare(getName(b), 'zh-Hant');
+  const order = (x) => getMeta(x)?.order ?? 0;
+  if (sort === 'name') arr.sort(byName);
+  else if (sort === 'rarity') arr.sort((a, b) => (getMeta(b)?.rarity || 0) - (getMeta(a)?.rarity || 0) || order(b) - order(a));
+  else if (sort === 'mods') arr.sort((a, b) => getCount(b) - getCount(a) || byName(a, b));
+  else arr.sort((a, b) => order(b) - order(a) || byName(a, b));
+  return arr;
+}
+
+export const facetIsActive = (facet) => Boolean(facet.element || facet.role || facet.rarity);
+
+/** 篩選選項（從圖鑑資料產生） */
+export function facetOptionsOf(chars = []) {
+  const uniq = (k) => [...new Set(chars.map((c) => c.meta?.[k]).filter(Boolean))];
+  return { element: uniq('element'), role: uniq('role'), rarity: uniq('rarity').sort((a, b) => b - a) };
+}
+
+/** 角色資料符不符合屬性 / 類型 / 星級篩選 */
+export function passFacet(facet, meta) {
+  if (!facetIsActive(facet)) return true;
+  if (!meta) return false;
+  if (facet.element && meta.element !== facet.element) return false;
+  if (facet.role && meta.role !== facet.role) return false;
+  if (facet.rarity && String(meta.rarity) !== facet.rarity) return false;
+  return true;
+}
+
+/** 左側分類清單：角色分類（依排序）與其他分類 */
+export function splitCategories(data, { q = '', sort = 'release', facet = EMPTY_FACET } = {}) {
+  const mods = data.mods || [];
+  const matchQ = (c) => !q || `${c.name} ${c.displayName} ${c.character?.en || ''}`.toLowerCase().includes(q)
+    || mods.some((m) => m.category === c.name && m.name.toLowerCase().includes(q));
+  const real = (data.categories || []).filter((c) => !c.virtual);
+  let charCats = real.filter((c) => c.character && passFacet(facet, c.character.meta) && matchQ(c));
+  if (facet.hasMods) charCats = charCats.filter((c) => c.total > 0);
+  charCats = sortChars(charCats, sort, (c) => c.character.meta, (c) => c.displayName, (c) => c.total);
+  const otherCats = facetIsActive(facet) ? [] : (data.categories || []).filter((c) => (!c.character || c.virtual) && matchQ(c) && (!facet.hasMods || c.total > 0));
+  return { charCats, otherCats };
+}
+
+/** 「尚未建立資料夾的角色」 */
+export function missingCharsOf(list = [], { q = '', sort = 'release', facet = EMPTY_FACET } = {}) {
+  if (facet.hasMods) return [];
+  const out = list.filter((c) => passFacet(facet, c.meta) && (!q || `${c.name} ${c.nameTw} ${c.en}`.toLowerCase().includes(q)));
+  return sortChars(out, sort === 'mods' ? 'release' : sort, (c) => c.meta, (c) => c.nameTw, () => 0);
+}
+
+/**
+ * 右側 MOD 清單的篩選
+ * filter：all / on / off / update（有更新）/ conflict（有衝突）
+ * extra：{ updates: Map<path, info>, conflicts: Map<path, [...]> }
+ */
+export function filterMods(mods = [], { category = ALL, filter = 'all', q = '', facet = EMPTY_FACET, visibleCatNames = null, updates = null, conflicts = null } = {}) {
+  const narrowed = facetIsActive(facet) || facet.hasMods;
+  return mods.filter((m) => {
+    if (category !== ALL && m.category !== category) return false;
+    if (category === ALL && narrowed && visibleCatNames && !visibleCatNames.has(m.category)) return false;
+    if (filter === 'on' && !m.enabled) return false;
+    if (filter === 'off' && m.enabled) return false;
+    if (filter === 'update' && !updates?.get(m.path)?.hasUpdate) return false;
+    if (filter === 'conflict' && !conflicts?.get(m.path)?.length) return false;
+    if (q && !(`${m.name} ${m.category} ${m.categoryTw}`.toLowerCase().includes(q))) return false;
+    return true;
+  });
+}
+
+/**
+ * 多選：點卡片時的新選取狀態
+ * - 一般點擊：只切換這張
+ * - Shift：從上一次點的卡片到這張，整段加入
+ * @returns { selected: Set, anchor }
+ */
+export function nextSelection(selected, list, id, { shift = false, anchor = null } = {}) {
+  const next = new Set(selected);
+  if (shift && anchor != null) {
+    const a = list.findIndex((m) => m.id === anchor);
+    const b = list.findIndex((m) => m.id === id);
+    if (a >= 0 && b >= 0) {
+      const [from, to] = a < b ? [a, b] : [b, a];
+      for (let i = from; i <= to; i++) next.add(list[i].id);
+      return { selected: next, anchor };
+    }
+  }
+  if (next.has(id)) next.delete(id); else next.add(id);
+  return { selected: next, anchor: id };
+}
+
+/** 選取的 MOD 裡，有哪些已不在目前資料中（重新掃描後被刪掉或改名）→ 移除 */
+export function pruneSelection(selected, mods) {
+  if (!selected.size) return selected;
+  const ids = new Set(mods.map((m) => m.id));
+  const next = new Set([...selected].filter((id) => ids.has(id)));
+  return next.size === selected.size ? selected : next;
+}
+
+/** 「只啟用這個」：同分類裡要停用的其他 MOD */
+export function soloPlan(mods, mod) {
+  return {
+    disable: mods.filter((m) => m.category === mod.category && m.enabled && m.path !== mod.path).map((m) => m.path),
+    enable: mod.enabled ? [] : [mod.path],
+  };
+}
