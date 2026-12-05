@@ -1,5 +1,6 @@
 // 首頁的 HoYoLAB 每日：即時便籤（體力回滿時間、每日任務、派遣）、每日簽到（可設定每天固定時間自動簽）、兌換碼
 import React, { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api, errText } from './common.jsx';
 import { ago } from './hooks.js';
 
@@ -160,7 +161,8 @@ export function RedeemDialog({ onClose, showToast, initialGame = 'SRMI' }) {
       showToast?.(`兌換完成：成功 ${ok} 個${r.results.length > ok ? `，其他 ${r.results.length - ok} 個看清單` : ''}`);
     } catch (e) { showToast?.(errText(e), 'error'); } finally { setBusy(false); setProg(null); }
   };
-  return (
+  // 放到 body 底下：首頁卡片開了自訂背景會有 backdrop-filter（自成一層），對話框留在列裡會被後面的卡片蓋住
+  return createPortal(
     <div className="modal-bg" onClick={busy ? undefined : onClose}>
       <div className="modal redeem-dialog" onClick={(e) => e.stopPropagation()}>
         <h3>🎁 兌換碼</h3>
@@ -189,6 +191,7 @@ export function RedeemDialog({ onClose, showToast, initialGame = 'SRMI' }) {
           <button className="btn primary" disabled={busy || !roles?.length || !text.trim()} onClick={run}>{busy ? '兌換中…' : '兌換'}</button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

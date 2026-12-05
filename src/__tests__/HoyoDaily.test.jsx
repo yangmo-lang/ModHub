@@ -54,4 +54,11 @@ describe('HoyoDaily', () => {
     expect(screen.getByText(/已經用過了/)).toBeTruthy();
     expect(api.hoyoRedeem).toHaveBeenCalledWith('SRMI', '800', 'abcde xyzxy');
   });
+
+  it('兌換碼對話框直接放在 body 底下，不會被首頁卡片蓋住', async () => {
+    const { container } = render(<div className="hoyo-bar"><M.RedeemDialog onClose={() => {}} /></div>);
+    await screen.findByDisplayValue(/開拓者/);
+    expect(container.querySelector('.modal-bg')).toBeNull();
+    expect(document.querySelector('.modal-bg').parentElement).toBe(document.body);
+  });
 });
