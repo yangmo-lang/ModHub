@@ -1143,3 +1143,10 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .shot:hover { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 .shot-dirs { font-size: 11px; word-break: break-all; }
 .shot-dir { font-size: 12px; color: var(--text); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* MOD 檢查 → 封存 */
+.archive-panel .row { align-items: center; gap: 8px; }
+.archive-panel select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
+.archive-row { cursor: pointer; flex-direction: row !important; align-items: center; }
+.archive-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+.archive-hint { display: flex; gap: 8px; align-items: center; }

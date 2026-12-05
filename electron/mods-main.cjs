@@ -25,6 +25,8 @@ const presetShare = require('./preset-share.cjs');
 const prelaunch = require('./prelaunch.cjs');
 const randomOutfit = require('./random-outfit.cjs');
 const screenshots = require('./screenshots.cjs');
+const archive = require('./archive.cjs');
+const installer = require('./installer.cjs');
 const epic = require('./epic.cjs');
 
 const keyCache = new Map(); // ini 路徑 → 解析過的按鍵（依大小 + 修改時間失效）
@@ -154,9 +156,11 @@ function register(ipcMain, ctx) {
     const from = presets.modKey(root, oldPath);
     const to = presets.modKey(root, newPath);
     try { tagStore().renameKey(gameId, from, to); } catch {}
+    try { usageStore().renameKey(gameId, from, to); } catch {}
     try { return presetStore().renameKey(gameId, from, to); } catch { return 0; }
   }
   const tagStore = () => modTags.createStore(path.join(app.getPath('userData'), 'mod-tags.json'));
+  const usageStore = () => archive.createUsage(path.join(app.getPath('userData'), 'mod-usage.json')); // 停用時間（封存用）
   // 標籤與備註：paths 可以一次很多個（多選加標籤）
   ipcMain.handle('tags:update', (_e, gameId, paths, patch) => {
     if (gameId === eff.EFF_ID) throw new Error('EFF 的 MOD 不支援標籤');
@@ -216,7 +220,10 @@ function register(ipcMain, ctx) {
 
   const setEnabledRaw = (gameId, modPath, enabled) => {
     if (gameId === eff.EFF_ID) return eff.setEnabled(effGameDir(), modPath, Boolean(enabled));
-    return scanner.setModEnabled(config.modsDirFor(S(), gameById(gameId).id), modPath, enabled);
+    const root = config.modsDirFor(S(), gameById(gameId).id);
+    const to = scanner.setModEnabled(root, modPath, enabled);
+    try { usageStore().mark(gameId, presets.modKey(root, to || modPath), Boolean(enabled)); } catch {}
+    return to;
   };
   ipcMain.handle('mods:setEnabled', (_e, gameId, modPath, enabled) => {
     const to = setEnabledRaw(gameId, modPath, enabled);
@@ -555,6 +562,43 @@ ${modPath}`,
     for (const c of r.categories) c.categoryTw = chars.toTw(c.category);
     return r;
   });
+
+  // ---------- 封存久沒用的 MOD（壓成 7z 省空間，可還原） ----------
+  const archiveRoot = () => path.join(app.getPath('userData'), 'archive');
+  const archiveGame = (gameId) => {
+    if (gameId === eff.EFF_ID) throw new Error('EFF 的 MOD 不支援封存');
+    const id = gameById(gameId).id;
+    return { id, root: config.modsDirFor(S(), id) };
+  };
+  ipcMain.handle('archive:candidates', async (_e, gameId, days) => {
+    const { id, root } = archiveGame(gameId);
+    if (!fs.existsSync(root)) return [];
+    const off = scanner.scanMods(root, scanOptions(id)).mods.filter((m) => !m.enabled);
+    const usage = usageStore().get(id);
+    const list = [];
+    for (const m of off) {
+      const st = await health.dirStats(m.path);
+      list.push({ path: m.path, name: m.name, category: m.category, categoryTw: chars.toTw(m.category), enabled: false, size: st.size, mtime: m.mtime, key: presets.modKey(root, m.path) });
+    }
+    return archive.candidates(list, usage, { days: Math.max(0, Number(days) || 0) });
+  });
+  ipcMain.handle('archive:list', (_e, gameId) => archive.list(archiveRoot(), gameId === eff.EFF_ID ? 'EFF' : gameById(gameId).id));
+  ipcMain.handle('archive:archive', async (_e, gameId, paths) => {
+    const { id, root } = archiveGame(gameId);
+    let saved = 0;
+    const r = await eachMod(paths, async (p) => {
+      scanner.assertInside(root, p);
+      const size = (await health.dirStats(p)).size;
+      const a = await archive.archiveMod({ gameId: id, modsRoot: root, modPath: p, archiveRoot: archiveRoot(), run7z: installer.run7z, size });
+      saved += Math.max(0, size - a.archiveSize);
+    });
+    return { ...r, saved };
+  });
+  ipcMain.handle('archive:restore', async (_e, gameId, archiveId) => {
+    const { root } = archiveGame(gameId);
+    return archive.restore({ archiveRoot: archiveRoot(), id: archiveId, modsRoot: root, run7z: installer.run7z, moveDir: installer.moveDir, uniqueTarget: installer.uniqueTarget });
+  });
+  ipcMain.handle('archive:remove', (_e, archiveId) => archive.remove(archiveRoot(), archiveId, (p) => shell.trashItem(p)));
 
   // ---------- 備份管理（更新 MOD 時被取代的舊版） ----------
   const backupRoot = () => path.join(app.getPath('userData'), 'backups');

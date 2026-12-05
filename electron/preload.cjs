@@ -126,6 +126,11 @@ contextBridge.exposeInMainWorld('modhub', {
   gachaOverview: () => ipcRenderer.invoke('gacha:overview'),
 
   randomOutfit: (gameId, opts) => ipcRenderer.invoke('mods:random', gameId, opts),
+  archiveCandidates: (gameId, days) => ipcRenderer.invoke('archive:candidates', gameId, days),
+  archiveList: (gameId) => ipcRenderer.invoke('archive:list', gameId),
+  archiveMods: (gameId, paths) => ipcRenderer.invoke('archive:archive', gameId, paths),
+  archiveRestore: (gameId, id) => ipcRenderer.invoke('archive:restore', gameId, id),
+  archiveRemove: (id) => ipcRenderer.invoke('archive:remove', id),
   listScreenshots: (gameId) => ipcRenderer.invoke('shots:list', gameId),
   setZoom: (f) => webFrame.setZoomFactor(Math.min(1.5, Math.max(0.75, Number(f) || 1))), // 設定 → 外觀 → 字體大小
   prelaunchCheck: (gameId) => ipcRenderer.invoke('prelaunch:check', gameId),

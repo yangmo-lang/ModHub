@@ -382,7 +382,8 @@ export default function LocalView({
           onShow={(m) => { setShowHealth(false); setCategory(m.category); setQuery(m.name); setFilter('all'); }}
           onOpen={(m) => api.openPath(scanId, m.path)}
           onDisable={async (m) => { await act(() => api.setEnabled(scanId, m.path, false), `已停用：${m.name}（遊戲內按 F10 重新載入）`); setHealthKey((k) => k + 1); }}
-          onTrash={async (m) => { await trash(m); setHealthKey((k) => k + 1); }} />
+          onTrash={async (m) => { await trash(m); setHealthKey((k) => k + 1); }}
+          canArchive={!isEff} showToast={showToast} onArchived={() => { rescan({ silent: true }); setHealthKey((k) => k + 1); }} />
       )}
 
       {showConflicts && (

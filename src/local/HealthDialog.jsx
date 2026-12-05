@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api, errText } from '../common.jsx';
 import { formatSize } from '../hooks.js';
+import ArchivePanel from './ArchivePanel.jsx';
 
 const KIND_LABEL = { missing: '缺少檔案', syntax: 'ini 格式', empty: '空資料夾', noini: '沒有 ini' };
 
@@ -8,7 +9,7 @@ const KIND_LABEL = { missing: '缺少檔案', syntax: 'ini 格式', empty: '空�
  * MOD 檢查：問題（缺檔、ini 格式、空資料夾、沒有 ini）、重複安裝、占用空間
  * 只讀；列表上的按鈕交給本機清單原本的動作（開啟資料夾、停用、刪除、在清單裡找）
  */
-export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, onDisable, onTrash, refreshKey }) {
+export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, onDisable, onTrash, refreshKey, canArchive = true, onArchived, showToast }) {
   const [tab, setTab] = useState('issues');
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
@@ -32,6 +33,7 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
   const byPath = useMemo(() => new Map((data?.mods || []).map((m) => [m.path, m])), [data]);
   const bySize = useMemo(() => [...(data?.mods || [])].sort((a, b) => b.size - a.size).slice(0, 50), [data]);
   const maxCat = data?.categories?.[0]?.size || 1;
+  const offSize = useMemo(() => (data?.mods || []).filter((m) => !m.enabled).reduce((n, m) => n + (m.size || 0), 0), [data]);
 
   const ModLine = ({ m, extra }) => (
     <div className="hc-mod">
@@ -52,9 +54,11 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
           <button role="tab" aria-selected={tab === 'issues'} className={tab === 'issues' ? 'active' : ''} onClick={() => setTab('issues')}>問題{data ? ` ${withIssues.length}` : ''}</button>
           <button role="tab" aria-selected={tab === 'dups'} className={tab === 'dups' ? 'active' : ''} onClick={() => setTab('dups')}>重複{data ? ` ${data.duplicates.length}` : ''}</button>
           <button role="tab" aria-selected={tab === 'size'} className={tab === 'size' ? 'active' : ''} onClick={() => setTab('size')}>空間{data ? ` ${formatSize(data.totalSize)}` : ''}</button>
+          {canArchive && <button role="tab" aria-selected={tab === 'archive'} className={tab === 'archive' ? 'active' : ''} onClick={() => setTab('archive')}>封存</button>}
         </div>
         {err && <div className="error-text">{err}</div>}
-        {!data && !err && <div className="empty small">檢查中…{progress ? ` ${progress.done}/${progress.total}` : ''}</div>}
+        {tab === 'archive' && <ArchivePanel scanId={scanId} busy={busy} onChanged={onArchived} showToast={showToast} />}
+        {!data && !err && tab !== 'archive' && <div className="empty small">檢查中…{progress ? ` ${progress.done}/${progress.total}` : ''}</div>}
         {data && tab === 'issues' && (
           withIssues.length === 0 ? <div className="empty small">沒有發現問題 👍</div> : (
             <div className="hc-list">
@@ -97,6 +101,11 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
                 <small>{formatSize(c.size)} · {c.count} 個</small>
               </div>
             ))}
+            {offSize > 0 && canArchive && (
+              <div className="info-box archive-hint">
+                停用中的 MOD 占了 {formatSize(offSize)}。<button className="link" onClick={() => setTab('archive')}>封存久沒用的 →</button>
+              </div>
+            )}
             <b>最大的 MOD</b>
             {bySize.map((m) => <ModLine key={m.path} m={m} extra={`${formatSize(m.size)} · ${m.files} 個檔案`} />)}
           </div>

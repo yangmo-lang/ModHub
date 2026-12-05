@@ -1,0 +1,143 @@
+// 封存久沒用的 MOD：壓成 7z 放到 %APPDATA%\modhub\archive\<遊戲>\，原資料夾刪掉省空間，需要時還原
+//   archive\<遊戲>\<資料夾名>-<時間戳>.7z    壓縮檔（裡面第一層就是 MOD 資料夾）
+//   archive\<遊戲>\<資料夾名>-<時間戳>.json  原本位置（相對 Mods）、名稱、大小、封存時間
+// 另外記錄每個 MOD 什麼時候被停用（mod-usage.json），用來挑「停用很久」的 MOD
+const fs = require('node:fs');
+const path = require('node:path');
+
+const DAY = 86400000;
+
+/** 停用時間紀錄：{ [gameId]: { [modKey]: 停用時間 } }；modKey 跟預設組合一樣（去掉 DISABLED_） */
+function createUsage(file) {
+  const readAll = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { return {}; } };
+  const writeAll = (all) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(all), 'utf8');
+    fs.renameSync(`${file}.tmp`, file);
+  };
+  return {
+    get(gameId) { return readAll()[gameId] || {}; },
+    /** 啟用時清掉；停用時記下時間（已經記過的不覆蓋） */
+    mark(gameId, key, enabled, at = Date.now()) {
+      if (!key) return;
+      const all = readAll();
+      const g = all[gameId] || (all[gameId] = {});
+      if (enabled) { if (!(key in g)) return; delete g[key]; } else { if (g[key]) return; g[key] = at; }
+      writeAll(all);
+    },
+    renameKey(gameId, from, to) {
+      const all = readAll();
+      const g = all[gameId];
+      if (!g || !g[from] || from === to) return;
+      g[to] = g[from];
+      delete g[from];
+      writeAll(all);
+    },
+  };
+}
+
+/**
+ * 可以封存的 MOD：停用中、停用（或沒紀錄時資料夾最後修改）超過 days 天；大的排前面
+ * mods: [{ path, name, category, enabled, size, mtime, key }]，usage: { key: 停用時間 }
+ */
+function candidates(mods, usage = {}, { days = 30, now = Date.now() } = {}) {
+  const out = [];
+  for (const m of mods || []) {
+    if (m.enabled) continue;
+    const since = usage[m.key] || m.mtime || 0;
+    if (!since || now - since < days * DAY) continue;
+    out.push({ ...m, since, sinceKnown: Boolean(usage[m.key]) });
+  }
+  return out.sort((a, b) => (b.size || 0) - (a.size || 0) || a.since - b.since);
+}
+
+const sidecar = (file) => file.replace(/\.7z$/i, '.json');
+const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+
+/** 壓縮 → 檢查壓縮檔 → 寫說明檔 → 刪原資料夾（任何一步失敗都不刪原資料夾） */
+async function archiveMod({ gameId, modsRoot, modPath, archiveRoot, run7z, rm = (p) => fs.rmSync(p, { recursive: true, force: true }), size = 0, now = Date.now() }) {
+  const rel = path.relative(modsRoot, modPath);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('不在 Mods 資料夾裡');
+  const folder = path.basename(modPath);
+  const dir = path.join(archiveRoot, gameId);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${folder}-${now}.7z`);
+  try {
+    await run7z(['a', '-t7z', '-mx=5', '-bd', '-bso0', '-bsp0', file, modPath]);
+    await run7z(['t', file, '-bd', '-bso0', '-bsp0']);
+  } catch (e) {
+    fs.rmSync(file, { force: true });
+    throw e;
+  }
+  const info = {
+    gameId, rel, folder, name: folder.replace(/^DISABLED_?/i, ''), category: path.dirname(rel) === '.' ? '' : path.dirname(rel),
+    size, archiveSize: fs.statSync(file).size, archivedAt: now,
+  };
+  fs.writeFileSync(sidecar(file), JSON.stringify(info, null, 1), 'utf8');
+  await rm(modPath);
+  return { id: `${gameId}/${path.basename(file)}`, file, ...info };
+}
+
+/** 列出封存（新的在前）；gameId 給了就只列那個遊戲 */
+function list(archiveRoot, gameId) {
+  const out = [];
+  let games;
+  try { games = fs.readdirSync(archiveRoot, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('_')); } catch { return out; }
+  for (const g of games) {
+    if (gameId && g.name !== gameId) continue;
+    for (const f of fs.readdirSync(path.join(archiveRoot, g.name))) {
+      if (!/\.7z$/i.test(f)) continue;
+      const file = path.join(archiveRoot, g.name, f);
+      const info = readJson(sidecar(file)) || { rel: f.replace(/-\d{13}\.7z$/i, ''), folder: f.replace(/-\d{13}\.7z$/i, '') };
+      let archiveSize = info.archiveSize;
+      if (!archiveSize) { try { archiveSize = fs.statSync(file).size; } catch {} }
+      out.push({ id: `${g.name}/${f}`, gameId: g.name, file, ...info, name: info.name || info.folder, archiveSize });
+    }
+  }
+  return out.sort((a, b) => (b.archivedAt || 0) - (a.archivedAt || 0));
+}
+
+function resolveId(archiveRoot, id) {
+  const file = path.resolve(archiveRoot, String(id || ''));
+  const rel = path.relative(path.resolve(archiveRoot), file);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || !/\.7z$/i.test(file)) throw new Error('找不到這個封存');
+  if (!fs.existsSync(file)) throw new Error('封存檔不見了');
+  return file;
+}
+
+/** 還原到原本的位置（同名已存在就加編號）；成功後刪掉封存檔 */
+async function restore({ archiveRoot, id, modsRoot, run7z, moveDir, uniqueTarget, now = Date.now() }) {
+  const file = resolveId(archiveRoot, id);
+  const info = readJson(sidecar(file)) || {};
+  const staging = path.join(archiveRoot, `_restore-${now}`);
+  fs.mkdirSync(staging, { recursive: true });
+  try {
+    await run7z(['x', file, `-o${staging}`, '-y', '-bd', '-bso0', '-bsp0', '-snl-']);
+    const top = fs.readdirSync(staging, { withFileTypes: true }).filter((e) => e.isDirectory());
+    const src = top.length === 1 ? path.join(staging, top[0].name) : staging;
+    const folder = info.folder || (top.length === 1 ? top[0].name : path.basename(file, '.7z'));
+    const parent = path.join(modsRoot, info.category || '');
+    const rel = path.relative(modsRoot, parent);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('原本的位置不在 Mods 資料夾裡');
+    fs.mkdirSync(parent, { recursive: true });
+    // uniqueTarget 用不含 DISABLED_ 的名稱比對，啟用 / 停用版本都不會撞名；停用中的照樣還原成停用
+    const m = /^(DISABLED_?)(.*)$/i.exec(folder);
+    const free = uniqueTarget(parent, m ? m[2] : folder);
+    const dest = m ? path.join(parent, `${m[1]}${path.basename(free)}`) : free;
+    moveDir(src, dest);
+    fs.rmSync(file, { force: true });
+    fs.rmSync(sidecar(file), { force: true });
+    return { path: dest, name: info.name || folder };
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
+  }
+}
+
+/** 刪掉封存（移到資源回收筒） */
+async function remove(archiveRoot, id, trash) {
+  const file = resolveId(archiveRoot, id);
+  await trash(file);
+  if (fs.existsSync(sidecar(file))) await trash(sidecar(file));
+}
+
+module.exports = { createUsage, candidates, archiveMod, list, restore, remove, DAY };

@@ -100,6 +100,9 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
   - 重複：同一個線上 MOD 裝了兩份（`.modhub.json` 的來源），或 ini 內容完全相同
   - 空間：全部 MOD 的總大小、各分類大小長條圖、最大的 50 個 MOD
   - 每一列都可以開資料夾、停用、刪除（移到資源回收筒），按名稱回到清單找到它
+  - **封存**（`electron/archive.cjs`、`src/local/ArchivePanel.jsx`）：列出停用超過 30 / 90 / 180 天的 MOD（大的排前面），封存 = 壓成 7z 放到 `%APPDATA%\modhub\archive\<遊戲>\`、檢查壓縮檔沒問題後刪掉原資料夾；「還原」解壓回原本的分類（停用狀態，同名就加編號）
+    - 停用時間記在 `%APPDATA%\modhub\mod-usage.json`（從這版開始記；以前停用的看資料夾最後修改時間）；空間分頁會提示停用中的 MOD 占了多少
+    - 預設組合裡的 MOD 封存期間會顯示「找不到」；EFF 不支援
 - **標籤與備註**（`electron/mod-tags.cjs`，存在 `%APPDATA%\modhub\mod-tags.json`）：
   - 卡片預覽圖右上角的標籤按鈕（滑過卡片時出現）：加標籤（Enter 確定、可以點常用標籤）、寫備註；多選時「標籤…」一次加到全部或從全部移除
   - 卡片顯示 #標籤 與備註開頭；工具列下方列出常用標籤，點一下只看這個標籤，搜尋框也能打「#標籤」或搜備註文字
@@ -749,6 +752,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `mod-tags.cjs` | MOD 標籤與備註 |
 | `mod-options.cjs` | MOD 選項預設值（ini [Constants] 與 d3dx_user.ini） |
 | `random-outfit.cjs` | 隨機換裝 |
+| `archive.cjs` | 封存久沒用的 MOD（7z）、停用時間紀錄 |
 | `screenshots.cjs` | 找遊戲 / Windows 的截圖資料夾，換預覽圖時列出最近的截圖 |
 | `prelaunch.cjs` | 開遊戲前檢查（衝突、缺檔、有新版） |
 | `mod-health.cjs` | MOD 健康檢查（缺檔、ini 格式、重複）與占用空間 |

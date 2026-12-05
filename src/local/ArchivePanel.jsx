@@ -1,0 +1,89 @@
+import React, { useEffect, useState } from 'react';
+import { api, errText } from '../common.jsx';
+import { formatSize } from '../hooks.js';
+
+const DAYS = [[30, '停用超過 30 天'], [90, '停用超過 90 天'], [180, '停用超過半年'], [0, '所有停用中的']];
+const fmtDay = (t) => (t ? new Date(t).toLocaleDateString() : '');
+
+/**
+ * MOD 檢查 →「封存」：停用很久的 MOD 壓成 7z 收起來（原資料夾刪掉省空間），需要時還原回原本的位置
+ */
+export default function ArchivePanel({ scanId, busy, onChanged, showToast }) {
+  const [days, setDays] = useState(30);
+  const [cands, setCands] = useState(null);
+  const [archived, setArchived] = useState(null);
+  const [picked, setPicked] = useState(() => new Set());
+  const [working, setWorking] = useState('');
+  const [err, setErr] = useState('');
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    setCands(null);
+    api.archiveCandidates(scanId, days).then((r) => { if (alive) { setCands(r); setPicked(new Set()); } }).catch((e) => alive && setErr(errText(e)));
+    api.archiveList(scanId).then((r) => alive && setArchived(r)).catch(() => alive && setArchived([]));
+    return () => { alive = false; };
+  }, [scanId, days, tick]);
+
+  const run = async (label, fn) => {
+    setWorking(label);
+    setErr('');
+    try { await fn(); } catch (e) { setErr(errText(e)); } finally {
+      setWorking('');
+      setTick((t) => t + 1);
+      onChanged?.();
+    }
+  };
+  const doArchive = (paths) => run('封存中…', async () => {
+    const r = await api.archiveMods(scanId, paths);
+    if (r.errors.length) showToast?.(`封存 ${r.done} 個，${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
+    else showToast?.(`已封存 ${r.done} 個 MOD，省下約 ${formatSize(r.saved)}`);
+  });
+  const toggle = (p) => setPicked((s) => { const n = new Set(s); if (n.has(p)) n.delete(p); else n.add(p); return n; });
+  const pickedSize = (cands || []).filter((m) => picked.has(m.path)).reduce((s, m) => s + (m.size || 0), 0);
+  const disabled = busy || Boolean(working);
+
+  return (
+    <div className="hc-list archive-panel">
+      <span className="card-meta">
+        把停用很久的 MOD 壓成 7z 收到 ModHub 的資料夾，原本的資料夾會刪掉來省空間；需要時按「還原」放回原本的位置（還是停用狀態）。
+        預設組合裡有這些 MOD 的話，封存期間會顯示「找不到」。
+      </span>
+      <div className="row">
+        <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="停用多久">
+          {DAYS.map(([d, l]) => <option key={d} value={d}>{l}</option>)}
+        </select>
+        <span className="spacer" />
+        {picked.size > 0 && <small className="muted">選了 {picked.size} 個 · {formatSize(pickedSize)}</small>}
+        <button className="btn small primary" disabled={disabled || !picked.size} onClick={() => doArchive([...picked])}>封存選取的</button>
+      </div>
+      {err && <div className="error-text">{err}</div>}
+      {working && <div className="card-meta">{working}</div>}
+      {!cands ? <div className="empty small">計算中…</div> : cands.length === 0 ? <div className="empty small">沒有符合條件的停用 MOD</div> : (
+        cands.map((m) => (
+          <label key={m.path} className="hc-mod archive-row">
+            <input type="checkbox" checked={picked.has(m.path)} onChange={() => toggle(m.path)} />
+            <span className="archive-name" title={m.path}>{m.name}</span>
+            <small>{m.categoryTw || m.category} · {formatSize(m.size)} · {m.sinceKnown ? `${fmtDay(m.since)} 停用` : `最後修改 ${fmtDay(m.since)}`}</small>
+            <span className="spacer" />
+            <button className="btn small" disabled={disabled} onClick={(e) => { e.preventDefault(); doArchive([m.path]); }}>封存</button>
+          </label>
+        ))
+      )}
+      <b>已封存{archived?.length ? `（${archived.length}）` : ''}</b>
+      {archived && archived.length === 0 && <div className="empty small">還沒有封存的 MOD</div>}
+      {(archived || []).map((a) => (
+        <div key={a.id} className="hc-mod">
+          <span className="archive-name" title={a.rel}>{a.name}</span>
+          <small>{a.category} · {formatSize(a.archiveSize)}{a.size ? `（原本 ${formatSize(a.size)}）` : ''} · {fmtDay(a.archivedAt)} 封存</small>
+          <span className="spacer" />
+          <button className="btn small" disabled={disabled} onClick={() => run('還原中…', async () => {
+            const r = await api.archiveRestore(scanId, a.id);
+            showToast?.(`已還原「${r.name}」（停用中）`);
+          })}>還原</button>
+          <button className="btn small danger" disabled={disabled} title="把封存檔移到資源回收筒" onClick={() => run('刪除中…', () => api.archiveRemove(a.id))}>刪除</button>
+        </div>
+      ))}
+    </div>
+  );
+}

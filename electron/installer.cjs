@@ -205,4 +205,4 @@ function md5File(file) {
   });
 }
 
-module.exports = { extractArchive, analyze, install, sanitizeEntryPath, newStagingDir, md5File, isInside, hardenTree, moveDir, uniqueTarget, ARCHIVE_EXT };
+module.exports = { extractArchive, analyze, install, sanitizeEntryPath, newStagingDir, md5File, isInside, hardenTree, moveDir, uniqueTarget, ARCHIVE_EXT, run7z };
