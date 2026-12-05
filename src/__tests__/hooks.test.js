@@ -17,3 +17,19 @@ describe('顯示用的小工具', () => {
     expect(ago(now - 2 * 86400_000, now)).toBe('2 天前');
   });
 });
+
+import { renderHook, act } from '@testing-library/react';
+import { useToast } from '../hooks.js';
+
+describe('useToast', () => {
+  it('attach 把按鈕加到目前的訊息上，沒有訊息時不動作', () => {
+    const { result } = renderHook(() => useToast());
+    const run = () => {};
+    act(() => result.current[2]({ label: '復原', run }));
+    expect(result.current[0]).toBe(null);
+    act(() => result.current[1]('已停用'));
+    const id = result.current[0].id;
+    act(() => result.current[2]({ label: '復原', run }));
+    expect(result.current[0]).toMatchObject({ msg: '已停用', id, action: { label: '復原' } });
+  });
+});

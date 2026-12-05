@@ -64,7 +64,7 @@ describe('LocalView 多選', () => {
     renderView();
     const buttons = screen.getAllByLabelText('只啟用這個');
     await rtlAct(async () => { fireEvent.click(buttons[0]); }); // A：停用 C
-    expect(api.setEnabledMany).toHaveBeenCalledWith('SRMI', ['C'], false);
+    expect(api.setEnabledMany).toHaveBeenCalledWith('SRMI', ['C'], false, expect.objectContaining({ label: '只啟用「A」' }));
   });
 
   it('有更新時篩選列出現「有更新 1」', () => {

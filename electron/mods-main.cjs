@@ -17,6 +17,7 @@ const launcher = require('./launcher.cjs');
 const { createModsWatcher } = require('./watcher.cjs');
 const eff = require('./eff.cjs');
 const keybinds = require('./keybinds.cjs');
+const { createUndo } = require('./undo.cjs');
 
 const keyCache = new Map(); // ini 路徑 → 解析過的按鍵（依大小 + 修改時間失效）
 const hashCache = new Map(); // ini 路徑 → TextureOverride hash（衝突偵測用，同樣依大小 + 修改時間失效）
@@ -32,6 +33,8 @@ function register(ipcMain, ctx) {
   const { gameById, gameLogo, effGameDir, effRoots, matcherFor, getChars, launchXxmi } = ctx;
   // settings 會被其他地方換掉（儲存設定），每次都重新取
   const S = () => ctx.getSettings();
+  const undo = createUndo();
+  const nameOf = (p) => path.basename(p).replace(/^DISABLED_/i, '');
 
   // 掃描選項：介面掃描與預設組合共用，兩邊對「哪些是分類、哪些是 MOD」的判斷才會一致
   const scanOptions = (gameId) => {
@@ -127,7 +130,11 @@ function register(ipcMain, ctx) {
     return true;
   });
 
-  ipcMain.handle('mods:moveToCategory', (_e, gameId, modPath, target) => moveOne(gameId, modPath, target));
+  ipcMain.handle('mods:moveToCategory', (_e, gameId, modPath, target) => {
+    const to = moveOne(gameId, modPath, target);
+    undo.record(gameId, `移動「${nameOf(modPath)}」`, [{ from: modPath, to }]);
+    return to;
+  });
   // 搬移或改名後，預設組合裡記的是舊路徑：換成新的，組合才不會把它列成「找不到」
   function followPresets(gameId, root, oldPath, newPath) {
     if (!newPath || newPath === oldPath) return 0;
@@ -183,10 +190,14 @@ function register(ipcMain, ctx) {
     return keybinds.modKeyBinds(modPath, keyCache);
   });
 
-  ipcMain.handle('mods:setEnabled', (_e, gameId, modPath, enabled) => {
+  const setEnabledRaw = (gameId, modPath, enabled) => {
     if (gameId === eff.EFF_ID) return eff.setEnabled(effGameDir(), modPath, Boolean(enabled));
-    const root = config.modsDirFor(S(), gameById(gameId).id);
-    return scanner.setModEnabled(root, modPath, enabled);
+    return scanner.setModEnabled(config.modsDirFor(S(), gameById(gameId).id), modPath, enabled);
+  };
+  ipcMain.handle('mods:setEnabled', (_e, gameId, modPath, enabled) => {
+    const to = setEnabledRaw(gameId, modPath, enabled);
+    undo.record(gameId, `${enabled ? '啟用' : '停用'}「${nameOf(modPath)}」`, [{ from: modPath, to }]);
+    return to;
   });
 
   // 透過 XXMI Launcher 啟動遊戲（opts.gui = 只開 XXMI 視窗）
@@ -278,10 +289,12 @@ ${modPath}`,
       if (fs.existsSync(target) && target.toLowerCase() !== modPath.toLowerCase()) throw new Error(`已有同名資料夾：${clean}`);
       if (fs.existsSync(path.join(loc.other, path.relative(loc.root, target)))) throw new Error(`${loc.enabled ? 'mods_disabled' : 'mods'} 裡已有同名資料夾：${clean}`);
       fs.renameSync(modPath, target);
+      undo.record(gameId, `改名「${nameOf(modPath)}」`, [{ from: modPath, to: target }]);
       return { path: target, presets: 0 };
     }
     const root = config.modsDirFor(S(), gameById(gameId).id);
     const target = scanner.renameMod(root, modPath, newName);
+    undo.record(gameId, `改名「${nameOf(modPath)}」`, [{ from: modPath, to: target }]);
     return { path: target, presets: followPresets(gameId, root, modPath, target) };
   });
 
@@ -329,11 +342,26 @@ ${modPath}`,
     }
     return { done, errors };
   };
-  ipcMain.handle('mods:setEnabledMany', (_e, gameId, paths, enabled) => eachMod(paths, (p) => {
-    if (gameId === eff.EFF_ID) return eff.setEnabled(effGameDir(), p, Boolean(enabled));
-    return scanner.setModEnabled(config.modsDirFor(S(), gameById(gameId).id), p, enabled);
+  // opts.group：同一個 group 的多次呼叫復原時算一筆（例如「只啟用這個」先停用再啟用）
+  ipcMain.handle('mods:setEnabledMany', async (_e, gameId, paths, enabled, opts = {}) => {
+    const steps = [];
+    const r = await eachMod(paths, (p) => steps.push({ from: p, to: setEnabledRaw(gameId, p, enabled) }));
+    undo.record(gameId, opts.label || `${enabled ? '啟用' : '停用'} ${steps.length} 個 MOD`, steps, opts.group);
+    return r;
+  });
+  ipcMain.handle('mods:moveMany', async (_e, gameId, paths, target) => {
+    const steps = [];
+    const r = await eachMod(paths, (p) => steps.push({ from: p, to: moveOne(gameId, p, target) }));
+    undo.record(gameId, `移動 ${steps.length} 個 MOD`, steps);
+    return r;
+  });
+
+  // ---------- 復原 ----------
+  ipcMain.handle('mods:undoPeek', (_e, gameId) => undo.peek(gameId));
+  ipcMain.handle('mods:undo', (_e, gameId) => undo.undo(gameId, (from, to) => {
+    if (gameId === eff.EFF_ID) return;
+    followPresets(gameId, config.modsDirFor(S(), gameById(gameId).id), from, to);
   }));
-  ipcMain.handle('mods:moveMany', (_e, gameId, paths, target) => eachMod(paths, (p) => moveOne(gameId, p, target)));
   ipcMain.handle('mods:trashMany', async (e, gameId, paths) => {
     const list = Array.isArray(paths) ? paths : [];
     for (const p of list) {

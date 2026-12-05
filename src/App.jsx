@@ -52,7 +52,7 @@ export default function App() {
   const [installing, setInstalling] = useState(null); // job
   const [dragOver, setDragOver] = useState(false);
   const [showAdult, setShowAdultState] = useState(false);
-  const [toast, showToast] = useToast();
+  const [toast, showToast, attachToast] = useToast();
   const update = useUpdate();
   const [updateHidden, setUpdateHidden] = useState(false);
 
@@ -224,8 +224,10 @@ export default function App() {
     else setGameId(g);
   };
 
+  // 執行會改動 MOD 的操作；做完重新掃描。這次操作有記到復原紀錄的話，訊息旁邊出現「復原」
   const act = async (fn, okMsg) => {
     setBusy(true);
+    const start = Date.now() - 50;
     try {
       await fn();
       if (okMsg) showToast(okMsg);
@@ -234,7 +236,36 @@ export default function App() {
     } finally {
       await rescan();
     }
+    const top = await api.undoPeek?.(scanId).catch(() => null);
+    if (top && top.at >= start) attachToast({ label: '復原', run: undoLast });
   };
+  const undoLast = async () => {
+    setBusy(true);
+    try {
+      const r = await api.undoMod(scanId);
+      if (!r) showToast('沒有可以復原的操作');
+      else if (r.errors.length) showToast(`已復原「${r.label}」${r.done} 個，${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
+      else showToast(`已復原：${r.label}（遊戲內按 F10 重新載入）`);
+    } catch (e) {
+      showToast(errText(e), 'error');
+    } finally {
+      await rescan();
+    }
+  };
+  const undoRef = useRef(undoLast);
+  undoRef.current = undoLast;
+  // Ctrl+Z：在本機 MOD 頁復原上一個操作（輸入框裡照常是文字的復原）
+  useEffect(() => {
+    if (view !== 'local') return undefined;
+    const onKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== 'z') return;
+      if (e.target.closest?.('input, textarea, select, .modal')) return;
+      e.preventDefault();
+      undoRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [view]);
 
   const toggle = (m) => act(() => api.setEnabled(scanId, m.path, !m.enabled), `${m.enabled ? '已停用' : '已啟用'}：${m.name}（遊戲內按 F10 重新載入）`);
   // 刪除 = 移到資源回收筒（主程序會先跳確認視窗）；按取消就不顯示訊息
@@ -477,7 +508,12 @@ export default function App() {
 
       {!updateHidden && <UpdateBar update={update} onHide={() => setUpdateHidden(true)} />}
 
-      {toast && <div key={toast.id} className={`toast ${toast.kind}`}>{toast.msg}</div>}
+      {toast && (
+        <div key={toast.id} className={`toast ${toast.kind}`}>
+          {toast.msg}
+          {toast.action && <button className="toast-action" onClick={() => { const a = toast.action; showToast('復原中…'); a.run(); }}>{toast.action.label}（Ctrl+Z）</button>}
+        </div>
+      )}
     </div>
   );
 }

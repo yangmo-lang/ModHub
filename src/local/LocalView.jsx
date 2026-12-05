@@ -150,8 +150,9 @@ export default function LocalView({
 
   const solo = (m) => act(async () => {
     const plan = soloPlan(data.mods, m);
-    if (plan.disable.length) await api.setEnabledMany(scanId, plan.disable, false);
-    if (plan.enable.length) await api.setEnabledMany(scanId, plan.enable, true);
+    const opts = { group: `solo-${Date.now()}`, label: `只啟用「${m.name}」` };
+    if (plan.disable.length) await api.setEnabledMany(scanId, plan.disable, false, opts);
+    if (plan.enable.length) await api.setEnabledMany(scanId, plan.enable, true, opts);
     showToast(`「${m.categoryTw}」只啟用「${m.name}」，停用了 ${plan.disable.length} 個（遊戲內按 F10 重新載入）`);
   });
 
