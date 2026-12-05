@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ModCard from '../ModCard.jsx';
 import EffBar from '../EffBar.jsx';
 import HealthDialog from './HealthDialog.jsx';
+import TagDialog from './TagDialog.jsx';
 import { api, errText } from '../common.jsx';
 import { ago } from '../hooks.js';
 import { UNCAT, nextSelection, pruneSelection, soloPlan } from '../lib/localMods.js';
@@ -16,7 +17,7 @@ export const DENSITIES = [
 const PAGE = 120; // 一次先畫這麼多張，捲到底再多畫一批（MOD 很多時不會一次建幾千個卡片）
 
 /** 多選時出現的操作列 */
-function BulkBar({ count, total, busy, isEff, onAll, onClear, onEnable, onDisable, onMove, onTrash, onUpdate, updatable }) {
+function BulkBar({ count, total, busy, isEff, onAll, onClear, onEnable, onDisable, onMove, onTrash, onUpdate, onTags, updatable }) {
   return (
     <div className="bulk-bar" role="toolbar" aria-label="多選操作">
       <b>已選 {count} 個</b>
@@ -26,6 +27,7 @@ function BulkBar({ count, total, busy, isEff, onAll, onClear, onEnable, onDisabl
       <button className="btn small" disabled={busy} onClick={onEnable}>啟用</button>
       <button className="btn small" disabled={busy} onClick={onDisable}>停用</button>
       {!isEff && <button className="btn small" disabled={busy} onClick={onMove}>移動到…</button>}
+      {!isEff && <button className="btn small" disabled={busy} onClick={onTags}>標籤…</button>}
       {updatable > 0 && <button className="btn small primary" disabled={busy} onClick={onUpdate}>更新 {updatable} 個</button>}
       <button className="btn small danger" disabled={busy} onClick={onTrash}>刪除</button>
     </div>
@@ -80,6 +82,7 @@ export default function LocalView({
   const [anchor, setAnchor] = useState(null);
   const [showConflicts, setShowConflicts] = useState(false);
   const [showHealth, setShowHealth] = useState(false);
+  const [tagging, setTagging] = useState(null); // [mod]
   const [healthKey, setHealthKey] = useState(0);
   const [density, setDensityState] = useState(() => localStorage.getItem(DENSITY_KEY) || 'large');
   const setDensity = (d) => { setDensityState(d); localStorage.setItem(DENSITY_KEY, d); };
@@ -230,6 +233,15 @@ export default function LocalView({
         {data.modsDir && !data.missing && <button className="btn" onClick={() => api.openPath(scanId, data.modsDir)}>📂 Mods 資料夾</button>}
       </header>
 
+      {!isEff && (data.allTags || []).length > 0 && (
+        <div className="tag-filter" role="group" aria-label="依標籤篩選">
+          {data.allTags.slice(0, 20).map(({ tag, count }) => {
+            const on = query.trim().toLowerCase() === `#${tag}`.toLowerCase();
+            return <button key={tag} className={`tag-chip ${on ? 'active' : 'ghost'}`} aria-pressed={on} onClick={() => setQuery(on ? '' : `#${tag}`)}>#{tag} <small>{count}</small></button>;
+          })}
+        </div>
+      )}
+
       {isEff && <EffBar eff={data.eff} showToast={showToast} onChanged={rescan} onSettings={onShowSettings} />}
 
       {selecting && (
@@ -243,7 +255,8 @@ export default function LocalView({
             setPicker({ mode: 'move', mods: selectedMods, mod: { name: `選取的 ${selectedMods.length} 個 MOD`, category: cats.length === 1 ? cats[0] : null } });
           }}
           onTrash={() => bulk(() => api.trashMany(scanId, paths()), '刪除', true)}
-          onUpdate={() => updateMany(updatable)} />
+          onUpdate={() => updateMany(updatable)}
+          onTags={() => setTagging(selectedMods)} />
       )}
 
       {data.missing ? (
@@ -269,12 +282,23 @@ export default function LocalView({
               onTrash={() => trash(m)}
               onRename={(name) => rename(m, name)}
               onSetPreview={() => setPreview(m)}
+              onTags={isEff ? null : () => setTagging([m])}
+              onTagClick={(t) => setQuery(query.trim().toLowerCase() === `#${t}`.toLowerCase() ? '' : `#${t}`)}
               thumbWidth={thumbWidth} />
           ))}
           {shown.length < visibleMods.length && (
             <div ref={sentinel} className="grid-more">還有 {visibleMods.length - shown.length} 個，捲動載入…</div>
           )}
         </div>
+      )}
+
+      {tagging && (
+        <TagDialog mods={tagging} allTags={data.allTags || []} onClose={() => setTagging(null)}
+          onSave={(patch) => {
+            const list = tagging;
+            setTagging(null);
+            act(() => api.updateTags(scanId, list.map((m) => m.path), patch), list.length === 1 ? `已更新「${list[0].name}」的標籤與備註` : `已更新 ${list.length} 個 MOD 的標籤`);
+          }} />
       )}
 
       {showHealth && (

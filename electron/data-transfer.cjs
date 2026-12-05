@@ -6,8 +6,8 @@ const path = require('node:path');
 const stats = require('./gacha/stats.cjs');
 
 const FORMAT = 1;
-const SECTIONS = ['settings', 'presets', 'manualMap', 'gacha', 'planner'];
-const SECTION_LABEL = { settings: '設定', presets: '預設組合', manualMap: '角色手動對應', gacha: '抽卡紀錄', planner: '養成計畫' };
+const SECTIONS = ['settings', 'presets', 'manualMap', 'tags', 'gacha', 'planner'];
+const SECTION_LABEL = { settings: '設定', presets: '預設組合', manualMap: '角色手動對應', tags: 'MOD 標籤與備註', gacha: '抽卡紀錄', planner: '養成計畫' };
 const GAME_ID = /^[A-Z]{4}$/;
 
 const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } };
@@ -22,6 +22,7 @@ const accountFile = (id) => `${String(id).replace(/[^\w.-]/g, '_')}.json`;
 const files = (ud) => ({
   settings: path.join(ud, 'settings.json'),
   presets: path.join(ud, 'presets.json'),
+  tags: path.join(ud, 'mod-tags.json'),
   plans: path.join(ud, 'planner', 'plans.json'),
   gacha: path.join(ud, 'gacha'),
 });
@@ -54,6 +55,7 @@ function buildExport(userDataDir, settings, { settingKeys, version = '', now = D
     settings: Object.fromEntries(Object.entries(settings || {}).filter(([k]) => keys.has(k))),
     manualMap: settings?.manualMap || {},
     presets: readJson(f.presets, {}),
+    tags: readJson(f.tags, {}),
     gacha: readGacha(f.gacha),
     planner: readJson(f.plans, {}),
   };
@@ -75,6 +77,7 @@ function summarize(data) {
     settings: { count: Object.keys(data.settings || {}).length, text: `${Object.keys(data.settings || {}).length} 項` },
     presets: { count: count(data.presets), text: `${count(data.presets)} 個組合` },
     manualMap: { count: count(data.manualMap), text: `${count(data.manualMap)} 筆` },
+    tags: { count: count(data.tags), text: `${count(data.tags)} 個 MOD` },
     gacha: { count: gacha.length, text: `${gacha.length} 個帳號、${gacha.reduce((s, a) => s + (a.records?.length || 0), 0)} 筆紀錄` },
     planner: { count: plans, text: `${plans} 個養成目標` },
   };
@@ -90,6 +93,7 @@ function backupBeforeImport(userDataDir, now) {
   };
   copy(f.settings, 'settings.json');
   copy(f.presets, 'presets.json');
+  copy(f.tags, 'mod-tags.json');
   copy(f.plans, path.join('planner', 'plans.json'));
   for (const g of fs.existsSync(f.gacha) ? fs.readdirSync(f.gacha).filter((x) => GAME_ID.test(x)) : []) copy(path.join(f.gacha, g), path.join('gacha', g));
   return dir;
@@ -99,7 +103,7 @@ function backupBeforeImport(userDataDir, now) {
  * 匯入（合併）：
  * - 設定：只收 settingKeys 裡的鍵，覆蓋目前的值
  * - 預設組合：依組合 id 合併（同 id 用匯入的）
- * - 角色手動對應：依資料夾合併（同資料夾用匯入的）
+ * - 角色手動對應、MOD 標籤：依資料夾 / MOD 合併（同一個用匯入的）
  * - 抽卡紀錄：同帳號依紀錄 id 合併，不會少紀錄
  * - 養成計畫：依遊戲取代（匯入檔有的遊戲才換）
  * @returns { settings: 新設定, backupDir, done: [區塊] }
@@ -135,6 +139,14 @@ function applyImport(userDataDir, settings, data, sections, { settingKeys, now =
     }
     writeJson(f.presets, all, 1);
     done.push('presets');
+  }
+  if (want.has('tags') && isObj(data.tags)) {
+    const all = readJson(f.tags, {}) || {};
+    for (const [g, map] of Object.entries(data.tags)) {
+      if (GAME_ID.test(g) && isObj(map)) all[g] = { ...(all[g] || {}), ...map };
+    }
+    writeJson(f.tags, all, 1);
+    done.push('tags');
   }
   if (want.has('gacha') && isObj(data.gacha)) {
     for (const [g, list] of Object.entries(data.gacha)) {

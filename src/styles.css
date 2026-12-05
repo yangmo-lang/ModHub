@@ -964,3 +964,20 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .opt-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .opt-row .spacer { flex: 1; }
 .opt-keys kbd { font-size: 11px; margin-right: 4px; }
+/* 標籤與備註 */
+.card-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0; min-width: 0; }
+.tag-chip { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; line-height: 1.6; padding: 0 7px; border-radius: 999px; background: rgba(120, 140, 255, .18); color: inherit; border: 1px solid transparent; cursor: pointer; white-space: nowrap; }
+.tag-chip.ghost { background: transparent; border-color: var(--line); }
+.tag-chip.active { background: var(--accent); color: #fff; }
+.tag-chip.removing { background: rgba(230, 90, 90, .3); text-decoration: line-through; }
+.tag-chip .link { padding: 0 0 0 2px; font-size: 13px; line-height: 1; }
+.tag-chip small { opacity: .7; }
+.note-mark { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.tag-filter { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 8px; }
+.modal.tag-dialog { width: min(520px, 94vw); display: flex; flex-direction: column; gap: 10px; }
+.tag-edit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
+.tag-edit input { flex: 1; min-width: 140px; border: none; background: transparent; padding: 4px; }
+.tag-suggest { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tag-dialog textarea { width: 100%; resize: vertical; }
+.mc-btn.has-tags { color: var(--accent); }
+.grid.density-list .card-tags { display: none; }

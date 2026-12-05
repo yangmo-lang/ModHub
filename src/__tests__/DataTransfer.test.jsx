@@ -6,6 +6,7 @@ const summary = {
   settings: { count: 5, text: '5 項' },
   presets: { count: 2, text: '2 個組合' },
   manualMap: { count: 0, text: '0 筆' },
+  tags: { count: 0, text: '0 個 MOD' },
   gacha: { count: 1, text: '1 個帳號、300 筆紀錄' },
   planner: { count: 3, text: '3 個養成目標' },
 };

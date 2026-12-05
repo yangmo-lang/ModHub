@@ -15,6 +15,7 @@ function source() {
   write(path.join(ud, 'presets.json'), { SRMI: [{ id: 'a', name: 'A', enabled: ['x/y'] }] });
   write(path.join(ud, 'gacha', 'SRMI', '100.json'), { account: { id: '100' }, updatedAt: 5, records: [rec('1', 1), rec('2', 2)] });
   write(path.join(ud, 'gacha', 'EFMI', '_meta', 'pools.json'), { cache: true });
+  write(path.join(ud, 'mod-tags.json'), { SRMI: { 'x/y': { tags: ['泳裝'], note: '' } } });
   write(path.join(ud, 'planner', 'plans.json'), { GIMI: { entries: [{ id: 'e1' }], inventory: {} } });
   const settings = { xxmiRoot: 'D:\\XXMI', backupKeep: 3, nexusKeyEnc: 'secret', bgImage: 'C:\\bg.png', m7aLastRunDate: '2026-01-01', manualMap: { SRMI: { foo: 'Bar' } } };
   return { ud, settings };
@@ -31,6 +32,7 @@ test('匯出：只帶走允許的設定，不帶金鑰與快取', () => {
   assert.strictEqual(sum.gacha.count, 1);
   assert.strictEqual(sum.presets.count, 1);
   assert.strictEqual(sum.planner.count, 1);
+  assert.strictEqual(sum.tags.count, 1);
 });
 
 test('validate 擋掉不是 ModHub 的檔案', () => {
@@ -48,7 +50,8 @@ test('匯入：合併並先備份', () => {
   write(path.join(dst, 'planner', 'plans.json'), { SRMI: { entries: [] } });
   const cur = { xxmiRoot: 'C:\\X', manualMap: { SRMI: { keep: 'K' } }, nexusKeyEnc: 'mine' };
 
-  const r = dt.applyImport(dst, cur, data, ['settings', 'presets', 'manualMap', 'gacha', 'planner'], { settingKeys: KEYS, now: 1000 });
+  write(path.join(dst, 'mod-tags.json'), { SRMI: { 'a/b': { tags: ['常駐'], note: 'n' } } });
+  const r = dt.applyImport(dst, cur, data, ['settings', 'presets', 'manualMap', 'tags', 'gacha', 'planner'], { settingKeys: KEYS, now: 1000 });
   assert.strictEqual(r.settings.xxmiRoot, 'D:\\XXMI');
   assert.strictEqual(r.settings.nexusKeyEnc, 'mine');
   assert.deepStrictEqual(r.settings.manualMap.SRMI, { keep: 'K', foo: 'Bar' });
@@ -58,6 +61,7 @@ test('匯入：合併並先備份', () => {
   assert.deepStrictEqual(g.records.map((x) => x.id), ['1', '2', '3']);
   assert.strictEqual(g.account.name, 'me');
   assert.strictEqual(g.updatedAt, 9);
+  assert.deepStrictEqual(Object.keys(read(path.join(dst, 'mod-tags.json')).SRMI).sort(), ['a/b', 'x/y']);
   const plans = read(path.join(dst, 'planner', 'plans.json'));
   assert.ok(plans.SRMI && plans.GIMI.entries.length === 1);
   assert.ok(fs.existsSync(path.join(r.backupDir, 'presets.json')));

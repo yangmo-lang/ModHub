@@ -5,6 +5,7 @@ export const SECTIONS = [
   ['settings', '設定'],
   ['presets', '預設組合'],
   ['manualMap', '角色手動對應'],
+  ['tags', 'MOD 標籤與備註'],
   ['gacha', '抽卡紀錄'],
   ['planner', '養成計畫'],
 ];
@@ -44,7 +45,7 @@ export default function DataTransfer({ onImported = () => window.location.reload
   return (
     <div className="update-settings data-transfer">
       <b>匯出 / 匯入設定與資料</b>
-      <span className="card-meta">換電腦或重灌時用：設定、預設組合、角色手動對應、抽卡紀錄、養成計畫存成一個 JSON 檔。不含 Nexus 金鑰、背景圖與官方帳號登入。</span>
+      <span className="card-meta">換電腦或重灌時用：設定、預設組合、角色手動對應、MOD 標籤、抽卡紀錄、養成計畫存成一個 JSON 檔。不含 Nexus 金鑰、背景圖與官方帳號登入。</span>
       <div className="row">
         <button className="btn small" disabled={busy} onClick={doExport}>匯出…</button>
         <button className="btn small" disabled={busy} onClick={choose}>匯入…</button>

@@ -8,6 +8,7 @@ const ICONS = {
   open: <><path d="M14 4h6v6" /><path d="M20 4l-9 9" /><path d="M19 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4" /></>,
   update: <><path d="M12 4v11" /><path d="M7.5 10.5L12 15l4.5-4.5" /><path d="M5 19h14" /></>,
   solo: <><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" /></>,
+  tag: <><path d="M3.5 12.2V5a1.5 1.5 0 0 1 1.5-1.5h7.2a1.5 1.5 0 0 1 1.06.44l7.3 7.3a1.5 1.5 0 0 1 0 2.12l-7.2 7.2a1.5 1.5 0 0 1-2.12 0l-7.3-7.3a1.5 1.5 0 0 1-.44-1.06z" /><circle cx="8.5" cy="8.5" r="1.4" /></>,
   image: <><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="M20.5 16l-5-5L6 19.5" /></>,
   trash: <><path d="M4 7h16" /><path d="M9 7V4.5h6V7" /><path d="M6.5 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5l1-12.5" /><path d="M10 11v6m4-6v6" /></>,
 };
@@ -30,7 +31,7 @@ export function Icon({ name, size = 17 }) {
  */
 export default function ModCard({
   m, busy, uncategorized, suggestedName, onToggle, onMoveSuggested, onPick, onOpen, onTrash, onKeys,
-  selected = false, selecting = false, onSelect, update, onUpdate, conflicts, onSolo, onRename, onSetPreview, thumbWidth = 400,
+  selected = false, selecting = false, onSelect, update, onUpdate, conflicts, onSolo, onRename, onSetPreview, onTags, onTagClick, thumbWidth = 400,
 }) {
   // 改名：雙擊名稱進入編輯，Enter 或點別處儲存、Esc 取消
   const [editing, setEditing] = useState(false);
@@ -102,6 +103,14 @@ export default function ModCard({
           <div className="card-title" title={onRename ? `${m.folderName}（雙擊改名）` : m.folderName}
             onDoubleClick={onRename && !busy ? (e) => { e.stopPropagation(); setEditing(true); } : undefined}>{m.name}</div>
         )}
+        {(m.tags?.length > 0 || m.note) && (
+          <div className="card-tags">
+            {(m.tags || []).map((t) => (
+              <button key={t} className="tag-chip" onClick={onTagClick ? (e) => { e.stopPropagation(); onTagClick(t); } : undefined} title={`只看「${t}」`}>#{t}</button>
+            ))}
+            {m.note && <span className="note-mark" title={m.note}>📝 {m.note.length > 24 ? `${m.note.slice(0, 24)}…` : m.note}</span>}
+          </div>
+        )}
         <div className="card-meta">
           {m.loader === 'eff' ? `EFF${m.effFormat ? ` 格式 ${m.effFormat}` : ''}${m.effId ? ` · id ${m.effId}` : ''}` : `${m.iniCount} 個 ini`} · {new Date(m.mtime).toLocaleDateString()}
           {m.origin?.version ? ` · v${String(m.origin.version).replace(/^v/i, '')}` : ''}
@@ -132,6 +141,11 @@ export default function ModCard({
               <button className="mc-btn keys-btn" onClick={onKeys}
                 title={m.controlCount ? `按鍵 ${m.keyCount || 0} 個、滑桿 ${m.controlCount} 個` : `按鍵 ${m.keyCount} 個`} aria-label="按鍵設定">
                 <Icon name="keys" /><span>{(m.keyCount || 0) + (m.controlCount || 0)}</span>
+              </button>
+            )}
+            {onTags && (
+              <button className={`mc-btn ${m.tags?.length || m.note ? 'has-tags' : ''}`} onClick={onTags} title="標籤與備註" aria-label="標籤與備註">
+                <Icon name="tag" />
               </button>
             )}
             <button className="mc-btn" onClick={onOpen} title="在檔案總管開啟" aria-label="開啟資料夾"><Icon name="open" /></button>

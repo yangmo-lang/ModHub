@@ -20,6 +20,7 @@ const keybinds = require('./keybinds.cjs');
 const { createUndo } = require('./undo.cjs');
 const health = require('./mod-health.cjs');
 const modOptions = require('./mod-options.cjs');
+const modTags = require('./mod-tags.cjs');
 
 const keyCache = new Map(); // ini 路徑 → 解析過的按鍵（依大小 + 修改時間失效）
 const hashCache = new Map(); // ini 路徑 → TextureOverride hash（衝突偵測用，同樣依大小 + 修改時間失效）
@@ -98,13 +99,18 @@ function register(ipcMain, ctx) {
       cat.displayName = cat.character ? cat.character.nameTw : chars.toTw(cat.name);
       cat.manual = Object.prototype.hasOwnProperty.call(manual, cat.name);
     }
+    const tagMap = tagStore().get(gameId);
     for (const m of result.mods) {
+      const t = tagMap[presets.modKey(modsDir, m.path)];
+      m.tags = t?.tags || [];
+      m.note = t?.note || '';
       m.categoryTw = chars.toTw(m.category);
       m.keyCount = keybinds.modKeyBinds(m.path, keyCache).length; // ini 裡的 [Key…] 按鍵數（有快取）
     }
     return {
       modsDir,
       ...result,
+      allTags: tagStore().allTags(gameId),
       allCharacters: c ? c.data.characters.map((x) => ({ id: x.id, name: x.name, nameTw: x.nameTw, en: x.en, avatar: x.avatar || null, meta: x.meta || {} })) : [],
       charDb: c ? { version: c.data.version, source: c.data.source, roleLabel: c.data.roleLabel, syncedAt: c.data.syncedAt, count: c.data.characters.length } : null,
       charDbSupported: Boolean(chars.SOURCES[gameId]),
@@ -140,8 +146,19 @@ function register(ipcMain, ctx) {
   // 搬移或改名後，預設組合裡記的是舊路徑：換成新的，組合才不會把它列成「找不到」
   function followPresets(gameId, root, oldPath, newPath) {
     if (!newPath || newPath === oldPath) return 0;
-    try { return presetStore().renameKey(gameId, presets.modKey(root, oldPath), presets.modKey(root, newPath)); } catch { return 0; }
+    const from = presets.modKey(root, oldPath);
+    const to = presets.modKey(root, newPath);
+    try { tagStore().renameKey(gameId, from, to); } catch {}
+    try { return presetStore().renameKey(gameId, from, to); } catch { return 0; }
   }
+  const tagStore = () => modTags.createStore(path.join(app.getPath('userData'), 'mod-tags.json'));
+  // 標籤與備註：paths 可以一次很多個（多選加標籤）
+  ipcMain.handle('tags:update', (_e, gameId, paths, patch) => {
+    if (gameId === eff.EFF_ID) throw new Error('EFF 的 MOD 不支援標籤');
+    const root = config.modsDirFor(S(), gameById(gameId).id);
+    const keys = (Array.isArray(paths) ? paths : []).map((p) => { scanner.assertInside(root, p); return presets.modKey(root, p); });
+    return tagStore().update(gameId, keys, patch || {});
+  });
 
   function moveOne(gameId, modPath, target) {
     const root = config.modsDirFor(S(), gameById(gameId).id);
