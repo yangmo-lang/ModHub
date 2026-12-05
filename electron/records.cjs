@@ -24,6 +24,7 @@
 // 終末地用鷹角通行證的 account token 換 SKPORT 的 cred（不另外保存憑證，每次查詢重新換）。
 // API 來源：genshin.py（seriaati/genshin.py）、skport-api-docs（AixLnyt/skport-api-docs）
 const crypto = require('node:crypto');
+const { isSignature } = require('./signature.cjs');
 
 const HSR_RECORD = 'https://bbs-api-os.hoyolab.com/game_record/hkrpg/api';
 const ZZZ_RECORD = 'https://sg-act-public-api.hoyolab.com/event/game_record_zzz/api/zzz';
@@ -91,12 +92,12 @@ const rarityNum = (r) => (typeof r === 'number' ? r : RARITY_RANK[r] || Number(S
 const byRarityLevel = (a, b) => rarityNum(b.rarity) - rarityNum(a.rarity) || (b.level || 0) - (a.level || 0) || String(a.name).localeCompare(String(b.name));
 
 /**
- * 頭像右上角的「幾+幾」：命座／星魂／影畫／潛能，穿最高稀有度武器（視為專武）時再加上精煉／疊影
- * 例：6 命 + 精煉 1 的專武 → '6+1'；沒穿最高稀有度武器 → '6'
+ * 頭像右上角的「幾+幾」：命座／星魂／影畫／潛能，穿專武時再加上精煉／疊影（專武的判定見 signature.cjs）
+ * 例：6 命 + 精煉 1 的專武 → '6+1'；沒穿專武 → '6'
  */
-function badgeOf(cons, weapon, topRarity) {
+function badgeOf(cons, weapon, sig) {
   const c = Number(cons) || 0;
-  if (weapon && weapon.refineNum != null && rarityNum(weapon.rarity) >= rarityNum(topRarity)) return `${c}+${weapon.refineNum}`;
+  if (sig && weapon && weapon.refineNum != null) return `${c}+${weapon.refineNum}`;
   return String(c);
 }
 
@@ -135,10 +136,10 @@ function hoyoError(where, j, game) {
 
 const hsrMember = (a) => ({ id: String(a.id), name: a.name || '', icon: a.icon || '', level: Number(a.level) || 0, rank: `${Number(a.rank) || 0} 魂`, rarity: Number(a.rarity) || 0, element: a.element || '' });
 
-function hsrCharacters(list) {
+function hsrCharacters(list, sig) {
   return (list || []).map((a) => {
-    const weapon = a.equip ? { name: a.equip.name || '', icon: a.equip.icon || '', level: Number(a.equip.level) || 0, refine: `疊影 ${Number(a.equip.rank) || 1}`, refineNum: Number(a.equip.rank) || 1, rarity: Number(a.equip.rarity) || 0 } : null;
-    return { ...hsrMember(a), image: a.image || '', weapon, badge: badgeOf(a.rank, weapon, 5) };
+    const weapon = a.equip ? { id: String(a.equip.id ?? ''), name: a.equip.name || '', icon: a.equip.icon || '', level: Number(a.equip.level) || 0, refine: `疊影 ${Number(a.equip.rank) || 1}`, refineNum: Number(a.equip.rank) || 1, rarity: Number(a.equip.rarity) || 0 } : null;
+    return { ...hsrMember(a), image: a.image || '', weapon, badge: badgeOf(a.rank, weapon, isSignature('SRMI', a, weapon, sig)) };
   }).sort(byRarityLevel);
 }
 
@@ -207,7 +208,7 @@ function hsrPeak(rec, period) {
   };
 }
 
-function normalizeHsr({ role, index, avatars, moc, pf, as, peak }) {
+function normalizeHsr({ role, index, avatars, moc, pf, as, peak, sig }) {
   const s = index?.stats || {};
   return {
     gameId: 'SRMI',
@@ -216,7 +217,7 @@ function normalizeHsr({ role, index, avatars, moc, pf, as, peak }) {
       stat('活躍天數', s.active_days), stat('解鎖角色', s.avatar_num), stat('達成成就', s.achievement_num),
       stat('戰利品開啟', s.chest_num), stat('忘卻之庭', s.abyss_process), stat('夢境護照貼紙', s.dream_paster_num),
     ]),
-    characters: hsrCharacters(avatars?.avatar_list || index?.avatar_list),
+    characters: hsrCharacters(avatars?.avatar_list || index?.avatar_list, sig),
     challenges: compact([
       ...(moc || []).map((d, i) => hsrChallenge('moc', '忘卻之庭', d, i ? '上期' : '本期')),
       ...(pf || []).map((d, i) => hsrChallenge('pf', '虛構敘事', d, i ? '上期' : '本期')),
@@ -237,12 +238,12 @@ function zzzCharacters(basic, infos) {
     const info = infos?.get(String(a.id));
     const w = info?.weapon;
     const skills = (info?.skills || []).map((s) => Number(s.level) || 0).filter(Boolean);
-    const weapon = w ? { name: w.name || '', icon: w.icon || '', level: Number(w.level) || 0, refine: `精煉 ${Number(w.star) || 1}`, refineNum: Number(w.star) || 1, rarity: w.rarity || '' } : null;
+    const weapon = w ? { id: String(w.id ?? ''), name: w.name || '', icon: w.icon || '', level: Number(w.level) || 0, refine: `精煉 ${Number(w.star) || 1}`, refineNum: Number(w.star) || 1, rarity: w.rarity || '' } : null;
     return {
       ...zzzMember(a),
       image: info?.role_vertical_painting_url || '',
       weapon,
-      badge: badgeOf(a.rank, weapon, 'S'),
+      badge: badgeOf(a.rank, weapon, isSignature('ZZMI', a, weapon)),
       skills: skills.length ? skills.join('/') : '',
     };
   }).sort(byRarityLevel);
@@ -358,8 +359,9 @@ const giMember = (a) => ({
 function giCharacters(list) {
   return (list || []).map((a) => {
     const w = a.weapon;
-    const weapon = w ? { name: w.name || '', icon: w.icon || '', level: Number(w.level) || 0, refine: `精煉 ${Number(w.affix_level) || 1}`, refineNum: Number(w.affix_level) || 1, rarity: Number(w.rarity) || 0 } : null;
-    return { ...giMember(a), weapon, badge: badgeOf(a.actived_constellation_num, weapon, 5), friendship: Number(a.fetter) || 0 };
+    const weapon = w ? { id: String(w.id ?? ''), name: w.name || '', icon: w.icon || '', level: Number(w.level) || 0, refine: `精煉 ${Number(w.affix_level) || 1}`, refineNum: Number(w.affix_level) || 1, rarity: Number(w.rarity) || 0 } : null;
+    const m = giMember(a);
+    return { ...m, weapon, badge: badgeOf(a.actived_constellation_num, weapon, isSignature('GIMI', m, weapon)), friendship: Number(a.fetter) || 0 };
   }).sort(byRarityLevel);
 }
 
@@ -487,7 +489,7 @@ function efCharacters(chars) {
       weapon: w && wd.name ? { name: wd.name, icon: wd.iconUrl || '', level: Number(w.level) || 0, refine: `潛能 ${Number(w.refineLevel) || 0}`, refineNum: Number(w.refineLevel) || 0, rarity: efRarity(wd.rarity) } : null,
       skills: skills.length ? skills.join('/') : '',
     };
-  }).map((c) => ({ ...c, badge: badgeOf(c.rank.replace(/\D/g, ''), c.weapon, 6) })).sort(byRarityLevel);
+  }).map((c) => ({ ...c, badge: badgeOf(c.rank.replace(/\D/g, ''), c.weapon, isSignature('EFMI', c, c.weapon)) })).sort(byRarityLevel);
 }
 
 function normalizeEndfield({ role, detail }) {
@@ -531,7 +533,8 @@ function normalizeEndfield({ role, detail }) {
  * 星鐵 / 絕區零：fetchJson 是帶 HoYoLAB 登入的請求函式；role 來自 login.hoyoRoles
  * 個別挑戰讀不到時繼續，錯誤列在 warnings
  */
-async function fetchHsr({ role, fetchJson, onProgress }) {
+/** @param signatures 選用：(5★ 角色 id[]) => Promise<{ 角色 id: 專武光錐 id }> */
+async function fetchHsr({ role, fetchJson, onProgress, signatures }) {
   const warnings = [];
   const get = async (p, extra = {}, where = p) => {
     const q = new URLSearchParams({ server: role.region, role_id: role.uid, ...extra });
@@ -552,7 +555,13 @@ async function fetchHsr({ role, fetchJson, onProgress }) {
   const as = [await soft('challenge_boss', { schedule_type: '1', need_all: 'true' }, '末日幻影'), await soft('challenge_boss', { schedule_type: '2', need_all: 'true' }, '末日幻影（上期）')];
   onProgress?.('讀取異相仲裁');
   const peak = await soft('challenge_peak', { schedule_type: '3' }, '異相仲裁');
-  return { ...normalizeHsr({ role, index, avatars, moc, pf, as, peak }), warnings };
+  let sig = {};
+  const fives = (avatars?.avatar_list || []).filter((a) => Number(a.rarity) >= 5 && a.equip).map((a) => a.id);
+  if (signatures && fives.length) {
+    onProgress?.('對照專武');
+    try { sig = await signatures(fives); } catch { /* 查不到就用內建的常駐對照 */ }
+  }
+  return { ...normalizeHsr({ role, index, avatars, moc, pf, as, peak, sig }), warnings };
 }
 
 async function fetchZzz({ role, fetchJson, onProgress }) {

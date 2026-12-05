@@ -614,7 +614,13 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 星鐵、絕區零、終末地、原神多一個「戰績」分頁（`electron/records.cjs`、`electron/records-main.cjs`、`src/Records.jsx`），登入和[抽卡紀錄的官方帳號](#官方帳號登入不用開遊戲)共用。
 
 - **帳號概況**：活躍天數、角色數等（星鐵另有成就數、絕區零另有繩網聲望）
-- **角色狀況**：頭像右上角是「幾+幾」（命座 / 星魂 / 影畫 / 潛能 + 專武精煉；只有穿最高稀有度武器時才加精煉），以及每個角色的等級、命座 / 星魂 / 影畫 / 潛能與突破、裝備的光錐 / 音擎 / 武器、技能等級，可搜尋
+- **角色狀況**：每個角色的等級、命座 / 星魂 / 影畫 / 潛能與突破、裝備的光錐 / 音擎 / 武器、技能等級，可搜尋
+- **頭像角標「幾+幾」**：命座 / 星魂 / 影畫 / 潛能 + 專武的精煉 / 疊影；沒穿專武只顯示一個數字（`electron/signature.cjs`）
+  - 共同條件：角色和武器都是最高稀有度（4★ / A 級角色沒有專武）
+  - 絕區零：S 級音擎的 id 是「14」+ 代理人 id 去掉最後一位（例如艾蓮 1191 → 深海訪客 14119），常駐代理人也一樣
+  - 星鐵：nanoka 角色資料推薦的第一把光錐就是專武，第一次遇到的 5★ 角色查一次，存在 `%APPDATA%\modhub\record-signatures.json`；查不到時只排除別人的常駐光錐；開拓者沒有專武
+  - 原神：沒有公開的角色與武器對照，只排除常駐 5★ 武器（天空系列、風鷹劍、狼的末路、和璞鳶、四風原典、阿莫斯之弓）；旅行者沒有專武
+  - 終末地：只看稀有度
 - **挑戰紀錄**（本期與上期）：
   - 星鐵：忘卻之庭、虛構敘事、末日幻影、異相仲裁，每一層的星數、輪數 / 分數與上下半隊伍
   - 原神：深境螺旋（每一間的星數與上下半隊伍）、幻想真境劇詩（難度、每一幕的隊伍）、幽境危戰（首領與通關時間）
@@ -955,6 +961,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `planner/` | 養成計算：`index.cjs`（IPC 與快取）、`calc.cjs`（材料計算）、`nanoka.cjs` / `endfield.cjs`（資料轉換）、`hoyosync.cjs`（HoYoLAB 同步）、`exp-constants.json` |
 | `gacha/` | 抽卡紀錄：`index.cjs`（IPC 與存檔）、`hsr.cjs` / `zzz.cjs` / `gi.cjs` / `endfield.cjs`（各遊戲 API）、`login.cjs`（官方帳號登入）、`stats.cjs`、`visual.cjs`（圖像化總覽）、`uigf.cjs`、`lcx.cjs` / `lcx-window.cjs`（離愁軒） |
 | `records.cjs`、`records-main.cjs` | 戰績：HoYoLAB 戰績（DS 簽名）與 SKPORT 名片（cred + HMAC 簽名）的查詢與整理成共用格式；IPC 與 `records.json` 快取 |
+| `signature.cjs` | 戰績頭像角標的專武判定（星鐵專武對照存在 `record-signatures.json`） |
 | `daily-queue.cjs` | 自動每日的定時迴圈與排隊（避免三個工具同時跑） |
 | `m7a.cjs`、`m7a-main.cjs`、`m7a-settings.cjs` | 星鐵三月七小助手：偵測與命令列、啟動與定時、任務設定讀寫 |
 | `onedragon.cjs`、`onedragon-main.cjs` | 絕區零一條龍：偵測與命令列、啟動與定時 |

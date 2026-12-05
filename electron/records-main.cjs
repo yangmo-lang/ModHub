@@ -34,7 +34,10 @@ function register(ipcMain, ctx) {
       const role = roles.find((r) => opts.uid && r.uid === String(opts.uid)) || roles[0];
       const fetchJson = (url, init) => login.hoyoFetchJson(url, init, biz);
       const fetcher = { SRMI: records.fetchHsr, ZZMI: records.fetchZzz, GIMI: records.fetchGi }[gameId];
-      result = await fetcher({ role, fetchJson, onProgress });
+      // 星鐵的專武對照：向 nanoka 查一次後存在 record-signatures.json
+      const sigFile = path.join(ctx.userData(), 'record-signatures.json');
+      const signatures = (ids) => require('./signature.cjs').hsrSignatures(ids, { file: sigFile, fetchJson: require('./net.cjs').fetchJson });
+      result = await fetcher({ role, fetchJson, onProgress, signatures });
       result.roles = roles.map((r) => ({ uid: r.uid, name: r.name, server: r.server }));
     } else {
       let lastErr = null;

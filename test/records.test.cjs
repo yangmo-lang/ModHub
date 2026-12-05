@@ -266,14 +266,20 @@ test('絕區零：代理人詳情整批失敗時改成一個一個查，查不�
   assert.match(r.warnings.join(), /1 位代理人沒有音擎/);
 });
 
-test('角標：命座＋專武精煉（最高稀有度武器才加）', () => {
-  assert.strictEqual(rec.badgeOf(6, { refineNum: 1, rarity: 5 }, 5), '6+1');
-  assert.strictEqual(rec.badgeOf(6, { refineNum: 5, rarity: 4 }, 5), '6');
-  assert.strictEqual(rec.badgeOf(2, null, 5), '2');
-  assert.strictEqual(rec.badgeOf(0, { refineNum: 1, rarity: 'S' }, 'S'), '0+1');
-  assert.strictEqual(rec.badgeOf(0, { refineNum: 3, rarity: 'A' }, 'S'), '0');
+test('角標：命座＋專武精煉（專武才加）', () => {
+  assert.strictEqual(rec.badgeOf(6, { refineNum: 1 }, true), '6+1');
+  assert.strictEqual(rec.badgeOf(6, { refineNum: 5 }, false), '6');
+  assert.strictEqual(rec.badgeOf(2, null, true), '2');
   const hsr = rec.normalizeHsr({ role: { uid: '1' }, avatars: { avatar_list: [{ id: 1, name: 'A', rank: 2, rarity: 5, equip: { name: 'L', rank: 1, rarity: 5 } }] } });
-  assert.strictEqual(hsr.characters[0].badge, '2+1');
+  assert.strictEqual(hsr.characters[0].badge, '2+1'); // 沒有武器 id 的舊資料照稀有度
+  // 鏡流穿別人的專武：有對照時不算；穿自己的才算
+  const list = [{ id: 1212, rank: 0, rarity: 5, equip: { id: 23009, rank: 1, rarity: 5 } }, { id: 1205, rank: 1, rarity: 5, equip: { id: 23009, rank: 2, rarity: 5 } }];
+  const h2 = rec.normalizeHsr({ role: { uid: '1' }, avatars: { avatar_list: list }, sig: { 1212: '23014', 1205: '23009' } });
+  assert.deepStrictEqual(h2.characters.map((c) => [c.id, c.badge]).sort(), [['1205', '1+2'], ['1212', '0']]);
+  // 絕區零：艾蓮 1191 穿深海訪客 14119 是專武，穿硫磺石 14104 不是
+  const z = rec.normalizeZzz({ role: { uid: '1' }, basic: { avatar_list: [{ id: 1191, rank: 0, rarity: 'S' }, { id: 1211, rank: 2, rarity: 'S' }] },
+    infos: new Map([['1191', { weapon: { id: 14119, star: 1, rarity: 'S' } }], ['1211', { weapon: { id: 14104, star: 3, rarity: 'S' } }]]) });
+  assert.deepStrictEqual(z.characters.map((c) => [c.id, c.badge]).sort(), [['1191', '0+1'], ['1211', '2']]);
   const ef = rec.normalizeEndfield({ role: {}, detail: { chars: [{ charData: { name: 'E', rarity: { key: 'rarity_6' } }, potentialLevel: 3, weapon: { weaponData: { name: 'W', rarity: { key: 'rarity_6' } }, refineLevel: 2 } }] } });
   assert.strictEqual(ef.characters[0].badge, '3+2');
 });

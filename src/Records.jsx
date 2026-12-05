@@ -18,7 +18,7 @@ function Face({ m, size = 44, badge }) {
     <div className={`rec-face ${rarityClass(m.rarity)}`} style={{ width: size, height: size }} title={`${m.name || ''} Lv.${m.level}${m.rank ? ` · ${m.rank}` : ''}`}>
       {m.icon && !bad ? <img src={m.icon} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(true)} /> : <span>{(m.name || '?').slice(0, 1)}</span>}
       <small>{m.level}</small>
-      {badge != null && badge !== '' && <em className={`rec-badge ${badge.includes('+') ? 'sig' : ''}`} title={badge.includes('+') ? '命座／星魂／影畫／潛能 + 最高稀有度武器的精煉' : '命座／星魂／影畫／潛能'}>{badge}</em>}
+      {badge != null && badge !== '' && <em className={`rec-badge ${badge.includes('+') ? 'sig' : ''}`} title={badge.includes('+') ? '命座／星魂／影畫／潛能 + 專武的精煉／疊影' : '命座／星魂／影畫／潛能'}>{badge}</em>}
     </div>
   );
 }
