@@ -86,6 +86,29 @@ contextBridge.exposeInMainWorld('modhub', {
   moveToCategory: (gameId, modPath, target) => ipcRenderer.invoke('mods:moveToCategory', gameId, modPath, target),
   onCharProgress: on('chars:progress'),
 
+  // 多選批次操作、衝突偵測
+  setEnabledMany: (gameId, paths, enabled) => ipcRenderer.invoke('mods:setEnabledMany', gameId, paths, enabled),
+  moveMany: (gameId, paths, target) => ipcRenderer.invoke('mods:moveMany', gameId, paths, target),
+  trashMany: (gameId, paths) => ipcRenderer.invoke('mods:trashMany', gameId, paths),
+  modConflicts: (gameId) => ipcRenderer.invoke('mods:conflicts', gameId),
+
+  // 本機 MOD 檢查更新
+  updatesGet: (gameId) => ipcRenderer.invoke('updates:get', gameId),
+  updatesCheck: (gameId) => ipcRenderer.invoke('updates:check', gameId),
+  updatesStart: (gameId, modPath) => ipcRenderer.invoke('updates:start', gameId, modPath),
+  onUpdatesProgress: on('updates:progress'),
+
+  // 備份管理
+  backupsList: () => ipcRenderer.invoke('backups:list'),
+  backupsRemove: (ids) => ipcRenderer.invoke('backups:remove', ids),
+  backupsPrune: (keep) => ipcRenderer.invoke('backups:prune', keep),
+  backupsRestore: (id) => ipcRenderer.invoke('backups:restore', id),
+  backupsOpen: (id) => ipcRenderer.invoke('backups:open', id),
+
+  // 首頁總覽
+  overviewGet: () => ipcRenderer.invoke('overview:get'),
+  gachaOverview: () => ipcRenderer.invoke('gacha:overview'),
+
   xxmiLaunch: (gameId, opts) => ipcRenderer.invoke('xxmi:launch', gameId, opts),
   xxmiAvailable: () => ipcRenderer.invoke('xxmi:available'),
 

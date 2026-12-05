@@ -54,6 +54,12 @@ function register(ipcMain, ctx) {
   }
 
   ipcMain.handle('gacha:supported', () => Object.keys(SUPPORTED));
+  // 首頁總覽：每個遊戲最近更新的那個帳號的統計（不含紀錄本身）
+  ipcMain.handle('gacha:overview', () => Object.fromEntries(Object.keys(SUPPORTED).map((gameId) => {
+    const acc = accounts(gameId)[0];
+    const d = acc ? load(gameId, acc.id) : null;
+    return [gameId, d ? { account: d.account, updatedAt: d.updatedAt, summary: stats.summary(d.records, rulesOf(gameId, d.records)) } : null];
+  })));
   ipcMain.handle('gacha:accounts', (_e, gameId) => accounts(gameId));
   ipcMain.handle('gacha:get', (_e, gameId, accountId) => {
     const d = load(gameId, accountId);

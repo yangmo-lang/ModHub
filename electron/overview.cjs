@@ -1,0 +1,65 @@
+// 首頁總覽：一頁看所有遊戲的 MOD、可更新數、卡池剩餘時間、抽卡保底與自動每日
+// 只讀各功能已存的快取（圖鑑 / 卡池、抽卡紀錄、檢查更新結果、設定），不連網，打開很快
+const fs = require('node:fs');
+const path = require('node:path');
+
+const DAY = 86400000;
+
+/**
+ * 卡池快取 → 進行中與即將開始的卡池（依結束時間）
+ * @param preview codex 快取的 preview（pools: [{ type, name, start, end, items }]）
+ */
+function currentPools(preview, now = Date.now(), limit = 4) {
+  const pools = (preview?.pools || []).filter((p) => p && p.end && p.end > now && !p.unannounced);
+  const live = pools.filter((p) => !p.start || p.start <= now).sort((a, b) => a.end - b.end);
+  const next = pools.filter((p) => p.start && p.start > now).sort((a, b) => a.start - b.start);
+  const brief = (p, upcoming) => ({
+    type: p.type || '卡池',
+    name: p.name || '',
+    start: p.start || null,
+    end: p.end,
+    upcoming,
+    daysLeft: upcoming ? null : Math.max(0, Math.ceil((p.end - now) / DAY)),
+    items: (p.items || []).filter((x) => x.up !== false).slice(0, 4).map((x) => ({ name: x.name, icon: x.icon || null })),
+  });
+  return [...live.map((p) => brief(p, false)), ...next.map((p) => brief(p, true))].slice(0, limit);
+}
+
+/** 讀圖鑑快取（不存在就 null） */
+function readCodexCache(userDataDir, gameId) {
+  try { return JSON.parse(fs.readFileSync(path.join(userDataDir, 'codex', `${gameId}.json`), 'utf8')); } catch { return null; }
+}
+
+/** 抽卡統計 → 總覽要的保底資訊 */
+function gachaBrief(view) {
+  if (!view) return null;
+  return {
+    uid: view.account?.uid || view.account?.id || '',
+    nickname: view.account?.nickname || view.account?.name || '',
+    updatedAt: view.updatedAt || null,
+    total: view.summary?.total || 0,
+    pools: (view.summary?.pools || [])
+      .filter((p) => p.pityMax && p.total > 0)
+      .map((p) => ({ label: p.label, pity: p.pity, pityMax: p.pityMax, banner: p.banner ? { paid: p.banner.paid, max: p.banner.max } : null })),
+  };
+}
+
+// 自動每日：工具名稱、設定鍵（定時開關、時間、上次定時執行的日期鍵）
+const DAILY = {
+  SRMI: { tool: '三月七小助手', enabled: 'm7aScheduleEnabled', time: 'm7aScheduleTime', last: 'm7aLastScheduleKey', defTime: '05:30' },
+  ZZMI: { tool: '一條龍', enabled: 'odScheduleEnabled', time: 'odScheduleTime', last: 'odLastScheduleKey', defTime: '04:30' },
+  EFMI: { tool: 'MaaEnd', enabled: 'meScheduleEnabled', time: 'meScheduleTime', last: 'meLastScheduleKey', defTime: '05:00' },
+};
+
+function dailyBrief(gameId, settings = {}) {
+  const d = DAILY[gameId];
+  if (!d) return null;
+  return {
+    tool: d.tool,
+    scheduled: Boolean(settings[d.enabled]),
+    time: settings[d.time] || d.defTime,
+    lastKey: settings[d.last] || '', // 例如「2026-12-05 04:30」：上次依定時執行的日期與時間
+  };
+}
+
+module.exports = { currentPools, readCodexCache, gachaBrief, dailyBrief, DAILY };
