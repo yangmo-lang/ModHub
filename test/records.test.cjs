@@ -265,3 +265,64 @@ test('絕區零：代理人詳情整批失敗時改成一個一個查，查不�
   assert.strictEqual(r.characters.find((c) => c.id === '2').weapon, null);
   assert.match(r.warnings.join(), /1 位代理人沒有音擎/);
 });
+
+test('角標：命座＋專武精煉（最高稀有度武器才加）', () => {
+  assert.strictEqual(rec.badgeOf(6, { refineNum: 1, rarity: 5 }, 5), '6+1');
+  assert.strictEqual(rec.badgeOf(6, { refineNum: 5, rarity: 4 }, 5), '6');
+  assert.strictEqual(rec.badgeOf(2, null, 5), '2');
+  assert.strictEqual(rec.badgeOf(0, { refineNum: 1, rarity: 'S' }, 'S'), '0+1');
+  assert.strictEqual(rec.badgeOf(0, { refineNum: 3, rarity: 'A' }, 'S'), '0');
+  const hsr = rec.normalizeHsr({ role: { uid: '1' }, avatars: { avatar_list: [{ id: 1, name: 'A', rank: 2, rarity: 5, equip: { name: 'L', rank: 1, rarity: 5 } }] } });
+  assert.strictEqual(hsr.characters[0].badge, '2+1');
+  const ef = rec.normalizeEndfield({ role: {}, detail: { chars: [{ charData: { name: 'E', rarity: { key: 'rarity_6' } }, potentialLevel: 3, weapon: { weaponData: { name: 'W', rarity: { key: 'rarity_6' } }, refineLevel: 2 } }] } });
+  assert.strictEqual(ef.characters[0].badge, '3+2');
+});
+
+test('原神：角色、深境螺旋、幻想真境劇詩、幽境危戰', () => {
+  const av = (id, extra = {}) => ({ id, name: `C${id}`, level: 90, rarity: 5, element: 'Pyro', icon: 'i', ...extra });
+  const r = rec.normalizeGi({
+    role: { uid: '800000000', name: '旅行者', server: 'Asia' },
+    index: { stats: { active_day_number: 1000, avatar_number: 80, achievement_number: 1200, spiral_abyss: '12-3' } },
+    chars: { list: [
+      av(1, { actived_constellation_num: 6, weapon: { name: '護摩之杖', rarity: 5, level: 90, affix_level: 1 } }),
+      av(2, { rarity: 4, actived_constellation_num: 6, weapon: { name: '西風', rarity: 4, level: 90, affix_level: 5 } }),
+    ] },
+    abyss: [{ start_time: '1700000000', end_time: '1701000000', total_star: 36, max_floor: '12-3', total_battle_times: 12, total_win_times: 12,
+      floors: [{ index: 11, levels: [{ index: 1, star: 3, max_star: 3, battles: [] }] }, { index: 12, levels: [{ index: 1, star: 2, max_star: 3, battles: [{ index: 1, timestamp: '1700000500', avatars: [av(1)] }, { index: 2, avatars: [av(2)] }] }] }] }, null],
+    theater: { data: [{ has_data: true, schedule: { start_time: 1700000000, end_time: 1701000000 }, stat: { difficulty_id: 4, max_round_id: 10, medal_num: 10, coin_num: 20, rent_cnt: 1 }, detail: { rounds_data: [{ round_id: 1, is_get_medal: true, finish_time: 1700000600, avatars: [{ avatar_id: 1, name: 'C1', image: 'x', level: 90, rarity: 5, element: 'Hydro' }] }] } }] },
+    stygian: { data: [{ schedule: { name: '第一期', start_time: '1700000000', end_time: '1701000000' }, single: { has_data: true, best: { difficulty: 6, second: 120 }, challenge: [{ name: 'A', second: 60, teams: [{ avatar_id: 1, name: 'C1', image: 'x', level: 90, rarity: 5, rank: 2 }], monster: { name: '魔像', icon: 'm' } }] } }] },
+  });
+  assert.deepStrictEqual(r.characters.map((c) => c.badge), ['6+1', '6']);
+  assert.strictEqual(r.characters[0].weapon.refine, '精煉 1');
+  assert.strictEqual(r.characters[0].element, '火');
+  const ab = r.challenges.find((c) => c.key === 'abyss');
+  assert.deepStrictEqual(ab.floors.map((f) => f.name), ['第 12 層 · 第 1 間', '第 11 層 · 第 1 間']);
+  assert.deepStrictEqual(ab.floors[0].teams.map((t) => t.label), ['上半', '下半']);
+  assert.strictEqual(ab.floors[0].result, '★★☆');
+  assert.strictEqual(r.challenges.filter((c) => c.key === 'abyss').length, 1);
+  const th = r.challenges.find((c) => c.key === 'theater');
+  assert.strictEqual(th.summary.find((s) => s.label === '難度').value, '卓越');
+  assert.strictEqual(th.floors[0].teams[0].members[0].element, '水');
+  const sg = r.challenges.find((c) => c.key === 'stygian');
+  assert.strictEqual(sg.name, '第一期');
+  assert.strictEqual(sg.floors[0].name, '魔像');
+  assert.strictEqual(sg.floors[0].teams[0].members[0].rank, '2 命');
+});
+
+test('原神：character/list 用 POST、其他用 GET，都帶 role_id/server 與 DS', async () => {
+  const seen = [];
+  const fetchJson = async (url, init) => {
+    seen.push({ url, init });
+    assert.ok(init.headers.ds);
+    const p = new URL(url).pathname.split('/genshin/api/')[1];
+    if (p === 'character/list') {
+      assert.strictEqual(init.method, 'POST');
+      assert.deepStrictEqual(JSON.parse(init.body), { role_id: '8', server: 'os_asia' });
+      return { retcode: 0, data: { list: [] } };
+    }
+    return { retcode: 0, data: {} };
+  };
+  const r = await rec.fetchGi({ role: { uid: '8', region: 'os_asia' }, fetchJson });
+  assert.deepStrictEqual(r.warnings, []);
+  assert.ok(seen.find((x) => x.url.includes('spiralAbyss')).url.includes('role_id=8&server=os_asia'));
+});

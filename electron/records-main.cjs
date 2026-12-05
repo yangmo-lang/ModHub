@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const records = require('./records.cjs');
 
-const HOYO_BIZ = { SRMI: 'hkrpg_global', ZZMI: 'nap_global' };
+const HOYO_BIZ = { SRMI: 'hkrpg_global', ZZMI: 'nap_global', GIMI: 'hk4e_global' };
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36';
 const TIMEOUT_MS = 30000;
 
@@ -33,7 +33,8 @@ function register(ipcMain, ctx) {
       if (!roles.length) throw new Error('這個 HoYoLAB 帳號沒有綁定遊戲角色');
       const role = roles.find((r) => opts.uid && r.uid === String(opts.uid)) || roles[0];
       const fetchJson = (url, init) => login.hoyoFetchJson(url, init, biz);
-      result = gameId === 'SRMI' ? await records.fetchHsr({ role, fetchJson, onProgress }) : await records.fetchZzz({ role, fetchJson, onProgress });
+      const fetcher = { SRMI: records.fetchHsr, ZZMI: records.fetchZzz, GIMI: records.fetchGi }[gameId];
+      result = await fetcher({ role, fetchJson, onProgress });
       result.roles = roles.map((r) => ({ uid: r.uid, name: r.name, server: r.server }));
     } else {
       let lastErr = null;
