@@ -107,7 +107,7 @@ export default function GachaPlanner({ gameId, group, T, alwaysOpen = false }) {
             <Curve curve={res.curve} mark={total} p90={res.p90} />
           </div>
           <small className="muted gplan-note">
-            {m.note ? `${m.note}。` : ''}以官方公告的基礎機率和社群統計的軟保底估算；已墊{m.guarantee ? '、大保底' : ''}{m.spark ? '、本期已付費' : ''}從抽卡紀錄帶入，可以自己改。
+            {m.note ? `${m.note}。` : ''}以官方公告的基礎機率和社群統計的軟保底估算；已墊{m.guarantee ? '、大保底' : ''}{m.spark ? '、本期已付費' : ''}{group?.banners ? '從抽卡紀錄帶入' : '沒有紀錄時從 0 開始'}，可以自己改。
           </small>
         </div>
       )}

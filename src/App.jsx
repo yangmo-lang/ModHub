@@ -55,6 +55,8 @@ export default function App() {
   const pendingOpen = useRef(null); // 從總覽切到別的遊戲時，等切換完再套用的篩選（{ filter, category, checkUpdates }）
   const [mapOpened, setMapOpened] = useState(false); // 開過地圖後保留 <webview>，切分頁回來不用重新載入
   useEffect(() => { if (view === 'map') setMapOpened(true); }, [view]);
+  // 離開抽卡紀錄就清掉 Ctrl+K 的規劃請求，之後點「抽卡紀錄」分頁才會回到紀錄而不是規劃
+  useEffect(() => { if (view !== 'gacha') setGachaPlanReq(0); }, [view]);
   const [onlineSeed, setOnlineSeed] = useState(null); // 從圖鑑「找 MOD」帶過去的搜尋字
   const [jobs, setJobs] = useState([]);
   const [installing, setInstalling] = useState(null); // job
