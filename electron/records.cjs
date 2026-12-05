@@ -445,14 +445,23 @@ async function fetchZzz({ role, fetchJson, onProgress }) {
   const basic = await soft('avatar/basic', rq(), '代理人清單');
   const ids = (basic?.avatar_list || []).map((a) => String(a.id));
   const infos = new Map();
+  // id_list[] 的中括號不能被編碼成 %5B%5D（官方會回 -400005 參數錯誤）；整批失敗時改成一個一個查
+  const infoQuery = (list) => `${rq()}&${list.map((id) => `id_list[]=${encodeURIComponent(id)}`).join('&')}`;
+  let infoError = '';
   for (let i = 0; i < ids.length; i += 8) {
     onProgress?.(`讀取代理人詳情 ${i + 1}–${Math.min(ids.length, i + 8)}`);
-    const p = rq({ need_wiki: 'false' });
-    for (const id of ids.slice(i, i + 8)) p.append('id_list[]', id);
-    const d = await soft('avatar/info', p, '代理人詳情');
-    if (!d) break;
-    for (const a of d.avatar_list || []) infos.set(String(a.id), a);
+    const batch = ids.slice(i, i + 8);
+    let d = null;
+    try { d = await get('avatar/info', infoQuery(batch), '代理人詳情'); } catch (e) { infoError = e.message; }
+    if (d) { for (const a of d.avatar_list || []) infos.set(String(a.id), a); continue; }
+    for (const id of batch) {
+      try {
+        const one = await get('avatar/info', infoQuery([id]), '代理人詳情');
+        for (const a of one?.avatar_list || []) infos.set(String(a.id), a);
+      } catch (e) { infoError = e.message; }
+    }
   }
+  if (ids.length && infos.size < ids.length && infoError) warnings.push(`${infoError}（${ids.length - infos.size} 位代理人沒有音擎與技能資料）`);
   onProgress?.('讀取式輿防衛戰');
   const shiyu = [await soft('hadal_info_v2', rq({ schedule_type: '1' }), '式輿防衛戰'), await soft('hadal_info_v2', rq({ schedule_type: '2' }), '式輿防衛戰（上期）')];
   onProgress?.('讀取危局強襲戰');

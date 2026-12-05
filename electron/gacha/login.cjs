@@ -264,9 +264,26 @@ async function status(provider) {
 }
 
 /** 開官方登入頁，登入成功（或使用者關閉視窗）後結束 */
-function openLogin(provider, parent) {
+/**
+ * 鷹角：帳號 token 要能換到授權才算登入（改密碼後 cookie 裡的舊 token 還在，但已失效）
+ * 回傳 'none' 沒有 token、'ok'、'invalid' 官方拒絕、'unknown' 連不上
+ */
+async function hgTokenState(provider) {
+  const acc = await hgAccountToken(provider);
+  if (!acc) return 'none';
+  try {
+    const j = await postJson(`https://as.${provider}.com/user/oauth2/v2/grant`, { token: acc, appCode: PROVIDERS[provider].appCode, type: 1 });
+    return j.status === 0 && j.data?.token ? 'ok' : 'invalid';
+  } catch { return 'unknown'; }
+}
+
+async function openLogin(provider, parent) {
   const p = PROVIDERS[provider];
   if (!p) throw new Error('不支援的帳號類型');
+  // 舊登入已失效（例如改了密碼）：先清掉，否則官方頁一直顯示「登入狀態已失效」，而且舊 token 會讓視窗誤判已登入自己關掉
+  if (!isHoyo(provider) && (await hgTokenState(provider)) === 'invalid') {
+    await ses(provider).clearStorageData().catch(() => {});
+  }
   return new Promise((resolve) => {
     const win = new BrowserWindow({
       width: 520, height: 760, parent, modal: false, autoHideMenuBar: true,
@@ -296,10 +313,10 @@ function openLogin(provider, parent) {
       };
     });
     win.loadURL(p.loginUrl);
-    // 輪詢是否已登入：鷹角只查帳號 token（1 個請求），HoYoLAB 查角色列表
+    // 輪詢是否已登入：鷹角查帳號 token 並確認能換到授權，HoYoLAB 查角色列表
     const timer = setInterval(async () => {
       if (win.isDestroyed()) return finish(false);
-      const ok = isHoyo(provider) ? Boolean(await hoyoRoles(p.gameBiz)) : Boolean(await hgAccountToken(provider));
+      const ok = isHoyo(provider) ? Boolean(await hoyoRoles(p.gameBiz)) : (await hgTokenState(provider)) === 'ok';
       if (ok) finish(true);
     }, 2000);
     win.on('closed', () => finish(false));

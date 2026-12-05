@@ -273,9 +273,8 @@ async function zzzSync({ roles, fetchJson, entries, modelOf, onProgress, cultFet
   const infos = new Map();
   for (let i = 0; i < ids.length; i += 8) {
     onProgress?.(`讀取代理人 ${i + 1}–${Math.min(ids.length, i + 8)}`);
-    const p = q();
-    for (const id of ids.slice(i, i + 8)) p.append('id_list[]', id);
-    p.set('need_wiki', 'false');
+    // id_list[] 的中括號要保留原樣（編碼成 %5B%5D 官方會回 -400005 參數錯誤）
+    const p = `${q({ need_wiki: 'false' })}&${ids.slice(i, i + 8).map((id) => `id_list[]=${encodeURIComponent(id)}`).join('&')}`;
     const j = await fetchJson(`${ZZZ}/avatar/info?${p}`);
     if (j.retcode !== 0) throw apiError('戰績', j, '絕區零');
     for (const a of j.data?.avatar_list || []) infos.set(String(a.id), a);

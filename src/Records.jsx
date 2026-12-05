@@ -29,7 +29,12 @@ function CharCard({ c }) {
         <b>{c.name}</b>
         <span className="card-meta">Lv.{c.level} · {c.rank}{c.stage ? ` · ${c.stage}` : ''}</span>
         {(c.element || c.profession) && <span className="card-meta">{[c.element, c.profession].filter(Boolean).join(' · ')}</span>}
-        {c.weapon && <span className="card-meta rec-weapon" title={c.weapon.name}>⚔ {c.weapon.name} Lv.{c.weapon.level} · {c.weapon.refine}</span>}
+        {c.weapon && (
+          <span className="card-meta rec-weapon" title={c.weapon.name}>
+            {c.weapon.icon ? <img src={c.weapon.icon} alt="" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.display = 'none'; }} /> : '⚔ '}
+            {c.weapon.name} Lv.{c.weapon.level} · {c.weapon.refine}
+          </span>
+        )}
         {c.skills && <span className="card-meta">技能 {c.skills}</span>}
       </div>
     </div>
