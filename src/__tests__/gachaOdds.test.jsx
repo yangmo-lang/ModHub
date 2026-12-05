@@ -64,3 +64,28 @@ describe('GachaPlanner', () => {
     expect(r.container.textContent).toBe('');
   });
 });
+
+describe('抽卡規劃入口', () => {
+  it('每個有抽卡紀錄的遊戲都有可選卡池，key 都對得到模型', async () => {
+    const { PLAN_POOLS } = await import('../GachaPlanner.jsx');
+    for (const g of ['GIMI', 'SRMI', 'ZZMI', 'EFMI']) {
+      expect(PLAN_POOLS[g].length).toBeGreaterThan(0);
+      for (const p of PLAN_POOLS[g]) expect(modelKeyFor(g, p.key)).not.toBe(null);
+    }
+  });
+  it('有紀錄就帶入同類卡池的分組，沒有就給空分組', async () => {
+    const { groupForPool } = await import('../GachaPlanner.jsx');
+    const groups = [{ key: 'char:E_CharacterGachaPoolType_Special', pityNow: 30 }];
+    expect(groupForPool('EFMI', { key: 'Special' }, groups).pityNow).toBe(30);
+    expect(groupForPool('EFMI', { key: 'weapon' }, groups)).toEqual({ key: 'weapon' });
+    expect(groupForPool('GIMI', { key: 'gi:301' }, undefined)).toEqual({ key: 'gi:301' });
+  });
+  it('沒有紀錄也能直接打開規劃並切換卡池', async () => {
+    const { PlanView } = await import('../Gacha.jsx');
+    render(<PlanView gameId="GIMI" vis={null} T={{ top: '5★', bigText: 'UP' }} onClose={() => {}} />);
+    expect(screen.getByText('🎯 抽卡規劃')).toBeTruthy();
+    expect(screen.getByLabelText('存了幾抽')).toBeTruthy();
+    fireEvent.click(screen.getByText('武器活動祈願'));
+    expect(screen.getAllByText(/UP 武器/).length).toBeGreaterThan(0);
+  });
+});

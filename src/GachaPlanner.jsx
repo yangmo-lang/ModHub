@@ -5,6 +5,21 @@ const PLAN_KEY = (g) => `modhub.gachaPlan.${g}`;
 const pct = (x) => `${(x * 100).toFixed(x > 0.995 && x < 1 ? 1 : 0)}%`;
 const CURRENCY = { GIMI: '原石', SRMI: '星瓊', ZZMI: '菲林' };
 
+/** 「🎯 抽卡規劃」可以選的卡池；key 要能被 modelKeyFor 對應到模型 */
+export const PLAN_POOLS = {
+  GIMI: [{ key: 'gi:301', label: '角色活動祈願' }, { key: 'gi:302', label: '武器活動祈願' }],
+  SRMI: [{ key: 'hsr:11', label: '角色活動躍遷' }, { key: 'hsr:12', label: '光錐活動躍遷' }],
+  ZZMI: [{ key: 'zzz:2', label: '獨家頻段' }, { key: 'zzz:3', label: '音擎頻段' }],
+  EFMI: [{ key: 'Special', label: '限定角色' }, { key: 'weapon', label: '武器' }],
+};
+
+/** 從抽卡紀錄找出對應這個卡池的分組（同 key 優先，其次同一種模型）；沒有就給一個空分組 */
+export function groupForPool(gameId, pool, groups = []) {
+  const mk = modelKeyFor(gameId, pool.key);
+  const list = groups || [];
+  return list.find((g) => g.key === pool.key) || list.find((g) => modelKeyFor(gameId, g.key) === mk) || { key: pool.key };
+}
+
 /** 這個卡池目前的狀態：已墊、是否大保底（最近一次出最高星是歪的）、終末地本期已付費 */
 export function startFromGroup(group) {
   let last = null;
@@ -22,14 +37,15 @@ export function startFromGroup(group) {
 }
 
 /** 抽卡規劃：存的抽數拿到下一個 UP 的機率、50% / 90% 要幾抽、最壞情況 */
-export default function GachaPlanner({ gameId, group, T }) {
+export default function GachaPlanner({ gameId, group, T, alwaysOpen = false }) {
   const modelKey = modelKeyFor(gameId, group?.key);
   const m = MODELS[modelKey];
   const auto = useMemo(() => startFromGroup(group), [group]);
   const [saved, setSaved] = useState(() => {
     try { return JSON.parse(localStorage.getItem(PLAN_KEY(gameId))) || {}; } catch { return {}; }
   });
-  const [open, setOpen] = useState(Boolean(saved.open));
+  const [openSaved, setOpen] = useState(Boolean(saved.open));
+  const open = alwaysOpen || openSaved;
   const [start, setStart] = useState(auto);
   useEffect(() => { setStart(auto); }, [auto]);
   const pulls = saved.pulls ?? 0;
@@ -50,11 +66,15 @@ export default function GachaPlanner({ gameId, group, T }) {
   const upWord = `UP ${m.label}`;
   return (
     <div className={`gplan ${open ? 'open' : ''}`}>
-      <button type="button" className="gplan-head" onClick={toggleOpen} aria-expanded={open}>
-        <b>🎯 抽卡規劃</b>
-        <small className="muted">存的抽數抽到下一個 {upWord} 的機率</small>
-        <span className="gplan-caret">{open ? '▾' : '▸'}</span>
-      </button>
+      {alwaysOpen ? (
+        <div className="gplan-head"><b>{upWord}</b><small className="muted">存的抽數抽到下一個 {upWord} 的機率</small></div>
+      ) : (
+        <button type="button" className="gplan-head" onClick={toggleOpen} aria-expanded={open}>
+          <b>🎯 抽卡規劃</b>
+          <small className="muted">存的抽數抽到下一個 {upWord} 的機率</small>
+          <span className="gplan-caret">{open ? '▾' : '▸'}</span>
+        </button>
+      )}
       {open && res && (
         <div className="gplan-body">
           <div className="gplan-form">

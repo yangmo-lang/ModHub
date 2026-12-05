@@ -30,6 +30,7 @@ import { ALL, EMPTY_FACET, facetIsActive, facetOptionsOf, splitCategories, missi
 const LOADER_KEY = 'modhub.efmiLoader';
 const DAILY_GAMES = new Set(['SRMI', 'ZZMI', 'EFMI']);
 const RECORD_GAMES = new Set(['SRMI', 'ZZMI', 'EFMI', 'GIMI']); // 戰績（角色狀況與深淵類挑戰）
+const GACHA_PLAN_GAMES = new Set(['SRMI', 'ZZMI', 'EFMI', 'GIMI']); // Ctrl+K「抽卡規劃」
 
 export default function App() {
   const [state, setState] = useState(null);
@@ -49,6 +50,7 @@ export default function App() {
   const [facet, setFacet] = useState(EMPTY_FACET);
   const [keysFor, setKeysFor] = useState(null); // 顯示按鍵設定的 MOD
   const [picker, setPicker] = useState(null); // { mode: 'map', category } | { mode: 'move', mod }
+  const [gachaPlanReq, setGachaPlanReq] = useState(0); // Ctrl+K「抽卡規劃」直接打開規劃
   const [view, setView] = useState('local'); // 'home'（總覽）| 'local' | 'online' | 'codex' | 'planner' | 'gacha' | 'records' | 'blueprint' | 'map' | 'daily'
   const pendingOpen = useRef(null); // 從總覽切到別的遊戲時，等切換完再套用的篩選（{ filter, category, checkUpdates }）
   const [mapOpened, setMapOpened] = useState(false); // 開過地圖後保留 <webview>，切分頁回來不用重新載入
@@ -377,6 +379,7 @@ export default function App() {
       out.push({ id: `g:${g.id}`, group: '切換遊戲', label: g.name, hint: g.short, keywords: `${g.id} ${g.short}`, run: () => { setGameId(g.id); if (isHome) setView('local'); } });
     }
     const A = (id, label, run, keywords = '', hint) => out.push({ id: `a:${id}`, group: '動作', label, keywords, hint, run });
+    if (can('gacha') && GACHA_PLAN_GAMES.has(gameId)) A('gachaPlan', '抽卡規劃', () => { setView('gacha'); setGachaPlanReq(Date.now()); }, 'gacha plan odds 機率 存抽 保底 規劃', game?.short);
     if (xxmiOk) A('launch', `啟動${game?.short || '遊戲'}`, () => launchGame(false), 'launch start play 開遊戲');
     if (!isEff) A('updates', '檢查 MOD 更新', () => { showLocal({ filter: 'update' }); insights.checkUpdates(); }, 'update check gamebanana');
     // EFF 的 MOD 不支援預設組合與隨機換裝（主程序沒有 EFF 的這兩項功能）
@@ -522,7 +525,7 @@ export default function App() {
         ) : view === 'records' && RECORD_GAMES.has(gameId) ? (
           <Records key={gameId} gameId={gameId} gameName={game?.name || ''} showToast={showToast} />
         ) : view === 'gacha' ? (
-          <Gacha gameId={gameId} gameName={game?.name || ''} showToast={showToast} />
+          <Gacha gameId={gameId} gameName={game?.name || ''} showToast={showToast} planReq={gachaPlanReq} />
         ) : view === 'planner' ? (
           <Planner gameId={gameId} gameName={game?.name || ''} showToast={showToast} />
         ) : view === 'codex' ? (

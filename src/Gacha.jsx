@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import GachaPlanner from './GachaPlanner.jsx';
+import GachaPlanner, { PLAN_POOLS, groupForPool } from './GachaPlanner.jsx';
 import GachaSpend from './GachaSpend.jsx';
 
 const api = window.modhub;
@@ -41,7 +41,7 @@ function Avatar({ src, name, size = 52, className = '' }) {
     : <div className={`g-ava ph ${className}`} style={{ width: size, height: size }}>{(name || '?').slice(0, 1)}</div>;
 }
 
-export default function Gacha({ gameId, gameName, showToast }) {
+export default function Gacha({ gameId, gameName, showToast, planReq = 0 }) {
   const [supported, setSupported] = useState(null);
   const [accounts, setAccounts] = useState([]);
   const [accountId, setAccountId] = useState('');
@@ -55,6 +55,8 @@ export default function Gacha({ gameId, gameName, showToast }) {
   const [logins, setLogins] = useState(null);
   const [loginBusy, setLoginBusy] = useState('');
   const [lcx, setLcx] = useState(null); // 離愁軒視窗：null | 'open' | 'reading'
+  const [planning, setPlanning] = useState(Boolean(planReq)); // 「🎯 抽卡規劃」：不用先有紀錄也能算
+  useEffect(() => { if (planReq) { setPlanning(true); setDetail(null); } }, [planReq]);
   useEffect(() => { setLcx(null); }, [gameId]);
   const T = GAME_TEXT[gameId];
   const loggedIn = (logins || []).some((l) => l.loggedIn);
@@ -132,6 +134,10 @@ export default function Gacha({ gameId, gameName, showToast }) {
         {loggedIn && !T.noAccount && <button className="btn primary" onClick={() => update(null, 'account')} disabled={busy}>{busy ? '更新中…' : '↻ 用帳號更新'}</button>}
         <button className={`btn ${loggedIn && !T.noAccount ? '' : 'primary'}`} onClick={() => update()} disabled={busy}>{busy && (!loggedIn || T.noAccount) ? '更新中…' : '從遊戲更新'}</button>
         <button className="btn" onClick={() => setPasting(true)} disabled={busy}>貼上網址</button>
+        {PLAN_POOLS[gameId] && (
+          <button className={`btn ${planning ? 'active' : ''}`} aria-pressed={planning} title="存的抽數抽到下一個 UP 的機率（沒有紀錄也能用）"
+            onClick={() => { setPlanning(!planning); setDetail(null); }}>🎯 抽卡規劃</button>
+        )}
         <div className="spacer" />
         {progress && <span className="codex-src">{progress.stage}{progress.count != null ? ` · 已讀 ${progress.count} 筆` : ''}</span>}
         <button className="btn" title={UIGF_GAMES.has(gameId) ? '支援 ModHub JSON、UIGF v4 與 SRGF' : 'ModHub JSON'} onClick={async () => {
@@ -194,9 +200,11 @@ export default function Gacha({ gameId, gameName, showToast }) {
           </div>
         )}
 
-        {!vis && !error && <Intro gameId={gameId} gameName={gameName} T={T} />}
+        {planning && <PlanView gameId={gameId} vis={vis} T={T} onClose={() => setPlanning(false)} />}
 
-        {vis && !detail && (
+        {!planning && !vis && !error && <Intro gameId={gameId} gameName={gameName} T={T} />}
+
+        {!planning && vis && !detail && (
           <>
             <div className="g-title">
               <h1>{vis.account.name || '我'} 的抽卡數據統計</h1>
@@ -241,12 +249,38 @@ export default function Gacha({ gameId, gameName, showToast }) {
           </>
         )}
 
-        {vis && detail && (
+        {!planning && vis && detail && (
           <BannerDetail gameId={gameId} accountId={accountId} vis={vis} group={detail.group} banner={detail.banner} T={T} onBack={() => setDetail(null)} />
         )}
       </div>
 
       {pasting && <PasteDialog gameId={gameId} busy={busy} onClose={() => setPasting(false)} onSubmit={update} error={error} T={T} />}
+    </div>
+  );
+}
+
+/** 獨立的抽卡規劃：選卡池，有紀錄就帶入已墊／大保底，沒有就從 0 開始 */
+export function PlanView({ gameId, vis, T, onClose }) {
+  const pools = PLAN_POOLS[gameId] || [];
+  const [poolKey, setPoolKey] = useState(pools[0]?.key || '');
+  const pool = pools.find((p) => p.key === poolKey) || pools[0];
+  if (!pool) return null;
+  const group = groupForPool(gameId, pool, vis?.groups);
+  return (
+    <div className="gplan-view">
+      <div className="g-title">
+        <h1>🎯 抽卡規劃</h1>
+        <div className="g-sub">
+          {group.banners ? `已從抽卡紀錄帶入目前已墊${T?.bigText ? '與保底狀態' : ''}` : '還沒有這個卡池的紀錄，已墊從 0 開始，可以自己改'}
+        </div>
+      </div>
+      <div className="g-tabs">
+        {pools.map((p) => (
+          <button key={p.key} className={p.key === pool.key ? 'active' : ''} onClick={() => setPoolKey(p.key)}>{p.label}</button>
+        ))}
+        <button onClick={onClose} title="回到抽卡紀錄">← 回抽卡紀錄</button>
+      </div>
+      <GachaPlanner key={`${gameId}|${pool.key}|${group.key}`} gameId={gameId} group={group} T={T} alwaysOpen />
     </div>
   );
 }
@@ -269,6 +303,7 @@ function Intro({ gameId, gameName, T }) {
         <li>開啟遊戲，進入 {T.where}，等紀錄頁面載入完成。</li>
         <li>回到 ModHub 按「從遊戲更新」。</li>
       </ol>
+      <p className="card-meta">還沒有紀錄也能先按上方「🎯 抽卡規劃」，算存的抽數抽到 UP 的機率。</p>
       {T.noAccount && (
         <p className="card-meta">官方不接受 HoYoLAB 登入產生的{T.page}憑證，所以只能從遊戲讀取，或用「貼上網址」貼上遊戲內紀錄頁的網址。上方的 HoYoLAB 登入仍可用於「養成計算」同步。</p>
       )}
