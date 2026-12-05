@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 
 const api = window.modhub;
-const UIGF_GAMES = new Set(['SRMI', 'ZZMI']);
-const WEAPON_WORD = { EFMI: '武器', SRMI: '光錐', ZZMI: '音擎' };
+const UIGF_GAMES = new Set(['SRMI', 'ZZMI', 'GIMI']);
+const WEAPON_WORD = { EFMI: '武器', SRMI: '光錐', ZZMI: '音擎', GIMI: '武器' };
 const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const pad2 = (n) => String(n).padStart(2, '0');
 const fmtShort = (t) => {
@@ -16,12 +16,13 @@ const fmtDay = (t) => {
   return `${String(d.getFullYear()).slice(2)}/${pad2(d.getMonth() + 1)}/${pad2(d.getDate())}`;
 };
 const fmtFull = (t) => (t ? new Date(t).toLocaleString() : '');
-const HOYO = (g) => g === 'ZZMI' || g === 'SRMI';
+const HOYO = (g) => g === 'ZZMI' || g === 'SRMI' || g === 'GIMI';
 const pct = (x) => (x == null ? '—' : `${(x * 100).toFixed(2)}%`);
 
 const GAME_TEXT = {
   SRMI: { page: '躍遷紀錄', where: '遊戲內「躍遷」→「查看詳情」→「紀錄」', top: '5★', mid: '4★', low: '3★', token: 'authkey', freeText: '免費', bigText: 'UP', noAccount: true },
   EFMI: { page: '尋訪紀錄', where: '遊戲內「尋訪」頁面 →「尋訪紀錄」', top: '6★', mid: '5★', low: '4★', token: 'u8_token', freeText: '加急尋訪', bigText: '當期信物' },
+  GIMI: { page: '祈願紀錄', where: '遊戲內「祈願」→「歷史紀錄」', top: '5★', mid: '4★', low: '3★', token: 'authkey', freeText: '免費', bigText: 'UP', noOfficialPage: true },
   ZZMI: { page: '調頻紀錄', where: '遊戲內「調頻」→「調頻紀錄」', top: 'S', mid: 'A', low: 'B', token: 'authkey', freeText: '免費', bigText: 'UP' },
 };
 
@@ -141,7 +142,7 @@ export default function Gacha({ gameId, gameName, showToast }) {
         }}>匯入</button>
         {vis && <button className="btn" onClick={async () => { try { const p = await api.gachaExport(gameId, accountId); if (p) showToast(`已匯出到 ${p}`); } catch (e) { showToast(errText(e), 'error'); } }}>匯出</button>}
         {vis && UIGF_GAMES.has(gameId) && <button className="btn" title="UIGF v4.0 標準格式，可匯入其他支援 UIGF 的抽卡分析工具" onClick={async () => { try { const p = await api.gachaExport(gameId, accountId, 'uigf'); if (p) showToast(`已匯出 UIGF 到 ${p}`); } catch (e) { showToast(errText(e), 'error'); } }}>匯出 UIGF</button>}
-        {HOYO(gameId) && <button className="btn" onClick={() => api.gachaOfficial(gameId)} title={`HoYoLAB 官方${T.page}`}>官方頁面</button>}
+        {HOYO(gameId) && !T.noOfficialPage && <button className="btn" onClick={() => api.gachaOfficial(gameId)} title={`HoYoLAB 官方${T.page}`}>官方頁面</button>}
         {gameId === 'EFMI' && (
           <button className="btn" disabled={busy || lcx === 'reading'} title="補上 ModHub 開始記錄之前的卡池（離愁軒只有出貨摘要）"
             onClick={async () => { try { await api.gachaLcxOpen(); setLcx('open'); } catch (e) { showToast(errText(e), 'error'); } }}>從離愁軒補紀錄</button>
@@ -380,7 +381,7 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack }) {
       if (!alive) return;
       // 絕區零：官方卡池沒有 id 對應，依時間區間篩選（有時間的話）
       let list = g;
-      if (gameId === 'ZZMI' && banner.start && banner.end && banner.start < banner.end) list = g.filter((x) => x.time >= banner.start - 3600000 && x.time <= banner.end + 3600000);
+      if ((gameId === 'ZZMI' || gameId === 'GIMI') && banner.start && banner.end && banner.start < banner.end) list = g.filter((x) => x.time >= banner.start - 3600000 && x.time <= banner.end + 3600000);
       setGrid(list);
     });
     return () => { alive = false; };

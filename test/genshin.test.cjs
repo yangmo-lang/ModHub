@@ -100,9 +100,9 @@ test('原神：武器養成模型（1–2 星上限 70 級）', () => {
   assert.equal(calc.stageCap(w1, 4), 70);
 });
 
-test('原神：只開放本機 MOD、線上下載、圖鑑 / 前瞻、養成計算', () => {
-  for (const f of ['local', 'online', 'codex', 'planner']) assert.equal(config.hasFeature('GIMI', f), true, f);
-  for (const f of ['gacha', 'daily', 'blueprint', 'map']) assert.equal(config.hasFeature('GIMI', f), false, f);
+test('原神：只開放本機 MOD、線上下載、圖鑑 / 前瞻、養成計算、抽卡紀錄', () => {
+  for (const f of ['local', 'online', 'codex', 'planner', 'gacha']) assert.equal(config.hasFeature('GIMI', f), true, f);
+  for (const f of ['daily', 'blueprint', 'map']) assert.equal(config.hasFeature('GIMI', f), false, f);
   assert.equal(config.hasFeature('SRMI', 'gacha'), true);
   assert.deepEqual(launcher.launchArgs('GIMI'), ['--nogui', '--xxmi', 'GIMI']);
 });

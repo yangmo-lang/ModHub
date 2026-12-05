@@ -1,15 +1,19 @@
-// UIGF 標準格式（https://uigf.org）：星鐵 hkrpg、絕區零 nap
+// UIGF 標準格式（https://uigf.org）：星鐵 hkrpg、絕區零 nap、原神 hk4e
 //   匯出：UIGF v4.0
 //   匯入：UIGF v4.x，以及舊的 SRGF v1（星鐵）
 // 終末地不在 UIGF 範圍內，仍用 ModHub 自己的 JSON。
 const { toTw } = require('../characters.cjs');
 const hsr = require('./hsr.cjs');
 const zzz = require('./zzz.cjs');
+const gi = require('./gi.cjs');
 
 const GAMES = {
   SRMI: { key: 'hkrpg', mod: hsr, poolType: (p) => p.gacha, tz: { prod_official_usa: -5, prod_official_eur: 1 } },
   ZZMI: { key: 'nap', mod: zzz, poolType: (p) => p.real, tz: { prod_gf_us: -5, prod_gf_eu: 1 } },
+  // 原神：gacha_type 保留原始值（角色活動祈願-2 是 400），uigf_gacha_type 是共用保底的分組（400 → 301）
+  GIMI: { key: 'hk4e', mod: gi, poolType: (p) => p.gacha, poolFor: (t) => gi.poolOfType(t), rawType: (r) => r.gachaType, uigfType: true, tz: { os_usa: -5, os_euro: 1 } },
 };
+const GAME_NAMES = '星鐵、絕區零與原神';
 
 const pad = (n) => String(n).padStart(2, '0');
 const tzText = (h) => `${h < 0 ? '-' : '+'}${pad(Math.abs(Math.trunc(h)))}:${pad(Math.round((Math.abs(h) % 1) * 60))}`;
@@ -33,7 +37,7 @@ function timezoneOf(gameId, account) {
  */
 function toUIGF(gameId, list, appVersion = '') {
   const g = GAMES[gameId];
-  if (!g) throw new Error('UIGF 只支援星鐵與絕區零');
+  if (!g) throw new Error(`UIGF 只支援${GAME_NAMES}`);
   const typeOf = Object.fromEntries(g.mod.POOLS.map((p) => [p.key, String(g.poolType(p))]));
   return {
     info: { export_timestamp: Math.floor(Date.now() / 1000), export_app: 'ModHub', export_app_version: appVersion, version: 'v4.0' },
@@ -45,7 +49,8 @@ function toUIGF(gameId, list, appVersion = '') {
         lang: 'zh-tw',
         list: records.filter((r) => typeOf[r.pool]).map((r) => ({
           gacha_id: r.bannerId || '',
-          gacha_type: typeOf[r.pool],
+          gacha_type: (g.rawType && g.rawType(r)) || typeOf[r.pool],
+          ...(g.uigfType ? { uigf_gacha_type: typeOf[r.pool] } : {}),
           item_id: r.itemId || '',
           count: '1',
           time: r.timeText || localText(r.time, tz),
@@ -67,7 +72,7 @@ const isUIGF = (j) => Boolean(j && typeof j === 'object' && j.info && (j.info.sr
  */
 function fromUIGF(gameId, j) {
   const g = GAMES[gameId];
-  if (!g) throw new Error('UIGF 只支援星鐵與絕區零');
+  if (!g) throw new Error(`UIGF 只支援${GAME_NAMES}`);
   let blocks;
   if (j?.info?.srgf_version) {
     if (gameId !== 'SRMI') throw new Error('SRGF 是星鐵的紀錄格式');
@@ -84,7 +89,7 @@ function fromUIGF(gameId, j) {
     const records = [];
     let skipped = 0;
     for (const x of b.list) {
-      const pool = byType.get(String(x?.gacha_type));
+      const pool = g.poolFor ? g.poolFor(x?.uigf_gacha_type || x?.gacha_type) : byType.get(String(x?.gacha_type));
       if (!pool || !x.id || !x.time || !x.rank_type) { skipped++; continue; }
       const r = g.mod.norm({ ...x, uid }, pool, '');
       r.name = toTw(x.name || '');
@@ -93,7 +98,7 @@ function fromUIGF(gameId, j) {
     }
     out.push({ uid, timezone: tz, records, skipped });
   }
-  if (!out.length) throw new Error(`檔案裡沒有${gameId === 'SRMI' ? '星鐵' : '絕區零'}的紀錄`);
+  if (!out.length) throw new Error(`檔案裡沒有${{ SRMI: '星鐵', ZZMI: '絕區零', GIMI: '原神' }[gameId]}的紀錄`);
   return out;
 }
 

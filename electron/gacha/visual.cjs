@@ -250,8 +250,8 @@ function refineEndfieldUps(vis, { standard = [], order = new Map() } = {}) {
 }
 
 // 限定角色 / 限定武器（光錐、音擎）的群組
-const CHAR_LIMITED = new Set(['char:E_CharacterGachaPoolType_Special', 'GACHA_TYPE_CHARACTER_UP', 'GACHA_TYPE_CHARACTER_RETURN', 'zzz:2', 'hsr:11', 'hsr:21']);
-const WEAPON_LIMITED = new Set(['weapon', 'GACHA_TYPE_WEAPON_UP', 'GACHA_TYPE_WEAPON_RETURN', 'zzz:3', 'hsr:12', 'hsr:22']);
+const CHAR_LIMITED = new Set(['char:E_CharacterGachaPoolType_Special', 'GACHA_TYPE_CHARACTER_UP', 'GACHA_TYPE_CHARACTER_RETURN', 'zzz:2', 'hsr:11', 'hsr:21', 'gi:301']);
+const WEAPON_LIMITED = new Set(['weapon', 'GACHA_TYPE_WEAPON_UP', 'GACHA_TYPE_WEAPON_RETURN', 'zzz:3', 'hsr:12', 'hsr:22', 'gi:302']);
 
 /**
  * 平均幾抽出一個 UP ＝ 花掉的抽數 ÷ UP 數（免費抽出的不算）
@@ -622,6 +622,50 @@ function buildHsr(records, icons = {}, { bhPools } = {}) {
   };
 }
 
+// ---------------- 原神 ----------------
+const GI_POOLS = [
+  { key: 'gi:301', label: '角色活動祈願', pityMax: 90, limited: true, chars: true },
+  { key: 'gi:302', label: '武器活動祈願', pityMax: 80, limited: true },
+  { key: 'gi:500', label: '集錄祈願', pityMax: 90 },
+  { key: 'gi:200', label: '常駐祈願', pityMax: 90 },
+  { key: 'gi:100', label: '新手祈願', pityMax: 90 },
+];
+// 常駐 5★（歪的時候會出的）
+const GI_STANDARD_5 = ['迪盧克', '琴', '莫娜', '七七', '刻晴', '提納里', '迪希雅', '夢見月瑞希',
+  '風鷹劍', '天空之刃', '天空之傲', '狼的末路', '天空之脊', '和璞鳶', '天空之卷', '四風原典', '天空之翼', '阿莫斯之弓'];
+
+/**
+ * 原神的紀錄沒有卡池 id：限定池依 BannerHistory 的分期（版本-上下半）分組，查不到就依月份；
+ * 角色池的 UP 用當時開放中的 UP 名單判斷（兩個角色活動祈願共用保底，所以兩位 UP 都算 UP），
+ * 沒有卡池資料或武器池則看是不是常駐 5★
+ */
+function buildGi(records, icons = {}, { bhPools } = {}) {
+  const roster = new Set(GI_STANDARD_5.map(normUp));
+  const rosterStd = (name) => roster.has(normUp(name));
+  const phaseOf = (t) => {
+    const p = (bhPools || []).find((x) => x.start && t >= x.start - DAY_MS && t <= (x.end || x.start + 21 * DAY_MS) + DAY_MS);
+    if (p) return `${p.version || ''}-${p.phase || ''}-${p.start}`;
+    const d = new Date(t + 8 * 3600000);
+    return `m-${d.getUTCFullYear()}-${d.getUTCMonth() + 1}`;
+  };
+  const groups = [];
+  GI_POOLS.forEach((pool, order) => {
+    const list = records.filter((r) => r.pool === pool.key).map((r) => (pool.limited ? { ...r, bannerId: phaseOf(r.time) } : r));
+    if (!list.length) return;
+    const isStd = pool.chars
+      ? (name, time) => { const ups = activeUps(bhPools, time); return ups.size ? !matchesUp(name, ups) : rosterStd(name); }
+      : (name) => rosterStd(name);
+    let pity = 0;
+    for (const r of list) pity = r.tier === 'top' ? 0 : pity + 1;
+    groups.push({ key: pool.key, label: pool.label, order, pool: pool.key, pityNow: pity, pityMax: pool.pityMax, pulls: list.length, free: 0, banners: hsrBanners({ ...pool, chars: false }, list, isStd, icons, bhPools) });
+  });
+  const tops = records.filter((r) => r.tier === 'top');
+  return {
+    totals: { pulls: records.length, free: 0, tops: tops.length, topRate: records.length ? tops.length / records.length : 0, ...upWinFromGroups(groups, (k) => GI_POOLS.find((p) => p.key === k)?.limited), topLabel: '5★', source: 'records' },
+    groups,
+  };
+}
+
 /** 逐抽格子：T 編號、名稱、圖示、稀有度、計數（最高稀有度=保底抽數，其他=距上次同稀有度） */
 function pullGrid(records, icons = {}, { pool, bannerId, isWeaponGroup } = {}) {
   const list = records.filter((r) => !r.gift && (isWeaponGroup ? r.pool.startsWith('weapon:') && (!bannerId || r.bannerId === bannerId) : r.pool === pool));
@@ -639,4 +683,4 @@ function pullGrid(records, icons = {}, { pool, bannerId, isWeaponGroup } = {}) {
   return filtered.reverse();
 }
 
-module.exports = { activeUps, matchesUp, upJudgeForBanner, learnStandardSince, mergeHistory, refineEndfieldUps, addUpAverages, upAverage, buildEndfield, buildZzz, buildZzzFromRecords, buildHsr, pullGrid, ZZZ_TYPES, HSR_STANDARD_5 };
+module.exports = { activeUps, matchesUp, upJudgeForBanner, learnStandardSince, mergeHistory, refineEndfieldUps, addUpAverages, upAverage, buildEndfield, buildZzz, buildZzzFromRecords, buildHsr, buildGi, pullGrid, GI_STANDARD_5, ZZZ_TYPES, HSR_STANDARD_5 };

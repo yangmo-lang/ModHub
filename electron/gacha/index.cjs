@@ -6,6 +6,7 @@ const stats = require('./stats.cjs');
 const ef = require('./endfield.cjs');
 const zzz = require('./zzz.cjs');
 const hsr = require('./hsr.cjs');
+const gi = require('./gi.cjs');
 const login = require('./login.cjs');
 const visual = require('./visual.cjs');
 const lcx = require('./lcx.cjs');
@@ -15,11 +16,13 @@ const { UA } = require('../net.cjs');
 const uigf = require('./uigf.cjs');
 const { normalizeName, toTw, loadCache: loadCharCache } = require('../characters.cjs');
 
-const SUPPORTED = { SRMI: 'hsr', EFMI: 'endfield', ZZMI: 'zzz' };
+const SUPPORTED = { SRMI: 'hsr', EFMI: 'endfield', ZZMI: 'zzz', GIMI: 'gi' };
 
 // HoYoverse 遊戲（同一套 authkey / getGachaLog / HoYoLAB 登入）
 const HOYO = {
   ZZMI: { mod: zzz, game: '絕區零', biz: 'nap_global', host: 'public-operation-nap-sg.hoyoverse.com', official: (r) => login.hoyoOfficial(r), account: true, open: '遊戲內開啟「調頻紀錄」頁面', label: '調頻紀錄' },
+  // 原神：HoYoLAB 產生的 authkey 不保證被祈願紀錄接受，被拒時錯誤訊息會請使用者改用遊戲內連結
+  GIMI: { mod: gi, game: '原神', biz: 'hk4e_global', host: 'public-operation-hk4e-sg.hoyoverse.com', official: null, account: true, open: '遊戲內開啟「祈願 → 歷史紀錄」頁面', label: '祈願紀錄' },
   SRMI: { mod: hsr, game: '星穹鐵道', biz: 'hkrpg_global', host: 'public-operation-hkrpg-sg.hoyoverse.com', official: null, account: false, open: '遊戲內開啟「躍遷 → 查看詳情 → 紀錄」頁面', label: '躍遷紀錄' },
 };
 
@@ -232,7 +235,7 @@ function register(ipcMain, ctx) {
 
   // ---- bannerhistory 的卡池歷史（星鐵 / 絕區零）：用來對照每一抽當時的 UP，快取 12 小時，失敗就用舊的 ----
   async function bannerPools(gameId) {
-    if (gameId !== 'SRMI' && gameId !== 'ZZMI') return [];
+    if (gameId !== 'SRMI' && gameId !== 'ZZMI' && gameId !== 'GIMI') return [];
     const f = path.join(dir(gameId), '_meta', 'bannerhistory.json');
     let cache = null;
     try { cache = JSON.parse(fs.readFileSync(f, 'utf8')); } catch {}
@@ -242,7 +245,7 @@ function register(ipcMain, ctx) {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const pools = schedule.parseBannerHistory(await r.text())
         .filter((p) => p.start)
-        .map((p) => ({ start: p.start, end: p.end, version: p.version, characters: p.characters.map((c) => ({ name: c.name })) }));
+        .map((p) => ({ start: p.start, end: p.end, version: p.version, phase: p.phase, characters: p.characters.map((c) => ({ name: c.name })) }));
       if (!pools.length) throw new Error('沒有卡池資料');
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, JSON.stringify({ fetchedAt: Date.now(), pools }));
@@ -287,7 +290,9 @@ function register(ipcMain, ctx) {
       v = visual.refineEndfieldUps(v, { standard: pools.standard?.all6 || [], order: endfieldOrder() });
     } else {
       const bhPools = await bannerPools(gameId);
-      v = gameId === 'SRMI' ? visual.buildHsr(d.records, icons, { bhPools }) : visual.buildZzz(d.records, d.official, icons, { bhPools });
+      v = gameId === 'SRMI' ? visual.buildHsr(d.records, icons, { bhPools })
+        : gameId === 'GIMI' ? visual.buildGi(d.records, icons, { bhPools })
+          : visual.buildZzz(d.records, d.official, icons, { bhPools });
     }
     v = visual.addUpAverages(v);
     return {
@@ -312,7 +317,7 @@ function register(ipcMain, ctx) {
 
   // ---- 官方帳號登入 ----
   // 原神沒有抽卡紀錄，登入只給養成計算同步用
-  const providersOf = (gameId) => (gameId === 'EFMI' ? ['gryphline', 'hypergryph'] : gameId === 'GIMI' ? ['hoyolab-gi'] : HOYO[gameId] ? [login.hoyoProviderFor(HOYO[gameId].biz)] : []);
+  const providersOf = (gameId) => (gameId === 'EFMI' ? ['gryphline', 'hypergryph'] : HOYO[gameId] ? [login.hoyoProviderFor(HOYO[gameId].biz)] : []);
   ipcMain.handle('gacha:loginStatus', async (_e, gameId) => Promise.all(providersOf(gameId).map(async (p) => ({ provider: p, label: login.PROVIDERS[p].label, ...(await login.status(p)) }))));
   ipcMain.handle('gacha:login', async (e, gameId, provider) => {
     if (!providersOf(gameId).includes(provider)) throw new Error('不支援的帳號類型');
@@ -355,12 +360,12 @@ function register(ipcMain, ctx) {
     return { ...view('EFMI', d), lcxAccount: acc.id, uidMatched: Boolean(same) };
   }
 
-  // format: 'modhub'（預設，ModHub 自己的 JSON）| 'uigf'（UIGF v4.0，星鐵 / 絕區零）
+  // format: 'modhub'（預設，ModHub 自己的 JSON）| 'uigf'（UIGF v4.0，星鐵 / 絕區零 / 原神）
   ipcMain.handle('gacha:export', async (_e, gameId, accountId, format = 'modhub') => {
     const d = load(gameId, accountId);
     if (!d) throw new Error('沒有紀錄');
     const asUigf = format === 'uigf';
-    if (asUigf && !uigf.GAMES[gameId]) throw new Error('UIGF 只支援星鐵與絕區零');
+    if (asUigf && !uigf.GAMES[gameId]) throw new Error('UIGF 只支援星鐵、絕區零與原神');
     const r = await dialog.showSaveDialog({
       defaultPath: asUigf ? `UIGF_${uigf.GAMES[gameId].key}_${accountId}.json` : `${gameId}-gacha-${accountId}.json`,
       filters: [{ name: asUigf ? 'UIGF v4 JSON' : 'JSON', extensions: ['json'] }],
@@ -407,7 +412,7 @@ function register(ipcMain, ctx) {
   });
 
   ipcMain.handle('gacha:official', (_e, gameId) => {
-    if (HOYO[gameId]) return shell.openExternal(HOYO[gameId].mod.OFFICIAL_PAGE);
+    if (HOYO[gameId]?.mod.OFFICIAL_PAGE) return shell.openExternal(HOYO[gameId].mod.OFFICIAL_PAGE);
     return null;
   });
 }

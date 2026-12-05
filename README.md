@@ -1,11 +1,11 @@
 # ModHub
 
-一體式 3DMigoto / XXMI MOD 管理器，支援崩壞：星穹鐵道、鳴潮、絕區零、終末地、原神（原神沒有抽卡紀錄與自動每日）。Windows 桌面程式（Electron + React）。
+一體式 3DMigoto / XXMI MOD 管理器，支援崩壞：星穹鐵道、鳴潮、絕區零、終末地、原神（原神沒有自動每日）。Windows 桌面程式（Electron + React）。
 
 - **MOD 管理**：啟用 / 停用、預設組合、按鍵說明、線上下載安裝（GameBanana / Nexus Mods）；終末地另支援 EFF
 - **啟動遊戲**：透過 XXMI 載入 MOD 並啟動，Epic 版自動處理登入；可設定免 UAC 確認
 - **遊戲內疊加介面**：Alt+N 叫出置頂面板，不離開遊戲就能開關 MOD
-- **圖鑑 / 前瞻 / 卡池**、**養成計算**（星鐵 / 絕區零 / 原神可從 HoYoLAB 同步進度與背包）、**抽卡紀錄**（星鐵、絕區零、終末地；含圖像化總覽、UIGF）
+- **圖鑑 / 前瞻 / 卡池**、**養成計算**（星鐵 / 絕區零 / 原神可從 HoYoLAB 同步進度與背包）、**抽卡紀錄**（星鐵、絕區零、終末地、原神；含圖像化總覽、UIGF）
 - **自動每日**：星鐵交給三月七小助手（March7thAssistant）、絕區零交給一條龍（OneDragon）、終末地交給 MaaEnd；在 ModHub 裡設定任務與定時
 - **終末地專用**：AIC 藍圖、互動地圖
 
@@ -210,7 +210,7 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 
 `electron/planner/hoyosync.cjs`：
 
-- 需先登入 HoYoLAB：星鐵、絕區零在該遊戲的「抽卡紀錄 → 官方帳號」；原神沒有抽卡紀錄，在「養成計算」的「HoYoLAB 帳號」旁登入
+- 需先登入 HoYoLAB：在該遊戲的「抽卡紀錄 → 官方帳號」；原神也可以在「養成計算」的「HoYoLAB 帳號」旁登入（同一個登入）
   - 星鐵、絕區零、原神分開登入，分別存在 `persist:modhub-hoyolab-sr`、`persist:modhub-hoyolab`、`persist:modhub-hoyolab-gi`，可以是不同的 HoYoLAB 帳號
 - 星鐵進度：HoYoLAB 遊戲工具 `event/rpgcultivate`（`avatar/list`、`calc/avatar/detail`、`calc/compute`）→ 等級、技能、已點亮行跡、裝備光錐等級
 - 星鐵背包：透過隱藏的官方頁面 `act.hoyolab.com/sr/event/cultivation-tool/index.html` 呼叫 `POST /calc/compute`（帶 `uid`、`region`、`x-rpc-lang`），取得 `user_owns_materials`
@@ -234,7 +234,7 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 
 ## 抽卡紀錄
 
-支援星鐵、絕區零、終末地（`electron/gacha/`）。
+支援星鐵、絕區零、終末地、原神（`electron/gacha/`）。
 
 ### 取得紀錄
 
@@ -246,6 +246,10 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 - 星鐵：讀 `StarRail_Data\webCaches\<版本>\Cache\Cache_Data\data_2` 裡的躍遷紀錄 authkey（與 starrailstation.com 匯入說明相同的來源）
   - 遊戲資料夾來自 XXMI 設定或 `LocalLow\Cognosphere\Star Rail\Player.log`
   - 呼叫 `public-operation-hkrpg-sg.hoyoverse.com` 的 `getGachaLog`（角色 / 光錐活動、群星、始發）與 `getLdGachaLog`（聯動角色 / 光錐，gacha_type 21 / 22）
+- 原神：讀 `GenshinImpact_Data`（國服 `YuanShen_Data`）`\webCaches\<版本>\Cache\Cache_Data\data_2` 裡的祈願紀錄 authkey（`electron/gacha/gi.cjs`）
+  - 遊戲資料夾來自 XXMI 設定或 `LocalLow\miHoYo\Genshin Impact\output_log.txt`
+  - 呼叫 `public-operation-hk4e-sg.hoyoverse.com/gacha_info/api/getGachaLog`（角色活動 301、武器活動 302、集錄 500、常駐 200、新手 100）；角色活動祈願-2（400）跟著 301 一起回傳、共用保底
+  - 原神紀錄沒有卡池 id：圖像化總覽依 BannerHistory 的分期（版本上下半）分組，角色池 UP 看當時開放的 UP 名單、武器池看是不是常駐 5★
 - token / authkey 只在記憶體中使用，不寫入檔案；連結有效時間很短，開完紀錄頁要馬上更新
 
 ### 官方帳號登入（不用開遊戲）
@@ -258,6 +262,7 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
   - HoYoLAB 登入產生的 `hkrpg_global` authkey 會被 `getGachaLog` 拒絕（-100 authkey error）
   - HoYoLAB 官方躍遷紀錄工具（`sg-act-public-api.hoyolab.com/event/rpg_gacha_record`）也回「請從遊戲內打開」（2026-11 實測）
   - 所以星鐵只能「從遊戲更新」或「貼上網址」；HoYoLAB 登入仍用於[養成計算同步](#從-hoyolab-同步)
+- 原神：和絕區零一樣用 `genAuthKeyByCookieToken`（game_biz=hk4e_global）試；官方若拒絕這個憑證，錯誤訊息會請你改用「從遊戲更新」
 - 登入狀態留在獨立、持久的瀏覽器分區（`persist:modhub-*`，Chromium 加密保存），ModHub 檔案不存密碼或 token；「登出」會清除該分區
 - 登入 cookie 在登入後、呼叫官方 API 後與關閉程式前立即寫回磁碟（Chromium 預設延遲寫入，太快關閉會遺失登入）
 
@@ -268,9 +273,9 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
   - 按鈕開啟 [離愁軒](https://wiki.lcx.cab/zmd/gacha_tracker.php) 視窗（獨立的 `persist:modhub-lcx` 分區），使用者自己登入後按「讀取並匯入」
   - ModHub 從頁面上讀出各卡池卡片（卡池名稱、日期、合計、已墊、6★ 與抽數、歪、加急、5★），清理後補到同 UID 的帳號
   - 不呼叫離愁軒 API、不保存離愁軒帳號；離愁軒只有出貨摘要，這些卡池標示「離愁軒」、沒有逐抽紀錄
-- **UIGF**（星鐵 / 絕區零）：
+- **UIGF**（星鐵 / 絕區零 / 原神）：
   - 「匯出 UIGF」輸出 [UIGF v4.0](https://uigf.org) 標準格式
-  - 「匯入」可讀 UIGF v4（含多個 uid，各自合併到對應帳號）與舊的 SRGF v1；時間依檔案的 timezone 換算，格式不符的紀錄會略過並顯示筆數
+  - 「匯入」可讀 UIGF v4（含多個 uid，各自合併到對應帳號）與舊的 SRGF v1；原神的 `gacha_type` 保留 400，`uigf_gacha_type` 填 301；時間依檔案的 timezone 換算，格式不符的紀錄會略過並顯示筆數
   - 終末地不在 UIGF 範圍內，仍用 ModHub JSON
 
 ### 統計與圖像化總覽
@@ -615,7 +620,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `maaend-zhtw.cjs` | 還原舊版 ModHub 改過的 OCR 字典 |
 | `eff.cjs`、`eff-main.cjs` | 終末地 EFF |
 | `blueprint.cjs`、`maps.cjs` | 終末地 AIC 藍圖、互動地圖 |
-| `gacha/` | 抽卡紀錄：`index.cjs`（IPC 與存檔）、`hsr.cjs` / `zzz.cjs` / `endfield.cjs`（各遊戲 API）、`login.cjs`（官方帳號登入）、`stats.cjs`、`visual.cjs`（圖像化總覽）、`uigf.cjs`、`lcx.cjs` / `lcx-window.cjs`（離愁軒） |
+| `gacha/` | 抽卡紀錄：`index.cjs`（IPC 與存檔）、`hsr.cjs` / `zzz.cjs` / `gi.cjs` / `endfield.cjs`（各遊戲 API）、`login.cjs`（官方帳號登入）、`stats.cjs`、`visual.cjs`（圖像化總覽）、`uigf.cjs`、`lcx.cjs` / `lcx-window.cjs`（離愁軒） |
 | `planner/` | 養成計算：`index.cjs`（IPC 與快取）、`calc.cjs`（材料計算）、`nanoka.cjs` / `endfield.cjs`（資料轉換）、`hoyosync.cjs`（HoYoLAB 同步）、`exp-constants.json` |
 
 **src/**（React 介面）：
