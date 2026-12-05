@@ -113,7 +113,7 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
   - 卡片預覽圖右上角的標籤按鈕（滑過卡片時出現）：加標籤（Enter 確定、可以點常用標籤）、寫備註；多選時「標籤…」一次加到全部或從全部移除
   - 卡片顯示 #標籤 與備註開頭；工具列下方列出常用標籤，點一下只看這個標籤，搜尋框也能打「#標籤」或搜備註文字
   - 啟用 / 停用不影響；改名、移動、復原時跟著走；會一起匯出 / 匯入。EFF 的 MOD 不支援
-- **隨機換裝**（工具列「🎲 隨機」，`electron/random-outfit.cjs`）：每個角色分類從它的 MOD 裡隨機挑一個啟用、其他停用（候選不只一個時不挑目前啟用的；「未分類」不動），可以只從某個標籤挑；可以設定「每次啟動前自動換一套」（每個遊戲分開，存在設定 `randomOnLaunch`）；換完可以復原
+- **隨機換裝**（工具列「🎲 隨機」，`electron/random-outfit.cjs`）：每個角色分類從它的 MOD 裡隨機挑一個啟用、其他停用（候選不只一個時不挑目前啟用的；「未分類」不動），可以只從某個標籤挑；可以設定「每次啟動前自動換一套」（每個遊戲分開，存在設定 `randomOnLaunch`；按「▶ 啟動」時先換好再做開遊戲前檢查）；換完可以復原
 - **改名與自訂預覽圖**：
   - 雙擊卡片標題直接改名（Enter 確定、Esc 取消）；改的是資料夾名稱，停用中的 MOD 保留 `DISABLED_` 前綴，預設組合裡的記錄會跟著改；不能用 Windows 不允許的字元或保留名稱
   - 卡片預覽圖右上角的圖片按鈕選一張圖當預覽圖；也可以把圖片檔拖到卡片上，或選取一張卡片後 Ctrl + V 貼上剪貼簿的圖片
@@ -148,8 +148,8 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
   - 略過 `DISABLED` 開頭的 ini，依檔案修改時間快取
 - **選項預設值**（按鍵視窗上方，`electron/mod-options.cjs`）：
   - 有按鍵切換、又在 `[Constants]` 宣告的變數（例如 `global persist $swapvar = 0`）列成下拉選單，選了就改 ini 裡的初始值，進遊戲就是這個狀態
-  - 變數有 `persist` 時，遊戲記住的值存在 XXMI 的 `<遊戲>\d3dx_user.ini`（`$\mods\…\mod.ini\swapvar = 1`），會蓋過 ini，所以有存的話一起改；ini 有 `namespace = …` 時用它比對
-  - 只換數字，其餘位元組不動（GBK 等編碼的 ini 也安全）；第一次改之前把原檔複製成 `<檔名>.modhub-orig`，可以「還原原本的 ini」
+  - 變數有 `persist` 時，遊戲記住的值存在 XXMI 的 `<遊戲>\d3dx_user.ini`（`$\mods\…\mod.ini\swapvar = 1`），會蓋過 ini，所以有存的話一起改；ini 有 `namespace = …` 時用它比對；路徑含中文時照 d3dx_user.ini 的 UTF-8 比對
+  - 只換數字，其餘位元組不動（GBK 等編碼的 ini 也安全）；第一次改之前把原檔複製成 `<檔名>.modhub-orig`，可以「還原原本的 ini」，d3dx_user.ini 裡記住的值也一起改回原本 ini 的值
   - 最好在遊戲關著時改；遊戲開著時改完按 F10，但遊戲結束時可能把記住的值寫回 d3dx_user.ini
 - **外觀**（「設定 → 外觀」，`src/theme.js`）：
   - 主題：跟隨 Windows（照「個人化 → 色彩」的應用程式模式，切換時立刻跟著變）/ 深色 / 淺色
@@ -226,7 +226,8 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 
 - 匯出：設定、預設組合、角色手動對應、MOD 標籤與備註、抽卡紀錄、養成計畫存成一個 JSON 檔
 - 不帶走：Nexus API 金鑰（用 Windows 加密，換電腦解不開）、背景圖、官方帳號登入、「上次自動每日」這類每台電腦自己的狀態，以及圖鑑等可以重新下載的快取
-- 匯入：選檔後列出每一區有多少東西，勾選要匯入的項目；和目前的資料合併
+- 匯入：選檔後列出每一區有多少東西，勾選要匯入的項目；和目前的資料合併（養成計畫依遊戲取代，匯入檔裡空的計畫不會清掉這台電腦的）
+- 設定裡的資料夾路徑（XXMI、一條龍、MaaEnd、三月七、截圖資料夾…）在這台電腦上不存在時不匯入，沿用目前的設定，完成訊息會寫出略過幾個
   - 抽卡紀錄：同帳號依紀錄合併，不會變少
   - 預設組合、角色手動對應、MOD 標籤：同一個組合 / 資料夾 / MOD 以匯入的為準，其他保留
   - 養成計畫：匯入檔裡有的遊戲整個換掉
@@ -812,7 +813,9 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 **src/**（React 介面）：
 
 - `main.jsx` 進入點、`App.jsx` 主畫面（遊戲欄、分頁切換、對話框）、`styles.css` 樣式、`common.jsx` 共用元件（例如任務列的「⚙ 設定」與上移 / 下移按鈕）、`hooks.js`（提示訊息、大小與時間格式）
-- `local/`：本機 MOD 頁，`Sidebar.jsx`（左側分類）、`LocalView.jsx`（工具列、多選操作列、卡片、衝突清單）、`useModInsights.js`（檢查更新與衝突的狀態）、`HealthDialog.jsx`（MOD 檢查結果）、`TagDialog.jsx`（標籤與備註）
+- `local/`：本機 MOD 頁，`Sidebar.jsx`（左側分類）、`LocalView.jsx`（工具列、多選操作列、卡片、衝突清單）、`useModInsights.js`（檢查更新與衝突的狀態）、`HealthDialog.jsx`（MOD 檢查結果）、`TagDialog.jsx`（標籤與備註）、`RandomDialog.jsx`（隨機換裝）、`ShotPicker.jsx`（截圖當預覽圖）、`ArchivePanel.jsx`（封存）
+- `lib/dragMods.js`、`lib/kbNav.js`：本機 MOD 的拖曳移動與鍵盤操作
+- `PrelaunchDialog.jsx`：開遊戲前檢查的提醒視窗
 - `CommandPalette.jsx` + `lib/palette.js`：Ctrl+K 指令面板與它的搜尋排序
 - `GachaPlanner.jsx` + `lib/gachaOdds.js`：抽卡規劃（機率分布計算）
 - `GachaSpend.jsx` + `lib/gachaSpend.js`：抽卡花費統計

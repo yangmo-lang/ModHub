@@ -71,6 +71,20 @@ test('restore：分類不在了就放 Mods 根目錄，撞名時改名', () => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+test('restore：分類裡已有停用版 DISABLED_<名稱> 時也改名，不會讓啟用版與停用版並存', () => {
+  const root = tmp();
+  const mods = path.join(root, 'Mods');
+  mkMod(path.join(mods, '流萤', 'DISABLED_SkinC'));
+  const bakRoot = path.join(root, 'backups');
+  const bak = path.join(bakRoot, 'SRMI', 'SkinC-1700000000002');
+  mkMod(bak);
+  fs.writeFileSync(`${bak}.json`, JSON.stringify({ originalRel: path.join('流萤', 'SkinC') }));
+  const dest = backups.restore(bakRoot, 'SRMI/SkinC-1700000000002', { modsRoot: mods, current: null });
+  assert.equal(dest, path.join(mods, '流萤', 'SkinC (2)'));
+  assert.ok(fs.existsSync(path.join(mods, '流萤', 'DISABLED_SkinC')));
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
 test('planPrune / prune：每個 MOD 只留最近 N 份，EFF 框架備份不動', async () => {
   const root = tmp();
   for (const ts of [1700000000001, 1700000000002, 1700000000003]) mkMod(path.join(root, 'SRMI', `SkinA-${ts}`), { source: 'gamebanana', modId: '7' });

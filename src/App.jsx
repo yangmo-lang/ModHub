@@ -376,8 +376,9 @@ export default function App() {
     const A = (id, label, run, keywords = '', hint) => out.push({ id: `a:${id}`, group: '動作', label, keywords, hint, run });
     if (xxmiOk) A('launch', `啟動${game?.short || '遊戲'}`, () => launchGame(false), 'launch start play 開遊戲');
     if (!isEff) A('updates', '檢查 MOD 更新', () => { showLocal({ filter: 'update' }); insights.checkUpdates(); }, 'update check gamebanana');
-    A('presets', '預設組合', () => { setView('local'); setShowPresets(true); }, 'preset 組合 套用');
-    A('random', '隨機換裝', () => {
+    // EFF 的 MOD 不支援預設組合與隨機換裝（主程序沒有 EFF 的這兩項功能）
+    if (!isEff) A('presets', '預設組合', () => { setView('local'); setShowPresets(true); }, 'preset 組合 套用');
+    if (!isEff) A('random', '隨機換裝', () => {
       const tag = state?.settings?.randomOnLaunch?.[scanId]?.tag || '';
       act(async () => {
         const r = await api.randomOutfit(scanId, { tag });

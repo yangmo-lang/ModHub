@@ -37,7 +37,7 @@ describe('線上下載：收藏與追蹤作者', () => {
     fireEvent.click(screen.getByRole('tab', { name: /收藏/ }));
     const card = (await screen.findByText('Swimsuit')).closest('article');
     expect(within(card).getByText('有更新')).toBeTruthy();
-    await waitFor(() => expect(api.favMarkSeen).toHaveBeenCalledWith('SRMI'));
+    await waitFor(() => expect(api.favMarkSeen).toHaveBeenCalledWith('SRMI', 'mods'));
   });
 
   it('追蹤作者分頁列出新作，可以取消追蹤', async () => {

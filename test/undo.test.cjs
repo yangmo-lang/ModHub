@@ -53,3 +53,40 @@ test('沒有變動的步驟不記；超過上限丟掉最舊的', () => {
   u.record('SRMI', '3', [{ from: 'a', to: 'b' }]);
   assert.deepStrictEqual(u._stack.map((e) => e.label), ['2', '3']);
 });
+
+test('復原「移進同名分類」（Mods/X → Mods/X/X）：拿掉新建的分類與封面，MOD 回到原位', () => {
+  const scanner = require('../electron/scanner.cjs');
+  const root = tmp();
+  const mod = path.join(root, 'Firefly');
+  mk(mod);
+  fs.writeFileSync(path.join(mod, 'mod.ini'), '[Constants]');
+  const avatar = path.join(root, 'avatar.png');
+  fs.writeFileSync(avatar, 'png');
+  const target = scanner.moveModToCategory(root, mod, 'Firefly', avatar);
+  assert.strictEqual(target, path.join(root, 'Firefly', 'Firefly'));
+  const u = createUndo();
+  u.record('SRMI', '移動', [{ from: mod, to: target }]);
+  const moved = [];
+  const r = u.undo('SRMI', (from, to) => moved.push([from, to]));
+  assert.deepStrictEqual(r.errors, []);
+  assert.strictEqual(r.done, 1);
+  assert.ok(fs.existsSync(path.join(root, 'Firefly', 'mod.ini')));
+  assert.ok(!fs.existsSync(path.join(root, 'Firefly', 'Firefly')));
+  assert.ok(!fs.existsSync(path.join(root, 'Firefly', '_cover.png')));
+  assert.deepStrictEqual(moved, [[target, mod]]);
+});
+
+test('復原「移進同名分類」：分類裡之後又放了其他 MOD 就不動，回報錯誤', () => {
+  const scanner = require('../electron/scanner.cjs');
+  const root = tmp();
+  const mod = path.join(root, 'Firefly');
+  mk(mod);
+  const target = scanner.moveModToCategory(root, mod, 'Firefly');
+  mk(path.join(root, 'Firefly', 'Other'));
+  const u = createUndo();
+  u.record('SRMI', '移動', [{ from: mod, to: target }]);
+  const r = u.undo('SRMI');
+  assert.strictEqual(r.done, 0);
+  assert.match(r.errors[0], /同名資料夾/);
+  assert.ok(fs.existsSync(target));
+});

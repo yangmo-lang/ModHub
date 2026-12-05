@@ -5,6 +5,30 @@ const path = require('node:path');
 
 const MAX = 30;
 
+/** child 在 parent 裡面（不含相同） */
+function isInside(parent, child) {
+  const rel = path.relative(path.resolve(parent), path.resolve(child));
+  return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+/** Mods\X\X → Mods\X：外層資料夾只剩這個 MOD 與 _cover 圖時，先把 MOD 搬出來、刪掉外層，再改回原名 */
+function unnest(from, to) {
+  const parent = from;
+  const leftovers = fs.readdirSync(parent, { withFileTypes: true }).filter((e) => path.join(parent, e.name) !== path.resolve(to) && path.join(parent, e.name) !== to);
+  const onlyCover = leftovers.every((e) => e.isFile() && /^_cover\.[a-z0-9]+$/i.test(e.name)) && path.dirname(path.resolve(to)) === path.resolve(parent);
+  if (!onlyCover) throw new Error('原本的位置已有同名資料夾');
+  const temp = path.join(path.dirname(parent), `.modhub-undo-${Date.now()}`);
+  fs.renameSync(to, temp);
+  try {
+    for (const e of leftovers) fs.rmSync(path.join(parent, e.name), { force: true });
+    fs.rmdirSync(parent);
+  } catch (e) {
+    fs.renameSync(temp, to); // 刪不掉外層就搬回去
+    throw e;
+  }
+  fs.renameSync(temp, from);
+}
+
 function createUndo({ max = MAX, now = () => Date.now() } = {}) {
   const stack = []; // { id, gameId, label, steps: [{ from, to }], group, at }
   let seq = 0;
@@ -44,6 +68,14 @@ function createUndo({ max = MAX, now = () => Date.now() } = {}) {
       try {
         if (!fs.existsSync(s.to)) throw new Error('資料夾已經不在了');
         const caseOnly = s.from.toLowerCase() === s.to.toLowerCase();
+        const nested = isInside(s.from, s.to);
+        if (nested) {
+          // 移進同名分類（Mods\X → Mods\X\X）：分類資料夾是這次才建的，裡面只有封面時拿掉再搬回來
+          unnest(s.from, s.to);
+          onMoved(s.to, s.from);
+          done++;
+          continue;
+        }
         if (!caseOnly && fs.existsSync(s.from)) throw new Error('原本的位置已有同名資料夾');
         fs.mkdirSync(path.dirname(s.from), { recursive: true });
         if (caseOnly) {

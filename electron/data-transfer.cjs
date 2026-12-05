@@ -179,7 +179,9 @@ function applyImport(userDataDir, settings, data, sections, { settingKeys, now =
   }
   if (want.has('planner') && isObj(data.planner)) {
     const all = readJson(f.plans, {}) || {};
-    for (const [g, plan] of Object.entries(data.planner)) if (GAME_ID.test(g) && isObj(plan)) all[g] = plan;
+    // 空的計畫（清空過目標後留下的 { entries: [], inventory: {} }）不要蓋掉這台電腦的計畫
+    const isEmptyPlan = (p) => !(Array.isArray(p.entries) && p.entries.length) && !(isObj(p.inventory) && Object.values(p.inventory).some((n) => Number(n) > 0));
+    for (const [g, plan] of Object.entries(data.planner)) if (GAME_ID.test(g) && isObj(plan) && !isEmptyPlan(plan)) all[g] = plan;
     writeJson(f.plans, all, 1);
     done.push('planner');
   }

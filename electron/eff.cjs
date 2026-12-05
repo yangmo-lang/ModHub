@@ -141,7 +141,7 @@ function makeEffMod(dir, root, enabled, { characters, guessCharacter }) {
   let origin = null;
   try {
     const o = JSON.parse(fs.readFileSync(path.join(dir, '.modhub.json'), 'utf8'));
-    origin = { source: o.source, modId: String(o.modId), fileId: o.fileId ? String(o.fileId) : null, version: o.version || '', url: o.url || '', updatedAt: o.updatedAt || 0, installedAt: o.installedAt };
+    origin = { source: o.source, modId: String(o.modId), fileId: o.fileId ? String(o.fileId) : null, fileName: o.fileName || '', name: o.name || '', version: o.version || '', url: o.url || '', updatedAt: o.updatedAt || 0, installedAt: o.installedAt };
   } catch {}
   const name = path.basename(dir);
   const ch = (guessCharacter && guessCharacter(name))

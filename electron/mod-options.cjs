@@ -41,7 +41,8 @@ function explicitNamespace(text) {
 
 /** 變數在 d3dx_user.ini 的名稱：$\<namespace>\<變數>（namespace 預設是 ini 相對 XXMI 遊戲資料夾的路徑），小寫比對 */
 function userKey(importerDir, iniPath, text, name) {
-  const ns = explicitNamespace(text) || path.relative(importerDir, iniPath).split(path.sep).join('\\');
+  // 停用中的 MOD（DISABLED_ 前綴）在遊戲裡是用啟用後的路徑記，比對時去掉前綴
+  const ns = explicitNamespace(text) || path.relative(importerDir, iniPath).split(path.sep).map((s) => s.replace(/^DISABLED_/i, '')).join('\\');
   return `$\\${ns}\\${name.replace(/^\$/, '')}`.toLowerCase();
 }
 
@@ -120,7 +121,9 @@ function setOption(modDir, importerDir, file, name, value) {
   const v = String(value).trim();
   if (!NUM_RE.test(v)) throw new Error('選項的值只能是數字');
   const ini = path.resolve(modDir, file);
-  if (path.relative(modDir, ini).startsWith('..') || !ini.toLowerCase().endsWith('.ini')) throw new Error('ini 不在這個 MOD 裡');
+  const rel = path.relative(modDir, ini);
+  // 其他磁碟的路徑 relative 會是絕對路徑（不是 .. 開頭），也要擋
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || !ini.toLowerCase().endsWith('.ini')) throw new Error('ini 不在這個 MOD 裡');
   const buf = fs.readFileSync(ini);
   const text = decodeIni(buf);
   const decl = parseConstants(text).find((c) => c.name.toLowerCase() === String(name).toLowerCase());

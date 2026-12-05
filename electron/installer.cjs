@@ -142,7 +142,8 @@ function removeFiles(root, rels) {
 
 function uniqueTarget(dir, name) {
   let target = path.join(dir, name);
-  for (let i = 2; fs.existsSync(target) || fs.existsSync(path.join(dir, `DISABLED_${name}`)); i++) {
+  // 停用版也要避開；要看「這次的候選名稱」的停用版，原本寫死 DISABLED_<name>，已有停用版時會無窮迴圈
+  for (let i = 2; fs.existsSync(target) || fs.existsSync(path.join(dir, `DISABLED_${path.basename(target)}`)); i++) {
     target = path.join(dir, `${name} (${i})`);
   }
   return target;

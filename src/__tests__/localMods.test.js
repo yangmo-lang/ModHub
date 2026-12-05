@@ -20,6 +20,17 @@ describe('分類排序與篩選', () => {
     expect(r.otherCats.map((c) => c.name)).toEqual(['UI']);
   });
 
+  it('開著側欄篩選時搜 #標籤 或備註，分類仍然看得到（和右側清單一致）', () => {
+    const tagged = { ...data, mods: [mod('a', '流萤', { name: 'Swimsuit' }), mod('b', 'UI')] };
+    tagged.mods[0].tags = ['泳裝'];
+    tagged.mods[0].note = '海邊';
+    const facet = { ...EMPTY_FACET, hasMods: true };
+    expect(splitCategories(tagged, { q: '#泳裝', facet }).charCats.map((c) => c.name)).toEqual(['流萤']);
+    expect(splitCategories(tagged, { q: '海邊', facet }).charCats.map((c) => c.name)).toEqual(['流萤']);
+    const visible = new Set(['流萤']);
+    expect(filterMods(tagged.mods, { q: '#泳裝', facet, visibleCatNames: visible }).map((m) => m.id)).toEqual(['a']);
+  });
+
   it('星級排序、只看有 MOD、屬性篩選時隱藏其他分類', () => {
     expect(sortChars(chars.slice(0, 3), 'rarity', (c) => c.character.meta, (c) => c.displayName, (c) => c.total).map((c) => c.name)).toEqual(['黄泉', '流萤', '三月七']);
     expect(splitCategories(data, { facet: { ...EMPTY_FACET, hasMods: true } }).charCats.map((c) => c.name)).toEqual(['黄泉', '流萤']);

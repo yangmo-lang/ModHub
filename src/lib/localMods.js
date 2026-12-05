@@ -44,7 +44,8 @@ export function passFacet(facet, meta) {
 export function splitCategories(data, { q = '', sort = 'release', facet = EMPTY_FACET } = {}) {
   const mods = data.mods || [];
   const matchQ = (c) => !q || `${c.name} ${c.displayName} ${c.character?.en || ''}`.toLowerCase().includes(q)
-    || mods.some((m) => m.category === c.name && m.name.toLowerCase().includes(q));
+    // 和右側清單用同一套比對（含 #標籤 與備註），不然開了側欄篩選時搜標籤會把所有分類濾掉
+    || mods.some((m) => m.category === c.name && modText(m).includes(q));
   const real = (data.categories || []).filter((c) => !c.virtual);
   let charCats = real.filter((c) => c.character && passFacet(facet, c.character.meta) && matchQ(c));
   if (facet.hasMods) charCats = charCats.filter((c) => c.total > 0);

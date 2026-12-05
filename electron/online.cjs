@@ -74,7 +74,7 @@ function register(ipcMain, ctx) {
     const root = ctx.modsDirFor(gameId);
     const idx = new Map();
     if (!fs.existsSync(root)) return idx;
-    for (const m of scanner.scanMods(root).mods) {
+    for (const m of scanner.scanMods(root, ctx.scanOptions?.(gameId) || {}).mods) {
       if (m.origin) idx.set(`${m.origin.source}:${m.origin.modId}`, { path: m.path, name: m.name, category: m.category, ...m.origin });
     }
     // 終末地：裝在 EFF 的 MOD 也算已安裝（更新時取代那一份）
@@ -137,7 +137,7 @@ function register(ipcMain, ctx) {
     const r = await favs.authorFeed(favStore(), gameId, async (id) => (await gb.byAuthor(gameId, id)).items);
     return { ...r, items: annotate(gameId, r.items) };
   });
-  ipcMain.handle('favs:markSeen', (_e, gameId) => favStore().markSeen(gameId));
+  ipcMain.handle('favs:markSeen', (_e, gameId, kind) => favStore().markSeen(gameId, kind === 'mods' || kind === 'authors' ? kind : undefined));
 
   ipcMain.handle('online:details', async (_e, gameId, source, modId) => {
     const d = source === 'nexus' ? await nx.details(gameId, modId) : await gb.details(modId);

@@ -32,11 +32,11 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
     let alive = true;
     if (view === 'favs') {
       setFavList(null);
-      api.favMods(gameId).then((r) => { if (alive) { setFavList(r); api.favMarkSeen(gameId); } }).catch((e) => alive && setFavList({ error: errText(e) }));
+      api.favMods(gameId).then((r) => { if (alive) { setFavList(r); api.favMarkSeen(gameId, 'mods'); } }).catch((e) => alive && setFavList({ error: errText(e) }));
     }
     if (view === 'authors') {
       setFeed(null);
-      api.favFeed(gameId).then((r) => { if (alive) { setFeed(r); api.favMarkSeen(gameId); } }).catch((e) => alive && setFeed({ error: errText(e), items: [], authors: [] }));
+      api.favFeed(gameId).then((r) => { if (alive) { setFeed(r); api.favMarkSeen(gameId, 'authors'); } }).catch((e) => alive && setFeed({ error: errText(e), items: [], authors: [] }));
     }
     return () => { alive = false; };
   }, [view, gameId]);

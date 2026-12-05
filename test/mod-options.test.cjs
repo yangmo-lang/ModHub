@@ -87,6 +87,21 @@ test('d3dx_user.ini 的中文路徑（UTF-8）：讀得到存檔值、setOption 
   assert.strictEqual(fs.readFileSync(uf, 'utf8'), `$\\mods\\流萤\\泳装\\mod.ini\\swapvar = 0\r\n${other}`);
 });
 
+test('停用中的 MOD（DISABLED_）用啟用後的路徑比對 d3dx_user.ini；擋掉其他磁碟的 ini', () => {
+  const imp = fs.mkdtempSync(path.join(os.tmpdir(), 'opt-'));
+  const mod = path.join(imp, 'Mods', 'Firefly', 'DISABLED_Suit');
+  fs.mkdirSync(mod, { recursive: true });
+  fs.writeFileSync(path.join(mod, 'mod.ini'), INI);
+  fs.writeFileSync(path.join(imp, 'd3dx_user.ini'), '$\\mods\\firefly\\suit\\mod.ini\\swapvar = 2\r\n');
+  assert.strictEqual(o.modOptions(mod, imp)[0].current, '2');
+  o.setOption(mod, imp, 'mod.ini', '$swapvar', '1');
+  assert.strictEqual(fs.readFileSync(path.join(imp, 'd3dx_user.ini'), 'utf8'), '$\\mods\\firefly\\suit\\mod.ini\\swapvar = 1\r\n');
+  if (process.platform === 'win32') {
+    const other = /^c:/i.test(mod) ? 'D:\\other\\x.ini' : 'C:\\other\\x.ini';
+    assert.throws(() => o.setOption(mod, imp, other, '$swapvar', '1'), /不在這個 MOD/);
+  }
+});
+
 test('namespace = … 優先於路徑', () => {
   assert.strictEqual(o.userKey('C:\\imp', 'C:\\imp\\Mods\\a\\m.ini', 'namespace = My\\NS\n[Constants]', '$v'), '$\\my\\ns\\v');
 });

@@ -493,7 +493,8 @@ ${modPath}`,
     if (gameId === eff.EFF_ID) return { pairs: [], byMod: {} }; // EFF 的 MOD 格式不同，不檢查
     const root = config.modsDirFor(S(), gameById(gameId).id);
     if (!fs.existsSync(root)) return { pairs: [], byMod: {} };
-    const { mods } = scanner.scanMods(root);
+    // 要帶 scanOptions：沒有 _cover 的角色資料夾才會被當成分類，不然整個資料夾被當成一個 MOD、漏掉裡面的衝突
+    const { mods } = scanner.scanMods(root, scanOptions(gameId));
     return conflicts.findConflicts(mods, (p) => conflicts.modHashes(p, hashCache));
   });
 
@@ -620,7 +621,7 @@ ${modPath}`,
     const modsRoot = config.modsDirFor(S(), gameId);
     // 目前裝著同一個線上 MOD → 互換（等於退回上一版）
     const current = entry.source && entry.modId && fs.existsSync(modsRoot)
-      ? scanner.scanMods(modsRoot).mods.find((m) => m.origin && m.origin.source === entry.source && m.origin.modId === entry.modId) || null
+      ? scanner.scanMods(modsRoot, scanOptions(gameId)).mods.find((m) => m.origin && m.origin.source === entry.source && m.origin.modId === entry.modId) || null
       : null;
     const dest = backups.restore(backupRoot(), id, { modsRoot, current });
     return { path: dest, gameId, swapped: Boolean(current) };
@@ -633,7 +634,7 @@ ${modPath}`,
       const modsDir = config.modsDirFor(S(), g.id);
       let mods = [];
       const available = fs.existsSync(modsDir);
-      if (available) { try { mods = scanner.scanMods(modsDir).mods; } catch {} }
+      if (available) { try { mods = scanner.scanMods(modsDir, scanOptions(g.id)).mods; } catch {} }
       const installed = mods.filter((m) => m.origin).map((m) => ({ path: m.path, origin: m.origin }));
       const upd = modUpdates.currentResult(ud, g.id, installed);
       const cx = overviewLib.readCodexCache(ud, g.id);

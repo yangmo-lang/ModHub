@@ -143,9 +143,10 @@ function restore(root, id, o) {
     destName = wasDisabled ? `DISABLED_${clean}` : clean;
   }
   let dest = path.join(categoryDir, destName);
-  if (fs.existsSync(dest)) {
-    const disabled = /^disabled_?/i.test(destName);
-    const clean = destName.replace(/^DISABLED_?/i, '');
+  const disabled = /^disabled_?/i.test(destName);
+  const clean = destName.replace(/^DISABLED_?/i, '');
+  // 啟用版或停用版任一個已存在都要換名稱；只看同狀態的話會變成 SkinA 與 DISABLED_SkinA 並存，之後切換啟用會失敗
+  if (fs.existsSync(path.join(categoryDir, clean)) || fs.existsSync(path.join(categoryDir, `DISABLED_${clean}`))) {
     dest = uniqueTarget(categoryDir, clean);
     if (disabled) dest = path.join(path.dirname(dest), `DISABLED_${path.basename(dest)}`);
   }

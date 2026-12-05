@@ -57,11 +57,15 @@ function createStore(file) {
       if (info.name) m.name = info.name;
       write(d);
     },
-    /** 看過了：收藏的更新與作者新作都不再標「新」 */
-    markSeen(gameId, now = Date.now()) {
+    /**
+     * 看過了：不再標「新」
+     * kind：'mods'（★ 收藏頁）| 'authors'（追蹤作者頁）| 不給 = 兩種都算看過
+     * 分開記，不然打開其中一頁就會把另一頁的「新」一起清掉
+     */
+    markSeen(gameId, kind, now = Date.now()) {
       const d = read();
-      for (const m of d.mods) if (m.gameId === gameId) m.seenUpdatedAt = m.updatedAt;
-      for (const a of d.authors) a.seenAt = { ...(a.seenAt || {}), [gameId]: now };
+      if (kind !== 'authors') for (const m of d.mods) if (m.gameId === gameId) m.seenUpdatedAt = m.updatedAt;
+      if (kind !== 'mods') for (const a of d.authors) a.seenAt = { ...(a.seenAt || {}), [gameId]: now };
       write(d);
     },
   };

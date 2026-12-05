@@ -19,6 +19,7 @@ function isNewer(remoteUpdatedAt, localUpdatedAt) {
 async function checkAll(installed, remote, { concurrency = 4, onProgress } = {}) {
   const queue = installed.filter((m) => m.origin && (m.origin.source === 'gamebanana' || m.origin.source === 'nexus') && m.origin.modId);
   const out = {};
+  const total = queue.length; // 先記總數：同時有好幾個在查，用 done + 剩下的會漏算查詢中的
   let done = 0;
   const worker = async () => {
     while (queue.length) {
@@ -31,7 +32,7 @@ async function checkAll(installed, remote, { concurrency = 4, onProgress } = {})
         out[m.path] = { ...base, hasUpdate: false, error: String(e?.message || e) };
       }
       done++;
-      onProgress?.({ done, total: done + queue.length });
+      onProgress?.({ done, total });
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));

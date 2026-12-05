@@ -80,6 +80,18 @@ test('匯入：舊電腦的資料夾路徑在這台電腦上不存在時不覆�
   assert.deepStrictEqual(r.skipped, ['xxmiRoot']);
 });
 
+test('匯入：匯入檔裡空的養成計畫不會清掉這台電腦的計畫', () => {
+  const { ud, settings } = source();
+  write(path.join(ud, 'planner', 'plans.json'), { SRMI: { entries: [], inventory: {} }, GIMI: { entries: [{ id: 'e1' }], inventory: {} } });
+  const data = dt.buildExport(ud, settings, { settingKeys: KEYS, now: 0 });
+  const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-dst-'));
+  write(path.join(dst, 'planner', 'plans.json'), { SRMI: { entries: [{ id: 'mine' }], inventory: {} } });
+  dt.applyImport(dst, {}, data, ['planner'], { settingKeys: KEYS, now: 1 });
+  const plans = read(path.join(dst, 'planner', 'plans.json'));
+  assert.deepStrictEqual(plans.SRMI.entries.map((e) => e.id), ['mine']);
+  assert.deepStrictEqual(plans.GIMI.entries.map((e) => e.id), ['e1']);
+});
+
 test('匯入：只匯入選取的區塊', () => {
   const { ud, settings } = source();
   const data = dt.buildExport(ud, settings, { settingKeys: KEYS, now: 0 });

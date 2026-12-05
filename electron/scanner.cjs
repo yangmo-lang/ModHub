@@ -91,7 +91,8 @@ function makeMod(fullPath, category) {
   let origin = null;
   try {
     const o = JSON.parse(fs.readFileSync(path.join(fullPath, '.modhub.json'), 'utf8'));
-    origin = { source: o.source, modId: String(o.modId), fileId: o.fileId ? String(o.fileId) : null, version: o.version || '', url: o.url || '', updatedAt: o.updatedAt || 0, installedAt: o.installedAt };
+    // fileName：更新時用來挑「同一個檔案的新版」（electron/mod-updates.cjs pickUpdateFile）
+    origin = { source: o.source, modId: String(o.modId), fileId: o.fileId ? String(o.fileId) : null, fileName: o.fileName || '', name: o.name || '', version: o.version || '', url: o.url || '', updatedAt: o.updatedAt || 0, installedAt: o.installedAt };
   } catch {}
   const preview = findPreviewDeep(fullPath);
   return {

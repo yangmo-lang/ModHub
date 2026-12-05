@@ -88,3 +88,12 @@ test('nxm 連結解析', () => {
   assert.deepEqual(parseNxm('nxm://honkaistarrail/mods/12/files/34?key=k&expires=99&user_id=1'), { domain: 'honkaistarrail', modId: '12', fileId: '34', key: 'k', expires: '99' });
   assert.equal(parseNxm('https://evil/mods/1/files/2'), null);
 });
+
+test('uniqueTarget：已有停用版 DISABLED_<名稱> 時換下一個名稱，不會卡住', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uniq-'));
+  fs.mkdirSync(path.join(dir, 'DISABLED_SkinA'));
+  fs.mkdirSync(path.join(dir, 'SkinA (2)'));
+  fs.mkdirSync(path.join(dir, 'DISABLED_SkinA (3)'));
+  assert.strictEqual(inst.uniqueTarget(dir, 'SkinA'), path.join(dir, 'SkinA (4)'));
+  assert.strictEqual(inst.uniqueTarget(dir, 'SkinB'), path.join(dir, 'SkinB'));
+});
