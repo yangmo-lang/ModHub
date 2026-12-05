@@ -1344,3 +1344,19 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .lazy-loading { padding: 40px; text-align: center; color: var(--muted, #888); }
 .stale-box { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; } .stale-box .btn { margin-left: auto; flex-shrink: 0; }
 .bar.paused span { opacity: 0.45; }
+/* 戰績歷史 */
+.rec-history { display: flex; flex-direction: column; gap: 12px; }
+.rec-hist-list { display: flex; flex-direction: column; gap: 6px; }
+.rec-hist-row { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
+.rec-hist-row.open { border-color: var(--accent); }
+.rec-hist-row .rec-challenge { padding: 0 12px 12px; }
+.rec-hist-head { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.rec-hist-head:hover { background: rgba(127, 127, 127, 0.08); }
+.rec-hist-head .when { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
+.rec-hist-head .name { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.rec-hist-head .stats { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-left: auto; font-size: 12px; color: var(--muted); }
+.rec-hist-head .st b { color: var(--text); margin-left: 2px; }
+.rec-hist-head .st i { font-style: normal; margin-left: 4px; font-size: 11px; }
+.rec-hist-head .st i.up { color: var(--on); }
+.rec-hist-head .st i.down { color: var(--danger); }
+.rec-hist-head .chev { color: var(--muted); }
