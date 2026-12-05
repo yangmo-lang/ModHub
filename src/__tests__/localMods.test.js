@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { moveFocus } from '../lib/kbNav.js';
 import { ALL, EMPTY_FACET, sortChars, splitCategories, missingCharsOf, filterMods, nextSelection, pruneSelection, soloPlan, facetOptionsOf, passFacet } from '../lib/localMods.js';
 
 const cat = (name, o = {}) => ({ name, displayName: o.displayName || name, total: o.total ?? 1, enabled: o.enabled ?? 0, character: o.character || null, virtual: o.virtual });
@@ -77,5 +78,17 @@ describe('多選', () => {
     const mods = [mod('a', '流萤'), mod('b', '流萤', { enabled: false }), mod('c', '流萤'), mod('d', 'UI')];
     expect(soloPlan(mods, mods[1])).toEqual({ disable: ['a', 'c'], enable: ['b'] });
     expect(soloPlan(mods, mods[0])).toEqual({ disable: ['c'], enable: [] });
+  });
+});
+
+describe('moveFocus', () => {
+  it('格子裡上下左右，不超出範圍', () => {
+    expect(moveFocus(-1, 'ArrowDown', 4, 10)).toBe(0);
+    expect(moveFocus(0, 'ArrowDown', 4, 10)).toBe(4);
+    expect(moveFocus(8, 'ArrowDown', 4, 10)).toBe(9);
+    expect(moveFocus(2, 'ArrowUp', 4, 10)).toBe(0);
+    expect(moveFocus(5, 'Home', 4, 10)).toBe(0);
+    expect(moveFocus(5, 'End', 4, 10)).toBe(9);
+    expect(moveFocus(0, 'ArrowLeft', 4, 0)).toBe(-1);
   });
 });

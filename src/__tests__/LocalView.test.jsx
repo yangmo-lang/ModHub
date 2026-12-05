@@ -105,3 +105,32 @@ describe('Overview', () => {
     expect(onOpen).toHaveBeenCalledWith('SRMI', 'local', { filter: 'update', checkUpdates: false });
   });
 });
+
+describe('LocalView 鍵盤操作', () => {
+  it('方向鍵移動焦點、空白鍵切換、Enter 開資料夾、Delete 刪除、F2 改名', async () => {
+    const { props, container } = renderView();
+    const focused = () => container.querySelector('.card.kb-focus .card-title')?.textContent;
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(focused()).toBe('A');
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(focused()).toBe('B');
+    fireEvent.keyDown(window, { key: 'End' });
+    expect(focused()).toBe('C');
+    fireEvent.keyDown(window, { key: ' ' });
+    expect(props.toggle).toHaveBeenCalledWith(mods[2]);
+    fireEvent.keyDown(window, { key: 'Enter' });
+    expect(api.openPath).toHaveBeenCalledWith('SRMI', 'C');
+    fireEvent.keyDown(window, { key: 'Delete' });
+    expect(props.trash).toHaveBeenCalledWith(mods[2]);
+    fireEvent.keyDown(window, { key: 'F2' });
+    expect(container.querySelector('.card.kb-focus input.rename, .card.kb-focus input')).toBeTruthy();
+  });
+  it('Shift + 方向鍵一路選取', () => {
+    const { container } = renderView();
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: 'ArrowRight', shiftKey: true });
+    fireEvent.keyDown(window, { key: 'ArrowRight', shiftKey: true });
+    expect(container.querySelectorAll('.card.selected')).toHaveLength(3);
+  });
+});
+

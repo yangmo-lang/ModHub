@@ -8,6 +8,7 @@ import { api, errText } from '../common.jsx';
 import { ago } from '../hooks.js';
 import { UNCAT, nextSelection, pruneSelection, soloPlan } from '../lib/localMods.js';
 import { MOD_MIME, dragPaths } from '../lib/dragMods.js';
+import { moveFocus, columnsOf } from '../lib/kbNav.js';
 
 const DENSITY_KEY = 'modhub.cardDensity';
 // 卡片密度：大卡片（預設）、小卡片、清單；縮圖寬度跟著換
@@ -126,6 +127,49 @@ export default function LocalView({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [selected, visibleMods]);
+
+  // 鍵盤操作：方向鍵移動焦點（Shift + 方向鍵一路選取）、空白鍵切換啟用、Enter 開資料夾、Delete 刪除、F2 改名
+  const [focusId, setFocusId] = useState(null);
+  const [renameReq, setRenameReq] = useState({ id: null, n: 0 });
+  const gridRef = useRef(null);
+  const kbRef = useRef(null);
+  kbRef.current = { focusId, visibleMods, selected, anchor, busy, toggle, trash };
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.target.closest?.('input, textarea, select, button, .modal, [contenteditable]')) return;
+      const { focusId: fid, visibleMods: list, busy: isBusy, toggle: doToggle, trash: doTrash } = kbRef.current;
+      const idx = list.findIndex((m) => m.id === fid);
+      const NAV = ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End'];
+      if (NAV.includes(e.key)) {
+        const i = moveFocus(idx, e.key, columnsOf(gridRef.current), list.length);
+        if (i < 0) return;
+        e.preventDefault();
+        if (i >= limit) setLimit((l) => Math.max(l, i + 1));
+        const m = list[i];
+        setFocusId(m.id);
+        if (e.shiftKey) {
+          const r = nextSelection(kbRef.current.selected, list, m.id, { shift: true, anchor: kbRef.current.anchor ?? fid ?? m.id });
+          setSelected(r.selected);
+          setAnchor(r.anchor);
+        }
+        return;
+      }
+      const m = idx >= 0 ? list[idx] : null;
+      if (!m) return;
+      if (e.key === ' ' || e.key === 'Spacebar') { e.preventDefault(); if (!isBusy) doToggle(m); }
+      else if (e.key === 'Enter') { e.preventDefault(); api.openPath(scanId, m.path); }
+      else if (e.key === 'Delete') { e.preventDefault(); if (!isBusy) doTrash(m); }
+      else if (e.key === 'F2' && !isEff) { e.preventDefault(); setRenameReq((r) => ({ id: m.id, n: r.n + 1 })); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [scanId, isEff, limit]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!focusId) return;
+    gridRef.current?.querySelector('.card.kb-focus')?.scrollIntoView?.({ block: 'nearest' });
+  }, [focusId]);
+  useEffect(() => { setFocusId(null); }, [scanId]);
 
   const select = (m, { shift }) => {
     const r = nextSelection(selected, visibleMods, m.id, { shift, anchor });
@@ -270,11 +314,12 @@ export default function LocalView({
       ) : visibleMods.length === 0 ? (
         <div className="empty">{busy ? '掃描中…' : filter === 'update' ? '沒有可以更新的 MOD' : filter === 'conflict' ? '沒有偵測到衝突' : '沒有符合條件的 MOD'}</div>
       ) : (
-        <div className={`grid density-${density} ${selecting ? 'selecting' : ''}`}>
+        <div ref={gridRef} className={`grid density-${density} ${selecting ? 'selecting' : ''}`}>
           {shown.map((m) => (
             <ModCard key={m.id} m={m} busy={busy} uncategorized={m.category === UNCAT}
               suggestedName={m.suggestedCategory && (data.allCharacters?.find((c) => c.id === m.suggestedCharId)?.nameTw || m.suggestedCategory)}
-              selected={selected.has(m.id)} selecting={selecting} onSelect={(o) => select(m, o)}
+              selected={selected.has(m.id)} selecting={selecting} onSelect={(o) => { setFocusId(m.id); select(m, o); }}
+              focused={focusId === m.id} renameRequest={renameReq.id === m.id ? renameReq.n : 0}
               onDragStart={isEff ? null : (e) => {
                 const paths = dragPaths(m, selected, selectedMods);
                 e.dataTransfer.setData(MOD_MIME, JSON.stringify(paths));

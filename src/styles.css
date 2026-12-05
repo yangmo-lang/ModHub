@@ -1132,3 +1132,4 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 /* 拖 MOD 卡片到左側分類 */
 .cat.drop-over { background: var(--panel-2); box-shadow: inset 0 0 0 2px var(--accent); }
 .card[draggable='true'] { -webkit-user-drag: element; }
+.card.kb-focus { outline: 2px solid var(--accent); outline-offset: 2px; }
