@@ -4,7 +4,32 @@ import App from './App.jsx';
 import Overlay from './Overlay.jsx';
 import './styles.css';
 
+// 介面的錯誤寫進主程序的紀錄檔（%APPDATA%\modhub\logs）
+const report = (level, e) => {
+  try { window.modhub?.logError?.(level, e?.stack || e?.message || String(e)); } catch {}
+};
+window.addEventListener('error', (ev) => report('error', ev.error || ev.message));
+window.addEventListener('unhandledrejection', (ev) => report('error', ev.reason));
+
+/** 畫面某處壞掉時顯示訊息，不要整個變空白 */
+class ErrorBoundary extends React.Component {
+  constructor(props) { super(props); this.state = { error: null }; }
+  static getDerivedStateFromError(error) { return { error }; }
+  componentDidCatch(error, info) { report('error', `${error?.stack || error}\n${info?.componentStack || ''}`); }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="crash">
+        <h3>畫面發生錯誤</h3>
+        <p className="card-meta">{String(this.state.error?.message || this.state.error)}</p>
+        <p className="card-meta">錯誤已寫進紀錄檔。可以到「設定 → 錯誤紀錄」匯出診斷資訊回報。</p>
+        <button className="btn primary" onClick={() => window.location.reload()}>重新載入</button>
+      </div>
+    );
+  }
+}
+
 // 同一份前端：#overlay 是遊戲內疊加介面
 const isOverlay = window.location.hash === '#overlay';
 if (isOverlay) document.body.classList.add('overlay-body');
-createRoot(document.getElementById('root')).render(isOverlay ? <Overlay /> : <App />);
+createRoot(document.getElementById('root')).render(<ErrorBoundary>{isOverlay ? <Overlay /> : <App />}</ErrorBoundary>);

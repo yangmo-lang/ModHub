@@ -52,6 +52,11 @@ const elevatedMain = require('./elevated-main.cjs');
 const background = require('./background.cjs');
 
 const isDev = process.argv.includes('--dev');
+const logger = require('./logger.cjs');
+// 錯誤紀錄：要在任何 ipcMain.handle 之前包好，IPC 丟出的錯誤才會記到
+logger.captureProcess();
+logger.captureConsole();
+logger.wrapIpc(ipcMain);
 let settings;
 
 // 只允許一個 ModHub；第二次啟動（例如點 nxm:// 連結）把參數交給既有視窗
@@ -154,6 +159,23 @@ let quitting = false; // 真的要結束時（系統匣「結束」、更新安�
 app.whenReady().then(() => {
   if (!gotLock) return;
   settings = config.loadSettings(app.getPath('userData'));
+  logger.init(path.join(app.getPath('userData'), 'logs'));
+  logger.write('INFO', `ModHub ${app.getVersion()} 啟動`);
+  app.on('render-process-gone', (_e, _wc, d) => logger.write('ERROR', 'render-process-gone', d));
+  app.on('child-process-gone', (_e, d) => logger.write('ERROR', 'child-process-gone', d));
+  ipcMain.on('log:renderer', (_e, level, msg) => logger.write(level === 'warn' ? 'WARN' : 'ERROR', '[介面]', String(msg).slice(0, 4000)));
+  ipcMain.handle('diag:export', async () => {
+    const r = await dialog.showSaveDialog(mainWin, {
+      title: '匯出診斷資訊',
+      defaultPath: path.join(app.getPath('desktop'), `ModHub-診斷-${new Date().toISOString().slice(0, 10)}.txt`),
+      filters: [{ name: '文字檔', extensions: ['txt'] }],
+    });
+    if (r.canceled || !r.filePath) return null;
+    const games = config.GAMES.map((g) => ({ id: g.id, modsDir: config.modsDirFor(settings, g.id), available: fs.existsSync(config.modsDirFor(settings, g.id)) }));
+    fs.writeFileSync(r.filePath, logger.diagnostics({ version: app.getVersion(), electron: process.versions.electron, settings, games }), 'utf8');
+    return r.filePath;
+  });
+  ipcMain.handle('diag:openLogs', () => shell.openPath(path.join(app.getPath('userData'), 'logs')));
 
   // modimg://img/?p=<絕對路徑>  只允許讀取 Mods 目錄內的圖片
   // &w=<寬>：卡片用的縮圖（electron/thumbs.cjs），做不了就給原圖

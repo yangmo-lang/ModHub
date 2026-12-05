@@ -939,3 +939,4 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .thumb-btn:hover { background: var(--accent); }
 .grid.density-list .thumb-btn { width: 22px; height: 22px; right: 3px; top: 3px; }
 .thumb:has(.chip.suggest) .thumb-btn { top: 34px; }
+.crash { padding: 40px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }

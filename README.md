@@ -180,6 +180,12 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
   - 設定：只收介面能改的設定（路徑、系統匣、自動每日、備份保留數、背景遮罩等）
 - 匯入前先把原本的檔案複製到 `%APPDATA%\modhub\import-backups\<時間>\`；匯入完介面自動重新載入
 
+### 錯誤紀錄與診斷資訊
+
+- 程式出錯時寫進 `%APPDATA%\modhub\logs\modhub.log`（`electron/logger.cjs`）：主程序未處理的例外、IPC 丟出的錯誤、介面的錯誤、子程序意外結束；超過 1 MB 換成 `modhub.1.log`
+- 介面某處壞掉時顯示錯誤訊息與「重新載入」，不會整個變空白
+- 「設定 → 錯誤紀錄 → 匯出診斷資訊」：版本、系統、各遊戲 Mods 資料夾是否存在、設定（不含金鑰）與最近 400 行紀錄存成文字檔；使用者資料夾與名稱會換成 `%USERPROFILE%`、`%USERNAME%`
+
 ## 啟動遊戲
 
 ### 透過 XXMI 啟動
@@ -667,6 +673,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `conflicts.cjs` | MOD 衝突偵測（ini 的 TextureOverride hash） |
 | `mod-updates.cjs` | 本機 MOD 檢查更新 |
 | `backups.cjs` | 更新時被取代的舊版：列出、還原、清理 |
+| `logger.cjs` | 錯誤紀錄檔與診斷資訊 |
 | `data-transfer.cjs` | 設定與資料的匯出 / 匯入（合併、匯入前備份） |
 | `overview.cjs` | 首頁總覽（讀各功能的快取） |
 | `background.cjs` | 自訂背景圖（複製、清理、遮罩與模糊數值） |
