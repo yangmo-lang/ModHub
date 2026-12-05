@@ -209,8 +209,8 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 
 `electron/planner/hoyosync.cjs`：
 
-- 需先在該遊戲的「抽卡紀錄 → 官方帳號」登入 HoYoLAB
-  - 星鐵與絕區零分開登入，分別存在 `persist:modhub-hoyolab-sr` 與 `persist:modhub-hoyolab`，可以是不同的 HoYoLAB 帳號
+- 需先在該遊戲的「抽卡紀錄 → 官方帳號」登入 HoYoLAB（原神沒有抽卡紀錄，在「養成計算」左上登入）
+  - 星鐵、絕區零、原神分開登入，分別存在 `persist:modhub-hoyolab-sr`、`persist:modhub-hoyolab`、`persist:modhub-hoyolab-gi`，可以是不同的 HoYoLAB 帳號
 - 星鐵進度：HoYoLAB 遊戲工具 `event/rpgcultivate`（`avatar/list`、`calc/avatar/detail`、`calc/compute`）→ 等級、技能、已點亮行跡、裝備光錐等級
 - 星鐵背包：透過隱藏的官方頁面 `act.hoyolab.com/sr/event/cultivation-tool/index.html` 呼叫 `POST /calc/compute`（帶 `uid`、`region`、`x-rpc-lang`），取得 `user_owns_materials`
   - 未擁有但官方目錄已有的角色也會嘗試查詢；失敗時在提示訊息顯示原因
@@ -220,6 +220,10 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
   - 官方只列持有 > 0 的素材：計算用到但沒列出的記為 0
   - 還沒擁有的代理人也會算（預先刷素材）；音擎掛在養成目標的代理人底下一起算，代理人不夠時用已擁有的第一個
   - 每次間隔約 1 秒，失敗重試一次（登入失效不重試）
+- 原神：HoYoLAB「養成計算器」`event/e20200928calculate`，透過隱藏的官方頁面 `act.hoyolab.com/ys/event/calculator-sea/index.html` 呼叫（需先在 HoYoLAB 養成計算器開啟一次同步，否則回 -502002）
+  - 進度：`v1/sync/avatar/list`（等級）、`v1/sync/avatar/detail`（天賦、裝備武器等級）
+  - 背包：每個養成目標算一次 1 級 → 滿級、天賦 1 → 10（`v1/avatar/skill_list` + `v3/batch_compute`），持有 = `overall_consume` 的 `num - lack_num`；素材夠用時只知道「至少 num」，所以記成 num
+  - 旅行者只同步進度，不算背包；還沒擁有的角色也會算背包
   - 頁面開不了或計算失敗只影響背包，進度照常同步；提示訊息顯示原因
 - 進度：突破階段依等級推算最低值（官方沒提供）；只更新「目前」，原本的目標保留（低於目前時拉高）
 - 背包：只更新官方有回傳的材料，其他材料維持原本填的數量（例如絕區零官方只提供最高級經驗道具的數量，較低級的要自己填）

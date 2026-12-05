@@ -113,8 +113,39 @@ export default function Planner({ gameId, gameName, showToast }) {
   };
   const setInventory = (id, n) => setPlan((p) => ({ ...p, inventory: { ...p.inventory, [id]: Math.max(0, Number(n) || 0) } }));
 
-  // 從 HoYoLAB 同步目前進度與背包（星鐵 / 絕區零）
-  const canHoyo = gameId === 'SRMI' || gameId === 'ZZMI';
+  // 從 HoYoLAB 同步目前進度與背包（星鐵 / 絕區零 / 原神）
+  const canHoyo = gameId === 'SRMI' || gameId === 'ZZMI' || gameId === 'GIMI';
+  // 原神沒有抽卡紀錄分頁，HoYoLAB 登入放在這裡
+  const ownLogin = gameId === 'GIMI';
+  const [hoyoAcc, setHoyoAcc] = useState(null); // { provider, loggedIn, roles } | null
+  const [loggingIn, setLoggingIn] = useState(false);
+  useEffect(() => {
+    setHoyoAcc(null);
+    if (!ownLogin) return;
+    let alive = true;
+    api.gachaLoginStatus(gameId).then((r) => alive && setHoyoAcc(r[0] || null)).catch(() => {});
+    return () => { alive = false; };
+  }, [gameId, ownLogin]);
+  const hoyoLogin = async () => {
+    setLoggingIn(true);
+    try {
+      const r = await api.gachaLogin(gameId, hoyoAcc?.provider || 'hoyolab-gi');
+      setHoyoAcc(r);
+      if (r.loggedIn) showToast(`已登入 HoYoLAB${r.roles?.[0] ? `：${r.roles[0].name}（${r.roles[0].uid}）` : ''}`);
+    } catch (e) {
+      showToast(`登入失敗：${errText(e)}`, 'error');
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+  const hoyoLogout = async () => {
+    try {
+      await api.gachaLogout(gameId, hoyoAcc?.provider || 'hoyolab-gi');
+      setHoyoAcc((a) => (a ? { ...a, loggedIn: false, roles: [] } : a));
+    } catch (e) {
+      showToast(`登出失敗：${errText(e)}`, 'error');
+    }
+  };
   const [syncing, setSyncing] = useState(false);
   const hoyoSync = async () => {
     if (!plan.entries.length) { showToast('先加入要養成的角色或武器，再同步', 'error'); return; }
@@ -163,10 +194,22 @@ export default function Planner({ gameId, gameName, showToast }) {
         {canHoyo && (
           <div className="pl-sync">
             <button className="btn small" disabled={syncing || !plan.entries.length} onClick={hoyoSync}
-              title={gameId === 'SRMI' ? '從 HoYoLAB 讀取目前等級、技能、行跡，以及背包裡相關材料的數量' : '從 HoYoLAB 戰績讀取目前等級、技能與音擎等級，並從養成計算器讀取背包裡相關材料的數量'}>
+              title={gameId === 'SRMI' ? '從 HoYoLAB 讀取目前等級、技能、行跡，以及背包裡相關材料的數量'
+                : gameId === 'GIMI' ? '從 HoYoLAB 養成計算器讀取目前等級、天賦與武器等級，以及背包裡相關材料的數量（需先在 HoYoLAB 開啟養成計算器同步）'
+                  : '從 HoYoLAB 戰績讀取目前等級、技能與音擎等級，並從養成計算器讀取背包裡相關材料的數量'}>
               {syncing ? '同步中…' : '↻ 從 HoYoLAB 同步'}
             </button>
             <small>進度＋背包</small>
+          </div>
+        )}
+        {ownLogin && (
+          <div className="pl-sync">
+            <small title="原神的 HoYoLAB 登入獨立保存，只用在養成計算同步">
+              HoYoLAB 帳號：{hoyoAcc?.loggedIn ? (hoyoAcc.roles?.[0] ? `${hoyoAcc.roles[0].name}（${hoyoAcc.roles[0].uid}）` : '已登入（沒有綁定原神角色）') : '未登入'}
+            </small>
+            {hoyoAcc?.loggedIn
+              ? <button className="link" onClick={hoyoLogout}>登出</button>
+              : <button className="link" disabled={loggingIn} onClick={hoyoLogin}>{loggingIn ? '登入中…' : '登入'}</button>}
           </div>
         )}
         {entErr && <div className="error-text pad">{entErr}</div>}

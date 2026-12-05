@@ -311,7 +311,8 @@ function register(ipcMain, ctx) {
   ipcMain.handle('gacha:records', (_e, gameId, accountId) => load(gameId, accountId)?.records || []);
 
   // ---- 官方帳號登入 ----
-  const providersOf = (gameId) => (gameId === 'EFMI' ? ['gryphline', 'hypergryph'] : HOYO[gameId] ? [login.hoyoProviderFor(HOYO[gameId].biz)] : []);
+  // 原神沒有抽卡紀錄，登入只給養成計算同步用
+  const providersOf = (gameId) => (gameId === 'EFMI' ? ['gryphline', 'hypergryph'] : gameId === 'GIMI' ? ['hoyolab-gi'] : HOYO[gameId] ? [login.hoyoProviderFor(HOYO[gameId].biz)] : []);
   ipcMain.handle('gacha:loginStatus', async (_e, gameId) => Promise.all(providersOf(gameId).map(async (p) => ({ provider: p, label: login.PROVIDERS[p].label, ...(await login.status(p)) }))));
   ipcMain.handle('gacha:login', async (e, gameId, provider) => {
     if (!providersOf(gameId).includes(provider)) throw new Error('不支援的帳號類型');

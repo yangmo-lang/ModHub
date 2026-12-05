@@ -150,15 +150,20 @@ function register(ipcMain, ctx) {
       notes: [...new Set(list.flatMap((x) => x.model.notes || []))],
     };
   });
-  // 從 HoYoLAB 同步目前進度與背包（星鐵、絕區零）；不修改存檔，回傳結果讓介面套用
+  // 從 HoYoLAB 同步目前進度與背包（星鐵、絕區零、原神）；不修改存檔，回傳結果讓介面套用
   ipcMain.handle('planner:hoyoSync', async (_e, gameId, plan) => {
     const login = require('../gacha/login.cjs');
     const hoyosync = require('./hoyosync.cjs');
-    const biz = gameId === 'SRMI' ? 'hkrpg_global' : gameId === 'ZZMI' ? 'nap_global' : null;
+    const biz = { SRMI: 'hkrpg_global', ZZMI: 'nap_global', GIMI: 'hk4e_global' }[gameId];
     if (!biz) throw new Error('這個遊戲沒有 HoYoLAB 同步');
+    const gameName = { SRMI: '星鐵', ZZMI: '絕區零', GIMI: '原神' }[gameId];
     const roles = await login.hoyoRoles(biz);
-    if (!roles) throw new Error('HoYoLAB 尚未登入：請到這個遊戲的「抽卡紀錄」→「官方帳號」登入 HoYoLAB（星鐵、絕區零分開登入）');
-    if (!roles.length) throw new Error(`這個 HoYoLAB 帳號沒有綁定${gameId === 'SRMI' ? '星鐵' : '絕區零'}角色`);
+    if (!roles) {
+      throw new Error(gameId === 'GIMI'
+        ? 'HoYoLAB 尚未登入：請按養成計算左上的「HoYoLAB 帳號 → 登入」'
+        : 'HoYoLAB 尚未登入：請到這個遊戲的「抽卡紀錄」→「官方帳號」登入 HoYoLAB（星鐵、絕區零、原神分開登入）');
+    }
+    if (!roles.length) throw new Error(`這個 HoYoLAB 帳號沒有綁定${gameName}角色`);
     const args = {
       roles,
       fetchJson: (url, init) => login.hoyoFetchJson(url, init, biz), // 星鐵、絕區零各用自己的 HoYoLAB 登入
@@ -173,6 +178,19 @@ function register(ipcMain, ctx) {
           fetchJson: (url, init) => (init?.method === 'POST' ? pageFetchJson(url, init) : args.fetchJson(url, init)),
         }),
       );
+    }
+    // 原神：都在養成計算器頁面裡呼叫（頁面開不了時改用登入分區直接呼叫）
+    if (gameId === 'GIMI') {
+      let started = false;
+      try {
+        return await login.withHoyoPage('hk4e_global', hoyosync.GI_CALC_PAGE, (pageFetchJson) => {
+          started = true;
+          return hoyosync.giSync({ ...args, fetchJson: pageFetchJson });
+        });
+      } catch (e) {
+        if (started) throw e;
+        return hoyosync.giSync(args);
+      }
     }
     // 絕區零：進度從戰績讀；背包要在養成計算器頁面裡算（頁面開不了時只略過背包）
     let started = false;

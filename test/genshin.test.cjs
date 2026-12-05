@@ -106,3 +106,71 @@ test('原神：只開放本機 MOD、線上下載、圖鑑 / 前瞻、養成計�
   assert.equal(config.hasFeature('SRMI', 'gacha'), true);
   assert.deepEqual(launcher.launchArgs('GIMI'), ['--nogui', '--xxmi', 'GIMI']);
 });
+
+const hs = require('../electron/planner/hoyosync.cjs');
+
+test('原神同步：天賦依 id 或順序對應、背包 = 需求 - 缺少', () => {
+  const m = nk.giCharacter('10000002', CHAR, {});
+  const detail = { skill_list: [
+    { id: 10024, level_current: 6, max_level: 10 },
+    { id: 999, level_current: 1, max_level: 1 }, // 衝刺 / 固有天賦
+    { id: 10018, level_current: 8, max_level: 10 },
+    { id: 10019, level_current: 9, max_level: 10 },
+  ] };
+  const p = hs.giCharacterProgress(m, 80, detail);
+  assert.equal(p.level, 80);
+  assert.equal(p.stage, 5);
+  assert.deepEqual(p.skills, { 10024: 6, 10018: 8, 10019: 9 });
+
+  const inv = {};
+  hs.addGiOwned(inv, { overall_consume: [{ id: 104323, num: 30, lack_num: 12 }, { id: 202, num: 500000, lack_num: 0 }] });
+  hs.addGiOwned(inv, { overall_consume: [{ id: 104323, num: 9, lack_num: 9 }] });
+  assert.deepEqual(inv, { 104323: 18, 202: 500000 });
+  assert.equal(hs.giAvatarId('10000005-2'), '10000005');
+});
+
+test('原神同步：整個流程（假的 HoYoLAB 回應）', async () => {
+  const calls = [];
+  const fetchJson = async (url, init) => {
+    calls.push({ url, body: init?.body ? JSON.parse(init.body) : null });
+    if (url.includes('/v1/sync/avatar/list')) return { retcode: 0, data: { list: [{ id: 10000002, name: '神里綾華', level_current: 70 }] } };
+    if (url.includes('/v1/sync/avatar/detail')) return { retcode: 0, data: { weapon: { id: 11509, level_current: 50 }, skill_list: [{ id: 10024, level_current: 2, max_level: 10 }, { id: 10018, level_current: 3, max_level: 10 }, { id: 10019, level_current: 4, max_level: 10 }] } };
+    if (url.includes('/v1/avatar/skill_list')) return { retcode: 0, data: { list: [{ id: 1, group_id: 101, max_level: 10 }, { id: 2, group_id: 102, max_level: 1 }] } };
+    if (url.includes('/v3/batch_compute')) return { retcode: 0, data: { has_user_info: true, overall_consume: [{ id: 104161, num: 10, lack_num: 4 }] } };
+    return { retcode: -1 };
+  };
+  const char = nk.giCharacter('10000002', CHAR, {});
+  const xp = Object.fromEntries(Array.from({ length: 90 }, (_, i) => [String(i + 1), 600]));
+  const weap = nk.giWeapon('11509', { rarity: 5, xp_requirements: xp, materials: {} }, {});
+  const entries = [
+    calc.defaultConfig(char, 'a'),
+    calc.defaultConfig(nk.giCharacter('10000099', CHAR, {}), 'b'),
+    calc.defaultConfig(weap, 'w'),
+  ];
+  const r = await hs.giSync({
+    roles: [{ uid: '800000001', region: 'os_asia', name: '旅行者' }],
+    fetchJson, entries,
+    modelOf: async (e) => (e.kind === 'weapon' ? weap : char),
+  });
+  const by = Object.fromEntries(r.results.map((x) => [x.key, x]));
+  assert.equal(by.a.status, 'ok');
+  assert.equal(by.a.cfg.cur.level, 70);
+  assert.equal(by.a.cfg.cur.skills['10018'], 3);
+  assert.equal(by.b.status, 'not-owned');
+  assert.equal(by.w.status, 'ok');
+  assert.equal(by.w.cfg.cur.level, 50);
+  assert.deepEqual(r.inventory, { 104161: 6 });
+  assert.equal(r.inventoryError, '');
+  const batch = calls.find((c) => c.url.includes('batch_compute')).body;
+  assert.equal(batch.items.length, 2);
+  assert.deepEqual(batch.items[0].skill_list, [{ id: 101, level_current: 1, level_target: 10 }]);
+  assert.deepEqual(batch.items[0].weapon, { id: 11509, level_current: 1, level_target: 90 });
+  assert.equal(batch.uid, '800000001');
+});
+
+test('原神同步：-502002 提示開啟養成計算器同步', async () => {
+  await assert.rejects(
+    hs.giSync({ roles: [{ uid: '1', region: 'os_asia' }], fetchJson: async () => ({ retcode: -502002, message: 'x' }), entries: [], modelOf: async () => null }),
+    /開啟養成計算器的同步/,
+  );
+});

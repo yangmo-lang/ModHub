@@ -1,4 +1,4 @@
-// 從 HoYoLAB 同步養成進度與背包材料（星鐵、絕區零）
+// 從 HoYoLAB 同步養成進度與背包材料（星鐵、絕區零、原神）
 //
 // 星鐵：HoYoLAB「遊戲工具 → 素材計算」（/event/rpgcultivate）
 //   avatar/list            擁有的角色與等級
@@ -9,6 +9,11 @@
 //   avatar/info            技能等級（含核心技）、裝備的音擎
 // 絕區零背包：HoYoLAB「養成計算器」（/event/nap_cultivate_tool，先 badge 登入取得 e_nap_token）
 //   avatar_calc            養成計算；回應的 user_owns_materials 是相關素材的持有數量（只列持有 > 0 的）
+// 原神：HoYoLAB「養成計算器」（/event/e20200928calculate，需在 HoYoLAB 開啟養成計算器的同步）
+//   v1/sync/avatar/list    擁有的角色與等級
+//   v1/sync/avatar/detail  天賦等級、裝備的武器
+//   v1/avatar/skill_list   角色可升級的天賦（計算背包用）
+//   v3/batch_compute       素材計算；overall_consume 的 num - lack_num = 持有數量（夠用時 lack_num = 0，記成「至少 num」）
 // 都是用 ModHub 已登入的 HoYoLAB 分區呼叫，不另外保存任何憑證
 const calc = require('./calc.cjs');
 
@@ -19,6 +24,11 @@ const ZZZ_CULT = 'https://sg-act-public-api.hoyolab.com/event/nap_cultivate_tool
 const ZZZ_BADGE_LOGIN = 'https://sg-act-public-api.hoyolab.com/common/badge/v1/login/account';
 /** 養成計算器頁面（在隱藏視窗開這頁，請求才帶得到它的 Cookie） */
 const ZZZ_CULT_PAGE = 'https://act.hoyolab.com/zzz/gt/character-builder-h/index.html';
+const GI = 'https://sg-public-api.hoyolab.com/event/e20200928calculate';
+/** 原神養成計算器頁面 */
+const GI_CALC_PAGE = 'https://act.hoyolab.com/ys/event/calculator-sea/index.html';
+// 一次 batch_compute 送幾個角色
+const GI_BATCH = 8;
 
 // 絕區零戰績的 skill_type → ModHub 技能 id
 const ZZZ_SKILL = { 0: 'basic', 1: 'special', 2: 'dodge', 3: 'chain', 5: 'core', 6: 'assist' };
@@ -148,7 +158,9 @@ function applyProgress(model, cfg, cur) {
 
 /** 官方 API 的錯誤訊息；-100 = 登入失效，直接告訴使用者去哪裡重新登入 */
 function apiError(where, j, game, hint = '') {
-  if (j?.retcode === -100) return new Error(`HoYoLAB ${where}：登入已失效（-100），請到${game}的「抽卡紀錄 → 官方帳號」重新登入 HoYoLAB`);
+  const loginAt = game === '原神' ? '「養成計算 → HoYoLAB 帳號」' : '「抽卡紀錄 → 官方帳號」';
+  if (j?.retcode === -100) return new Error(`HoYoLAB ${where}：登入已失效（-100），請到${game}的${loginAt}重新登入 HoYoLAB`);
+  if (j?.retcode === -502002) return new Error(`HoYoLAB ${where}：還沒開啟養成計算器的同步（-502002），請先在 HoYoLAB「養成計算器」開啟一次同步`);
   return new Error(`HoYoLAB ${where}：${j?.retcode} ${j?.message || ''}${hint}`);
 }
 
@@ -300,4 +312,140 @@ async function zzzSync({ roles, fetchJson, entries, modelOf, onProgress, cultFet
   return { results: out, inventory, inventoryError, role: { uid: role.uid, name: role.name, server: role.server }, ownedIds: [...owned.keys()] };
 }
 
-module.exports = { hsrSync, zzzSync, zzzInventory, zzzCalcBody, addZzzOwned, hsrCharacterProgress, zzzCharacterProgress, weaponProgress, applyProgress, ZZZ_SKILL, ZZZ_CULT_PAGE };
+// ---------------- 原神 ----------------
+
+/** HoYoLAB 的角色 id：旅行者在 nanoka 是 10000005-2 這種「id-元素」，HoYoLAB 只用前半 */
+const giAvatarId = (id) => String(id).split('-')[0];
+const isGiTraveler = (id) => /^1000000[57](-|$)/.test(String(id));
+
+/** 可升級的天賦（排除固有天賦與衝刺：max_level 1） */
+const giLevelable = (list) => (list || []).filter((s) => Number(s.max_level) > 1);
+
+/** 原神角色：sync/avatar/detail → { level, skills } */
+function giCharacterProgress(model, level, detail) {
+  const lv = Number(level) || 1;
+  const talents = giLevelable(detail?.skill_list);
+  const skills = {};
+  model.skills.forEach((sk, i) => {
+    // 先用技能 id 對，對不到就依順序（普攻、元素戰技、元素爆發）
+    const t = talents.find((x) => String(x.id) === sk.id) || talents[i];
+    if (t) skills[sk.id] = Math.min(sk.maxLevel, Math.max(sk.minLevel, Number(t.level_current) || sk.minLevel));
+  });
+  return { level: lv, stage: calc.minStageForLevel(model, lv), skills, nodes: [] };
+}
+
+/**
+ * 把一次 batch_compute 的結果併進背包：缺的素材 持有 = num - lack_num；
+ * 不缺的（lack_num 0）只知道持有 ≥ num，記成 num（計算時用的是全滿需求，所以夠用的判斷不會錯）
+ * 多次計算取最大
+ */
+function addGiOwned(inventory, data) {
+  for (const m of data?.overall_consume || []) {
+    const id = m?.id;
+    if (id == null) continue;
+    const num = Number(m.num) || 0;
+    const lack = Number(m.lack_num) || 0;
+    const owned = Math.max(0, num - lack);
+    inventory[String(id)] = Math.max(inventory[String(id)] || 0, owned);
+  }
+}
+
+/** batch_compute 的單一項目：角色從 1 級養到 90、天賦 1→10；可以順便帶一把武器（1 級 → 滿級） */
+function giCalcItem({ avatarId, curLevel = 1, tgtLevel = 90, talents = [], weapon = null }) {
+  const item = {
+    avatar_id: Number(avatarId),
+    avatar_level_current: curLevel,
+    avatar_level_target: tgtLevel,
+    skill_list: talents.map((t) => ({ id: Number(t.group_id || t.id), level_current: 1, level_target: Number(t.max_level) || 10 })),
+  };
+  if (weapon) item.weapon = { id: Number(weapon.id), level_current: 1, level_target: weapon.maxLevel || 90 };
+  return item;
+}
+
+async function giSync({ roles, fetchJson, entries, modelOf, onProgress }) {
+  const role = roles[0];
+  const base = { uid: role.uid, region: role.region, lang: 'zh-tw' };
+  const headers = { 'Content-Type': 'application/json', 'x-rpc-lang': 'zh-tw' };
+  const post = async (p, body, where) => {
+    const j = await fetchJson(`${GI}${p}`, { method: 'POST', headers, body: JSON.stringify({ ...body, ...base }) });
+    if (j.retcode !== 0) throw apiError(where, j, '原神');
+    return j.data;
+  };
+  const get = async (p, params, where) => {
+    const j = await fetchJson(`${GI}${p}?${new URLSearchParams({ ...params, ...base })}`);
+    if (j.retcode !== 0) throw apiError(where, j, '原神');
+    return j.data;
+  };
+
+  // 擁有的角色
+  onProgress?.('讀取角色清單');
+  const owned = new Map();
+  for (let page = 1; page <= 10; page++) {
+    const d = await post('/v1/sync/avatar/list', { element_attr_ids: [], weapon_cat_ids: [], page, size: 100 }, '養成計算器');
+    const list = d?.list || [];
+    for (const a of list) owned.set(String(a.id), a);
+    if (list.length < 100) break;
+  }
+
+  const out = [];
+  const weapons = new Map(); // 武器 id → 最高等級（角色身上裝備的）
+  const charEntries = entries.filter((x) => x.kind === 'character');
+  const detailCache = new Map();
+  for (const e of charEntries) {
+    const aid = giAvatarId(e.id);
+    const a = owned.get(aid);
+    if (!a) { out.push({ key: e.key, status: 'not-owned' }); continue; }
+    onProgress?.(`讀取 ${a.name || e.id}`);
+    let d = detailCache.get(aid);
+    if (!d) { d = await get('/v1/sync/avatar/detail', { avatar_id: aid }, '角色詳情'); detailCache.set(aid, d); }
+    const model = await modelOf(e);
+    out.push({ key: e.key, status: 'ok', cfg: applyProgress(model, e, giCharacterProgress(model, a.level_current, d)) });
+    if (d?.weapon?.id) weapons.set(String(d.weapon.id), Math.max(weapons.get(String(d.weapon.id)) || 0, Number(d.weapon.level_current) || 1));
+  }
+  const weaponEntries = entries.filter((x) => x.kind === 'weapon');
+  for (const e of weaponEntries) {
+    const lv = weapons.get(String(e.id));
+    if (!lv) { out.push({ key: e.key, status: 'unknown' }); continue; }
+    const model = await modelOf(e);
+    out.push({ key: e.key, status: 'ok', cfg: applyProgress(model, e, weaponProgress(model, lv)) });
+  }
+
+  // 背包：養成目標的角色（含還沒擁有的；旅行者略過）與武器，算全滿需求，從缺少數量推回持有數
+  const inventory = {};
+  const errors = [];
+  try {
+    const ids = [...new Set(charEntries.map((e) => giAvatarId(e.id)).filter((id) => !isGiTraveler(id)))];
+    const weaponList = [];
+    for (const e of weaponEntries) {
+      if (weaponList.some((w) => w.id === String(e.id))) continue;
+      const model = await modelOf(e).catch(() => null);
+      weaponList.push({ id: String(e.id), maxLevel: model?.maxLevel || 90 });
+    }
+    const items = [];
+    for (const id of ids) {
+      let talents = [];
+      try { talents = giLevelable((await get('/v1/avatar/skill_list', { avatar_id: id }, '天賦清單'))?.list); } catch (err) { errors.push(err.message); }
+      items.push(giCalcItem({ avatarId: id, talents, weapon: weaponList[items.length] || null }));
+    }
+    // 武器比角色多：掛在已擁有的角色上（角色本身不升級）
+    const fallback = [...owned.values()][0];
+    for (let i = items.length; i < weaponList.length; i++) {
+      if (!fallback) { errors.push('沒有可以用來計算武器的角色'); break; }
+      const lv = Number(fallback.level_current) || 1;
+      items.push(giCalcItem({ avatarId: fallback.id, curLevel: lv, tgtLevel: lv, weapon: weaponList[i] }));
+    }
+    for (let i = 0; i < items.length; i += GI_BATCH) {
+      onProgress?.(`讀取背包 ${Math.min(items.length, i + GI_BATCH)}/${items.length}`);
+      try {
+        const d = await post('/v3/batch_compute', { items: items.slice(i, i + GI_BATCH) }, '素材計算');
+        if (d && d.has_user_info === false) { errors.push('HoYoLAB 沒有回傳背包資料（請確認養成計算器已開啟同步）'); continue; }
+        addGiOwned(inventory, d);
+      } catch (err) { errors.push(err.message); }
+    }
+  } catch (err) {
+    errors.push(err.message);
+  }
+  return { results: out, inventory, inventoryError: errors[0] || '', role: { uid: role.uid, name: role.name, server: role.server } };
+}
+
+module.exports = { giSync, giCharacterProgress, addGiOwned, giCalcItem, giAvatarId, GI_CALC_PAGE, hsrSync, zzzSync, zzzInventory, zzzCalcBody, addZzzOwned, hsrCharacterProgress, zzzCharacterProgress, weaponProgress, applyProgress, ZZZ_SKILL, ZZZ_CULT_PAGE };

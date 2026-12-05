@@ -39,11 +39,19 @@ const PROVIDERS = {
     bindingBases: ['https://api-account-os.hoyolab.com', 'https://api-account-os.hoyoverse.com'],
     gameBiz: 'hkrpg_global',
   },
+  // 原神（HoYoLAB，獨立登入；只用在養成計算同步）
+  'hoyolab-gi': {
+    label: 'HoYoLAB',
+    partition: 'persist:modhub-hoyolab-gi',
+    loginUrl: 'https://www.hoyolab.com/home',
+    bindingBases: ['https://api-account-os.hoyolab.com', 'https://api-account-os.hoyoverse.com'],
+    gameBiz: 'hk4e_global',
+  },
 };
 
-const isHoyo = (provider) => provider === 'hoyolab' || provider === 'hoyolab-sr';
+const isHoyo = (provider) => provider === 'hoyolab' || provider === 'hoyolab-sr' || provider === 'hoyolab-gi';
 /** 遊戲（game_biz）→ 用哪個 HoYoLAB 登入分區 */
-const hoyoProviderFor = (gameBiz) => (gameBiz === 'hkrpg_global' ? 'hoyolab-sr' : 'hoyolab');
+const hoyoProviderFor = (gameBiz) => (gameBiz === 'hkrpg_global' ? 'hoyolab-sr' : gameBiz === 'hk4e_global' ? 'hoyolab-gi' : 'hoyolab');
 
 const ses = (provider) => session.fromPartition(PROVIDERS[provider].partition);
 
