@@ -1,0 +1,119 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { MODELS, modelKeyFor, plan } from './lib/gachaOdds.js';
+
+const PLAN_KEY = (g) => `modhub.gachaPlan.${g}`;
+const pct = (x) => `${(x * 100).toFixed(x > 0.995 && x < 1 ? 1 : 0)}%`;
+const CURRENCY = { GIMI: '原石', SRMI: '星瓊', ZZMI: '菲林' };
+
+/** 這個卡池目前的狀態：已墊、是否大保底（最近一次出最高星是歪的）、終末地本期已付費 */
+export function startFromGroup(group) {
+  let last = null;
+  for (const b of group?.banners || []) {
+    for (const e of b.entries || []) {
+      if (e.type === 'top' && !e.free && e.isUp != null && (!last || (e.time || 0) > (last.time || 0))) last = e;
+    }
+  }
+  return {
+    pity: group?.pityNow || 0,
+    guaranteed: last ? last.isUp === false : false,
+    bannerPaid: group?.bigPity?.paid || 0,
+    gotUp: Boolean(group?.bigPity?.gotUp),
+  };
+}
+
+/** 抽卡規劃：存的抽數拿到下一個 UP 的機率、50% / 90% 要幾抽、最壞情況 */
+export default function GachaPlanner({ gameId, group, T }) {
+  const modelKey = modelKeyFor(gameId, group?.key);
+  const m = MODELS[modelKey];
+  const auto = useMemo(() => startFromGroup(group), [group]);
+  const [saved, setSaved] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(PLAN_KEY(gameId))) || {}; } catch { return {}; }
+  });
+  const [open, setOpen] = useState(Boolean(saved.open));
+  const [start, setStart] = useState(auto);
+  useEffect(() => { setStart(auto); }, [auto]);
+  const pulls = saved.pulls ?? 0;
+  const currency = saved.currency ?? 0;
+  const copies = saved.copies ?? 1;
+  const save = (patch) => {
+    const v = { ...saved, ...patch };
+    setSaved(v);
+    localStorage.setItem(PLAN_KEY(gameId), JSON.stringify(v));
+  };
+  const cur = CURRENCY[gameId];
+  const total = pulls + (cur ? Math.floor(currency / 160) : 0);
+  const res = useMemo(() => (m && open ? plan(modelKey, start, { pulls: total, copies }) : null), [m, open, modelKey, start, total, copies]);
+  if (!m) return null;
+
+  const num = (v, max) => Math.max(0, Math.min(max, Math.floor(Number(v) || 0)));
+  const toggleOpen = () => { setOpen(!open); save({ open: !open }); };
+  const upWord = `UP ${m.label}`;
+  return (
+    <div className={`gplan ${open ? 'open' : ''}`}>
+      <button type="button" className="gplan-head" onClick={toggleOpen} aria-expanded={open}>
+        <b>🎯 抽卡規劃</b>
+        <small className="muted">存的抽數抽到下一個 {upWord} 的機率</small>
+        <span className="gplan-caret">{open ? '▾' : '▸'}</span>
+      </button>
+      {open && res && (
+        <div className="gplan-body">
+          <div className="gplan-form">
+            <label>存了 <input type="number" min="0" value={pulls} onChange={(e) => save({ pulls: num(e.target.value, 3000) })} aria-label="存了幾抽" /> 抽</label>
+            {cur && <label>＋ <input type="number" min="0" step="160" value={currency} onChange={(e) => save({ currency: num(e.target.value, 999999) })} aria-label={`另外有多少${cur}`} /> {cur}</label>}
+            <label>想要 <select value={copies} onChange={(e) => save({ copies: Number(e.target.value) })} aria-label="想要幾個">
+              {[1, 2, 3, 4, 5, 6, 7].map((n) => <option key={n} value={n}>{n}</option>)}
+            </select> 個 {upWord}</label>
+            <label>目前已墊 <input type="number" min="0" max={m.hard - 1} value={start.pity} onChange={(e) => setStart({ ...start, pity: num(e.target.value, m.hard - 1) })} aria-label="目前已墊" /> 抽</label>
+            {m.guarantee && (
+              <label className="check"><input type="checkbox" checked={start.guaranteed} onChange={(e) => setStart({ ...start, guaranteed: e.target.checked })} /> 大保底（上一個歪了）</label>
+            )}
+            {m.spark && (
+              <label>本期已付費 <input type="number" min="0" max={m.spark} value={start.bannerPaid} onChange={(e) => setStart({ ...start, bannerPaid: num(e.target.value, m.spark) })} aria-label="本期已付費" /> 抽
+                <span className="check"><input type="checkbox" checked={start.gotUp} onChange={(e) => setStart({ ...start, gotUp: e.target.checked })} /> 本期已拿到 UP</span>
+              </label>
+            )}
+          </div>
+          <div className="gplan-out">
+            <div className="gplan-big">
+              <small>用 {total} 抽拿到 {copies} 個 {upWord}</small>
+              <b className={res.chance >= 0.9 ? 'good' : res.chance >= 0.5 ? 'mid' : 'bad'}>{pct(res.chance)}</b>
+            </div>
+            <ul className="gplan-facts">
+              <li>一半機會：<b>{res.p50 ?? '—'}</b> 抽內</li>
+              <li>九成機會：<b>{res.p90 ?? '—'}</b> 抽內</li>
+              <li>最壞情況：{res.worst != null ? <><b>{res.worst}</b> 抽保證拿到</> : <span className="muted">沒有上限（{T?.top || ''}只有 {Math.round(m.win * 100)}% 是 UP，也不會累積大保底）</span>}</li>
+              {res.worst != null && total < res.worst && <li>距離保證還差 <b>{res.worst - total}</b> 抽{cur ? `（${(res.worst - total) * 160} ${cur}）` : ''}</li>}
+            </ul>
+            <Curve curve={res.curve} mark={total} p90={res.p90} />
+          </div>
+          <small className="muted gplan-note">
+            {m.note ? `${m.note}。` : ''}以官方公告的基礎機率和社群統計的軟保底估算；已墊{m.guarantee ? '、大保底' : ''}{m.spark ? '、本期已付費' : ''}從抽卡紀錄帶入，可以自己改。
+          </small>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 拿到目標的累積機率曲線，標出目前存的抽數 */
+function Curve({ curve, mark, p90 }) {
+  const n = Math.min(curve.length - 1, Math.max(mark + 20, Math.ceil((p90 || 100) * 1.25)));
+  const W = 320;
+  const H = 70;
+  const x = (i) => (i / n) * W;
+  const y = (v) => H - v * H;
+  const pts = [];
+  const step = Math.max(1, Math.floor(n / 160));
+  for (let i = 0; i <= n; i += step) pts.push(`${x(i).toFixed(1)},${y(curve[i]).toFixed(1)}`);
+  const mx = Math.min(mark, n);
+  return (
+    <svg className="gplan-curve" viewBox={`0 0 ${W} ${H + 14}`} role="img" aria-label="抽數與機率曲線">
+      <line x1="0" y1={y(0.5)} x2={W} y2={y(0.5)} className="grid" />
+      <line x1="0" y1={y(0.9)} x2={W} y2={y(0.9)} className="grid" />
+      <polyline points={pts.join(' ')} className="line" />
+      <line x1={x(mx)} y1="0" x2={x(mx)} y2={H} className="mark" />
+      <text x="0" y={H + 12}>0</text>
+      <text x={W} y={H + 12} textAnchor="end">{n} 抽</text>
+    </svg>
+  );
+}

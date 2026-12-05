@@ -396,6 +396,21 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
   - 總覽分「限定角色」與「限定武器 / 光錐 / 音擎」，各卡池頁也有
 - 沒有官方統計時，限定池依抽卡時間分期（6 天沒抽或超過 21 天算下一期），卡池名稱 = 該期出的 UP；保底跨期累計
 
+### 抽卡規劃
+
+限定角色 / 武器池的卡池頁最上面有「🎯 抽卡規劃」（`src/GachaPlanner.jsx`、`src/lib/gachaOdds.js`）：
+
+- 輸入存了幾抽（原神 / 星鐵 / 絕區零也可以填原石 / 星瓊 / 菲林，160 換 1 抽）與想要幾個 UP（1–7）
+- 目前已墊、是否大保底（最近一次出貨是歪的）、終末地本期已付費 / 已拿到 UP，從抽卡紀錄自動帶入，可以自己改
+- 顯示：用這些抽拿到的機率、一半 / 九成機會要幾抽、最壞情況幾抽保證拿到（還差幾抽），以及機率曲線
+- 模型：官方基礎機率 + 社群統計的軟保底，逐抽計算機率分布（不是隨機模擬）
+  - 原神 / 星鐵 / 絕區零角色：0.6%、第 74 抽起每抽 +6%、90 抽保底、50% UP、歪了下次必中（原神的「捕獲明光」沒算進去，實際略高）
+  - 原神武器：0.7%、第 63 抽起 +7%、80 抽；想要的那把 37.5%，定軌歪一次必中
+  - 星鐵光錐 0.8%（第 66 抽起）、絕區零音擎 1%（第 65 抽起）：80 抽、75% UP、歪了下次必中
+  - 終末地角色：0.8%、第 66 抽起 +5%、80 抽、50% UP、沒有大保底；特許 / 重構尋訪同一期付費第 120 抽還沒拿到 UP 時直接給（不帶到下一期）
+  - 終末地武器：每抽 4%、40 抽必出 6★、25% UP、同一期第 80 抽必給 UP
+- 設定（抽數、想要幾個、是否展開）每個遊戲分開存在 localStorage
+
 ### UP 與歪的判斷
 
 - 終末地：UP 角色與立繪來自公開的 `ef-webview…/api/content`（近期卡池）
@@ -752,6 +767,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 - `main.jsx` 進入點、`App.jsx` 主畫面（遊戲欄、分頁切換、對話框）、`styles.css` 樣式、`common.jsx` 共用元件（例如任務列的「⚙ 設定」與上移 / 下移按鈕）、`hooks.js`（提示訊息、大小與時間格式）
 - `local/`：本機 MOD 頁，`Sidebar.jsx`（左側分類）、`LocalView.jsx`（工具列、多選操作列、卡片、衝突清單）、`useModInsights.js`（檢查更新與衝突的狀態）、`HealthDialog.jsx`（MOD 檢查結果）、`TagDialog.jsx`（標籤與備註）
 - `CommandPalette.jsx` + `lib/palette.js`：Ctrl+K 指令面板與它的搜尋排序
+- `GachaPlanner.jsx` + `lib/gachaOdds.js`：抽卡規劃（機率分布計算）
 - `lib/localMods.js`：本機 MOD 的純函式（分類排序、篩選、多選），測試在 `__tests__/`（`test-setup.js` 是測試用的 localStorage 替身）
 - `Overview.jsx` 首頁總覽、`Backups.jsx` 設定裡的備份管理、`DataTransfer.jsx` 匯出 / 匯入設定與資料、`useDailyToasts.js` 自動每日的提示
 - 其他各自一個檔案：`ModCard`、`Picker`、`Settings`、`Presets`、`KeysDialog`、`Online`、`Jobs`、`Codex`、`Planner`、`Gacha`、

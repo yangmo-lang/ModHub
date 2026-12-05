@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import GachaPlanner from './GachaPlanner.jsx';
 
 const api = window.modhub;
 const UIGF_GAMES = new Set(['SRMI', 'ZZMI', 'GIMI']);
@@ -228,7 +229,7 @@ export default function Gacha({ gameId, gameName, showToast }) {
               ))}
             </div>
 
-            {group && <GroupView group={group} T={T} onOpen={(banner) => setDetail({ group, banner })} />}
+            {group && <GroupView gameId={gameId} group={group} T={T} onOpen={(banner) => setDetail({ group, banner })} />}
 
             {vis.totals.source === 'records' && HOYO(gameId) && (
               <p className="card-meta center">{gameId === 'ZZMI' ? '提示：登入 HoYoLAB 後按「用帳號更新」，可取得官方統計（全部版本、UP 判定與每期卡池）。' : '提示：'}逐抽紀錄 API 只保留約 6 個月，請定期更新。</p>
@@ -273,11 +274,12 @@ function Intro({ gameId, gameName, T }) {
 }
 
 /** 一種卡池類型：最近幾期大欄位 + 過往卡池速覽 */
-function GroupView({ group, T, onOpen }) {
+function GroupView({ gameId, group, T, onOpen }) {
   const main = group.banners.slice(0, 3);
   const past = group.banners.slice(3);
   return (
     <>
+      <GachaPlanner key={`${gameId}|${group.key}`} gameId={gameId} group={group} T={T} />
       {group.avgUp && (
         <p className="g-avg">
           這個卡池平均 <b>{group.avgUp.avg.toFixed(1)}</b> 抽出一個 UP（{group.avgUp.ups} 個 UP、{group.avgUp.pulls} 抽，不含目前已墊）
