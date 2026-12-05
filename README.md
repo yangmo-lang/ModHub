@@ -5,7 +5,7 @@
 - **MOD 管理**：啟用 / 停用、預設組合、按鍵說明、線上下載安裝（GameBanana / Nexus Mods）；終末地另支援 EFF
 - **啟動遊戲**：透過 XXMI 載入 MOD 並啟動，Epic 版自動處理登入；可設定免 UAC 確認
 - **遊戲內疊加介面**：Alt+N 叫出置頂面板，不離開遊戲就能開關 MOD
-- **圖鑑 / 前瞻 / 卡池**、**養成計算**（可從 HoYoLAB 同步）、**抽卡紀錄**（含圖像化總覽、UIGF）
+- **圖鑑 / 前瞻 / 卡池**、**養成計算**（星鐵 / 絕區零可從 HoYoLAB 同步進度與背包）、**抽卡紀錄**（含圖像化總覽、UIGF）
 - **自動每日**：星鐵交給三月七小助手（March7thAssistant）、絕區零交給一條龍（OneDragon）、終末地交給 MaaEnd；在 ModHub 裡設定任務與定時
 - **終末地專用**：AIC 藍圖、互動地圖
 
@@ -66,11 +66,15 @@ npm test         # 單元測試（node --test test/）
 - 刪除：確認後把 MOD 資料夾移到資源回收筒（可還原）
 - 同角色同時啟用多個 MOD 時，分類旁顯示警告
 - 搜尋、依啟用狀態篩選、預覽圖、在檔案總管開啟
+- MOD 卡片：開關切換啟用（或雙擊預覽圖），右下角是移動 / 按鍵 / 開啟資料夾 / 刪除的圖示按鈕；未分類 MOD 的移動按鈕會醒目標示
 - 自動監看 Mods 資料夾：在檔案總管新增 / 刪除 / 改名 MOD 後，清單自動更新（`electron/watcher.cjs`）
 - **按鍵說明**（`electron/keybinds.cjs`）：
   - 讀出 MOD 各 ini 的 `[Key…]` 區段（`key`、`back`、`type`、`condition`、`$變數 = 值`），區段上方的 `;` 註解當說明
-  - 卡片顯示「⌨ 按鍵數」，點開列出每個按鍵會切換什麼；遊戲內疊加介面的卡片 / 清單也有，Esc 先關按鍵視窗
+  - 卡片的按鍵按鈕顯示按鍵數，點開列出每個按鍵會切換什麼；遊戲內疊加介面的卡片 / 清單顯示「⌨ 按鍵數」，Esc 先關按鍵視窗
   - 略過 `DISABLED` 開頭的 ini，依檔案修改時間快取
+- **自訂背景**（「設定 → 自訂背景」，`electron/background.cjs`）：
+  - 選一張 PNG / JPG / WebP / GIF / BMP / AVIF（上限 50 MB）當主視窗背景，複製一份到 `%APPDATA%\modhub\background\`，原圖移動或刪除不影響；換圖或「移除背景」時刪掉舊的複本
+  - 「介面遮罩」（0–95%）與「背景模糊」（0–30 px）拖動時即時預覽；有背景時遊戲欄、分類欄、工具列與 MOD 卡片改成半透明
 
 ### 角色分類
 
@@ -189,7 +193,7 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 ## 養成計算
 
 - 「養成計算」分頁：加入角色 / 光錐・武器・音擎，設定目前 → 目標的等級、突破、技能、行跡 / 節點，預設全滿
-- 右側資源彙總：所需材料；填入背包數量後顯示缺口
+- 右側資源彙總：所需材料；填入背包數量（星鐵 / 絕區零可[從 HoYoLAB 同步](#從-hoyolab-同步)）後顯示缺口
   - 經驗會先扣背包裡的經驗道具，再換算成要刷的數量
   - 點材料可反查是哪些目標在用
 - 計畫存在 `%APPDATA%\modhub\planner\plans.json`（每個遊戲一份）
@@ -206,17 +210,18 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 
 - 需先在該遊戲的「抽卡紀錄 → 官方帳號」登入 HoYoLAB
   - 星鐵與絕區零分開登入，分別存在 `persist:modhub-hoyolab-sr` 與 `persist:modhub-hoyolab`，可以是不同的 HoYoLAB 帳號
-- 星鐵：HoYoLAB 遊戲工具 `event/rpgcultivate`（`avatar/list`、`calc/avatar/detail`、`calc/compute`）→ 等級、技能、已點亮行跡、裝備光錐等級
+- 星鐵進度：HoYoLAB 遊戲工具 `event/rpgcultivate`（`avatar/list`、`calc/avatar/detail`、`calc/compute`）→ 等級、技能、已點亮行跡、裝備光錐等級
 - 星鐵背包：透過隱藏的官方頁面 `act.hoyolab.com/sr/event/cultivation-tool/index.html` 呼叫 `POST /calc/compute`（帶 `uid`、`region`、`x-rpc-lang`），取得 `user_owns_materials`
   - 未擁有但官方目錄已有的角色也會嘗試查詢；失敗時在提示訊息顯示原因
-- 絕區零：HoYoLAB 戰績 `game_record_zzz`（`avatar/basic`、`avatar/info`）→ 等級、技能（含核心技）、裝備音擎等級
+- 絕區零進度：HoYoLAB 戰績 `game_record_zzz`（`avatar/basic`、`avatar/info`）→ 等級、技能（含核心技）、裝備音擎等級
 - 絕區零背包：透過隱藏的官方「養成計算器」頁面 `act.hoyolab.com/zzz/gt/character-builder-h/index.html`
-  - 先 `POST common/badge/v1/login/account` 取得 `e_nap_token`，再對每個養成目標呼叫 `POST event/nap_cultivate_tool/user/avatar_calc`（1 級算到滿），合併 `user_owns_materials`
+  - 先 `POST common/badge/v1/login/account` 取得 `e_nap_token`，再對每個養成目標呼叫 `POST event/nap_cultivate_tool/user/avatar_calc`（1 級算到滿），合併各次的 `user_owns_materials`
   - 官方只列持有 > 0 的素材：計算用到但沒列出的記為 0
-  - 音擎掛在養成目標的代理人底下一起算（代理人不夠時用已擁有的第一個）；每次間隔約 1 秒，失敗重試一次
-  - 還沒擁有的代理人也會算（預先刷素材）；頁面開不了或計算失敗只影響背包，進度照常同步
-- 突破階段依等級推算最低值（官方沒提供）
-- 同步只更新「目前」，原本的目標保留（低於目前時拉高）
+  - 還沒擁有的代理人也會算（預先刷素材）；音擎掛在養成目標的代理人底下一起算，代理人不夠時用已擁有的第一個
+  - 每次間隔約 1 秒，失敗重試一次（登入失效不重試）
+  - 頁面開不了或計算失敗只影響背包，進度照常同步；提示訊息顯示原因
+- 進度：突破階段依等級推算最低值（官方沒提供）；只更新「目前」，原本的目標保留（低於目前時拉高）
+- 背包：只更新官方有回傳的材料，其他材料維持原本填的數量（例如絕區零官方只提供最高級經驗道具的數量，較低級的要自己填）
 
 ## 抽卡紀錄
 
@@ -298,7 +303,7 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 | 遊戲 | 工具 | 授權 | ModHub 用的命令列 |
 | --- | --- | --- | --- |
 | 星鐵 | [March7thAssistant](https://github.com/moesnow/March7thAssistant)（三月七小助手） | GPL-3.0 | `March7th Assistant.exe <任務>` |
-| 絕區零 | [ZenlessZoneZero-OneDragon](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon)（一條龍） | GPL-3.0 | `OneDragon-Launcher.exe -o …` |
+| 絕區零 | [ZenlessZoneZero-OneDragon](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon)（一條龍） | GPL-3.0 | `OneDragon-Launcher.exe -o …`（或集成啟動器 `OneDragon-RuntimeLauncher.exe`） |
 | 終末地 | [MaaEnd](https://github.com/MaaEnd/MaaEnd)（介面是 [MXU](https://github.com/MistEO/MXU)） | AGPL-3.0 | `MaaEnd.exe --autostart -i <實例> [-q]` |
 
 - 工具由使用者自己安裝；ModHub **不含**它們的程式碼，只用公開的命令列入口啟動，並讀寫它們的設定檔
@@ -392,9 +397,10 @@ ModHub 直接讀寫各工具自己的設定檔，三個工具的規則相同：
 
 `electron/onedragon.cjs`、`electron/onedragon-main.cjs`、`src/AutoDaily.jsx`、`src/OneDragonTasks.jsx`
 
+- 啟動檔：`OneDragon-Launcher.exe`，或 WithRuntime 壓縮包的集成啟動器 `OneDragon-RuntimeLauncher.exe`
+  - 兩個用同一套命令列參數；都有時和 OneDragon 自己一樣優先用集成啟動器
 - 命令列：`OneDragon-Launcher.exe -o [-c] [-s 60 | --sleep | --hibernate] [-i 實例]`
-  - WithRuntime 壓縮包的集成啟動器 `OneDragon-RuntimeLauncher.exe` 用同一套參數；兩個都有時和 OneDragon 自己一樣優先用它
-- 資料夾偵測：設定優先 → 各磁碟根目錄與使用者資料夾下名稱含 OneDragon 的資料夾（裡面有上面任一個 exe）
+- 資料夾偵測：設定優先 → 各磁碟根目錄與使用者資料夾下名稱含 OneDragon 的資料夾（裡面有任一個啟動檔）
 - 跑完之後：預設關閉遊戲；可選不動作 / 關機 / 睡眠 / 休眠
 - 帳號實例：OneDragon 的帳號實例編號，多個用逗號分隔
 
@@ -502,9 +508,12 @@ MaaEnd 原生支援繁體中文遊戲畫面（比對文字裡繁、簡、日、�
 
 ### 繞過隱藏 UID 的 MOD 檢查
 
-MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd/MaaEnd/pull/7619)），新版不需要繞過：找不到這個節點時不做任何修改，「自動每日」分頁也只顯示說明（之前勾過的仍保留勾選框）。以下是舊版的做法。
+MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd/MaaEnd/pull/7619)），新版不需要繞過：
 
-`electron/maaend-bypass.cjs`：MaaEnd 每個任務開始前用 OCR 看畫面左下角的 UID（`__SceneImageCheckMod`），看不到（例如 Advanced HUD Control 的 `$hide_uid`）就跳提示並中止。勾選這個選項後：
+- `nodes.json` 裡找不到這個節點時不改它
+- 「自動每日」分頁只顯示說明；之前勾過的仍保留勾選框，勾著時下面的 EFMI MOD 修正照常執行
+
+以下是 v3.4.0 之前的做法。`electron/maaend-bypass.cjs`：MaaEnd 每個任務開始前用 OCR 看畫面左下角的 UID（`__SceneImageCheckMod`），看不到（例如 Advanced HUD Control 的 `$hide_uid`）就跳提示並中止。勾選這個選項後：
 
 - 把這個節點的 `next` 從 `[…Success, …FailedFinish]` 改成 `[…Success, EmptyNode]`（MaaEnd 自己的空節點，與它的 Windows 浮水印檢查相同寫法），檢查不通過也繼續
 - 只改 `resource*\pipeline\nodes.json` 這一行，第一次備份成 `nodes.json.modhub-bak`；取消勾選時精確改回；格式和預期不同時不改
@@ -527,7 +536,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
   - 遊戲內按 F10 重新載入
 - 按鍵與滑桿（只讀不改）：
   - EFF 也支援舊式 `[Key…]`，同樣列出
-  - Ins 面板的滑桿 `[ControlN]`（`variable`、`label`、`min`、`max`）：卡片顯示「🎚 數量」，視窗裡列出範圍與 `state.ini` 裡目前的值（沒調整過顯示 `[Constants]` 的預設值）
+  - Ins 面板的滑桿 `[ControlN]`（`variable`、`label`、`min`、`max`）：卡片的按鍵按鈕把滑桿數一起算進去，視窗裡列出範圍與 `state.ini` 裡目前的值（沒調整過顯示 `[Constants]` 的預設值）
 - 遊戲資料夾：預設讀 XXMI 設定裡終末地的 `game_folder`，可在「設定」另外指定
 - 安裝 / 更新 EFF 本體：
   - 從 GitHub Releases 下載 `EFF_v<版本>_dll.zip`，比對 GitHub 提供的 SHA-256
@@ -568,13 +577,14 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 
 | 檔案 | 用途 |
 | --- | --- |
-| `main.cjs` | 視窗、IPC、`modimg://` 圖片協定（只允許 Mods 目錄內）、透過 XXMI 開遊戲的流程 |
+| `main.cjs` | 視窗、IPC、`modimg://` 圖片協定（只允許 Mods、角色頭像與背景圖等 ModHub 管的資料夾）、透過 XXMI 開遊戲的流程 |
 | `preload.cjs` | 提供給前端的 `window.modhub` API |
 | `config.cjs` | 遊戲定義、設定檔（存在 Electron userData） |
 | `scanner.cjs` | 掃描 Mods 與啟用 / 停用 |
 | `watcher.cjs` | 監看 Mods 資料夾 |
 | `keybinds.cjs` | 讀 MOD 的按鍵設定 |
 | `presets.cjs` | 預設組合 |
+| `background.cjs` | 自訂背景圖（複製、清理、遮罩與模糊數值） |
 | `characters.cjs`、`skland.cjs` | 角色圖鑑同步（nanoka.cc、森空島 wiki） |
 | `codex.cjs`、`schedule.cjs` | 圖鑑 / 前瞻、卡池時間表與活動 |
 | `online.cjs`、`sources/`（`gamebanana.cjs`、`nexus.cjs`） | 線上瀏覽與下載 |
