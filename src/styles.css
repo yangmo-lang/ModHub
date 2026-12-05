@@ -981,3 +981,12 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .tag-dialog textarea { width: 100%; resize: vertical; }
 .mc-btn.has-tags { color: var(--accent); }
 .grid.density-list .card-tags { display: none; }
+/* 線上下載：收藏與追蹤作者 */
+.fav-btn { position: absolute; bottom: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%; border: none; background: rgba(0,0,0,.55); color: #fff; font-size: 15px; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.online-card:hover .fav-btn, .fav-btn.on, .fav-btn:focus-visible { opacity: 1; }
+.fav-btn.on { color: #ffd34d; }
+.fav-badge { top: 32px; }
+.author-list { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 10px; align-items: center; }
+.author-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 2px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; }
+.author-chip img { width: 20px; height: 20px; border-radius: 50%; }
+.follow-btn { margin-left: 6px; font-size: 12px; }

@@ -173,6 +173,10 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
   - 預設不安裝 .exe / .dll / .bat 等可執行檔；ModHub 不執行壓縮檔裡的任何東西
   - MOD 資料夾寫入 `.modhub.json` 記錄來源，線上列表會標「已安裝 / 有更新」
   - 更新時舊版移到 `%APPDATA%\modhub\backups\`，保留原本的啟用 / 停用狀態；旁邊放一個說明檔記錄原本的位置
+- **收藏與追蹤作者**（`electron/online-favs.cjs`，存在 `%APPDATA%\modhub\online-favs.json`）：
+  - 卡片右下角或詳細資料的「☆ 收藏」；「★ 收藏」分頁列出這個遊戲收藏的 MOD，上次看過之後有更新的標「有更新」（GameBanana 用輕量 API 查，Nexus 只記收藏時的時間）
+  - GameBanana 的詳細資料在作者名稱旁按「＋追蹤」；「追蹤作者」分頁列出追蹤作者在這個遊戲的最新作品（`apiv11/Mod/Index` 依作者與遊戲篩選），上次看過之後新上傳的標「新」
+  - Nexus 的公開 API 沒有依作者查詢，只能收藏 MOD
 
 ### 備份管理
 
@@ -690,6 +694,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `conflicts.cjs` | MOD 衝突偵測（ini 的 TextureOverride hash） |
 | `mod-updates.cjs` | 本機 MOD 檢查更新 |
 | `backups.cjs` | 更新時被取代的舊版：列出、還原、清理 |
+| `online-favs.cjs` | 線上下載的收藏與追蹤作者 |
 | `mod-tags.cjs` | MOD 標籤與備註 |
 | `mod-options.cjs` | MOD 選項預設值（ini [Constants] 與 d3dx_user.ini） |
 | `mod-health.cjs` | MOD 健康檢查（缺檔、ini 格式、重複）與占用空間 |

@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const { app, dialog, shell, safeStorage, BrowserWindow } = require('electron');
 const gb = require('./sources/gamebanana.cjs');
 const nx = require('./sources/nexus.cjs');
+const favs = require('./online-favs.cjs');
 const net = require('./net.cjs');
 const installer = require('./installer.cjs');
 const scanner = require('./scanner.cjs');
@@ -118,6 +119,25 @@ function register(ipcMain, ctx) {
     }
     return out;
   });
+
+  // ---- 收藏與追蹤作者 ----
+  const favStore = () => favs.createStore(path.join(app.getPath('userData'), 'online-favs.json'));
+  const favKeys = (gameId) => {
+    const d = favStore().read();
+    return {
+      mods: d.mods.filter((m) => m.gameId === gameId).map((m) => `${m.source}:${m.id}`),
+      authors: d.authors.map((a) => a.id),
+    };
+  };
+  ipcMain.handle('favs:keys', (_e, gameId) => favKeys(gameId));
+  ipcMain.handle('favs:toggleMod', (_e, gameId, item) => favStore().toggleMod(gameId, item));
+  ipcMain.handle('favs:toggleAuthor', (_e, author) => favStore().toggleAuthor(author));
+  ipcMain.handle('favs:mods', async (_e, gameId) => favs.refreshMods(favStore(), gameId, (id) => gb.info(id)));
+  ipcMain.handle('favs:feed', async (_e, gameId) => {
+    const r = await favs.authorFeed(favStore(), gameId, async (id) => (await gb.byAuthor(gameId, id)).items);
+    return { ...r, items: annotate(gameId, r.items) };
+  });
+  ipcMain.handle('favs:markSeen', (_e, gameId) => favStore().markSeen(gameId));
 
   ipcMain.handle('online:details', async (_e, gameId, source, modId) => {
     const d = source === 'nexus' ? await nx.details(gameId, modId) : await gb.details(modId);

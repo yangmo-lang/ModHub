@@ -33,6 +33,9 @@ function normalize(r) {
     id: String(r._idRow),
     name: r._sName,
     author: r._aSubmitter?._sName || '',
+    authorId: r._aSubmitter?._idRow ? String(r._aSubmitter._idRow) : '',
+    authorAvatar: r._aSubmitter?._sAvatarUrl || '',
+    addedAt: (r._tsDateAdded || 0) * 1000,
     thumb: imageUrl(imgs[0], '530') || imageUrl(imgs[0], '220'),
     url: r._sProfileUrl,
     updatedAt: (r._tsDateModified || r._tsDateAdded || 0) * 1000,
@@ -83,10 +86,20 @@ async function details(modId) {
   };
 }
 
+/** 某個作者在這個遊戲的 MOD（新到舊） */
+async function byAuthor(gameId, authorId, { page = 1, perPage = 15 } = {}) {
+  const gid = GAME_IDS[gameId];
+  if (!gid) throw new Error('GameBanana 沒有這個遊戲');
+  const id = encodeURIComponent(String(authorId));
+  const r = await fetchJson(`${API}/Mod/Index?_nPerpage=${perPage}&_nPage=${page}&_sSort=Generic_Newest&_aFilters[Generic_Submitter]=${id}&_aFilters[Generic_Game]=${gid}`);
+  const items = (r._aRecords || []).map(normalize);
+  return { items, hasMore: r._aMetadata ? !r._aMetadata._bIsComplete : false, total: r._aMetadata?._nRecordCount ?? null };
+}
+
 /** 只查更新時間與版本（檢查本機 MOD 有沒有更新用，比 ProfilePage 輕很多） */
 async function info(modId) {
   const r = await fetchJson(`${API}/Mod/${encodeURIComponent(modId)}?_csvProperties=_sName,_tsDateModified,_tsDateAdded,_sVersion`);
   return { name: r._sName || '', updatedAt: (r._tsDateModified || r._tsDateAdded || 0) * 1000, version: r._sVersion || '' };
 }
 
-module.exports = { GAME_IDS, list, details, info, stripHtml };
+module.exports = { GAME_IDS, list, details, info, byAuthor, stripHtml };

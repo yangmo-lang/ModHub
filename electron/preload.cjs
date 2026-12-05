@@ -170,6 +170,12 @@ contextBridge.exposeInMainWorld('modhub', {
 
   // 線上
   onlineList: (gameId, source, opts) => ipcRenderer.invoke('online:list', gameId, source, opts),
+  favKeys: (gameId) => ipcRenderer.invoke('favs:keys', gameId),
+  favToggleMod: (gameId, item) => ipcRenderer.invoke('favs:toggleMod', gameId, item),
+  favToggleAuthor: (author) => ipcRenderer.invoke('favs:toggleAuthor', author),
+  favMods: (gameId) => ipcRenderer.invoke('favs:mods', gameId),
+  favFeed: (gameId) => ipcRenderer.invoke('favs:feed', gameId),
+  favMarkSeen: (gameId) => ipcRenderer.invoke('favs:markSeen', gameId),
   onlineDetails: (gameId, source, modId) => ipcRenderer.invoke('online:details', gameId, source, modId),
   onlineTranslate: (gameId, texts, opts) => ipcRenderer.invoke('online:translate', gameId, texts, opts),
   onlineDownload: (gameId, source, modId, fileId) => ipcRenderer.invoke('online:download', gameId, source, modId, fileId),
