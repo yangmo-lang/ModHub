@@ -128,9 +128,20 @@ function register(ipcMain, ctx) {
   });
 
   ipcMain.handle('mods:moveToCategory', (_e, gameId, modPath, target) => moveOne(gameId, modPath, target));
+  // 搬移或改名後，預設組合裡記的是舊路徑：換成新的，組合才不會把它列成「找不到」
+  function followPresets(gameId, root, oldPath, newPath) {
+    if (!newPath || newPath === oldPath) return 0;
+    try { return presetStore().renameKey(gameId, presets.modKey(root, oldPath), presets.modKey(root, newPath)); } catch { return 0; }
+  }
+
   function moveOne(gameId, modPath, target) {
-    // target: { charId } 移到角色資料夾；或 { categoryName } 移到既有分類
     const root = config.modsDirFor(S(), gameById(gameId).id);
+    const to = moveRaw(gameId, root, modPath, target);
+    followPresets(gameId, root, modPath, to);
+    return to;
+  }
+  function moveRaw(gameId, root, modPath, target) {
+    // target: { charId } 移到角色資料夾；或 { categoryName } 移到既有分類
     if (target.charId) {
       const { c, byId, matchCharacter } = matcherFor(gameId);
       const ch = c && byId.get(String(target.charId));
@@ -255,6 +266,57 @@ ${modPath}`,
     if (r.response !== 0) return false;
     await shell.trashItem(modPath);
     return true;
+  });
+
+  // ---------- 改名與自訂預覽圖 ----------
+  ipcMain.handle('mods:rename', (_e, gameId, modPath, newName) => {
+    if (gameId === eff.EFF_ID) {
+      const loc = eff.locate(effGameDir(), modPath);
+      const clean = scanner.sanitizeFolderName(newName);
+      const target = path.join(path.dirname(modPath), clean);
+      if (target === modPath) return { path: modPath, presets: 0 };
+      if (fs.existsSync(target) && target.toLowerCase() !== modPath.toLowerCase()) throw new Error(`已有同名資料夾：${clean}`);
+      if (fs.existsSync(path.join(loc.other, path.relative(loc.root, target)))) throw new Error(`${loc.enabled ? 'mods_disabled' : 'mods'} 裡已有同名資料夾：${clean}`);
+      fs.renameSync(modPath, target);
+      return { path: target, presets: 0 };
+    }
+    const root = config.modsDirFor(S(), gameById(gameId).id);
+    const target = scanner.renameMod(root, modPath, newName);
+    return { path: target, presets: followPresets(gameId, root, modPath, target) };
+  });
+
+  // src：{ path } 圖片檔（拖進來的）、{ dataUrl } 貼上的圖片，或不給 → 跳出選檔視窗
+  ipcMain.handle('mods:setPreview', async (e, gameId, modPath, src) => {
+    let root;
+    if (gameId === eff.EFF_ID) { root = eff.locate(effGameDir(), modPath).root; } else {
+      root = config.modsDirFor(S(), gameById(gameId).id);
+      scanner.assertInside(root, modPath);
+    }
+    let buf;
+    let ext;
+    if (src?.dataUrl) {
+      const m = /^data:image\/(png|jpe?g|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(String(src.dataUrl));
+      if (!m) throw new Error('只支援 PNG / JPG / WebP / GIF 圖片');
+      buf = Buffer.from(m[2], 'base64');
+      ext = `.${m[1] === 'jpeg' ? 'jpg' : m[1]}`;
+    } else {
+      let file = src?.path;
+      if (!file) {
+        const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), {
+          title: '選擇預覽圖', properties: ['openFile'], filters: [{ name: '圖片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }],
+        });
+        if (r.canceled || !r.filePaths[0]) return null;
+        file = r.filePaths[0];
+      }
+      ext = path.extname(file).toLowerCase();
+      if (!scanner.IMAGE_EXT.has(ext)) throw new Error('只支援 PNG / JPG / WebP / GIF 圖片');
+      if (fs.statSync(file).size > 30 * 1024 * 1024) throw new Error('圖片太大（上限 30 MB）');
+      buf = fs.readFileSync(file);
+    }
+    if (buf.length > 30 * 1024 * 1024) throw new Error('圖片太大（上限 30 MB）');
+    // 舊的 _cover.* 移到資源回收筒，再寫新的
+    for (const old of scanner.modCoverFiles(modPath)) await shell.trashItem(old).catch(() => fs.rmSync(old, { force: true }));
+    return scanner.writeModCover(gameId === eff.EFF_ID ? path.dirname(root) : root, modPath, buf, ext);
   });
 
   // ---------- 多選批次操作 ----------

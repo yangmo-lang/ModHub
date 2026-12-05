@@ -243,6 +243,65 @@ function setModEnabled(modsRoot, modPath, enabled) {
   return target;
 }
 
+// Windows 資料夾名稱不能用的字元與保留名稱
+const BAD_CHARS = /[\\/:*?"<>|\u0000-\u001f]/g;
+const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
+
+/** 使用者輸入的 MOD 名稱 → 安全的資料夾名稱（不合法就丟錯） */
+function sanitizeFolderName(name) {
+  const n = String(name || '').replace(BAD_CHARS, '').replace(/[. ]+$/, '').trim().slice(0, 120);
+  if (!n || n === '.' || n === '..') throw new Error('請輸入名稱（不能只有符號）');
+  if (RESERVED.test(n)) throw new Error(`「${n}」是 Windows 保留的名稱`);
+  if (DISABLED_RE.test(n)) throw new Error('名稱不能以 DISABLED 開頭（那是停用 MOD 用的前綴）');
+  return n;
+}
+
+/**
+ * 改 MOD 資料夾名稱：停用中的保留 DISABLED_ 前綴；只改大小寫也可以
+ * @returns 新路徑
+ */
+function renameMod(modsRoot, modPath, newName) {
+  assertInside(modsRoot, modPath);
+  const clean = sanitizeFolderName(newName);
+  const dir = path.dirname(modPath);
+  const base = path.basename(modPath);
+  const next = isDisabledName(base) ? `DISABLED_${clean}` : clean;
+  if (next === base) return modPath;
+  const target = path.join(dir, next);
+  const caseOnly = next.toLowerCase() === base.toLowerCase();
+  const clash = !caseOnly && (fs.existsSync(target) || fs.existsSync(path.join(dir, isDisabledName(next) ? clean : `DISABLED_${clean}`)));
+  if (clash) throw new Error(`同一個分類裡已有「${clean}」`);
+  if (caseOnly) {
+    // Windows 不分大小寫：先改成暫時名稱再改回來
+    const temp = path.join(dir, `.modhub-rename-${Date.now()}`);
+    fs.renameSync(modPath, temp);
+    fs.renameSync(temp, target);
+  } else {
+    fs.renameSync(modPath, target);
+  }
+  return target;
+}
+
+/** MOD 資料夾第一層的 _cover.*（自訂預覽圖會取代它們） */
+function modCoverFiles(modPath) {
+  return safeReaddir(modPath)
+    .filter((e) => e.isFile() && path.parse(e.name).name.toLowerCase() === '_cover' && IMAGE_EXT.has(path.extname(e.name).toLowerCase()))
+    .map((e) => path.join(modPath, e.name));
+}
+
+/**
+ * 自訂預覽圖：寫成 MOD 資料夾第一層的 _cover.<副檔名>（findCover 最優先），原本的 preview 等圖片不動
+ * 舊的 _cover.* 要先由呼叫端移到資源回收筒（modCoverFiles）
+ */
+function writeModCover(modsRoot, modPath, buf, ext) {
+  assertInside(modsRoot, modPath);
+  const e = String(ext || '').toLowerCase();
+  if (!IMAGE_EXT.has(e)) throw new Error('只支援 PNG / JPG / WebP / GIF 圖片');
+  const file = path.join(modPath, `_cover${e === '.jpeg' ? '.jpg' : e}`);
+  fs.writeFileSync(file, buf);
+  return file;
+}
+
 /** 同分類只保留指定 MOD 啟用（一角一皮） */
 function enableOnly(modsRoot, modPath) {
   const parent = path.dirname(modPath);
@@ -261,6 +320,11 @@ function enableOnly(modsRoot, modPath) {
 }
 
 module.exports = {
+  sanitizeFolderName,
+  renameMod,
+  modCoverFiles,
+  writeModCover,
+  IMAGE_EXT,
   scanMods,
   setModEnabled,
   enableOnly,

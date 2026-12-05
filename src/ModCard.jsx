@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { img } from './common.jsx';
 
 // 卡片按鈕用的線條圖示（24×24，跟著文字顏色）
@@ -8,6 +8,7 @@ const ICONS = {
   open: <><path d="M14 4h6v6" /><path d="M20 4l-9 9" /><path d="M19 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4" /></>,
   update: <><path d="M12 4v11" /><path d="M7.5 10.5L12 15l4.5-4.5" /><path d="M5 19h14" /></>,
   solo: <><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" /></>,
+  image: <><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="M20.5 16l-5-5L6 19.5" /></>,
   trash: <><path d="M4 7h16" /><path d="M9 7V4.5h6V7" /><path d="M6.5 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5l1-12.5" /><path d="M10 11v6m4-6v6" /></>,
 };
 
@@ -29,8 +30,22 @@ export function Icon({ name, size = 17 }) {
  */
 export default function ModCard({
   m, busy, uncategorized, suggestedName, onToggle, onMoveSuggested, onPick, onOpen, onTrash, onKeys,
-  selected = false, selecting = false, onSelect, update, onUpdate, conflicts, onSolo,
+  selected = false, selecting = false, onSelect, update, onUpdate, conflicts, onSolo, onRename, onSetPreview, thumbWidth = 400,
 }) {
+  // 改名：雙擊名稱進入編輯，Enter 或點別處儲存、Esc 取消
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(m.name);
+  const inputRef = useRef(null);
+  const doneRef = useRef(false); // 已經儲存或取消（避免輸入框消失時的 blur 又存一次）
+  useEffect(() => { if (editing) { doneRef.current = false; inputRef.current?.focus(); inputRef.current?.select(); } }, [editing]);
+  useEffect(() => { if (!editing) setDraft(m.name); }, [m.name, editing]);
+  const commit = async () => {
+    if (doneRef.current) return;
+    doneRef.current = true;
+    const v = draft.trim();
+    setEditing(false);
+    if (v && v !== m.name && onRename) await onRename(v);
+  };
   const hasKeys = (m.keyCount > 0 || m.controlCount > 0) && onKeys;
   const hasUpdate = Boolean(update?.hasUpdate);
   const conflictText = conflicts?.length
@@ -48,9 +63,16 @@ export default function ModCard({
     }
   };
   return (
-    <article className={`card ${m.enabled ? 'on' : 'off'} ${selected ? 'selected' : ''} ${selecting ? 'selecting' : ''}`} onClick={onCardClick} onMouseDown={onMouseDown} aria-selected={selected}>
-      <div className="thumb" onDoubleClick={selecting ? undefined : onToggle} title={selecting ? '點一下選取或取消' : '雙擊切換啟用；Ctrl / Shift + 點可以多選'}>
-        {m.preview ? <img src={img(m.preview)} alt="" loading="lazy" /> : <div className="noimg">無預覽圖</div>}
+    <article className={`card ${m.enabled ? 'on' : 'off'} ${selected ? 'selected' : ''} ${selecting ? 'selecting' : ''} ${hasUpdate ? 'has-update' : ''} ${conflicts?.length ? 'has-conflict' : ''}`} onClick={onCardClick} onMouseDown={onMouseDown} aria-selected={selected}>
+      <div className="thumb" data-mod-path={m.path} onDoubleClick={selecting ? undefined : onToggle}
+        title={selecting ? '點一下選取或取消' : '雙擊切換啟用；Ctrl / Shift + 點可以多選；把圖片拖到這裡可以換預覽圖'}>
+        {m.preview ? <img src={img(m.preview, { w: thumbWidth, v: m.mtime })} alt="" loading="lazy" decoding="async" /> : <div className="noimg">無預覽圖</div>}
+        {onSetPreview && (
+          <button className="thumb-btn" onClick={(e) => { e.stopPropagation(); onSetPreview(); }} onDoubleClick={(e) => e.stopPropagation()}
+            title="換預覽圖（也可以把圖片拖到這裡，或選取這張卡片後按 Ctrl+V 貼上）" aria-label="換預覽圖">
+            <Icon name="image" size={15} />
+          </button>
+        )}
         {onSelect && (
           <label className="sel-box" title="選取（Ctrl / Shift + 點卡片也可以）" onClick={(e) => e.stopPropagation()}>
             <input type="checkbox" checked={selected} onChange={(e) => onSelect({ shift: e.nativeEvent?.shiftKey })} aria-label={`選取 ${m.name}`} />
@@ -72,7 +94,14 @@ export default function ModCard({
         )}
       </div>
       <div className="card-body">
-        <div className="card-title" title={m.folderName}>{m.name}</div>
+        {editing ? (
+          <input ref={inputRef} className="card-title-input" value={draft} maxLength={120} aria-label="MOD 名稱"
+            onChange={(e) => setDraft(e.target.value)} onBlur={commit}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } if (e.key === 'Escape') { e.preventDefault(); doneRef.current = true; setDraft(m.name); setEditing(false); } }} />
+        ) : (
+          <div className="card-title" title={onRename ? `${m.folderName}（雙擊改名）` : m.folderName}
+            onDoubleClick={onRename && !busy ? (e) => { e.stopPropagation(); setEditing(true); } : undefined}>{m.name}</div>
+        )}
         <div className="card-meta">
           {m.loader === 'eff' ? `EFF${m.effFormat ? ` 格式 ${m.effFormat}` : ''}${m.effId ? ` · id ${m.effId}` : ''}` : `${m.iniCount} 個 ini`} · {new Date(m.mtime).toLocaleDateString()}
           {m.origin?.version ? ` · v${String(m.origin.version).replace(/^v/i, '')}` : ''}

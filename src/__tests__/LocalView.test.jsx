@@ -8,6 +8,8 @@ const api = {
   trashMany: vi.fn(async () => ({ done: 0, errors: [], cancelled: true })),
   updatesStart: vi.fn(async () => ({ id: 'job' })),
   openPath: vi.fn(),
+  renameMod: vi.fn(async () => ({ path: 'x', presets: 0 })),
+  setModPreview: vi.fn(async () => 'x'),
   overviewGet: vi.fn(async () => [{
     id: 'SRMI', name: '崩壞：星穹鐵道', short: '星鐵', logo: null, features: null, available: true,
     mods: 12, enabled: 5, uncategorized: 2, tracked: 3, updates: 1, updatesCheckedAt: Date.now(),
@@ -69,6 +71,24 @@ describe('LocalView 多選', () => {
     const { props } = renderView();
     fireEvent.click(screen.getByText('有更新 1'));
     expect(props.setFilter).toHaveBeenCalledWith('update');
+  });
+});
+
+describe('LocalView 顯示方式', () => {
+  it('切換清單模式並記住', () => {
+    localStorage.removeItem('modhub.cardDensity');
+    const { container } = renderView();
+    expect(container.querySelector('.grid').classList.contains('density-large')).toBe(true);
+    fireEvent.click(screen.getByLabelText('清單'));
+    expect(container.querySelector('.grid').classList.contains('density-list')).toBe(true);
+    expect(localStorage.getItem('modhub.cardDensity')).toBe('list');
+  });
+
+  it('MOD 很多時先畫 120 張', () => {
+    const many = Array.from({ length: 300 }, (_, i) => ({ id: `m${i}`, path: `m${i}`, name: `M${i}`, folderName: `M${i}`, category: 'UI', categoryTw: 'UI', enabled: false, iniCount: 1, mtime: 0 }));
+    const { container } = renderView({ visibleMods: many, data: { gameId: 'SRMI', mods: many, categories: [], modsDir: 'M' } });
+    expect(container.querySelectorAll('.card').length).toBe(120);
+    expect(screen.getByText(/還有 180 個/)).toBeTruthy();
   });
 });
 

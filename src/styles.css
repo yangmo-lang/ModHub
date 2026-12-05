@@ -903,3 +903,37 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .seg button { white-space: nowrap; }
 .grid.selecting .card, .card.selected { user-select: none; }
 .ov-logo { aspect-ratio: auto; height: 72px; }
+
+/* ---------- 卡片密度、清單模式、分批顯示 ---------- */
+/* 畫面外的卡片不排版也不繪製（MOD 很多時捲動才順） */
+.grid .card { content-visibility: auto; contain-intrinsic-size: auto 290px; }
+.grid.density-small { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.grid.density-small .card { contain-intrinsic-size: auto 230px; }
+.grid.density-small .card-body { padding: 8px; }
+.grid.density-small .card-title { font-size: 13px; }
+.grid.density-small .card-meta { display: none; }
+.grid.density-small .mc-btn { min-width: 24px; height: 24px; padding: 0 4px; }
+.grid.density-small .mc-btn.keys-btn span { display: none; }
+.grid.density-list { grid-template-columns: 1fr; gap: 6px; }
+.grid.density-list .card { flex-direction: row; align-items: center; contain-intrinsic-size: auto 64px; }
+.grid.density-list .thumb { width: 84px; flex: none; aspect-ratio: 4 / 3; }
+.grid.density-list .thumb .chip:not(.update-chip):not(.conflict-chip), .grid.density-list .chip.suggest { display: none; }
+.grid.density-list .chip.update-chip, .grid.density-list .chip.conflict-chip { display: none; }
+.grid.density-list .card-body { flex: 1; min-width: 0; flex-direction: row; align-items: center; gap: 14px; padding: 6px 12px; }
+.grid.density-list .card-title, .grid.density-list .card-title-input { flex: 1; min-width: 0; }
+.grid.density-list .card-meta { flex: none; width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.grid.density-list .card-actions { margin: 0; padding: 0; border: 0; flex: none; }
+.grid.density-list .sel-box { left: 4px; top: 4px; }
+.density-seg button { padding: 7px 10px; font-size: 14px; line-height: 1; }
+.grid-more { grid-column: 1 / -1; text-align: center; color: var(--muted); font-size: 12px; padding: 12px; }
+/* 清單模式把「有更新」「衝突」改成名稱後面的小標籤 */
+.grid.density-list .card.has-update .card-title::after { content: '有更新'; margin-left: 8px; padding: 1px 6px; border-radius: 99px; background: rgba(180, 83, 9, 0.95); color: #fff; font-size: 10px; font-weight: 600; vertical-align: 2px; }
+.grid.density-list .card.has-conflict .card-title::before { content: '⚠ '; color: #fca5a5; }
+
+/* ---------- 改名、換預覽圖 ---------- */
+.card-title-input { font: inherit; font-weight: 600; font-size: 14px; background: var(--bg); color: var(--text); border: 1px solid var(--accent); border-radius: 6px; padding: 2px 6px; outline: none; min-width: 0; }
+.thumb-btn { position: absolute; right: 6px; top: 6px; z-index: 2; width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 6px; background: rgba(0, 0, 0, 0.6); color: #fff; opacity: 0; transition: opacity 0.12s; }
+.card:hover .thumb-btn, .thumb-btn:focus-visible { opacity: 1; }
+.thumb-btn:hover { background: var(--accent); }
+.grid.density-list .thumb-btn { width: 22px; height: 22px; right: 3px; top: 3px; }
+.thumb:has(.chip.suggest) .thumb-btn { top: 34px; }

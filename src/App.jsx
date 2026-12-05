@@ -269,7 +269,14 @@ export default function App() {
   const onDrop = (e) => {
     e.preventDefault();
     setDragOver(false);
-    installFiles([...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean));
+    const files = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
+    // 圖片拖到 MOD 卡片的預覽圖上 → 換預覽圖；其他照舊當壓縮檔安裝
+    const thumb = e.target.closest?.('[data-mod-path]');
+    if (thumb && view === 'local' && files.length === 1 && /\.(png|jpe?g|webp|gif)$/i.test(files[0])) {
+      act(async () => { await api.setModPreview(scanId, thumb.dataset.modPath, { path: files[0] }); showToast('已更換預覽圖（舊的 _cover 圖片在資源回收筒）'); });
+      return;
+    }
+    installFiles(files);
   };
   const dismissJob = (j) => api.cancelJob(j.id);
   const launchGame = async (gui) => {

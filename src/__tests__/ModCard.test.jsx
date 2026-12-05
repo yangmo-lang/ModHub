@@ -52,3 +52,36 @@ describe('ModCard', () => {
     expect(screen.getByLabelText('只啟用這個')).toBeTruthy();
   });
 });
+
+describe('ModCard 改名與換預覽圖', () => {
+  it('雙擊名稱改名，Enter 儲存', async () => {
+    const onRename = vi.fn(async () => {});
+    const { container } = render(<ModCard {...base} onRename={onRename} />);
+    fireEvent.doubleClick(container.querySelector('.card-title'));
+    const input = screen.getByLabelText('MOD 名稱');
+    fireEvent.change(input, { target: { value: '泳裝' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onRename).toHaveBeenCalledWith('泳裝');
+    expect(onRename).toHaveBeenCalledTimes(1);
+  });
+
+  it('Esc 取消，不會因為輸入框消失又存一次', () => {
+    const onRename = vi.fn(async () => {});
+    const { container } = render(<ModCard {...base} onRename={onRename} />);
+    fireEvent.doubleClick(container.querySelector('.card-title'));
+    const input = screen.getByLabelText('MOD 名稱');
+    fireEvent.change(input, { target: { value: '不要' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    fireEvent.blur(input);
+    expect(onRename).not.toHaveBeenCalled();
+    expect(container.querySelector('.card-title').textContent).toBe('Swimsuit');
+  });
+
+  it('換預覽圖按鈕；縮圖網址帶寬度', () => {
+    const onSetPreview = vi.fn();
+    const { container } = render(<ModCard {...base} m={{ ...m, preview: 'C:\\M\\p.png', mtime: 5 }} onSetPreview={onSetPreview} thumbWidth={240} />);
+    expect(container.querySelector('.thumb img').getAttribute('src')).toMatch(/&w=240&v=5$/);
+    fireEvent.click(screen.getByLabelText('換預覽圖'));
+    expect(onSetPreview).toHaveBeenCalled();
+  });
+});

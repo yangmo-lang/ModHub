@@ -2,7 +2,10 @@ import React from 'react';
 
 // App / Picker / Settings 共用的小工具
 export const api = window.modhub;
-export const img = (p) => (p ? `modimg://img/?p=${encodeURIComponent(p)}` : null);
+// opts.w：要縮圖時的寬度（主程序產生並快取 JPEG 縮圖）；opts.v：檔案換了時讓網址跟著變，避免讀到舊圖
+export const img = (p, opts) => (p
+  ? `modimg://img/?p=${encodeURIComponent(p)}${opts?.w ? `&w=${opts.w}` : ''}${opts?.v ? `&v=${encodeURIComponent(opts.v)}` : ''}`
+  : null);
 export const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
 export function metaLine(meta) {

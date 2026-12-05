@@ -91,6 +91,8 @@ contextBridge.exposeInMainWorld('modhub', {
   moveMany: (gameId, paths, target) => ipcRenderer.invoke('mods:moveMany', gameId, paths, target),
   trashMany: (gameId, paths) => ipcRenderer.invoke('mods:trashMany', gameId, paths),
   modConflicts: (gameId) => ipcRenderer.invoke('mods:conflicts', gameId),
+  renameMod: (gameId, modPath, name) => ipcRenderer.invoke('mods:rename', gameId, modPath, name),
+  setModPreview: (gameId, modPath, src) => ipcRenderer.invoke('mods:setPreview', gameId, modPath, src),
 
   // 本機 MOD 檢查更新
   updatesGet: (gameId) => ipcRenderer.invoke('updates:get', gameId),

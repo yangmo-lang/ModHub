@@ -1,9 +1,18 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ModCard from '../ModCard.jsx';
 import EffBar from '../EffBar.jsx';
-import { api } from '../common.jsx';
+import { api, errText } from '../common.jsx';
 import { ago } from '../hooks.js';
 import { UNCAT, nextSelection, pruneSelection, soloPlan } from '../lib/localMods.js';
+
+const DENSITY_KEY = 'modhub.cardDensity';
+// 卡片密度：大卡片（預設）、小卡片、清單；縮圖寬度跟著換
+export const DENSITIES = [
+  ['large', '大卡片', '▦', 400],
+  ['small', '小卡片', '▪', 240],
+  ['list', '清單', '☰', 160],
+];
+const PAGE = 120; // 一次先畫這麼多張，捲到底再多畫一批（MOD 很多時不會一次建幾千個卡片）
 
 /** 多選時出現的操作列 */
 function BulkBar({ count, total, busy, isEff, onAll, onClear, onEnable, onDisable, onMove, onTrash, onUpdate, updatable }) {
@@ -69,6 +78,22 @@ export default function LocalView({
   const [selected, setSelected] = useState(() => new Set());
   const [anchor, setAnchor] = useState(null);
   const [showConflicts, setShowConflicts] = useState(false);
+  const [density, setDensityState] = useState(() => localStorage.getItem(DENSITY_KEY) || 'large');
+  const setDensity = (d) => { setDensityState(d); localStorage.setItem(DENSITY_KEY, d); };
+  const thumbWidth = (DENSITIES.find((x) => x[0] === density) || DENSITIES[0])[3];
+
+  // 分批畫卡片：清單換了（篩選、切分類）就從頭開始
+  const [limit, setLimit] = useState(PAGE);
+  useEffect(() => { setLimit(PAGE); }, [visibleMods.length, scanId, filter]);
+  const sentinel = useRef(null);
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return undefined;
+    const io = new IntersectionObserver((ents) => { if (ents.some((x) => x.isIntersecting)) setLimit((l) => l + PAGE); }, { rootMargin: '600px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [limit, visibleMods.length]);
+  const shown = visibleMods.length > limit ? visibleMods.slice(0, limit) : visibleMods;
   const { updates, updateCount, checking, checkUpdates, conflicts, conflictPairs, updatesCheckedAt } = insights;
 
   // 切遊戲 / 載入方式時清空；重新掃描後拿掉已不存在的
@@ -137,6 +162,33 @@ export default function LocalView({
   }, [data.categories]);
   const conflictsOf = (p) => conflicts.get(p)?.map((c) => ({ ...c, category: catLabel(c.category) }));
 
+  const rename = (m, name) => act(async () => {
+    const r = await api.renameMod(scanId, m.path, name);
+    showToast(`已改名為「${name}」${r.presets ? `，${r.presets} 個預設組合已跟著更新` : ''}`);
+  });
+  const setPreview = (m, src) => act(async () => {
+    const f = await api.setModPreview(scanId, m.path, src);
+    if (f) showToast(`已更換「${m.name}」的預覽圖（舊的 _cover 圖片在資源回收筒）`);
+  });
+
+  // 選取一張卡片時按 Ctrl+V：剪貼簿裡的圖片當預覽圖
+  useEffect(() => {
+    const onPaste = (e) => {
+      if (e.target.closest?.('input, textarea')) return;
+      if (selectedMods.length !== 1) return;
+      const item = [...(e.clipboardData?.items || [])].find((x) => x.type.startsWith('image/'));
+      if (!item) return;
+      e.preventDefault();
+      const file = item.getAsFile();
+      const reader = new FileReader();
+      reader.onload = () => setPreview(selectedMods[0], { dataUrl: String(reader.result) });
+      reader.onerror = () => showToast(`讀取剪貼簿圖片失敗：${errText(reader.error)}`, 'error');
+      reader.readAsDataURL(file);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+
   const enabledInCat = useMemo(() => {
     const c = new Map();
     for (const m of data.mods) if (m.enabled) c.set(m.category, (c.get(m.category) || 0) + 1);
@@ -163,6 +215,11 @@ export default function LocalView({
             {checking ? `檢查中… ${checking.total ? `${checking.done}/${checking.total}` : ''}` : '⇩ 檢查更新'}
           </button>
         )}
+        <div className="seg density-seg" role="group" aria-label="顯示方式">
+          {DENSITIES.map(([k, label, ico]) => (
+            <button key={k} className={density === k ? 'active' : ''} onClick={() => setDensity(k)} title={label} aria-label={label} aria-pressed={density === k}>{ico}</button>
+          ))}
+        </div>
         {conflictPairs.length > 0 && <button className="btn warn-btn" onClick={() => setShowConflicts(true)} title="啟用中的 MOD 改到同一個模型">⚠ {conflictPairs.length} 組衝突</button>}
         {!isEff && !data.missing && data.modsDir && <button className="btn" onClick={() => setShowPresets(true)} disabled={busy} title="儲存或切換一組 MOD 的啟用狀態">🗂 預設組合</button>}
         {data.modsDir && !data.missing && <button className="btn" onClick={() => api.openPath(scanId, data.modsDir)}>📂 Mods 資料夾</button>}
@@ -191,8 +248,8 @@ export default function LocalView({
       ) : visibleMods.length === 0 ? (
         <div className="empty">{busy ? '掃描中…' : filter === 'update' ? '沒有可以更新的 MOD' : filter === 'conflict' ? '沒有偵測到衝突' : '沒有符合條件的 MOD'}</div>
       ) : (
-        <div className={`grid ${selecting ? 'selecting' : ''}`}>
-          {visibleMods.map((m) => (
+        <div className={`grid density-${density} ${selecting ? 'selecting' : ''}`}>
+          {shown.map((m) => (
             <ModCard key={m.id} m={m} busy={busy} uncategorized={m.category === UNCAT}
               suggestedName={m.suggestedCategory && (data.allCharacters?.find((c) => c.id === m.suggestedCharId)?.nameTw || m.suggestedCategory)}
               selected={selected.has(m.id)} selecting={selecting} onSelect={(o) => select(m, o)}
@@ -204,8 +261,14 @@ export default function LocalView({
               onPick={isEff ? null : () => setPicker({ mode: 'move', mod: m })}
               onOpen={() => api.openPath(scanId, m.path)}
               onKeys={() => setKeysFor(m)}
-              onTrash={() => trash(m)} />
+              onTrash={() => trash(m)}
+              onRename={(name) => rename(m, name)}
+              onSetPreview={() => setPreview(m)}
+              thumbWidth={thumbWidth} />
           ))}
+          {shown.length < visibleMods.length && (
+            <div ref={sentinel} className="grid-more">還有 {visibleMods.length - shown.length} 個，捲動載入…</div>
+          )}
         </div>
       )}
 

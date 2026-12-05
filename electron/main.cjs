@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, protocol, net, globalShortcut, screen, Tray, Menu, session } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, protocol, net, globalShortcut, screen, Tray, Menu, session, nativeImage } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -31,6 +31,7 @@ function getChars(gameId) {
 const online = require('./online.cjs');
 const codex = require('./codex.cjs');
 const modsMain = require('./mods-main.cjs');
+const thumbs = require('./thumbs.cjs');
 const planner = require('./planner/index.cjs');
 const gacha = require('./gacha/index.cjs');
 const updater = require('./updater.cjs');
@@ -154,12 +155,18 @@ app.whenReady().then(() => {
   settings = config.loadSettings(app.getPath('userData'));
 
   // modimg://img/?p=<絕對路徑>  只允許讀取 Mods 目錄內的圖片
+  // &w=<寬>：卡片用的縮圖（electron/thumbs.cjs），做不了就給原圖
+  const thumbDir = path.join(app.getPath('userData'), 'thumbs');
+  const makeThumb = thumbs.nativeMaker(nativeImage);
+  setTimeout(() => thumbs.prune(thumbDir), 10000);
   protocol.handle('modimg', (req) => {
-    const p = new URL(req.url).searchParams.get('p');
+    const q = new URL(req.url).searchParams;
+    const p = q.get('p');
     if (!p || !isInsideAnyRoot(p) || !fs.existsSync(p)) {
       return new Response('not found', { status: 404 });
     }
-    return net.fetch(pathToFileURL(p).toString());
+    const t = q.get('w') ? thumbs.getThumb(thumbDir, p, q.get('w'), makeThumb) : null;
+    return net.fetch(pathToFileURL(t || p).toString());
   });
 
   const publicSettings = () => {
