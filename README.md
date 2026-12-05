@@ -2,7 +2,8 @@
 
 一體式 3DMigoto / XXMI MOD 管理器，支援崩壞：星穹鐵道、鳴潮、絕區零、終末地、原神（原神沒有自動每日）。Windows 桌面程式（Electron + React）。
 
-- **MOD 管理**：啟用 / 停用、預設組合、按鍵說明、線上下載安裝（GameBanana / Nexus Mods）；終末地另支援 EFF
+- **首頁總覽**：一頁看所有遊戲的 MOD 數、可更新數、卡池剩餘天數、抽卡保底與自動每日
+- **MOD 管理**：啟用 / 停用、多選批次操作、預設組合、按鍵說明、衝突偵測、線上下載安裝（GameBanana / Nexus Mods）與一鍵檢查更新、舊版備份與還原；終末地另支援 EFF
 - **啟動遊戲**：透過 XXMI 載入 MOD 並啟動，Epic 版自動處理登入；可設定免 UAC 確認
 - **遊戲內疊加介面**：Alt+N 叫出置頂面板，不離開遊戲就能開關 MOD
 - **圖鑑 / 前瞻 / 卡池**、**養成計算**（星鐵 / 絕區零 / 原神可從 HoYoLAB 同步進度與背包）、**抽卡紀錄**（星鐵、絕區零、終末地、原神；含圖像化總覽、UIGF）
@@ -12,6 +13,7 @@
 ## 目錄
 
 - [下載與執行](#下載與執行)
+- [首頁總覽](#首頁總覽)
 - [MOD 管理](#mod-管理)
 - [啟動遊戲](#啟動遊戲)
 - [遊戲內疊加介面與系統匣](#遊戲內疊加介面與系統匣)
@@ -50,11 +52,23 @@
 npm install
 npm start        # 打包前端後啟動
 npm run dev      # 開發模式（Vite 熱更新）
-npm test         # 單元測試（node --test test/）
+npm test         # 全部單元測試（主程序 node --test test/ + 介面 vitest）
+npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 ```
 
 > npm 11 預設不執行套件的安裝腳本。若 `node_modules\electron\dist\electron.exe` 不存在，
 > 執行 `npm install-scripts approve electron esbuild` 後重新 `npm install`。
+
+## 首頁總覽
+
+遊戲欄最上面的「⌂ 總覽」（`src/Overview.jsx`、`electron/overview.cjs`）：每個遊戲一張卡片
+
+- MOD 數、啟用中、未分類、可更新（上次「檢查更新」的結果；還沒檢查過時按一下會切過去並檢查）
+- 卡池：進行中的依結束時間排，剩 3 天以內標黃；接著是即將開始的
+- 抽卡保底：最近更新的那個帳號，各卡池目前墊了幾抽
+- 自動每日：定時開關、時間、今天跑過沒
+- 只讀各功能存好的快取（圖鑑 / 卡池、抽卡紀錄、檢查更新結果、設定），不連網；卡池要先打開過該遊戲的「圖鑑 / 前瞻」
+- 點數字或連結會切到那個遊戲的對應分頁（例如「可更新」直接篩出有更新的 MOD）
 
 ## MOD 管理
 
@@ -68,6 +82,22 @@ npm test         # 單元測試（node --test test/）
 - 搜尋、依啟用狀態篩選、預覽圖、在檔案總管開啟
 - MOD 卡片：開關切換啟用（或雙擊預覽圖），右下角是移動 / 按鍵 / 開啟資料夾 / 刪除的圖示按鈕；未分類 MOD 的移動按鈕會醒目標示
 - 自動監看 Mods 資料夾：在檔案總管新增 / 刪除 / 改名 MOD 後，清單自動更新（`electron/watcher.cjs`）
+- **多選與批次操作**：
+  - Ctrl + 點卡片、或點卡片左上角的勾選框開始多選；多選中直接點卡片就是選取，Shift + 點選一整段
+  - Ctrl + A 全選目前清單，Esc 取消
+  - 上方操作列：啟用、停用、移動到…、更新（選到有更新的 MOD 時）、刪除（一次確認，移到資源回收筒）
+  - 卡片的「◎ 只啟用這個」：同分類其他啟用中的 MOD 全部停用（同分類還有其他啟用中的 MOD 才出現）
+- **衝突偵測**（`electron/conflicts.cjs`）：
+  - 讀啟用中 MOD 的 ini，找出 `[TextureOverride…]` 用到同一個 hash 的 MOD（改到同一個模型 / 貼圖，遊戲裡通常只會顯示其中一個）
+  - 只看 TextureOverride（ShaderOverride 常是共用修正，算進來誤報太多）；30 個以上 MOD 共用的 hash 視為共用資源不算；略過 DISABLED 開頭的 ini；依檔案修改時間快取
+  - 卡片標「⚠ 衝突 N」（滑過去看是哪幾個）、左側分類顯示紅色「!」；工具列「⚠ N 組衝突」列出每一組，可以直接停用其中一個
+  - 原本「同角色啟用多個 MOD」的提醒還在（顏色較淡）；EFF 的 MOD 不檢查
+- **一鍵檢查更新**（`electron/mod-updates.cjs`）：
+  - 工具列「⇩ 檢查更新」：對從 ModHub 線上下載安裝的 MOD（有 `.modhub.json` 記錄來源），查 GameBanana / Nexus 的最後更新時間；比安裝時記錄的晚 1 分鐘以上就算有更新（和線上列表同一個規則）
+  - GameBanana 用只取更新時間與版本的輕量 API；Nexus 需要 API 金鑰；同時最多查 4 個
+  - 有更新的卡片標「有更新 版本」並出現更新按鈕；「本機 MOD」分頁顯示可更新數，篩選列多一個「有更新」
+  - 更新 = 挑最新的檔案（優先挑和原本檔名去掉版本號相同的），走一般的下載 → 確認安裝流程，舊版自動備份；Nexus 免費會員會打開網頁
+  - 結果存在 `%APPDATA%\modhub\mod-updates.json`，重開程式還在；MOD 改名或移動後用來源找回
 - **按鍵說明**（`electron/keybinds.cjs`）：
   - 讀出 MOD 各 ini 的 `[Key…]` 區段（`key`、`back`、`type`、`condition`、`$變數 = 值`），區段上方的 `;` 註解當說明
   - 卡片的按鍵按鈕顯示按鍵數，點開列出每個按鍵會切換什麼；遊戲內疊加介面的卡片 / 清單顯示「⌨ 按鍵數」，Esc 先關按鍵視窗
@@ -78,7 +108,7 @@ npm test         # 單元測試（node --test test/）
 
 ### 角色分類
 
-- 角色名單來源：
+- 角色名單來源（終末地英文名見下方）：
   - 星鐵 / 鳴潮 / 絕區零 / 原神：nanoka.cc（`static.nanoka.cc/manifest.json` → `static.nanoka.cc/<hsr|ww|zzz|gi>/<版本>/character.json`），用最新版本，含前瞻角色
   - 終末地：森空島 wiki（wiki.skland.com/endfield）。API 需要網頁簽名，所以用隱藏視窗載入頁面讀取干員目錄（`electron/skland.cjs`）
 - 首次開啟自動同步，之後可按「↻ 同步」更新；快取在 `%APPDATA%\modhub\characters\<遊戲>\`（角色清單與頭像，離線可用）
@@ -86,6 +116,7 @@ npm test         # 單元測試（node --test test/）
 - 篩選：星級、屬性、命途・武器・特性・職業；排序：實裝、星級、名稱、MOD 數
 - 前瞻角色標「前瞻」（星鐵、原神依實裝日期，終末地依 wiki 標記）
 - 原神旅行者依 QAQ 慣例收成「男主（空）/ 女主（熒）」，各元素合併
+- 終末地英文名：同步圖鑑時順便讀官網（endfield.gryphline.com）前端資料裡的干員名稱與英文代號（`electron/endfield-en.cjs`），存在 `characters\EFMI\en-names.json`；`characters.cjs` 的手動對照表 `ENDFIELD_EN` 優先，官網改版抓不到時沿用上次的結果
 - 角色資料夾比對：簡中名、英文名、QAQ 命名（`丹恒-饮月`、`刃-千治`、`男主/女主`…），忽略 `•·-` 與 `「」`
 - ✎ 手動對應角色資料夾（存在設定 `manualMap`），或標記「不是角色」
 - 未分類的 MOD 依名稱建議角色（例如 `baizhi_23a73 → 白芷`），可「移入」建議角色或任意分類資料夾
@@ -116,7 +147,17 @@ npm test         # 單元測試（node --test test/）
 - 安裝流程（`electron/installer.cjs`）：下載 → 解壓到暫存區（清理 `..` / 磁碟路徑、移除符號連結）→ 分析（ini 數、可執行檔、內含壓縮檔）→ 確認對話框選角色分類 → 搬進 Mods
   - 預設不安裝 .exe / .dll / .bat 等可執行檔；ModHub 不執行壓縮檔裡的任何東西
   - MOD 資料夾寫入 `.modhub.json` 記錄來源，線上列表會標「已安裝 / 有更新」
-  - 更新時舊版移到 `%APPDATA%\modhub\backups\`，保留原本的啟用 / 停用狀態
+  - 更新時舊版移到 `%APPDATA%\modhub\backups\`，保留原本的啟用 / 停用狀態；旁邊放一個說明檔記錄原本的位置
+
+### 備份管理
+
+「設定 → MOD 備份」（`electron/backups.cjs`、`src/Backups.jsx`）：
+
+- 顯示備份份數與總大小；「管理備份」列出每一份（遊戲、原本的分類、時間、大小）
+- **還原**：放回原本的分類資料夾（分類不在了就放 Mods 根目錄）；目前裝著同一個線上 MOD 時，兩份互換，等於退回上一版
+- **刪除**：移到資源回收筒
+- 「每個 MOD 保留最近 N 份」：選了之後馬上清理一次，之後每次更新也自動清理（預設全部保留）
+- 終末地 EFF 的備份與 EFF 框架本體的備份只列出與刪除，不自動還原（按「開啟」手動處理）
 
 ## 啟動遊戲
 
@@ -587,7 +628,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 
 ## 程式結構
 
-`test/` 有對應的單元測試（`npm test`）。
+`test/` 有主程序的單元測試，`src/__tests__/` 有介面的單元測試（vitest + Testing Library），`npm test` 兩個都跑。
 
 **electron/**（主程序）
 
@@ -600,8 +641,12 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `watcher.cjs` | 監看 Mods 資料夾 |
 | `keybinds.cjs` | 讀 MOD 的按鍵設定 |
 | `presets.cjs` | 預設組合 |
+| `conflicts.cjs` | MOD 衝突偵測（ini 的 TextureOverride hash） |
+| `mod-updates.cjs` | 本機 MOD 檢查更新 |
+| `backups.cjs` | 更新時被取代的舊版：列出、還原、清理 |
+| `overview.cjs` | 首頁總覽（讀各功能的快取） |
 | `background.cjs` | 自訂背景圖（複製、清理、遮罩與模糊數值） |
-| `characters.cjs`、`skland.cjs` | 角色圖鑑同步（nanoka.cc、森空島 wiki） |
+| `characters.cjs`、`skland.cjs`、`endfield-en.cjs` | 角色圖鑑同步（nanoka.cc、森空島 wiki；終末地英文名讀官網） |
 | `codex.cjs`、`schedule.cjs` | 圖鑑 / 前瞻、卡池時間表與活動 |
 | `online.cjs`、`sources/`（`gamebanana.cjs`、`nexus.cjs`） | 線上瀏覽與下載 |
 | `installer.cjs`、`net.cjs` | 解壓與安裝、共用網路工具 |
@@ -627,7 +672,10 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 
 **src/**（React 介面）：
 
-- `main.jsx` 進入點、`App.jsx` 主畫面、`styles.css` 樣式、`common.jsx` 共用元件（例如任務列的「⚙ 設定」與上移 / 下移按鈕）
+- `main.jsx` 進入點、`App.jsx` 主畫面（遊戲欄、分頁切換、對話框）、`styles.css` 樣式、`common.jsx` 共用元件（例如任務列的「⚙ 設定」與上移 / 下移按鈕）、`hooks.js`（提示訊息、大小與時間格式）
+- `local/`：本機 MOD 頁，`Sidebar.jsx`（左側分類）、`LocalView.jsx`（工具列、多選操作列、卡片、衝突清單）、`useModInsights.js`（檢查更新與衝突的狀態）
+- `lib/localMods.js`：本機 MOD 的純函式（分類排序、篩選、多選），測試在 `__tests__/`
+- `Overview.jsx` 首頁總覽、`Backups.jsx` 設定裡的備份管理、`useDailyToasts.js` 自動每日的提示
 - 其他各自一個檔案：`ModCard`、`Picker`、`Settings`、`Presets`、`KeysDialog`、`Online`、`Jobs`、`Codex`、`Planner`、`Gacha`、
   `M7aDaily` / `M7aTasks`、`AutoDaily` / `OneDragonTasks` / `OneDragonSettingsForm`、`MaaEndDaily` / `MaaEndTasks`、`Elevated`、`EffBar`、`Blueprint`、`MapView`、`Overlay`
 
@@ -647,7 +695,7 @@ npm run release -- --notes changes.md --publish  # 另外建立 GitHub Release�
 
 ## 待辦
 
-- 終末地新角色的英文名需要手動補（`electron/characters.cjs` 的 `ENDFIELD_EN`）；名字是常見英文單字的角色另補 `electron/translate.cjs` 的 `AMBIGUOUS`（翻譯時不替換）
+- 終末地新角色的英文名已改成同步圖鑑時從官網自動取得；名字是常見英文單字的角色仍要手動補 `electron/translate.cjs` 的 `AMBIGUOUS`（翻譯時不替換）
 - 專業挑戰室 / 惡名狩獵的掉落物：OneDragon 的資料沒有，未標示
 
 ## 授權
