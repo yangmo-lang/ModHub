@@ -17,7 +17,7 @@ const queue = require('./daily-queue.cjs');
 /** 透過 Windows Shell 啟動（和雙擊一樣，需要系統管理員權限時會跳 UAC） */
 function shellStart(exe, args, spawnImpl = spawn) {
   if (/["%^&|<>]/.test(exe) || args.some((a) => /["%^&|<>]/.test(a))) throw new Error(`路徑含有不支援的字元：${exe}`);
-  const cmd = `start "" /D "${path.dirname(exe)}" "${exe}" ${args.join(' ')}`;
+  const cmd = `start "" /D "${path.win32.dirname(exe)}" "${exe}" ${args.join(' ')}`;
   return new Promise((resolve, reject) => {
     const child = spawnImpl(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${cmd}"`], { windowsVerbatimArguments: true, windowsHide: true, stdio: 'ignore' });
     child.on('error', (e) => reject(new Error(`無法啟動 OneDragon：${e.message}`)));

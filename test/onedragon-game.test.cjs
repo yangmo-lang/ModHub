@@ -30,9 +30,9 @@ test('找遊戲 exe：XXMI 設定優先，其次 Player.log', () => {
   };
   const read = (f) => { const k = Object.keys(files).find((x) => path.normalize(f).endsWith(path.normalize(x))); if (!k) throw new Error('ENOENT'); return files[k]; };
   let exists = (f) => /ZenlessZoneZero Game[\\/]ZenlessZoneZero\.exe$/.test(f);
-  assert.equal(g.findGameExe('X', { home: 'H', read, exists }), path.normalize('C:/ZenlessZoneZero Game/ZenlessZoneZero.exe'));
+  assert.equal(g.findGameExe('X', { home: 'H', read, exists }), path.win32.normalize('C:/ZenlessZoneZero Game/ZenlessZoneZero.exe'));
   exists = (f) => f.startsWith('D:');
-  assert.equal(g.findGameExe('X', { home: 'H', read, exists }), path.normalize('D:/HoYoPlay/games/ZenlessZoneZero Game/ZenlessZoneZero.exe'));
+  assert.equal(g.findGameExe('X', { home: 'H', read, exists }), path.win32.normalize('D:/HoYoPlay/games/ZenlessZoneZero Game/ZenlessZoneZero.exe'));
   assert.equal(g.findGameExe('X', { home: 'H', read, exists: () => false }), '');
 });
 

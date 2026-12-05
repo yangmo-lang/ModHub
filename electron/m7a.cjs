@@ -5,6 +5,8 @@
 // 設定檔優先讀取 userdata\config.yaml（新版），相容舊版根目錄 config.yaml；首次寫入前備份為 .modhub-bak。
 const fs = require('node:fs');
 const path = require('node:path');
+// 小助手只在 Windows 上跑：路徑偵測一律用 Windows 規則（在其他系統跑測試時結果也一樣）
+const wpath = path.win32;
 const yaml = require('js-yaml');
 const epic = require('./epic.cjs');
 
@@ -65,8 +67,8 @@ const options = (s) => ({
   ...Object.fromEntries(Object.keys(DEFAULTS).filter((k) => s?.[k] !== undefined).map((k) => [k, s[k]])),
 });
 
-const exePath = (root) => (root ? path.join(root, EXE) : '');
-const launcherPath = (root) => (root ? path.join(root, LAUNCHER_EXE) : '');
+const exePath = (root) => (root ? wpath.join(root, EXE) : '');
+const launcherPath = (root) => (root ? wpath.join(root, LAUNCHER_EXE) : '');
 
 /** 找出實際的 config.yaml 路徑：新版在 userdata\config.yaml，舊版在根目錄 config.yaml */
 function configFile(root, { exists = fs.existsSync } = {}) {
@@ -93,7 +95,7 @@ function launchArgs({ m7aTask = 'main' } = {}) {
 /** 從 %LOCALAPPDATA%\March7thAssistant\installs.json 讀取小助手自己登記的安裝路徑（最近使用的優先） */
 function readRegisteredInstalls({ localAppData = process.env.LOCALAPPDATA || '', exists = fs.existsSync, readFile = (p) => fs.readFileSync(p, 'utf8') } = {}) {
   if (!localAppData) return [];
-  const file = path.join(localAppData, 'March7thAssistant', 'installs.json');
+  const file = wpath.join(localAppData, 'March7thAssistant', 'installs.json');
   if (!exists(file)) return [];
   try {
     const data = JSON.parse(readFile(file));
@@ -124,23 +126,23 @@ function detect(
   const bases = [
     ...drives.map((d) => `${d}:\\`),
     home,
-    home && path.join(home, 'Desktop'),
-    home && path.join(home, '桌面'),
-    home && path.join(home, 'Documents'),
-    home && path.join(home, 'Downloads'),
-    home && path.join(home, 'Games'),
+    home && wpath.join(home, 'Desktop'),
+    home && wpath.join(home, '桌面'),
+    home && wpath.join(home, 'Documents'),
+    home && wpath.join(home, 'Downloads'),
+    home && wpath.join(home, 'Games'),
   ].filter(Boolean);
   for (const base of bases) {
     let entries;
     try { entries = readdir(base); } catch { continue; }
     for (const e of entries) {
       if (!e.isDirectory() || !/march\s*7th|m7a|三月七/i.test(e.name)) continue;
-      const dir = path.join(base, e.name);
+      const dir = wpath.join(base, e.name);
       if (validDir(dir)) return dir;
       let inner = [];
       try { inner = readdir(dir); } catch {}
       for (const s of inner) {
-        if (s.isDirectory() && validDir(path.join(dir, s.name))) return path.join(dir, s.name);
+        if (s.isDirectory() && validDir(wpath.join(dir, s.name))) return wpath.join(dir, s.name);
       }
     }
   }

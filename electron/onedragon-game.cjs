@@ -13,23 +13,26 @@ const GAME_EXES = ['ZenlessZoneZero.exe'];
 
 const accountFile = (root, idx) => path.join(root, 'config', String(idx).padStart(2, '0'), 'game_account.yml');
 
+// 絕區零只在 Windows 上：找 exe 一律用 Windows 路徑規則（在其他系統跑測試時結果也一樣）
+const wpath = path.win32;
+
 /** 找絕區零的 exe：XXMI 設定 → Player.log → 找不到回傳 '' */
 function findGameExe(xxmiRoot, { home = os.homedir(), exists = fs.existsSync, read = (f) => fs.readFileSync(f, 'utf8') } = {}) {
   const dirs = [];
   try {
-    const cfg = JSON.parse(read(path.join(xxmiRoot, 'XXMI Launcher Config.json')));
+    const cfg = JSON.parse(read(wpath.join(xxmiRoot, 'XXMI Launcher Config.json')));
     const folder = cfg?.Importers?.ZZMI?.Importer?.game_folder;
     if (folder) dirs.push(folder);
   } catch {}
   for (const sub of [['miHoYo', 'ZenlessZoneZero'], ['miHoYo', '絕區零'], ['miHoYo', '绝区零']]) {
     try {
-      const m = /([A-Z]:[\\/][^\r\n]*?)[\\/]ZenlessZoneZero_Data/i.exec(read(path.join(home, 'AppData', 'LocalLow', ...sub, 'Player.log')));
+      const m = /([A-Z]:[\\/][^\r\n]*?)[\\/]ZenlessZoneZero_Data/i.exec(read(wpath.join(home, 'AppData', 'LocalLow', ...sub, 'Player.log')));
       if (m) dirs.push(m[1]);
     } catch {}
   }
   for (const d of dirs) {
     for (const exe of GAME_EXES) {
-      const full = path.normalize(path.join(d, exe));
+      const full = wpath.normalize(wpath.join(d, exe));
       if (exists(full)) return full;
     }
   }

@@ -52,7 +52,7 @@
 npm install
 npm start        # 打包前端後啟動
 npm run dev      # 開發模式（Vite 熱更新）
-npm test         # 全部單元測試（主程序 node --test test/ + 介面 vitest）
+npm test         # 全部單元測試（主程序 node --test + 介面 vitest；Windows 以外的系統也能跑）
 npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 ```
 
@@ -634,7 +634,8 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 
 | 檔案 | 用途 |
 | --- | --- |
-| `main.cjs` | 視窗、IPC、`modimg://` 圖片協定（只允許 Mods、角色頭像與背景圖等 ModHub 管的資料夾）、透過 XXMI 開遊戲的流程 |
+| `main.cjs` | 視窗、`modimg://` 圖片協定（只允許 Mods、角色頭像與背景圖等 ModHub 管的資料夾）、設定、透過 XXMI 開遊戲的流程、各功能的註冊 |
+| `mods-main.cjs` | 本機 MOD 的 IPC：掃描、啟用 / 停用、分類與角色對應、預設組合、刪除、批次操作、衝突、備份、總覽 |
 | `preload.cjs` | 提供給前端的 `window.modhub` API |
 | `config.cjs` | 遊戲定義、設定檔（存在 Electron userData） |
 | `scanner.cjs` | 掃描 Mods 與啟用 / 停用 |
