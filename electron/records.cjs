@@ -11,6 +11,11 @@
 //   index / avatar/basic / avatar/info（音擎、技能）
 //   hadal_info_v2        式輿防衛戰    schedule_type 1 本期 / 2 上期
 //   hadal_mem_detail_v2  危局強襲戰    （這支用 uid / region 參數）
+// 原神：HoYoLAB 戰績（sg-public-api.hoyolab.com/event/game_record/genshin/api）
+//   index / character/list（POST）
+//   spiralAbyss          深境螺旋      schedule_type 1 本期 / 2 上期
+//   role_combat          幻想真境劇詩  need_detail=true（回傳最近幾期）
+//   hard_challenge       幽境危戰
 // 終末地：SKPORT（國際服 zonai.skport.com）／森空島（國服 zonai.skland.com）
 //   api/v1/game/player/binding        綁定的角色
 //   api/v1/game/endfield/card/detail  名片：幹員、理智、通行證、地區發展…（目前沒有深淵類挑戰資料）
@@ -22,6 +27,7 @@ const crypto = require('node:crypto');
 
 const HSR_RECORD = 'https://bbs-api-os.hoyolab.com/game_record/hkrpg/api';
 const ZZZ_RECORD = 'https://sg-act-public-api.hoyolab.com/event/game_record_zzz/api/zzz';
+const GI_RECORD = 'https://sg-public-api.hoyolab.com/event/game_record/genshin/api';
 /** HoYoLAB 國際服 DS 鹽（genshin.py constants.DS_SALT[OVERSEAS]） */
 const DS_SALT_OS = '6s25p5ox5y14umn1p61aqyyvbvvl3lrt';
 
@@ -44,7 +50,7 @@ const SK = {
 const SK_PLATFORM = '3';
 const SK_VNAME = '1.0.0';
 
-const RECORD_GAMES = ['SRMI', 'ZZMI', 'EFMI'];
+const RECORD_GAMES = ['SRMI', 'ZZMI', 'EFMI', 'GIMI'];
 
 // ---------------- 小工具 ----------------
 
@@ -84,6 +90,16 @@ const RARITY_RANK = { S: 5, A: 4, B: 3 };
 const rarityNum = (r) => (typeof r === 'number' ? r : RARITY_RANK[r] || Number(String(r || '').replace(/\D/g, '')) || 0);
 const byRarityLevel = (a, b) => rarityNum(b.rarity) - rarityNum(a.rarity) || (b.level || 0) - (a.level || 0) || String(a.name).localeCompare(String(b.name));
 
+/**
+ * 頭像右上角的「幾+幾」：命座／星魂／影畫／潛能，穿最高稀有度武器（視為專武）時再加上精煉／疊影
+ * 例：6 命 + 精煉 1 的專武 → '6+1'；沒穿最高稀有度武器 → '6'
+ */
+function badgeOf(cons, weapon, topRarity) {
+  const c = Number(cons) || 0;
+  if (weapon && weapon.refineNum != null && rarityNum(weapon.rarity) >= rarityNum(topRarity)) return `${c}+${weapon.refineNum}`;
+  return String(c);
+}
+
 // ---------------- HoYoLAB：DS 與錯誤 ----------------
 
 function hoyoDs(salt = DS_SALT_OS, now = Date.now(), rand = Math.random) {
@@ -120,11 +136,10 @@ function hoyoError(where, j, game) {
 const hsrMember = (a) => ({ id: String(a.id), name: a.name || '', icon: a.icon || '', level: Number(a.level) || 0, rank: `${Number(a.rank) || 0} 魂`, rarity: Number(a.rarity) || 0, element: a.element || '' });
 
 function hsrCharacters(list) {
-  return (list || []).map((a) => ({
-    ...hsrMember(a),
-    image: a.image || '',
-    weapon: a.equip ? { name: a.equip.name || '', icon: a.equip.icon || '', level: Number(a.equip.level) || 0, refine: `疊影 ${Number(a.equip.rank) || 1}`, rarity: Number(a.equip.rarity) || 0 } : null,
-  })).sort(byRarityLevel);
+  return (list || []).map((a) => {
+    const weapon = a.equip ? { name: a.equip.name || '', icon: a.equip.icon || '', level: Number(a.equip.level) || 0, refine: `疊影 ${Number(a.equip.rank) || 1}`, refineNum: Number(a.equip.rank) || 1, rarity: Number(a.equip.rarity) || 0 } : null;
+    return { ...hsrMember(a), image: a.image || '', weapon, badge: badgeOf(a.rank, weapon, 5) };
+  }).sort(byRarityLevel);
 }
 
 const STARS = (n, max = 3) => '★'.repeat(Math.max(0, Math.min(max, n))) + '☆'.repeat(Math.max(0, max - Math.max(0, n)));
@@ -222,10 +237,12 @@ function zzzCharacters(basic, infos) {
     const info = infos?.get(String(a.id));
     const w = info?.weapon;
     const skills = (info?.skills || []).map((s) => Number(s.level) || 0).filter(Boolean);
+    const weapon = w ? { name: w.name || '', icon: w.icon || '', level: Number(w.level) || 0, refine: `精煉 ${Number(w.star) || 1}`, refineNum: Number(w.star) || 1, rarity: w.rarity || '' } : null;
     return {
       ...zzzMember(a),
       image: info?.role_vertical_painting_url || '',
-      weapon: w ? { name: w.name || '', icon: w.icon || '', level: Number(w.level) || 0, refine: `精煉 ${Number(w.star) || 1}`, rarity: w.rarity || '' } : null,
+      weapon,
+      badge: badgeOf(a.rank, weapon, 'S'),
       skills: skills.length ? skills.join('/') : '',
     };
   }).sort(byRarityLevel);
@@ -329,6 +346,115 @@ function normalizeZzz({ role, index, basic, infos, shiyu, assault }) {
   };
 }
 
+// ---------------- 原神 ----------------
+
+const GI_ELEMENT = { Pyro: '火', Hydro: '水', Anemo: '風', Electro: '雷', Dendro: '草', Cryo: '冰', Geo: '岩', None: '' };
+const giMember = (a) => ({
+  id: String(a.avatar_id ?? a.id ?? ''), name: a.name || '', icon: a.icon || a.image || a.avatar_icon || '',
+  level: Number(a.level) || 0, rank: a.rank != null || a.actived_constellation_num != null ? `${Number(a.actived_constellation_num ?? a.rank) || 0} 命` : '',
+  rarity: Number(a.rarity) || 0, element: GI_ELEMENT[a.element] ?? a.element ?? '',
+});
+
+function giCharacters(list) {
+  return (list || []).map((a) => {
+    const w = a.weapon;
+    const weapon = w ? { name: w.name || '', icon: w.icon || '', level: Number(w.level) || 0, refine: `精煉 ${Number(w.affix_level) || 1}`, refineNum: Number(w.affix_level) || 1, rarity: Number(w.rarity) || 0 } : null;
+    return { ...giMember(a), weapon, badge: badgeOf(a.actived_constellation_num, weapon, 5), friendship: Number(a.fetter) || 0 };
+  }).sort(byRarityLevel);
+}
+
+/** 深境螺旋：每一間一列，上下半各一隊 */
+function giAbyss(d, period) {
+  if (!d) return null;
+  const floors = [];
+  for (const f of [...(d.floors || [])].sort((a, b) => b.index - a.index)) {
+    for (const lv of f.levels || []) {
+      const battles = lv.battles || [];
+      floors.push({
+        name: `第 ${f.index} 層 · 第 ${lv.index} 間`,
+        result: STARS(Number(lv.star) || 0, Number(lv.max_star) || 3),
+        detail: '',
+        time: fmtTime(battles[0]?.timestamp),
+        teams: battles.map((b) => ({ label: Number(b.index) === 2 ? '下半' : '上半', members: (b.avatars || []).map(giMember) })).filter((t) => t.members.length),
+      });
+    }
+  }
+  return {
+    key: 'abyss', title: '深境螺旋', period, name: '',
+    begin: fmtTime(d.start_time), end: fmtTime(d.end_time),
+    hasData: floors.length > 0,
+    summary: compact([stat('星數', d.total_star), stat('最深', d.max_floor), stat('戰鬥次數', d.total_battle_times), stat('勝利次數', d.total_win_times)]),
+    floors,
+  };
+}
+
+const THEATER_DIFF = { 1: '簡單', 2: '普通', 3: '困難', 4: '卓越', 5: '月諭' };
+
+/** 幻想真境劇詩：每一幕一列 */
+function giTheater(d, period) {
+  if (!d) return null;
+  const st = d.stat || {};
+  const sc = d.schedule || {};
+  const rounds = d.detail?.rounds_data || [];
+  const floors = rounds.map((r) => ({
+    name: `第 ${r.round_id} 幕`,
+    result: r.is_get_medal ? '★' : '',
+    detail: '',
+    time: fmtTime(r.finish_date_time || r.finish_time),
+    teams: [{ label: '', members: (r.avatars || []).map(giMember) }].filter((t) => t.members.length),
+  }));
+  return {
+    key: 'theater', title: '幻想真境劇詩', period, name: '',
+    begin: fmtTime(sc.start_date_time || sc.start_time), end: fmtTime(sc.end_date_time || sc.end_time),
+    hasData: !!d.has_data && floors.length > 0,
+    summary: compact([
+      stat('難度', THEATER_DIFF[st.difficulty_id] || st.difficulty_id), stat('最佳紀錄', st.max_round_id != null ? `第 ${st.max_round_id} 幕` : null),
+      stat('星章', st.medal_num), stat('幻戲花', st.coin_num), stat('借用角色', st.rent_cnt),
+    ]),
+    floors,
+  };
+}
+
+/** 幽境危戰（單人） */
+function giStygian(d, period) {
+  if (!d) return null;
+  const sc = d.schedule || {};
+  const single = d.single || {};
+  const floors = (single.challenge || []).map((c) => ({
+    name: c.monster?.name || c.name || '',
+    icon: c.monster?.icon || '',
+    result: '',
+    detail: fmtSecs(c.second),
+    time: '',
+    teams: [{ label: '', members: (c.teams || []).map(giMember) }].filter((t) => t.members.length),
+  }));
+  return {
+    key: 'stygian', title: '幽境危戰', period, name: sc.name || '',
+    begin: fmtTime(sc.start_time), end: fmtTime(sc.end_time),
+    hasData: !!single.has_data && floors.length > 0,
+    summary: compact([stat('最高難度', single.best?.difficulty), stat('最快通關', fmtSecs(single.best?.second))]),
+    floors,
+  };
+}
+
+function normalizeGi({ role, index, chars, abyss, theater, stygian }) {
+  const s = index?.stats || {};
+  return {
+    gameId: 'GIMI',
+    role: { uid: role.uid, name: role.name || index?.role?.nickname || '', server: role.server || '', level: role.level || index?.role?.level || null },
+    stats: compact([
+      stat('活躍天數', s.active_day_number), stat('角色', s.avatar_number), stat('成就', s.achievement_number),
+      stat('深境螺旋', s.spiral_abyss), stat('滿好感角色', s.full_fetter_avatar_num), stat('傳送點', s.way_point_number), stat('秘境', s.domain_number),
+    ]),
+    characters: giCharacters(chars?.list || index?.avatars),
+    challenges: compact([
+      ...(abyss || []).map((d, i) => giAbyss(d, i ? '上期' : '本期')),
+      ...((theater?.data || []).slice(0, 2).map((d, i) => giTheater(d, i ? '上期' : '本期'))),
+      ...((stygian?.data || []).slice(0, 2).map((d, i) => giStygian(d, i ? '上期' : '本期'))),
+    ]),
+  };
+}
+
 // ---------------- 終末地 ----------------
 
 /** SKPORT / 森空島簽名：MD5( HEX( HMAC-SHA256( path + query或body + timestamp + headerJson, salt ) ) ) */
@@ -358,10 +484,10 @@ function efCharacters(chars) {
       rarity: efRarity(cd.rarity),
       element: efText(cd.property),
       profession: efText(cd.profession),
-      weapon: w && wd.name ? { name: wd.name, icon: wd.iconUrl || '', level: Number(w.level) || 0, refine: `潛能 ${Number(w.refineLevel) || 0}`, rarity: efRarity(wd.rarity) } : null,
+      weapon: w && wd.name ? { name: wd.name, icon: wd.iconUrl || '', level: Number(w.level) || 0, refine: `潛能 ${Number(w.refineLevel) || 0}`, refineNum: Number(w.refineLevel) || 0, rarity: efRarity(wd.rarity) } : null,
       skills: skills.length ? skills.join('/') : '',
     };
-  }).sort(byRarityLevel);
+  }).map((c) => ({ ...c, badge: badgeOf(c.rank.replace(/\D/g, ''), c.weapon, 6) })).sort(byRarityLevel);
 }
 
 function normalizeEndfield({ role, detail }) {
@@ -469,6 +595,32 @@ async function fetchZzz({ role, fetchJson, onProgress }) {
   return { ...normalizeZzz({ role, index, basic, infos, shiyu, assault }), warnings };
 }
 
+async function fetchGi({ role, fetchJson, onProgress }) {
+  const warnings = [];
+  const base = { role_id: role.uid, server: role.region };
+  const call = async (p, where, { method = 'GET', extra = {} } = {}) => {
+    const init = method === 'POST'
+      ? { method, headers: { ...hoyoHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ ...base, ...extra }) }
+      : { headers: hoyoHeaders() };
+    const url = method === 'POST' ? `${GI_RECORD}/${p}` : `${GI_RECORD}/${p}?${new URLSearchParams({ ...base, ...extra })}`;
+    const j = await fetchJson(url, init);
+    if (j?.retcode !== 0) throw hoyoError(where, j, '原神');
+    return j.data;
+  };
+  const soft = async (...a) => { try { return await call(...a); } catch (e) { warnings.push(e.message); return null; } };
+  onProgress?.('讀取帳號概況');
+  const index = await call('index', '戰績概況', { extra: { avatar_list_type: '1' } });
+  onProgress?.('讀取角色');
+  const chars = await soft('character/list', '角色清單', { method: 'POST' });
+  onProgress?.('讀取深境螺旋');
+  const abyss = [await soft('spiralAbyss', '深境螺旋', { extra: { schedule_type: '1' } }), await soft('spiralAbyss', '深境螺旋（上期）', { extra: { schedule_type: '2' } })];
+  onProgress?.('讀取幻想真境劇詩');
+  const theater = await soft('role_combat', '幻想真境劇詩', { extra: { need_detail: 'true' } });
+  onProgress?.('讀取幽境危戰');
+  const stygian = await soft('hard_challenge', '幽境危戰', { extra: { need_detail: 'true' } });
+  return { ...normalizeGi({ role, index, chars, abyss, theater, stygian }), warnings };
+}
+
 /**
  * 終末地：account token → OAuth code → cred → 簽名 token → 綁定角色 → 名片
  * http(url, init) 回傳 JSON（可替換成測試用）
@@ -512,8 +664,8 @@ async function fetchEndfield({ provider, accountToken, http, onProgress, roleId 
 }
 
 module.exports = {
-  RECORD_GAMES, HSR_RECORD, ZZZ_RECORD, SK,
+  RECORD_GAMES, HSR_RECORD, ZZZ_RECORD, GI_RECORD, SK, badgeOf,
   fmtTime, fmtSecs, fmtPercent, hoyoDs, hoyoError, skSign,
-  normalizeHsr, normalizeZzz, normalizeEndfield, hsrChallenge, hsrPeak, zzzShiyu, zzzAssault,
-  fetchHsr, fetchZzz, fetchEndfield,
+  normalizeHsr, normalizeZzz, normalizeEndfield, normalizeGi, giAbyss, giTheater, giStygian, hsrChallenge, hsrPeak, zzzShiyu, zzzAssault,
+  fetchHsr, fetchZzz, fetchGi, fetchEndfield,
 };

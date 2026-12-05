@@ -11,8 +11,8 @@ const GAMES = [
   { id: 'WWMI', name: '鳴潮', short: '鳴潮', qaqId: 'wuwa', gamebananaId: 20357 },
   { id: 'ZZMI', name: '絕區零', short: '絕區零', qaqId: 'zzz', gamebananaId: 19567 },
   { id: 'EFMI', name: '明日方舟：終末地', short: '終末地', qaqId: 'endfield', gamebananaId: null },
-  // features：只開放這些分頁（沒寫 = 全部）。原神只有本機 MOD、線上下載、圖鑑 / 前瞻、養成計算、抽卡紀錄
-  { id: 'GIMI', name: '原神', short: '原神', qaqId: 'genshin', gamebananaId: 8552, features: ['local', 'online', 'codex', 'planner', 'gacha'] },
+  // features：只開放這些分頁（沒寫 = 全部）。原神只有本機 MOD、線上下載、圖鑑 / 前瞻、養成計算、抽卡紀錄、戰績
+  { id: 'GIMI', name: '原神', short: '原神', qaqId: 'genshin', gamebananaId: 8552, features: ['local', 'online', 'codex', 'planner', 'gacha', 'records'] },
 ];
 
 /** 這個遊戲有沒有開放某個分頁（local / online / codex / planner / gacha / daily …） */

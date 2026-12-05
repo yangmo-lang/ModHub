@@ -5,18 +5,20 @@ import { api, errText } from './common.jsx';
 const TEXT = {
   SRMI: { source: 'HoYoLAB 戰績', chars: '角色', challenges: '忘卻之庭、虛構敘事、末日幻影、異相仲裁', setting: 'HoYoLAB「戰績 → 設定」打開「在戰績上展示」與「角色詳情」' },
   ZZMI: { source: 'HoYoLAB 戰績', chars: '代理人', challenges: '式輿防衛戰、危局強襲戰', setting: 'HoYoLAB「戰績 → 設定」打開「在戰績上展示」與「角色詳情」' },
+  GIMI: { source: 'HoYoLAB 戰績', chars: '角色', challenges: '深境螺旋、幻想真境劇詩、幽境危戰', setting: 'HoYoLAB「戰績 → 設定」打開「在戰績上展示」與「角色詳情」' },
   EFMI: { source: 'SKPORT（國服：森空島）', chars: '幹員', challenges: '', setting: '' },
 };
 const pad2 = (n) => String(n).padStart(2, '0');
 const fmtAt = (t) => { if (!t) return ''; const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
 const rarityClass = (r) => `r-${String(r || '').toLowerCase()}`;
 
-function Face({ m, size = 44 }) {
+function Face({ m, size = 44, badge }) {
   const [bad, setBad] = useState(false);
   return (
     <div className={`rec-face ${rarityClass(m.rarity)}`} style={{ width: size, height: size }} title={`${m.name || ''} Lv.${m.level}${m.rank ? ` · ${m.rank}` : ''}`}>
       {m.icon && !bad ? <img src={m.icon} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(true)} /> : <span>{(m.name || '?').slice(0, 1)}</span>}
       <small>{m.level}</small>
+      {badge != null && badge !== '' && <em className={`rec-badge ${badge.includes('+') ? 'sig' : ''}`} title={badge.includes('+') ? '命座／星魂／影畫／潛能 + 最高稀有度武器的精煉' : '命座／星魂／影畫／潛能'}>{badge}</em>}
     </div>
   );
 }
@@ -24,7 +26,7 @@ function Face({ m, size = 44 }) {
 function CharCard({ c }) {
   return (
     <div className="rec-char">
-      <Face m={c} size={56} />
+      <Face m={c} size={56} badge={c.badge} />
       <div className="rec-char-text">
         <b>{c.name}</b>
         <span className="card-meta">Lv.{c.level} · {c.rank}{c.stage ? ` · ${c.stage}` : ''}</span>
@@ -177,7 +179,7 @@ export default function Records({ gameId, gameName, showToast }) {
         {!data && !error && (
           <div className="gacha-intro">
             <h3>{gameName}戰績</h3>
-            <p>查看{T.chars}的等級、{gameId === 'EFMI' ? '潛能、突破' : gameId === 'SRMI' ? '星魂' : '影畫'}與裝備{T.challenges ? `，以及${T.challenges}每一層的星數和隊伍` : '，以及理智、通行證、地區發展等帳號概況'}。</p>
+            <p>查看{T.chars}的等級、{{ EFMI: '潛能、突破', SRMI: '星魂', ZZMI: '影畫', GIMI: '命座' }[gameId]}與裝備{T.challenges ? `，以及${T.challenges}每一層的星數和隊伍` : '，以及理智、通行證、地區發展等帳號概況'}。</p>
             <ol>
               <li>先在上方登入{gameId === 'EFMI' ? '鷹角通行證' : ' HoYoLAB'}（和抽卡紀錄是同一個登入）。</li>
               {T.setting && <li>確認 {T.setting}。</li>}

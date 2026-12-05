@@ -29,7 +29,7 @@ import { ALL, EMPTY_FACET, facetIsActive, facetOptionsOf, splitCategories, missi
 
 const LOADER_KEY = 'modhub.efmiLoader';
 const DAILY_GAMES = new Set(['SRMI', 'ZZMI', 'EFMI']);
-const RECORD_GAMES = new Set(['SRMI', 'ZZMI', 'EFMI']); // 戰績（角色狀況與深淵類挑戰）
+const RECORD_GAMES = new Set(['SRMI', 'ZZMI', 'EFMI', 'GIMI']); // 戰績（角色狀況與深淵類挑戰）
 
 export default function App() {
   const [state, setState] = useState(null);
