@@ -51,8 +51,8 @@ describe('Records', () => {
     expect(screen.queryByText('鏡流')).toBeNull();
     fireEvent.click(screen.getByText('挑戰紀錄'));
     expect(screen.getByText('永恆的長夜')).toBeTruthy();
-    expect(screen.getByText('★★★')).toBeTruthy();
-    fireEvent.click(screen.getByText('忘卻之庭 · 上期'));
+    expect(screen.getByLabelText('3/3 星')).toBeTruthy();
+    fireEvent.click(screen.getByText('上期').closest('button'));
     expect(screen.getByText('這一期沒有挑戰紀錄')).toBeTruthy();
   });
 

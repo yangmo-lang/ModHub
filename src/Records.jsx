@@ -43,41 +43,146 @@ function CharCard({ c }) {
   );
 }
 
-function Challenge({ ch }) {
+/** "2026/12/29 03:59" 之類的字串 → Date；看不懂回 null */
+function parseWhen(s) {
+  const m = String(s || '').match(/(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?/);
+  return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) : null;
+}
+
+/** 這一期還剩多久、已經過了幾成 */
+function periodProgress(begin, end, now = Date.now()) {
+  const b = parseWhen(begin), e = parseWhen(end);
+  if (!b || !e || e <= b) return null;
+  const pct = Math.max(0, Math.min(1, (now - b) / (e - b)));
+  const left = e - now;
+  const text = left <= 0 ? '已結束' : left >= 86400000 ? `剩 ${Math.ceil(left / 86400000)} 天` : `剩 ${Math.max(1, Math.ceil(left / 3600000))} 小時`;
+  return { pct, text, ended: left <= 0 };
+}
+
+/** 結果：★☆ 星數畫成星星，S/A/B 之類畫成評級字 */
+function Result({ value }) {
+  const v = String(value || '');
+  if (!v) return null;
+  if (/^[★☆]+$/.test(v)) {
+    const got = [...v].filter((c) => c === '★').length;
+    const full = got === v.length;
+    return (
+      <span className={`rec-stars ${full ? 'full' : ''}`} aria-label={`${got}/${v.length} 星`} title={`${got}/${v.length} 星`}>
+        {[...v].map((c, i) => <i key={i} className={c === '★' ? 'on' : ''}>★</i>)}
+      </span>
+    );
+  }
+  return <span className={`rec-rating rk-${v.replace(/[^a-z]/gi, '').toLowerCase() || 'x'}`}>{v}</span>;
+}
+
+/** 樓層是不是拿滿（用來決定卡片左邊的色條） */
+function floorTier(f) {
+  const v = String(f.result || '');
+  if (/^[★☆]+$/.test(v)) return v.includes('☆') ? ([...v].some((c) => c === '★') ? 'part' : 'none') : 'full';
+  if (/^s/i.test(v)) return 'full';
+  if (v) return 'part';
+  return '';
+}
+
+function TeamMember({ m, char }) {
   return (
-    <div className="rec-challenge">
-      <div className="rec-ch-head">
-        <h3>{ch.title}<span className="rec-period">{ch.period}</span></h3>
-        {ch.name && <span className="rec-ch-name">{ch.name}</span>}
-        {(ch.begin || ch.end) && <span className="card-meta">{ch.begin} – {ch.end}</span>}
-      </div>
-      {ch.summary.length > 0 && (
-        <div className="rec-stats small">
-          {ch.summary.map((s) => <div key={s.label} className="rec-stat"><span>{s.label}</span><b>{s.value}</b></div>)}
+    <div className="rec-member" title={`${m.name || ''} Lv.${m.level}${m.rank ? ` · ${m.rank}` : ''}${char?.weapon ? `\n${char.weapon.name} · ${char.weapon.refine}` : ''}`}>
+      <Face m={m} size={54} badge={char?.badge} />
+      <span>{m.name}</span>
+    </div>
+  );
+}
+
+function Floor({ f, charMap }) {
+  const tier = floorTier(f);
+  const split = f.teams.length > 1;
+  return (
+    <div className={`rec-floor ${tier ? `t-${tier}` : ''}`}>
+      <div className="rec-floor-head">
+        {f.icon && <img className="rec-boss" src={f.icon} alt="" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.display = 'none'; }} />}
+        <div className="rec-floor-title">
+          <b>{f.name}</b>
+          {(f.detail || f.time) && (
+            <span className="rec-floor-meta">
+              {f.detail && f.detail.split(' · ').map((d) => <em key={d}>{d}</em>)}
+              {f.time && <time>{f.time}</time>}
+            </span>
+          )}
         </div>
-      )}
-      {!ch.hasData ? <div className="card-meta rec-nodata">這一期沒有挑戰紀錄</div> : (
-        <div className="rec-floors">
-          {ch.floors.map((f, i) => (
-            <div key={i} className="rec-floor">
-              <div className="rec-floor-head">
-                {f.icon && <img className="rec-boss" src={f.icon} alt="" referrerPolicy="no-referrer" />}
-                <b>{f.name}</b>
-                {f.result && <span className="rec-result">{f.result}</span>}
-                {f.detail && <span className="card-meta">{f.detail}</span>}
-                <div className="spacer" />
-                {f.time && <span className="card-meta">{f.time}</span>}
+        <Result value={f.result} />
+      </div>
+      {f.teams.length > 0 && (
+        <div className={`rec-teams ${split ? 'split' : ''}`}>
+          {f.teams.map((t, j) => (
+            <div key={j} className="rec-team">
+              {t.label && <span className="rec-team-label">{t.label}</span>}
+              <div className="rec-team-faces">
+                {t.members.map((m, k) => <TeamMember key={k} m={m} char={charMap.get(String(m.id))} />)}
               </div>
-              {f.teams.map((t, j) => (
-                <div key={j} className="rec-team">
-                  {t.label && <span className="card-meta rec-team-label">{t.label}</span>}
-                  {t.members.map((m, k) => <Face key={k} m={m} />)}
-                </div>
-              ))}
             </div>
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+function Challenge({ ch, gameId, charMap }) {
+  const prog = periodProgress(ch.begin, ch.end);
+  const [head, ...rest] = ch.summary;
+  return (
+    <div className="rec-challenge">
+      <div className={`rec-hero game-${String(gameId || '').toLowerCase()}`}>
+        <div className="rec-hero-main">
+          <div className="rec-hero-title">
+            <h3>{ch.title}</h3>
+            <span className="rec-period">{ch.period}</span>
+          </div>
+          {ch.name && <div className="rec-ch-name">{ch.name}</div>}
+          {(ch.begin || ch.end) && <div className="rec-hero-dates">{ch.begin} – {ch.end}</div>}
+          {prog && (
+            <div className="rec-hero-prog" title={prog.ended ? '這一期已結束' : `這一期已過 ${Math.round(prog.pct * 100)}%`}>
+              <div className="bar"><i style={{ width: `${prog.pct * 100}%` }} /></div>
+              <span>{prog.text}</span>
+            </div>
+          )}
+        </div>
+        {head && (
+          <div className="rec-hero-stats">
+            <div className="rec-hero-big"><span>{head.label}</span><b>{head.value}</b></div>
+            {rest.length > 0 && (
+              <div className="rec-hero-rest">
+                {rest.map((s) => <div key={s.label}><span>{s.label}</span><b>{s.value}</b></div>)}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+      {!ch.hasData ? (
+        <div className="rec-nodata"><div>🏳</div>這一期沒有挑戰紀錄</div>
+      ) : (
+        <div className="rec-floors">
+          {ch.floors.map((f, i) => <Floor key={i} f={f} charMap={charMap} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 挑戰切換：每一項顯示期別和第一個重點數字 */
+function ChallengePicker({ challenges, current, onPick, chId }) {
+  return (
+    <div className="rec-ch-tabs">
+      {challenges.map((c) => {
+        const on = current && chId(current) === chId(c);
+        const head = c.hasData ? c.summary[0] : null;
+        return (
+          <button key={chId(c)} className={`rec-ch-tab ${on ? 'active' : ''} ${c.hasData ? '' : 'dim'}`} onClick={() => onPick(chId(c))}>
+            <span className="t">{c.title}<small>{c.period}</small></span>
+            <span className="v">{head ? `${head.label} ${head.value}` : c.hasData ? '有紀錄' : '未挑戰'}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -204,6 +309,7 @@ export default function Records({ gameId, gameName, showToast }) {
   const challenges = data?.challenges || [];
   const chId = (c) => `${c.key}:${c.period}`;
   const current = challenges.find((c) => chId(c) === chKey) || challenges[0];
+  const charMap = useMemo(() => new Map((data?.characters || []).map((c) => [String(c.id), c])), [data]);
   const hasDomains = (data?.domains || []).length > 0;
 
   if (!T) return <div className="gacha"><div className="empty">{gameName}還沒有戰績查詢</div></div>;
@@ -292,14 +398,8 @@ export default function Records({ gameId, gameName, showToast }) {
             {tab === 'challenges' && (
               challenges.length ? (
                 <>
-                  <div className="rec-ch-tabs">
-                    {challenges.map((c) => (
-                      <button key={chId(c)} className={`chip-btn ${current && chId(current) === chId(c) ? 'active' : ''} ${c.hasData ? '' : 'dim'}`} onClick={() => setChKey(chId(c))}>
-                        {c.title} · {c.period}
-                      </button>
-                    ))}
-                  </div>
-                  {current && <Challenge ch={current} />}
+                  <ChallengePicker challenges={challenges} current={current} onPick={setChKey} chId={chId} />
+                  {current && <Challenge ch={current} gameId={gameId} charMap={charMap} />}
                 </>
               ) : <div className="card-meta">沒有讀到挑戰紀錄</div>
             )}
