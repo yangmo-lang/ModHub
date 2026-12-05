@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api, errText, img } from './common.jsx';
 import { ago } from './hooks.js';
+import GiToday from './GiToday.jsx';
 
 /** 保底進度條 */
 function Pity({ p }) {
@@ -99,6 +100,8 @@ export default function Overview({ onOpen }) {
                     {gc?.updatedAt && <span className="card-meta">{gc.account?.name || gc.account?.uid || ''} · 更新於 {ago(gc.updatedAt)}</span>}
                   </div>
                 )}
+
+                {g.id === 'GIMI' && g.available && <GiToday onOpenPlanner={() => onOpen(g.id, 'planner')} />}
 
                 {g.daily && (
                   <div className="ov-section">

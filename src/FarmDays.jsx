@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { STAMINA, SOURCES, estimate } from './lib/farm.js';
+import { BookDay } from './GiToday.jsx';
 
 const fmt = (n) => Number(n || 0).toLocaleString();
 
@@ -38,7 +39,7 @@ export default function FarmDays({ gameId, materials, farm = {}, onChange }) {
           return (
             <div key={r.id} className={`farm-row ${r.stamina ? '' : 'skip'}`}>
               <div className="farm-name">
-                <b>{r.name}</b>
+                <b>{r.name}{gameId === 'GIMI' && <BookDay name={r.name} />}</b>
                 <small>缺 {fmt(r.short)}{r.stamina ? ` · 約 ${Math.ceil(r.runs)} 次 · ${fmt(r.stamina)} ${st.name}` : ''}</small>
               </div>
               <select value={custom ? 'custom' : r.source} aria-label={`${r.name} 的來源`}

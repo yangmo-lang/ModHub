@@ -324,6 +324,13 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 - 原神升級的摩拉依經驗書 / 魔礦換算（每 5 點角色經驗、每 10 點武器經驗 1 摩拉）
 - 已知限制：星鐵、鳴潮、絕區零角色升級時消耗的貨幣未計入（遊戲資料未提供）
 
+### 原神：今天能刷什麼
+
+- 天賦書的秘境開放日（`src/lib/giDomains.js`）：蒙德到納塔六個地區，週一 / 四、週二 / 五、週三 / 六輪流、週日全開；04:00 換日（用本機時間，亞服在台灣剛好對上）
+- 養成計算的材料清單與「天數」分頁，天賦書旁邊標「今天可刷」或「週二、五」
+- 首頁原神卡片多一欄「今天能刷」：今天開放的天賦書，以及養成計算裡缺、今天剛好能刷的書（`src/GiToday.jsx`）
+- 武器突破材料與挪德卡萊之後的新地區還沒有內建
+
 ### 要刷幾天
 
 資源彙總的「天數」分頁（`src/FarmDays.jsx`、`src/lib/farm.js`）：把缺的材料換算成要刷的體力和天數
@@ -803,6 +810,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 - `GachaPlanner.jsx` + `lib/gachaOdds.js`：抽卡規劃（機率分布計算）
 - `GachaSpend.jsx` + `lib/gachaSpend.js`：抽卡花費統計
 - `FarmDays.jsx` + `lib/farm.js`：養成計算的「要刷幾天」
+- `GiToday.jsx` + `lib/giDomains.js`：原神天賦書開放日、首頁「今天能刷」
 - `theme.js`：外觀（主題與字體大小）
 - `lib/localMods.js`：本機 MOD 的純函式（分類排序、篩選、多選），測試在 `__tests__/`（`test-setup.js` 是測試用的 localStorage 替身）
 - `Overview.jsx` 首頁總覽、`Backups.jsx` 設定裡的備份管理、`DataTransfer.jsx` 匯出 / 匯入設定與資料、`useDailyToasts.js` 自動每日的提示

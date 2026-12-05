@@ -1173,3 +1173,8 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .g-spend-bar span { display: block; min-height: 1px; flex-basis: 0; }
 .g-spend-col small { position: absolute; bottom: -20px; font-size: 10px; color: #9ca3af; white-space: nowrap; }
 .g-spend-col em { font-style: normal; font-size: 10px; color: #6b7280; line-height: 14px; }
+
+/* 原神：天賦書開放日 */
+.day-chip { display: inline-block; margin-left: 6px; font-size: 10px; font-weight: 600; padding: 0 6px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); vertical-align: 1px; white-space: nowrap; }
+.day-chip.on { border-color: #16a34a; color: #16a34a; }
+.gi-today .gi-need { font-size: 12px; color: var(--on); }

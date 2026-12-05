@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import FarmDays from './FarmDays.jsx';
+import { BookDay } from './GiToday.jsx';
 
 const api = window.modhub;
 const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -292,7 +293,7 @@ export default function Planner({ gameId, gameName, showToast }) {
                     <div className="mat-row" onClick={() => setOpenMat(openMat === m.id ? null : m.id)} role="button" title="點擊查看用途">
                       <Icon src={m.icon} name={m.name} size={34} className={`r${m.rarity || 0}`} />
                       <div className="mat-text">
-                        <b>{m.name}</b>
+                        <b>{m.name}{gameId === 'GIMI' && <BookDay name={m.name} />}</b>
                         <small>需要 {fmt(m.need)}{m.short > 0 ? <> · <span className="bad">缺 {fmt(m.short)}</span></> : ' · 足夠 ✓'}</small>
                       </div>
                       <input className="num small" type="number" min="0" value={plan.inventory[m.id] ?? ''} placeholder="持有"
