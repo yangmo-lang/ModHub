@@ -231,3 +231,18 @@ test('絕區零：危局強襲戰用 uid/region，其他用 role_id/server；代
   assert.ok(mem.includes('uid=13') && mem.includes('region=prod_gf_jp'));
   assert.ok(seen.find((u) => u.includes('hadal_info_v2')).includes('role_id=13'));
 });
+
+test('星鐵挑戰：上期的名稱與日期取對應的那一期（官方 groups 同時列出本期與上期）', () => {
+  const t = (m, d) => ({ year: 2026, month: m, day: d, hour: 4, minute: 0 });
+  const groups = [
+    { schedule_id: 1036, begin_time: t(11, 2), end_time: t(12, 14), name_mi18n: '本期名稱' },
+    { schedule_id: 1035, begin_time: t(9, 28), end_time: t(11, 2), name_mi18n: '上期名稱' },
+  ];
+  // 忘卻之庭：有 schedule_id
+  const moc = rec.hsrChallenge('moc', '忘卻之庭', { schedule_id: 1035, groups, has_data: false, all_floor_detail: [] }, '上期');
+  assert.equal(moc.name, '上期名稱');
+  assert.match(moc.begin, /2026\/09\/28/);
+  // 虛構敘事 / 末日幻影：沒有 schedule_id，依期別
+  assert.equal(rec.hsrChallenge('pf', '虛構敘事', { groups, all_floor_detail: [] }, '上期').name, '上期名稱');
+  assert.equal(rec.hsrChallenge('pf', '虛構敘事', { groups, all_floor_detail: [] }, '本期').name, '本期名稱');
+});

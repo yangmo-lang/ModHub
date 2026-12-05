@@ -132,7 +132,9 @@ const STARS = (n, max = 3) => '★'.repeat(Math.max(0, Math.min(max, n))) + '☆
 /** 忘卻之庭 / 虛構敘事 / 末日幻影 → 共用挑戰格式 */
 function hsrChallenge(key, title, d, period) {
   if (!d) return null;
-  const group = (d.groups || [])[0] || {};
+  // groups 同時列出本期與上期（新的在前）：忘卻之庭有 schedule_id 可以對；虛構敘事、末日幻影沒有，依期別取第幾筆
+  const groups = d.groups || [];
+  const group = (d.schedule_id != null && groups.find((g) => g.schedule_id === d.schedule_id)) || groups[period === '上期' ? 1 : 0] || groups[0] || {};
   const floors = (d.all_floor_detail || []).map((f) => {
     const nodes = [f.node_1, f.node_2].filter(Boolean);
     const scores = nodes.map((n) => Number(n.score) || 0);
