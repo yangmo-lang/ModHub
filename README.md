@@ -1,31 +1,42 @@
 # ModHub
 
-一體式 3DMigoto / XXMI MOD 管理器，支援崩壞：星穹鐵道、鳴潮、絕區零、終末地、原神（原神沒有自動每日）。Windows 桌面程式（Electron + React）。
+一體式 3DMigoto / XXMI MOD 管理器，支援崩壞：星穹鐵道、鳴潮、絕區零、終末地、原神。Windows 桌面程式（Electron + React）。
 
 - **首頁總覽**：一頁看所有遊戲的 MOD 數、可更新數、卡池剩餘天數、抽卡保底與自動每日
-- **MOD 管理**：啟用 / 停用（可復原）、多選批次操作、健康檢查與占用空間、改名與自訂預覽圖、卡片 / 清單顯示、預設組合、按鍵說明、衝突偵測、線上下載安裝（GameBanana / Nexus Mods）與一鍵檢查更新、舊版備份與還原；終末地另支援 EFF
-- **啟動遊戲**：透過 XXMI 載入 MOD 並啟動，Epic 版自動處理登入；可設定免 UAC 確認
-- **遊戲內疊加介面**：Alt+N 叫出置頂面板，不離開遊戲就能開關 MOD
-- **圖鑑 / 前瞻 / 卡池**、**養成計算**（星鐵 / 絕區零 / 原神可從 HoYoLAB 同步進度與背包）、**抽卡紀錄**（星鐵、絕區零、終末地、原神；含圖像化總覽、UIGF）、**戰績**（星鐵、絕區零、終末地：角色狀況與深淵類挑戰）
-- **自動每日**：星鐵交給三月七小助手（March7thAssistant）、絕區零交給一條龍（OneDragon）、終末地交給 MaaEnd；在 ModHub 裡設定任務與定時
-- **終末地專用**：AIC 藍圖、互動地圖
+- **MOD 管理**：啟用 / 停用（可復原）、多選批次、鍵盤操作與拖曳移動、改名與自訂預覽圖、標籤與備註、衝突偵測、MOD 檢查與封存、按鍵說明與選項預設值、隨機換裝、預設組合（可分享）、線上下載安裝（GameBanana / Nexus Mods）、一鍵檢查更新、舊版備份與還原
+- **啟動遊戲**：透過 XXMI 載入 MOD 並啟動，開遊戲前先檢查 MOD；Epic 版自動處理登入；可設定免 UAC 確認
+- **遊戲內疊加介面**：Alt+N 叫出置頂面板，不離開遊戲就能開關 MOD；系統匣可直接啟動遊戲、套用預設組合
+- **介面與設定**：Ctrl+K 指令面板、深色 / 淺色主題與字體大小、自訂背景、設定與資料的匯出 / 匯入、錯誤紀錄
+- **圖鑑 / 前瞻 / 卡池**、**養成計算**（星鐵 / 絕區零 / 原神可從 HoYoLAB 同步進度與背包；換算要刷幾天）、**抽卡紀錄**（星鐵、絕區零、終末地、原神；含圖像化總覽、UIGF、花費統計、抽卡規劃）、**戰績**（星鐵、絕區零、終末地：角色狀況與深淵類挑戰）
+- **自動每日**：星鐵交給三月七小助手（March7thAssistant）、絕區零交給一條龍（OneDragon）、終末地交給 MaaEnd；在 ModHub 裡設定任務與定時（原神沒有）
+- **終末地專用**：EFF 框架、AIC 藍圖、互動地圖
 
 ## 目錄
 
 - [下載與執行](#下載與執行)
+  - [第一次使用](#第一次使用)、[程式更新](#程式更新)、[從原始碼執行](#從原始碼執行)
 - [首頁總覽](#首頁總覽)
 - [MOD 管理](#mod-管理)
+  - [本機 MOD](#本機-mod)：[卡片與顯示](#卡片與顯示)、[多選、鍵盤與拖曳](#多選鍵盤與拖曳)、[改名與自訂預覽圖](#改名與自訂預覽圖)、[復原](#復原)、[標籤與備註](#標籤與備註)、[衝突偵測](#衝突偵測)、[MOD 檢查與封存](#mod-檢查與封存)、[檢查更新](#檢查更新)、[按鍵說明與選項預設值](#按鍵說明與選項預設值)、[隨機換裝](#隨機換裝)
+  - [角色分類](#角色分類)、[預設組合](#預設組合)、[線上下載](#線上下載gamebanana--nexus-mods)、[備份管理](#備份管理)
 - [啟動遊戲](#啟動遊戲)
+  - [透過 XXMI 啟動](#透過-xxmi-啟動)、[開遊戲前檢查](#開遊戲前檢查)、[Epic 版](#epic-版)、[免確認啟動](#免確認啟動工作排程)
 - [遊戲內疊加介面與系統匣](#遊戲內疊加介面與系統匣)
+- [介面與設定](#介面與設定)
+  - [指令面板（Ctrl+K）](#指令面板ctrlk)、[外觀](#外觀)、[自訂背景](#自訂背景)、[匯出 / 匯入設定與資料](#匯出--匯入設定與資料)、[錯誤紀錄與診斷資訊](#錯誤紀錄與診斷資訊)
 - [圖鑑、前瞻與卡池](#圖鑑前瞻與卡池)
 - [養成計算](#養成計算)
+  - [原神：今天能刷什麼](#原神今天能刷什麼)、[要刷幾天](#要刷幾天)、[從 HoYoLAB 同步](#從-hoyolab-同步)
 - [抽卡紀錄](#抽卡紀錄)
+  - [取得紀錄](#取得紀錄)、[官方帳號登入](#官方帳號登入不用開遊戲)、[存檔、匯入與匯出](#存檔匯入與匯出)、[統計與圖像化總覽](#統計與圖像化總覽)、[花費統計](#花費統計)、[抽卡規劃](#抽卡規劃)、[UP 與歪的判斷](#up-與歪的判斷)
 - [戰績](#戰績)
 - [自動每日總覽](#自動每日總覽)
+  - [開遊戲與交棒](#開遊戲與交棒)、[每天定時執行與排隊](#每天定時執行與排隊)、[下載官方版](#下載官方版)、[改寫工具設定檔的規則](#改寫工具設定檔的規則)
 - [自動每日：星鐵三月七小助手](#自動每日星鐵三月七小助手)
 - [自動每日：絕區零一條龍](#自動每日絕區零一條龍)
 - [自動每日：終末地 MaaEnd](#自動每日終末地-maaend)
 - [終末地專用功能](#終末地專用功能)
+  - [EFF](#effendfield-framework)、[AIC 藍圖](#aic-藍圖)、[互動地圖](#互動地圖)
 - [程式結構](#程式結構)
 - [發布](#發布)
 - [待辦](#待辦)
@@ -40,7 +51,11 @@
 
 ### 第一次使用
 
-- 一個遊戲的 Mods 資料夾都找不到時，自動跳出導引（`src/Welcome.jsx`、`electron/onboarding.cjs`）：在常見位置（`%APPDATA%`、`%LOCALAPPDATA%`、使用者資料夾、桌面、文件、各磁碟根目錄與 `Games`、`Program Files` 底下的 `XXMI Launcher`）找 XXMI，列出每個位置有哪些遊戲的 MOD，選一個或自己選資料夾，接著帶一遍主要功能
+`src/Welcome.jsx`、`electron/onboarding.cjs`：
+
+- 所有遊戲的 Mods 資料夾都找不到時，自動跳出導引
+  - 在常見位置（`%APPDATA%`、`%LOCALAPPDATA%`、使用者資料夾、桌面、文件、各磁碟根目錄與 `Games`、`Program Files` 底下的 `XXMI Launcher`）找 XXMI，列出每個位置有哪些遊戲的 MOD
+  - 選一個或自己選資料夾，接著帶一遍主要功能
 - 看完存成設定 `onboarded`，之後不再自動跳出；「設定 → 外觀」可以重新看（也會重新尋找 XXMI）
 - 本機 MOD 頁：找不到 Mods 資料夾時有「開啟設定」「自動尋找 XXMI…」；遊戲還沒有 MOD 時說明怎麼開始（線上下載、拖壓縮檔進來、直接放進 Mods 資料夾）
 
@@ -74,94 +89,148 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 - 卡池：進行中的依結束時間排，剩 3 天以內標黃；接著是即將開始的
 - 抽卡保底：最近更新的那個帳號，各卡池目前墊了幾抽
 - 自動每日：定時開關、時間、今天跑過沒
+- 原神多一欄「今天能刷」（見[原神：今天能刷什麼](#原神今天能刷什麼)）
 - 只讀各功能存好的快取（圖鑑 / 卡池、抽卡紀錄、檢查更新結果、設定），不連網；卡池要先打開過該遊戲的「圖鑑 / 前瞻」
 - 點數字或連結會切到那個遊戲的對應分頁（例如「可更新」直接篩出有更新的 MOD）
-
-### 指令面板（Ctrl+K）
-
-任何畫面按 **Ctrl+K**（或遊戲欄的「🔍 搜尋」）打開指令面板（`src/CommandPalette.jsx`、`src/lib/palette.js`）：輸入幾個字就能
-
-- 切換遊戲、跳到總覽或某個分頁
-- 跳到某個角色分類，或直接找到某個 MOD（MOD 名稱、標籤 `#標籤`、備註都會比對）
-- 執行常用動作：啟動遊戲、檢查 MOD 更新、預設組合、隨機換裝（用該遊戲存的標籤）、復原、重新掃描、只看衝突 / 啟用中、設定
-
-空白分開的每個字都要符合；↑↓ 選擇、Enter 執行、Esc 關閉
 
 ## MOD 管理
 
 ### 本機 MOD
 
-- 讀取 `%APPDATA%\XXMI Launcher\<SRMI|WWMI|ZZMI|EFMI|GIMI>\Mods`
+「本機 MOD」分頁管理已經裝好的 MOD：
+
+- 讀取 `%APPDATA%\XXMI Launcher\<SRMI|WWMI|ZZMI|EFMI|GIMI>\Mods`（終末地也可以切到 EFF，見 [EFF](#effendfield-framework)）
 - 目錄慣例與 QAQ Manager 相同：`Mods\<角色>\<MOD>`，角色封面 `_cover.*`；有安裝 QAQ Manager 時讀取它的角色名單來辨識分類（唯讀）
 - 啟用 / 停用 = 資料夾加 / 去 `DISABLED_` 前綴（3DMigoto 會略過），遊戲內按 F10 重新載入
 - 刪除：確認後把 MOD 資料夾移到資源回收筒（可還原）
-- 同角色同時啟用多個 MOD 時，分類旁顯示警告
-- 搜尋、依啟用狀態篩選、預覽圖、在檔案總管開啟
-- MOD 卡片：開關切換啟用（或雙擊預覽圖），右下角是移動 / 按鍵 / 開啟資料夾 / 刪除的圖示按鈕；未分類 MOD 的移動按鈕會醒目標示
 - 自動監看 Mods 資料夾：在檔案總管新增 / 刪除 / 改名 MOD 後，清單自動更新（`electron/watcher.cjs`）
-- **復原**（`electron/undo.cjs`）：啟用 / 停用、移動、改名、批次操作、「只啟用這個」之後，訊息旁邊出現「復原」按鈕，也可以按 Ctrl+Z（輸入框裡照常是文字復原）
-  - 這些操作都是資料夾改名，復原 = 改回原本的名稱 / 位置；預設組合的記錄跟著改回
-  - 最多記 30 步，只復原目前這個遊戲的；關掉 ModHub 就清空。刪除不在其中（從資源回收筒還原）
-- **MOD 檢查**（工具列「🩺 檢查」，`electron/mod-health.cjs`，只讀）：
-  - 問題：ini 用到的檔案（`filename = …`）不見、`[區段` 少了右括號、`if` / `endif` 對不起來、資料夾是空的、整個 MOD 沒有 ini
-  - 重複：同一個線上 MOD 裝了兩份（`.modhub.json` 的來源），或 ini 內容完全相同
-  - 空間：全部 MOD 的總大小、各分類大小長條圖、最大的 50 個 MOD
-  - 每一列都可以開資料夾、停用、刪除（移到資源回收筒），按名稱回到清單找到它
-  - **封存**（`electron/archive.cjs`、`src/local/ArchivePanel.jsx`）：列出停用超過 30 / 90 / 180 天的 MOD（大的排前面），封存 = 壓成 7z 放到 `%APPDATA%\modhub\archive\<遊戲>\`、檢查壓縮檔沒問題後刪掉原資料夾；「還原」解壓回原本的分類（停用狀態，同名就加編號）
-    - 停用時間記在 `%APPDATA%\modhub\mod-usage.json`（從這版開始記；以前停用的看資料夾最後修改時間）；空間分頁會提示停用中的 MOD 占了多少
-    - 預設組合裡的 MOD 封存期間會顯示「找不到」；EFF 不支援
-- **標籤與備註**（`electron/mod-tags.cjs`，存在 `%APPDATA%\modhub\mod-tags.json`）：
-  - 卡片預覽圖右上角的標籤按鈕（滑過卡片時出現）：加標籤（Enter 確定、可以點常用標籤）、寫備註；多選時「標籤…」一次加到全部或從全部移除
-  - 卡片顯示 #標籤 與備註開頭；工具列下方列出常用標籤，點一下只看這個標籤，搜尋框也能打「#標籤」或搜備註文字
-  - 啟用 / 停用不影響；改名、移動、復原時跟著走；會一起匯出 / 匯入。EFF 的 MOD 不支援
-- **隨機換裝**（工具列「🎲 隨機」，`electron/random-outfit.cjs`）：每個角色分類從它的 MOD 裡隨機挑一個啟用、其他停用（候選不只一個時不挑目前啟用的；「未分類」不動），可以只從某個標籤挑；可以設定「每次啟動前自動換一套」（每個遊戲分開，存在設定 `randomOnLaunch`；按「▶ 啟動」時先換好再做開遊戲前檢查）；換完可以復原
-- **改名與自訂預覽圖**：
-  - 雙擊卡片標題直接改名（Enter 確定、Esc 取消）；改的是資料夾名稱，停用中的 MOD 保留 `DISABLED_` 前綴，預設組合裡的記錄會跟著改；不能用 Windows 不允許的字元或保留名稱
-  - 卡片預覽圖右上角的圖片按鈕選一張圖當預覽圖；也可以把圖片檔拖到卡片上，或選取一張卡片後 Ctrl + V 貼上剪貼簿的圖片
-  - 存成 MOD 資料夾裡的 `_cover.<副檔名>`（上限 30 MB），舊的預覽圖移到資源回收筒
-  - **用遊戲截圖**（`electron/screenshots.cjs`、`src/local/ShotPicker.jsx`）：按圖片按鈕先列出最近 40 張截圖，點一下就用；找的地方：XXMI 設定的遊戲資料夾裡的 ScreenShot（星鐵 `StarRail_Data\ScreenShots`，也會往下 2 層找名字像 Screenshot 的資料夾）、`圖片\Screenshots`（Win + PrtScn）、`影片\Captures`（Xbox Game Bar）、OneDrive 的截圖資料夾；「設定 → 外觀 → 截圖資料夾」可以另外指定（`screenshotDir`）。也可以「從檔案選…」
-- **多張預覽圖**：MOD 資料夾（第一層與往下 2 層）有不只一張圖片時，卡片預覽圖左右出現 ‹ › 切換、下方有小圓點；滑鼠停在圖上每 1.5 秒自動換下一張。封面（`_cover`、`preview`…）排第一，最多 8 張（`scanner.cjs` 的 `findPreviews`）；清單模式不顯示
-- **大量 MOD 的效能與顯示密度**：
+- 找不到 Mods 資料夾或還沒有 MOD 時的說明，見[第一次使用](#第一次使用)
+
+#### 卡片與顯示
+
+- MOD 卡片：開關切換啟用（或雙擊預覽圖），右下角是移動 / 按鍵 / 開啟資料夾 / 刪除的圖示按鈕；未分類 MOD 的移動按鈕會醒目標示
+- 搜尋（名稱、`#標籤`、備註）；篩選「全部 / 已啟用 / 已停用」，有可更新的 MOD 時多一個「有更新」
+- 工具列切換「大卡片 / 小卡片 / 清單」三種密度，會記住選擇
+- **多張預覽圖**：MOD 資料夾（第一層與往下 2 層）有不只一張圖片時，卡片預覽圖左右出現 ‹ › 切換、下方有小圓點；滑鼠停在圖上每 1.5 秒自動換下一張
+  - 封面（`_cover`、`preview`…）排第一，最多 8 張（`electron/scanner.cjs` 的 `findPreviews`）；清單模式不顯示
+- **大量 MOD 的效能**：
   - 預覽圖自動產生縮圖（`electron/thumbs.cjs`，存在 `%APPDATA%\modhub\thumbs\`，依路徑、大小、修改時間命名；超過 4000 張自動清掉最舊的）；150 KB 以下的原圖與 Electron 讀不了的格式直接用原圖
   - 一次先顯示 120 張卡片，捲到底再載入下一批；畫面外的卡片不繪製
-  - 工具列切換「大卡片 / 小卡片 / 清單」三種密度，會記住選擇
+
+#### 多選、鍵盤與拖曳
+
 - **多選與批次操作**：
   - Ctrl + 點卡片、或點卡片左上角的勾選框開始多選；多選中直接點卡片就是選取，Shift + 點選一整段
   - Ctrl + A 全選目前清單，Esc 取消
-  - 上方操作列：啟用、停用、移動到…、更新（選到有更新的 MOD 時）、刪除（一次確認，移到資源回收筒）
+  - 上方操作列：啟用、停用、移動到…、標籤…、更新（選到有更新的 MOD 時）、刪除（一次確認，移到資源回收筒）
   - 卡片的「只啟用這個」圖示按鈕：同分類其他啟用中的 MOD 全部停用（同分類還有其他啟用中的 MOD 才出現）
-  - **鍵盤操作**（`src/lib/kbNav.js`）：方向鍵 / Home / End 移動焦點（藍框），Shift + 方向鍵一路選取，空白鍵切換啟用，Enter 開資料夾，Delete 刪除，F2 改名；點卡片也會把焦點移過去；輸入框裡照常打字
-  - **拖曳移動**：把卡片拖到左側的角色 / 分類上就移過去；拖的是已選取的卡片時一起移動；拖到「尚未建立資料夾的角色」會先建立資料夾（`src/lib/dragMods.js`）；可以復原。EFF 不支援
-- **衝突偵測**（`electron/conflicts.cjs`）：
-  - 讀啟用中 MOD 的 ini，找出 `[TextureOverride…]` 用到同一個 hash 的 MOD（改到同一個模型 / 貼圖，遊戲裡通常只會顯示其中一個）
-  - 只看 TextureOverride（ShaderOverride 常是共用修正，算進來誤報太多）；超過 30 個 MOD 共用的 hash 視為共用資源不算；略過 DISABLED 開頭的 ini；依檔案修改時間快取
-  - 只算真的會互相蓋掉的區段：有替換或繪製（`this`、`ib`、`vb0`、`handling`、`run`…）而且沒設 `match_priority` / `allow_duplicate_hash`
-    - 設了 `match_priority` 的是作者安排好可以並存的（例如終末地 EFMI 的共用貼圖只在偵測到自己的模型時替換、光錐動畫的偵測區段）
-    - 只設變數（`$seen = 1`）的偵測區段不算；同一個 hash 但 `match_first_index` / `match_index_count` 不同（不同部位）也不算
-  - 卡片標「⚠ 衝突 N」（滑過去看是哪幾個）、左側分類顯示紅色「!」；工具列「⚠ N 組衝突」列出每一組，可以直接停用其中一個
-  - 原本「同角色啟用多個 MOD」的提醒還在（顏色較淡）；EFF 的 MOD 不檢查
-- **一鍵檢查更新**（`electron/mod-updates.cjs`）：
-  - 工具列「⇩ 檢查更新」：對從 ModHub 線上下載安裝的 MOD（有 `.modhub.json` 記錄來源），查 GameBanana / Nexus 的最後更新時間；比安裝時記錄的晚 1 分鐘以上就算有更新（和線上列表同一個規則）
-  - GameBanana 用只取更新時間與版本的輕量 API；Nexus 需要 API 金鑰；同時最多查 4 個
-  - 有更新的卡片標「有更新 版本」並出現更新按鈕；「本機 MOD」分頁顯示可更新數，篩選列多一個「有更新」
-  - 更新 = 挑最新的檔案（優先挑和原本檔名去掉版本號相同的），走一般的下載 → 確認安裝流程，舊版自動備份；Nexus 免費會員會打開網頁
-  - 結果存在 `%APPDATA%\modhub\mod-updates.json`，重開程式還在；MOD 改名或移動後用來源找回
-- **按鍵說明**（`electron/keybinds.cjs`）：
-  - 讀出 MOD 各 ini 的 `[Key…]` 區段（`key`、`back`、`type`、`condition`、`$變數 = 值`），區段上方的 `;` 註解當說明
-  - 卡片的按鍵按鈕顯示按鍵數，點開列出每個按鍵會切換什麼；遊戲內疊加介面的卡片 / 清單顯示「⌨ 按鍵數」，Esc 先關按鍵視窗
-  - 略過 `DISABLED` 開頭的 ini，依檔案修改時間快取
-- **選項預設值**（按鍵視窗上方，`electron/mod-options.cjs`）：
-  - 有按鍵切換、又在 `[Constants]` 宣告的變數（例如 `global persist $swapvar = 0`）列成下拉選單，選了就改 ini 裡的初始值，進遊戲就是這個狀態
-  - 變數有 `persist` 時，遊戲記住的值存在 XXMI 的 `<遊戲>\d3dx_user.ini`（`$\mods\…\mod.ini\swapvar = 1`），會蓋過 ini，所以有存的話一起改；ini 有 `namespace = …` 時用它比對；路徑含中文時照 d3dx_user.ini 的 UTF-8 比對
-  - 只換數字，其餘位元組不動（GBK 等編碼的 ini 也安全）；第一次改之前把原檔複製成 `<檔名>.modhub-orig`，可以「還原原本的 ini」，d3dx_user.ini 裡記住的值也一起改回原本 ini 的值
-  - 最好在遊戲關著時改；遊戲開著時改完按 F10，但遊戲結束時可能把記住的值寫回 d3dx_user.ini
-- **外觀**（「設定 → 外觀」，`src/theme.js`）：
-  - 主題：跟隨 Windows（照「個人化 → 色彩」的應用程式模式，切換時立刻跟著變）/ 深色 / 淺色
-  - 字體大小：小 / 標準 / 大（整個畫面 90% / 100% / 115% 縮放，用 Electron 的 `webFrame.setZoomFactor`）
-  - 選了立刻套用並存檔（設定 `theme`、`fontSize`）；抽卡紀錄頁本來就是亮色報表，兩種主題都一樣
-- **自訂背景**（「設定 → 自訂背景」，`electron/background.cjs`）：
-  - 選一張 PNG / JPG / WebP / GIF / BMP / AVIF（上限 50 MB）當主視窗背景，複製一份到 `%APPDATA%\modhub\background\`，原圖移動或刪除不影響；換圖或「移除背景」時刪掉舊的複本
-  - 「介面遮罩」（0–95%）與「背景模糊」（0–30 px）拖動時即時預覽；有背景時遊戲欄、分類欄、工具列與 MOD 卡片改成半透明
+- **鍵盤操作**（`src/lib/kbNav.js`）：
+  - 方向鍵 / Home / End 移動焦點（藍框），Shift + 方向鍵一路選取；點卡片也會把焦點移過去
+  - 空白鍵切換啟用、Enter 開資料夾、Delete 刪除、F2 改名
+  - 輸入框裡照常打字
+- **拖曳移動**（`src/lib/dragMods.js`）：
+  - 把卡片拖到左側的角色 / 分類上就移過去；拖的是已選取的卡片時一起移動
+  - 拖到「尚未建立資料夾的角色」會先建立資料夾
+  - 可以復原；EFF 不支援
+
+#### 改名與自訂預覽圖
+
+- 雙擊卡片標題直接改名（Enter 確定、Esc 取消）
+  - 改的是資料夾名稱，停用中的 MOD 保留 `DISABLED_` 前綴，預設組合裡的記錄會跟著改
+  - 不能用 Windows 不允許的字元或保留名稱
+- 自訂預覽圖：卡片預覽圖右上角的圖片按鈕選一張圖；也可以把圖片檔拖到卡片上，或選取一張卡片後 Ctrl + V 貼上剪貼簿的圖片
+  - 存成 MOD 資料夾裡的 `_cover.<副檔名>`（上限 30 MB），舊的預覽圖移到資源回收筒
+- **用遊戲截圖**（`electron/screenshots.cjs`、`src/local/ShotPicker.jsx`）：按圖片按鈕先列出最近 40 張截圖，點一下就用；也可以「從檔案選…」
+  - XXMI 設定的遊戲資料夾裡的截圖資料夾（例如星鐵 `StarRail_Data\ScreenShots`），也會往下 2 層找名字像 ScreenShot 的資料夾
+  - `圖片\Screenshots`（Win + PrtScn）、`影片\Captures`（Xbox Game Bar）、OneDrive 的截圖資料夾
+  - 「設定 → 外觀 → 截圖資料夾」可以另外指定（設定 `screenshotDir`）
+
+#### 復原
+
+`electron/undo.cjs`：
+
+- 啟用 / 停用、移動、改名、批次操作、「只啟用這個」、隨機換裝之後，訊息旁邊出現「復原」按鈕，也可以按 Ctrl+Z（輸入框裡照常是文字復原）
+- 這些操作都是資料夾改名，復原 = 改回原本的名稱 / 位置；預設組合的記錄跟著改回
+- 最多記 30 步，只復原目前這個遊戲的；關掉 ModHub 就清空
+- 刪除不在其中（從資源回收筒還原）
+
+#### 標籤與備註
+
+`electron/mod-tags.cjs`，存在 `%APPDATA%\modhub\mod-tags.json`：
+
+- 卡片預覽圖右上角的標籤按鈕（滑過卡片時出現）：加標籤（Enter 確定、可以點常用標籤）、寫備註
+- 多選時操作列的「標籤…」一次加到全部，或從全部移除
+- 卡片顯示 `#標籤` 與備註開頭；工具列下方列出常用標籤，點一下只看這個標籤；搜尋框也能打 `#標籤` 或搜備註文字
+- 啟用 / 停用不影響；改名、移動、復原時跟著走；會一起[匯出 / 匯入](#匯出--匯入設定與資料)
+- EFF 的 MOD 不支援
+
+#### 衝突偵測
+
+`electron/conflicts.cjs`：
+
+- 讀啟用中 MOD 的 ini，找出 `[TextureOverride…]` 用到同一個 hash 的 MOD（改到同一個模型 / 貼圖，遊戲裡通常只會顯示其中一個）
+- 只看 TextureOverride（ShaderOverride 常是共用修正，算進來誤報太多）；超過 30 個 MOD 共用的 hash 視為共用資源不算；略過 `DISABLED` 開頭的 ini；依檔案修改時間快取
+- 只算真的會互相蓋掉的區段：有替換或繪製（`this`、`ib`、`vb0`、`handling`、`run`…），而且沒設 `match_priority` / `allow_duplicate_hash`
+  - 設了 `match_priority` 的是作者安排好可以並存的（例如終末地 EFMI 的共用貼圖只在偵測到自己的模型時替換、光錐動畫的偵測區段）
+  - 只設變數（`$seen = 1`）的偵測區段不算；同一個 hash 但 `match_first_index` / `match_index_count` 不同（不同部位）也不算
+- 卡片標「⚠ 衝突 N」（滑過去看是哪幾個）、左側分類顯示紅色「!」；工具列「⚠ N 組衝突」列出每一組，可以直接停用其中一個
+- 同一個角色同時啟用多個 MOD 時，分類旁另有較淡的提醒
+- EFF 的 MOD 不檢查
+
+#### MOD 檢查與封存
+
+工具列「🩺 檢查」（`electron/mod-health.cjs`，只讀）：
+
+- 問題：ini 用到的檔案（`filename = …`）不見、`[區段` 少了右括號、`if` / `endif` 對不起來、資料夾是空的、整個 MOD 沒有 ini
+- 重複：同一個線上 MOD 裝了兩份（`.modhub.json` 的來源），或 ini 內容完全相同
+- 空間：全部 MOD 的總大小、各分類大小長條圖、最大的 50 個 MOD；另外提示停用中的 MOD 占了多少
+- 每一列都可以開資料夾、停用、刪除（移到資源回收筒），按名稱回到清單找到它
+
+**封存**（同一個視窗，`electron/archive.cjs`、`src/local/ArchivePanel.jsx`）：
+
+- 列出停用超過 30 / 90 / 180 天（或所有停用中）的 MOD，大的排前面
+- 封存 = 壓成 7z 放到 `%APPDATA%\modhub\archive\<遊戲>\`，檢查壓縮檔沒問題後刪掉原資料夾
+- 「還原」解壓回原本的分類（停用狀態，同名就加編號）
+- 停用時間記在 `%APPDATA%\modhub\mod-usage.json`（有這項功能之後才開始記；更早停用的看資料夾最後修改時間）
+- 預設組合裡的 MOD 封存期間會顯示「找不到」；EFF 不支援
+
+#### 檢查更新
+
+工具列「⇩ 檢查更新」（`electron/mod-updates.cjs`）：
+
+- 對從 ModHub 線上下載安裝的 MOD（有 `.modhub.json` 記錄來源），查 GameBanana / Nexus 的最後更新時間；比安裝時記錄的晚 1 分鐘以上就算有更新（和線上列表同一個規則）
+- GameBanana 用只取更新時間與版本的輕量 API；Nexus 需要 API 金鑰；同時最多查 4 個
+- 有更新的卡片標「有更新 版本」並出現更新按鈕；「本機 MOD」分頁顯示可更新數，篩選列多一個「有更新」
+- 更新 = 挑最新的檔案（優先挑和原本檔名去掉版本號相同的），走一般的下載 → 確認安裝流程，舊版自動[備份](#備份管理)；Nexus 免費會員會打開網頁
+- 結果存在 `%APPDATA%\modhub\mod-updates.json`，重開程式還在；MOD 改名或移動後用來源找回
+
+#### 按鍵說明與選項預設值
+
+**按鍵說明**（`electron/keybinds.cjs`）：
+
+- 讀出 MOD 各 ini 的 `[Key…]` 區段（`key`、`back`、`type`、`condition`、`$變數 = 值`），區段上方的 `;` 註解當說明
+- 卡片的按鍵按鈕顯示按鍵數，點開列出每個按鍵會切換什麼
+- 遊戲內疊加介面的卡片 / 清單顯示「⌨ 按鍵數」，Esc 先關按鍵視窗
+- 略過 `DISABLED` 開頭的 ini，依檔案修改時間快取
+
+**選項預設值**（按鍵視窗上方，`electron/mod-options.cjs`）：
+
+- 有按鍵切換、又在 `[Constants]` 宣告的變數（例如 `global persist $swapvar = 0`）列成下拉選單，選了就改 ini 裡的初始值，進遊戲就是這個狀態
+- 變數有 `persist` 時，遊戲記住的值存在 XXMI 的 `<遊戲>\d3dx_user.ini`（`$\mods\…\mod.ini\swapvar = 1`），會蓋過 ini，所以有存的話一起改
+  - ini 有 `namespace = …` 時用它比對；路徑含中文時照 d3dx_user.ini 的 UTF-8 比對
+- 只換數字，其餘位元組不動（GBK 等編碼的 ini 也安全）
+- 第一次改之前把原檔複製成 `<檔名>.modhub-orig`，可以「還原原本的 ini」；d3dx_user.ini 裡記住的值也一起改回原本 ini 的值
+- 最好在遊戲關著時改；遊戲開著時改完按 F10，但遊戲結束時可能把記住的值寫回 d3dx_user.ini
+
+#### 隨機換裝
+
+工具列「🎲 隨機」（`electron/random-outfit.cjs`、`src/local/RandomDialog.jsx`）：
+
+- 每個角色分類從它的 MOD 裡隨機挑一個啟用、其他停用；候選不只一個時不挑目前啟用的；「未分類」不動
+- 可以只從某個標籤挑
+- 「每次啟動前自動換一套」：每個遊戲分開（設定 `randomOnLaunch`）；透過 XXMI 開遊戲時（▶ 啟動、系統匣、自動每日）先換一套，按「▶ 啟動」時先換好再做[開遊戲前檢查](#開遊戲前檢查)
+- 換完可以復原；遊戲內疊加介面也能換（見[遊戲內疊加介面](#遊戲內疊加介面)）
+- EFF 的 MOD 不支援
 
 ### 角色分類
 
@@ -183,7 +252,10 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 
 ### 預設組合
 
+`electron/presets.cjs`、`src/Presets.jsx`：
+
 - 「🗂 預設組合」：把目前「哪些 MOD 啟用」存成組合（例如日常、拍照用），之後一鍵切換；可覆蓋、改名、刪除
+- 遊戲內疊加介面與系統匣也能直接套用
 - 套用 = 組合裡的 MOD 啟用、其他 MOD 停用（只改 `DISABLED_` 前綴，可還原）
 - 套用前先列出要啟用 / 停用的 MOD 與找不到的 MOD，並自動把當時狀態存成「套用前的狀態」，套錯了可以切回來
 - MOD 以「相對 Mods 的路徑、去掉 `DISABLED_`」辨識（例如 `流萤/SkinA`）；MOD 改名或移到其他分類後，組合裡的舊項目會列為找不到
@@ -194,6 +266,8 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
   - 「下載缺少的 N 個」：依來源一個個開始下載（原本的檔案不在了就挑最新的），下載完照平常流程確認安裝；「建立組合」存成新的組合
 
 ### 線上下載（GameBanana / Nexus Mods）
+
+`electron/online.cjs`、`electron/sources/`、`src/Online.jsx`：
 
 - 「線上下載」分頁：最新 / 最近更新 / 熱門、關鍵字或依角色搜尋，預設隱藏成人內容
 - **說明翻譯成繁體中文**：點開 MOD 時自動翻譯說明與檔案說明（可取消「自動翻譯」改成手動按，也可「顯示原文」）
@@ -213,7 +287,10 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
   - 卡片右下角或詳細資料的「☆ 收藏」；「★ 收藏」分頁列出這個遊戲收藏的 MOD，上次看過之後有更新的標「有更新」（GameBanana 用輕量 API 查，Nexus 只記收藏時的時間）
   - GameBanana 的詳細資料在作者名稱旁按「＋追蹤」；「追蹤作者」分頁列出追蹤作者在這個遊戲的最新作品（`apiv11/Mod/Index` 依作者與遊戲篩選），上次看過之後新上傳的標「新」
   - Nexus 的公開 API 沒有依作者查詢，只能收藏 MOD
-- **作者頁**：GameBanana 的 MOD 卡片、詳細資料和「追蹤作者」分頁裡，作者頭像與名字可以點，打開作者頁：上方是作者頭像、名字、頭銜與身分（`apiv11/Member/{id}/ProfilePage`，抓不到時只顯示名字）、在這個遊戲的 MOD 數、加入時間，可以直接追蹤或在 GameBanana 開啟；下方列出他在這個遊戲發布的 MOD（新到舊，可載入更多）。Nexus 的作者沒有 id，名字不能點
+- **作者頁**：GameBanana 的 MOD 卡片、詳細資料和「追蹤作者」分頁裡，作者頭像與名字可以點
+  - 上方是作者頭像、名字、頭銜與身分（`apiv11/Member/{id}/ProfilePage`，抓不到時只顯示名字）、在這個遊戲的 MOD 數、加入時間，可以直接追蹤或在 GameBanana 開啟
+  - 下方列出作者在這個遊戲發布的 MOD（新到舊，可載入更多）
+  - Nexus 的作者沒有 id，名字不能點
 
 ### 備份管理
 
@@ -225,35 +302,24 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 - 「每個 MOD 保留最近 N 份」：選了之後馬上清理一次，之後每次更新也自動清理（預設全部保留）
 - 終末地 EFF 的備份與 EFF 框架本體的備份只列出與刪除，不自動還原（按「開啟」手動處理）
 
-### 匯出 / 匯入設定與資料
-
-換電腦或重灌時用（「設定 → 匯出 / 匯入設定與資料」，`electron/data-transfer.cjs`）：
-
-- 匯出：設定、預設組合、角色手動對應、MOD 標籤與備註、抽卡紀錄、養成計畫存成一個 JSON 檔
-- 不帶走：Nexus API 金鑰（用 Windows 加密，換電腦解不開）、背景圖、官方帳號登入、「上次自動每日」這類每台電腦自己的狀態，以及圖鑑等可以重新下載的快取
-- 匯入：選檔後列出每一區有多少東西，勾選要匯入的項目；和目前的資料合併（養成計畫依遊戲取代，匯入檔裡空的計畫不會清掉這台電腦的）
-- 設定裡的資料夾路徑（XXMI、一條龍、MaaEnd、三月七、截圖資料夾…）在這台電腦上不存在時不匯入，沿用目前的設定，完成訊息會寫出略過幾個
-  - 抽卡紀錄：同帳號依紀錄合併，不會變少
-  - 預設組合、角色手動對應、MOD 標籤：同一個組合 / 資料夾 / MOD 以匯入的為準，其他保留
-  - 養成計畫：匯入檔裡有的遊戲整個換掉
-  - 設定：只收介面能改的設定（路徑、系統匣、自動每日、備份保留數、背景遮罩等）
-- 匯入前先把原本的檔案複製到 `%APPDATA%\modhub\import-backups\<時間>\`；匯入完介面自動重新載入
-
-### 錯誤紀錄與診斷資訊
-
-- 程式出錯時寫進 `%APPDATA%\modhub\logs\modhub.log`（`electron/logger.cjs`）：主程序未處理的例外、IPC 丟出的錯誤、介面的錯誤、子程序意外結束；超過 1 MB 換成 `modhub.1.log`
-- 介面某處壞掉時顯示錯誤訊息與「重新載入」，不會整個變空白
-- 「設定 → 錯誤紀錄 → 匯出診斷資訊」：版本、系統、各遊戲 Mods 資料夾是否存在、設定（不含金鑰）與最近 400 行紀錄存成文字檔；使用者資料夾與名稱會換成 `%USERPROFILE%`、`%USERNAME%`
-
 ## 啟動遊戲
 
 ### 透過 XXMI 啟動
 
 - 分頁列右邊的「▶ 啟動<遊戲>」：與 XXMI 的「Quick Start」捷徑相同（`XXMI Launcher.exe --nogui --xxmi <SRMI|WWMI|ZZMI|EFMI|GIMI>`），載入 MOD 並啟動遊戲
 - 「XXMI」按鈕：開啟 XXMI Launcher 視窗並切到該遊戲
-- **開遊戲前先檢查**（`electron/prelaunch.cjs`）：按「▶ 啟動」時先看啟用中的 MOD 有沒有衝突、缺檔 / ini 格式錯誤、新版（只讀本機檔案與上次檢查更新的結果，不連網），有的話跳出提醒，可以「先處理」或「仍然啟動」；「設定 → 啟動遊戲」可以關掉，從系統匣啟動時不檢查
 - 找不到 `<XXMI 資料夾>\Resources\Bin\XXMI Launcher.exe` 時不顯示這兩個按鈕
 - XXMI Launcher 要求系統管理員權限。ModHub 透過 Windows Shell 啟動它（和雙擊捷徑一樣），每次都會跳出 UAC 詢問，按「否」會顯示提示；可用下面的[免確認啟動](#免確認啟動工作排程)省掉
+- 設了[每次啟動前自動換一套](#隨機換裝)的遊戲，透過 XXMI 開遊戲前先隨機換裝
+
+### 開遊戲前檢查
+
+`electron/prelaunch.cjs`、`src/PrelaunchDialog.jsx`：
+
+- 按「▶ 啟動」時先看啟用中的 MOD 有沒有衝突、缺檔 / ini 格式錯誤、新版
+- 只讀本機檔案與上次[檢查更新](#檢查更新)的結果，不連網
+- 有問題時跳出提醒，可以「先處理」或「仍然啟動」
+- 「設定 → 啟動遊戲」可以關掉；從系統匣或自動每日開遊戲、只開 XXMI 視窗、EFF 模式時不檢查
 
 ### Epic 版
 
@@ -288,6 +354,8 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 
 ### 遊戲內疊加介面
 
+`electron/overlay.cjs`、`src/Overlay.jsx`：
+
 - 在遊戲中按 **Alt+N**（可在「設定」改成其他組合鍵或停用）叫出置頂的小面板：搜尋、開關 MOD、切換預設組合；改完回遊戲按 F10 重新載入
 - 面板預設以圖片顯示（MOD 預覽圖、角色頭像，點卡片切換啟用），也可切成清單
 - **🎲 隨機換裝**：整個遊戲每個角色換一套，或按角色標題旁的 🎲 只換那個角色；用主畫面「🎲 隨機」存的標籤；換完訊息旁邊有「復原」，也有常駐的「↶ 復原」按鈕
@@ -300,13 +368,69 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 
 ### 系統匣
 
+`electron/tray.cjs`：
+
 - 最小化或按 ✕ 時縮到系統匣（可在「設定」分別關掉），遊戲內面板的快捷鍵仍然有效
 - 點系統匣圖示開回主視窗；右鍵選單：開啟 ModHub、啟動遊戲、套用預設組合、遊戲內面板、結束 ModHub
 - 「啟動遊戲」子選單：直接透過 XXMI 載入 MOD 並啟動任一支援的遊戲，或只開啟 XXMI Launcher
 - 啟動失敗（找不到 XXMI、UAC 按了「否」）時，用系統匣通知顯示原因
 - 「套用預設組合」子選單：依遊戲列出組合，點一下直接套用（和主視窗的「套用」相同，會先記下「套用前的狀態」），結果用系統匣通知顯示；組合有變動或滑鼠移到圖示上時選單會更新
 
+## 介面與設定
+
+### 指令面板（Ctrl+K）
+
+任何畫面按 **Ctrl+K**（或遊戲欄的「🔍 搜尋」）打開指令面板（`src/CommandPalette.jsx`、`src/lib/palette.js`），輸入幾個字就能：
+
+- 切換遊戲、跳到總覽或某個分頁
+- 跳到某個角色分類，或直接找到某個 MOD（MOD 名稱、`#標籤`、備註都會比對）
+- 執行常用動作：啟動遊戲、檢查 MOD 更新、預設組合、隨機換裝（用該遊戲存的標籤）、復原、重新掃描、只看衝突 / 啟用中、設定
+
+空白分開的每個字都要符合；↑↓ 選擇、Enter 執行、Esc 關閉。
+
+### 外觀
+
+「設定 → 外觀」（`src/theme.js`）：
+
+- 主題：跟隨 Windows（照「個人化 → 色彩」的應用程式模式，切換時立刻跟著變）/ 深色 / 淺色
+- 字體大小：小 / 標準 / 大（整個畫面 90% / 100% / 115% 縮放，用 Electron 的 `webFrame.setZoomFactor`）
+- 選了立刻套用並存檔（設定 `theme`、`fontSize`）；抽卡紀錄頁本來就是亮色報表，兩種主題都一樣
+- 同一區也能設定[截圖資料夾](#改名與自訂預覽圖)、重新看[第一次使用](#第一次使用)導引
+
+### 自訂背景
+
+「設定 → 自訂背景」（`electron/background.cjs`）：
+
+- 選一張 PNG / JPG / WebP / GIF / BMP / AVIF（上限 50 MB）當主視窗背景，複製一份到 `%APPDATA%\modhub\background\`，原圖移動或刪除不影響
+- 換圖或「移除背景」時刪掉舊的複本
+- 「介面遮罩」（0–95%）與「背景模糊」（0–30 px）拖動時即時預覽
+- 有背景時遊戲欄、分類欄、工具列與 MOD 卡片改成半透明
+
+### 匯出 / 匯入設定與資料
+
+換電腦或重灌時用（「設定 → 匯出 / 匯入設定與資料」，`electron/data-transfer.cjs`、`src/DataTransfer.jsx`）：
+
+- 匯出：設定、預設組合、角色手動對應、MOD 標籤與備註、抽卡紀錄、養成計畫存成一個 JSON 檔
+- 不帶走：Nexus API 金鑰（用 Windows 加密，換電腦解不開）、背景圖、官方帳號登入、「上次自動每日」這類每台電腦自己的狀態，以及圖鑑等可以重新下載的快取
+- 匯入：選檔後列出每一區有多少東西，勾選要匯入的項目，和目前的資料合併：
+  - 抽卡紀錄：同帳號依紀錄合併，不會變少
+  - 預設組合、角色手動對應、MOD 標籤：同一個組合 / 資料夾 / MOD 以匯入的為準，其他保留
+  - 養成計畫：匯入檔裡有的遊戲整個換掉；匯入檔裡空的計畫不會清掉這台電腦的
+  - 設定：只收介面能改的設定（路徑、系統匣、自動每日、備份保留數、背景遮罩等）
+  - 設定裡的資料夾路徑（XXMI、一條龍、MaaEnd、三月七、截圖資料夾…）在這台電腦上不存在時不匯入，沿用目前的設定，完成訊息會寫出略過幾個
+- 匯入前先把原本的檔案複製到 `%APPDATA%\modhub\import-backups\<時間>\`；匯入完介面自動重新載入
+
+### 錯誤紀錄與診斷資訊
+
+`electron/logger.cjs`：
+
+- 程式出錯時寫進 `%APPDATA%\modhub\logs\modhub.log`：主程序未處理的例外、IPC 丟出的錯誤、介面的錯誤、子程序意外結束；超過 1 MB 換成 `modhub.1.log`
+- 介面某處壞掉時顯示錯誤訊息與「重新載入」，不會整個變空白
+- 「設定 → 錯誤紀錄 → 匯出診斷資訊」：版本、系統、各遊戲 Mods 資料夾是否存在、設定（不含金鑰）與最近 400 行紀錄存成文字檔；使用者資料夾與名稱會換成 `%USERPROFILE%`、`%USERNAME%`
+
 ## 圖鑑、前瞻與卡池
+
+`electron/codex.cjs`、`src/Codex.jsx`：
 
 - 「圖鑑 / 前瞻」分頁，資料快取在 `%APPDATA%\modhub\codex\`（6 小時，可按「↻ 更新」）
 - 星鐵 / 鳴潮 / 絕區零 / 原神（nanoka.cc）：角色、光錐 / 武器 / 音擎、邦布；點開才抓中文詳細資料（`/<game>/<ver>/zh/<kind>/<id>.json`）
@@ -322,6 +446,8 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
   - 卡池角色會對應到圖鑑，點了開詳細頁；來源讀不到時只顯示錯誤，不影響圖鑑其他部分
 
 ## 養成計算
+
+`electron/planner/`、`src/Planner.jsx`：
 
 - 「養成計算」分頁：加入角色 / 光錐・武器・音擎，設定目前 → 目標的等級、突破、技能、行跡 / 節點，預設全滿
 - 右側資源彙總：所需材料；填入背包數量（星鐵 / 絕區零 / 原神可[從 HoYoLAB 同步](#從-hoyolab-同步)）後顯示缺口
@@ -381,7 +507,7 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 
 ## 抽卡紀錄
 
-支援星鐵、絕區零、終末地、原神（`electron/gacha/`）。
+支援星鐵、絕區零、終末地、原神（`electron/gacha/`、`src/Gacha.jsx`）。
 
 ### 取得紀錄
 
@@ -485,15 +611,16 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 
 ## 戰績
 
-星鐵、絕區零、終末地多一個「戰績」分頁，登入和抽卡紀錄的「官方帳號」共用。
+星鐵、絕區零、終末地多一個「戰績」分頁（`electron/records.cjs`、`electron/records-main.cjs`、`src/Records.jsx`），登入和[抽卡紀錄的官方帳號](#官方帳號登入不用開遊戲)共用。
 
+- **帳號概況**：活躍天數、角色數等（星鐵另有成就數、絕區零另有繩網聲望）
 - **角色狀況**：每個角色的等級、星魂 / 影畫 / 潛能與突破、裝備的光錐 / 音擎 / 武器、技能等級，可搜尋
 - **挑戰紀錄**（本期與上期）：
   - 星鐵：忘卻之庭、虛構敘事、末日幻影、異相仲裁，每一層的星數、輪數 / 分數與上下半隊伍
   - 絕區零：式輿防衛戰（第四、第五防線的評級、分數、時間）、危局強襲戰（每個首領的分數與隊伍）
-- **終末地**：SKPORT（國服森空島）名片目前沒有深淵類挑戰資料，顯示幹員狀況、理智、通行證、每日活躍與地區發展
+- **終末地**：SKPORT（國服森空島）名片目前沒有深淵類挑戰資料，顯示干員、理智、通行證、每日活躍與地區發展
 - 星鐵 / 絕區零要在 HoYoLAB「戰績 → 設定」打開「在戰績上展示」與「角色詳情」；HoYoLAB 要求驗證時先在瀏覽器打開一次戰績頁
-- 查詢結果存在 `records.json`，下次打開直接顯示
+- 查詢結果存在 `%APPDATA%\modhub\records.json`，下次打開直接顯示
 
 ## 自動每日總覽
 
@@ -777,41 +904,44 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | 檔案 | 用途 |
 | --- | --- |
 | `main.cjs` | 視窗、`modimg://` 圖片協定（只允許 Mods、角色頭像與背景圖等 ModHub 管的資料夾）、設定、透過 XXMI 開遊戲的流程、各功能的註冊 |
-| `mods-main.cjs` | 本機 MOD 的 IPC：掃描、啟用 / 停用、分類與角色對應、預設組合、刪除、批次操作、衝突、備份、總覽、改名、自訂預覽圖 |
-| `thumbs.cjs` | 預覽圖縮圖快取（`modimg://` 帶 `w=` 時產生 JPEG 縮圖） |
 | `preload.cjs` | 提供給前端的 `window.modhub` API |
 | `config.cjs` | 遊戲定義、設定檔（存在 Electron userData） |
-| `scanner.cjs` | 掃描 Mods 與啟用 / 停用 |
-| `watcher.cjs` | 監看 Mods 資料夾 |
-| `keybinds.cjs` | 讀 MOD 的按鍵設定 |
-| `presets.cjs` | 預設組合 |
-| `conflicts.cjs` | MOD 衝突偵測（ini 的 TextureOverride hash） |
-| `mod-updates.cjs` | 本機 MOD 檢查更新 |
-| `backups.cjs` | 更新時被取代的舊版：列出、還原、清理 |
-| `preset-share.cjs` | 預設組合的分享檔（匯出、對照本機、缺少的 MOD） |
-| `online-favs.cjs` | 線上下載的收藏與追蹤作者 |
-| `mod-tags.cjs` | MOD 標籤與備註 |
-| `mod-options.cjs` | MOD 選項預設值（ini [Constants] 與 d3dx_user.ini） |
-| `random-outfit.cjs` | 隨機換裝 |
-| `archive.cjs` | 封存久沒用的 MOD（7z）、停用時間紀錄 |
-| `onboarding.cjs` | 第一次使用：在常見位置找 XXMI Launcher |
-| `screenshots.cjs` | 找遊戲 / Windows 的截圖資料夾，換預覽圖時列出最近的截圖 |
-| `prelaunch.cjs` | 開遊戲前檢查（衝突、缺檔、有新版） |
-| `mod-health.cjs` | MOD 健康檢查（缺檔、ini 格式、重複）與占用空間 |
-| `undo.cjs` | 本機 MOD 操作的復原紀錄 |
 | `logger.cjs` | 錯誤紀錄檔與診斷資訊 |
-| `data-transfer.cjs` | 設定與資料的匯出 / 匯入（合併、匯入前備份） |
+| `updater.cjs` | 程式自動更新 |
+| `onboarding.cjs` | 第一次使用：在常見位置找 XXMI Launcher |
 | `overview.cjs` | 首頁總覽（讀各功能的快取） |
 | `background.cjs` | 自訂背景圖（複製、清理、遮罩與模糊數值） |
+| `data-transfer.cjs` | 設定與資料的匯出 / 匯入（合併、匯入前備份） |
+| `mods-main.cjs` | 本機 MOD 的 IPC：掃描、啟用 / 停用、分類與角色對應、預設組合、刪除、批次操作、衝突、備份、總覽、改名、自訂預覽圖 |
+| `scanner.cjs` | 掃描 Mods（含多張預覽圖）與啟用 / 停用 |
+| `watcher.cjs` | 監看 Mods 資料夾 |
+| `thumbs.cjs` | 預覽圖縮圖快取（`modimg://` 帶 `w=` 時產生 JPEG 縮圖） |
+| `screenshots.cjs` | 找遊戲 / Windows 的截圖資料夾，換預覽圖時列出最近的截圖 |
+| `undo.cjs` | 本機 MOD 操作的復原紀錄 |
+| `mod-tags.cjs` | MOD 標籤與備註 |
+| `conflicts.cjs` | MOD 衝突偵測（ini 的 TextureOverride hash） |
+| `mod-health.cjs` | MOD 檢查（缺檔、ini 格式、重複）與占用空間 |
+| `archive.cjs` | 封存久沒用的 MOD（7z）、停用時間紀錄 |
+| `mod-updates.cjs` | 本機 MOD 檢查更新 |
+| `keybinds.cjs` | 讀 MOD 的按鍵設定 |
+| `mod-options.cjs` | MOD 選項預設值（ini `[Constants]` 與 d3dx_user.ini） |
+| `random-outfit.cjs` | 隨機換裝 |
+| `presets.cjs` | 預設組合 |
+| `preset-share.cjs` | 預設組合的分享檔（匯出、對照本機、缺少的 MOD） |
 | `characters.cjs`、`skland.cjs`、`endfield-en.cjs` | 角色圖鑑同步（nanoka.cc、森空島 wiki；終末地英文名讀官網） |
-| `codex.cjs`、`schedule.cjs` | 圖鑑 / 前瞻、卡池時間表與活動 |
 | `online.cjs`、`sources/`（`gamebanana.cjs`、`nexus.cjs`） | 線上瀏覽與下載 |
+| `online-favs.cjs` | 線上下載的收藏與追蹤作者 |
 | `installer.cjs`、`net.cjs` | 解壓與安裝、共用網路工具 |
+| `backups.cjs` | 更新時被取代的舊版：列出、還原、清理 |
 | `translate.cjs` | MOD 說明翻譯 |
 | `launcher.cjs`、`epic.cjs` | 透過 XXMI 啟動、Epic 版處理 |
+| `prelaunch.cjs` | 開遊戲前檢查（衝突、缺檔、有新版） |
 | `elevated.cjs`、`elevated-main.cjs` | 免確認啟動（工作排程） |
 | `overlay.cjs`、`tray.cjs` | 遊戲內疊加介面、系統匣（圖示在 `assets/`） |
-| `updater.cjs` | 程式自動更新 |
+| `codex.cjs`、`schedule.cjs` | 圖鑑 / 前瞻、卡池時間表與活動 |
+| `planner/` | 養成計算：`index.cjs`（IPC 與快取）、`calc.cjs`（材料計算）、`nanoka.cjs` / `endfield.cjs`（資料轉換）、`hoyosync.cjs`（HoYoLAB 同步）、`exp-constants.json` |
+| `gacha/` | 抽卡紀錄：`index.cjs`（IPC 與存檔）、`hsr.cjs` / `zzz.cjs` / `gi.cjs` / `endfield.cjs`（各遊戲 API）、`login.cjs`（官方帳號登入）、`stats.cjs`、`visual.cjs`（圖像化總覽）、`uigf.cjs`、`lcx.cjs` / `lcx-window.cjs`（離愁軒） |
+| `records.cjs`、`records-main.cjs` | 戰績：HoYoLAB 戰績（DS 簽名）與 SKPORT 名片（cred + HMAC 簽名）的查詢與整理成共用格式；IPC 與 `records.json` 快取 |
 | `daily-queue.cjs` | 自動每日的定時迴圈與排隊（避免三個工具同時跑） |
 | `m7a.cjs`、`m7a-main.cjs`、`m7a-settings.cjs` | 星鐵三月七小助手：偵測與命令列、啟動與定時、任務設定讀寫 |
 | `onedragon.cjs`、`onedragon-main.cjs` | 絕區零一條龍：偵測與命令列、啟動與定時 |
@@ -824,28 +954,46 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `maaend-zhtw.cjs` | 還原舊版 ModHub 改過的 OCR 字典 |
 | `eff.cjs`、`eff-main.cjs` | 終末地 EFF |
 | `blueprint.cjs`、`maps.cjs` | 終末地 AIC 藍圖、互動地圖 |
-| `gacha/` | 抽卡紀錄：`index.cjs`（IPC 與存檔）、`hsr.cjs` / `zzz.cjs` / `gi.cjs` / `endfield.cjs`（各遊戲 API）、`login.cjs`（官方帳號登入）、`stats.cjs`、`visual.cjs`（圖像化總覽）、`uigf.cjs`、`lcx.cjs` / `lcx-window.cjs`（離愁軒） |
-| `records.cjs` / `records-main.cjs` | 戰績：HoYoLAB 戰績（DS 簽名）與 SKPORT 名片（cred + HMAC 簽名）的查詢與整理成共用格式；IPC 與 `records.json` 快取 |
-| `planner/` | 養成計算：`index.cjs`（IPC 與快取）、`calc.cjs`（材料計算）、`nanoka.cjs` / `endfield.cjs`（資料轉換）、`hoyosync.cjs`（HoYoLAB 同步）、`exp-constants.json` |
 
-**src/**（React 介面）：
+**src/**（React 介面）
 
-- `main.jsx` 進入點、`App.jsx` 主畫面（遊戲欄、分頁切換、對話框）、`styles.css` 樣式、`common.jsx` 共用元件（例如任務列的「⚙ 設定」與上移 / 下移按鈕）、`hooks.js`（提示訊息、大小與時間格式）
-- `local/`：本機 MOD 頁，`Sidebar.jsx`（左側分類）、`LocalView.jsx`（工具列、多選操作列、卡片、衝突清單）、`useModInsights.js`（檢查更新與衝突的狀態）、`HealthDialog.jsx`（MOD 檢查結果）、`TagDialog.jsx`（標籤與備註）、`RandomDialog.jsx`（隨機換裝）、`ShotPicker.jsx`（截圖當預覽圖）、`ArchivePanel.jsx`（封存）
-- `lib/dragMods.js`、`lib/kbNav.js`：本機 MOD 的拖曳移動與鍵盤操作
-- `PrelaunchDialog.jsx`：開遊戲前檢查的提醒視窗
-- `CommandPalette.jsx` + `lib/palette.js`：Ctrl+K 指令面板與它的搜尋排序
-- `GachaPlanner.jsx` + `lib/gachaOdds.js`：抽卡規劃（機率分布計算）
-- `GachaSpend.jsx` + `lib/gachaSpend.js`：抽卡花費統計
-- `FarmDays.jsx` + `lib/farm.js`：養成計算的「要刷幾天」
-- `GiToday.jsx` + `lib/giDomains.js`：原神天賦書開放日、首頁「今天能刷」
-- `Records.jsx`：戰績分頁（角色狀況與深淵類挑戰）
-- `theme.js`：外觀（主題與字體大小）
-- `Welcome.jsx`：第一次使用導引
-- `lib/localMods.js`：本機 MOD 的純函式（分類排序、篩選、多選），測試在 `__tests__/`（`test-setup.js` 是測試用的 localStorage 替身）
-- `Overview.jsx` 首頁總覽、`Backups.jsx` 設定裡的備份管理、`DataTransfer.jsx` 匯出 / 匯入設定與資料、`useDailyToasts.js` 自動每日的提示
-- 其他各自一個檔案：`ModCard`、`Picker`、`Settings`、`Presets`、`KeysDialog`、`Online`、`Jobs`、`Codex`、`Planner`、`Gacha`、
-  `M7aDaily` / `M7aTasks`、`AutoDaily` / `OneDragonTasks` / `OneDragonSettingsForm`、`MaaEndDaily` / `MaaEndTasks`、`Elevated`、`EffBar`、`Blueprint`、`MapView`、`Overlay`
+| 檔案 | 用途 |
+| --- | --- |
+| `main.jsx`、`App.jsx` | 進入點；主畫面（遊戲欄、分頁切換、對話框、開遊戲流程） |
+| `styles.css`、`theme.js` | 樣式；外觀（主題與字體大小） |
+| `common.jsx`、`hooks.js` | 共用元件（例如任務列的「⚙ 設定」與上移 / 下移按鈕）；提示訊息、大小與時間格式 |
+| `Welcome.jsx` | 第一次使用導引 |
+| `Overview.jsx`、`GiToday.jsx` | 首頁總覽；原神「今天能刷」 |
+| `CommandPalette.jsx` | Ctrl+K 指令面板 |
+| `Settings.jsx` | 設定視窗（路徑、Nexus 金鑰、系統匣、疊加介面快捷鍵、外觀、自訂背景、錯誤紀錄、程式更新等） |
+| `Backups.jsx`、`DataTransfer.jsx` | 設定裡的備份管理；匯出 / 匯入設定與資料 |
+| `local/LocalView.jsx`、`local/Sidebar.jsx` | 本機 MOD 頁：工具列、多選操作列、卡片、衝突清單；左側分類 |
+| `local/useModInsights.js` | 檢查更新與衝突的狀態 |
+| `local/HealthDialog.jsx`、`local/ArchivePanel.jsx` | MOD 檢查結果；封存 |
+| `local/TagDialog.jsx`、`local/RandomDialog.jsx`、`local/ShotPicker.jsx` | 標籤與備註；隨機換裝；截圖當預覽圖 |
+| `ModCard.jsx` | 本機 MOD 卡片（預覽圖輪播、啟用開關、圖示按鈕） |
+| `Picker.jsx` | 選角色：手動對應分類資料夾，或把未分類 MOD 移進去 |
+| `KeysDialog.jsx` | 按鍵說明與選項預設值 |
+| `Presets.jsx` | 預設組合（含分享與匯入） |
+| `PrelaunchDialog.jsx` | 開遊戲前檢查的提醒視窗 |
+| `Online.jsx`、`Jobs.jsx` | 線上下載（瀏覽、收藏、追蹤作者、作者頁、說明翻譯）；下載 / 安裝佇列與安裝確認 |
+| `Elevated.jsx` | 免確認啟動設定 |
+| `Overlay.jsx` | 遊戲內疊加介面 |
+| `Codex.jsx` | 圖鑑 / 前瞻與卡池 |
+| `Planner.jsx`、`FarmDays.jsx` | 養成計算；「要刷幾天」 |
+| `Gacha.jsx`、`GachaSpend.jsx`、`GachaPlanner.jsx` | 抽卡紀錄與圖像化總覽；花費統計；抽卡規劃 |
+| `Records.jsx` | 戰績（角色狀況與深淵類挑戰） |
+| `useDailyToasts.js` | 自動每日的提示訊息 |
+| `M7aDaily.jsx`、`M7aTasks.jsx` | 星鐵三月七小助手：分頁、任務清單與細項設定 |
+| `AutoDaily.jsx`、`OneDragonTasks.jsx`、`OneDragonSettingsForm.jsx` | 絕區零一條龍：分頁與副本計畫、任務清單、任務設定表單 |
+| `MaaEndDaily.jsx`、`MaaEndTasks.jsx` | 終末地 MaaEnd：分頁、任務清單與選項 |
+| `EffBar.jsx`、`Blueprint.jsx`、`MapView.jsx` | 終末地 EFF 狀態與安裝；AIC 藍圖；互動地圖（主視窗與疊加介面共用） |
+| `lib/localMods.js` | 本機 MOD 的純函式（分類排序、篩選、多選） |
+| `lib/kbNav.js`、`lib/dragMods.js` | 本機 MOD 的鍵盤操作、拖曳移動 |
+| `lib/palette.js` | 指令面板的搜尋排序 |
+| `lib/farm.js`、`lib/giDomains.js` | 要刷幾天的換算；原神天賦書開放日 |
+| `lib/gachaSpend.js`、`lib/gachaOdds.js` | 抽卡花費統計；抽卡規劃的機率分布計算 |
+| `__tests__/`、`test-setup.js` | 介面單元測試；測試用的 localStorage 替身 |
 
 **scripts/release.cjs**：發布流程（見下方）
 
