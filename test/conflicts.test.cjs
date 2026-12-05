@@ -18,18 +18,18 @@ test('parseOverrideHashes：只取 TextureOverride 的 hash', () => {
     '[KeySwap]',
     'hash = 11112222',
   ].join('\r\n');
-  assert.deepEqual(parseOverrideHashes(ini), [
-    { section: 'TextureOverrideBody', hash: '1a2b3c4d' },
-    { section: 'TextureOverrideFace', hash: 'abcdef12' },
+  assert.deepEqual(parseOverrideHashes(ini).map((h) => [h.section, h.hash, h.key]), [
+    ['TextureOverrideBody', '1a2b3c4d', '1a2b3c4d|0|'],
+    ['TextureOverrideFace', 'abcdef12', 'abcdef12||'],
   ]);
 });
 
 test('modHashes：略過 DISABLED 開頭的 ini，依修改時間快取', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-cf-'));
-  fs.writeFileSync(path.join(dir, 'a.ini'), '[TextureOverrideA]\nhash = 11111111\n');
-  fs.writeFileSync(path.join(dir, 'DISABLED_b.ini'), '[TextureOverrideB]\nhash = 22222222\n');
+  fs.writeFileSync(path.join(dir, 'a.ini'), '[TextureOverrideA]\nhash = 11111111\nthis = ResourceA\n');
+  fs.writeFileSync(path.join(dir, 'DISABLED_b.ini'), '[TextureOverrideB]\nhash = 22222222\nthis = ResourceB\n');
   const cache = new Map();
-  assert.deepEqual([...modHashes(dir, cache)], ['11111111']);
+  assert.deepEqual([...modHashes(dir, cache)], ['11111111||']);
   assert.equal(cache.size, 1);
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -48,4 +48,37 @@ test('findConflicts：只比啟用中的 MOD，列出共用 hash 數', () => {
   assert.deepEqual(r.byMod.a.map((x) => x.path), ['b', 'c']);
   assert.equal(r.byMod.d, undefined);
   assert.equal(r.byMod.e, undefined);
+});
+
+test('parseOverrideHashes：作者安排好可以並存的區段不算會搶（實際 MOD 的寫法）', () => {
+  const ini = [
+    // 終末地 EFMI 的共用貼圖：match_priority + 只在偵測到自己的模型時替換
+    '[TextureOverride_Texture5]', 'hash = 7d330dbd', 'match_priority = 0', 'if $object_detected', '  this = Resource_Texture5', 'endif',
+    // 終末地 EFMI 的模型：沒有 priority、真的會畫 → 算
+    '[TextureOverride_Component0]', 'hash = 638e0992', 'match_index_count = 27615', '$object_detected = 1',
+    'if $mod_enabled && DRAW_TYPE == 4', '  handling = skip', '  run = CommandList_Draw_Component0', 'endif',
+    // 光錐動畫的偵測區段：只設變數
+    '[TextureOverrideAGAFG]', 'hash = 959dbe78', 'match_priority = 999', '$seen = 1',
+    '[TextureOverrideSeen]', 'hash = 12345678', '$seen = 1 ; 只是記錄看到了',
+    // 一般角色 MOD：直接替換 → 算
+    '[TextureOverrideHairBlend]', 'hash = 341e4698', 'handling = skip', 'vb2 = ResourceHairBlend',
+  ].join('\n');
+  assert.deepEqual(parseOverrideHashes(ini).map((h) => [h.hash, h.exclusive]), [
+    ['7d330dbd', false], ['638e0992', true], ['959dbe78', false], ['12345678', false], ['341e4698', true],
+  ]);
+});
+
+test('modHashes：同一個 hash 的不同部位（match_first_index 不同）不算同一個', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-cf-'));
+  const a = path.join(dir, 'A');
+  const b = path.join(dir, 'B');
+  fs.mkdirSync(a);
+  fs.mkdirSync(b);
+  fs.writeFileSync(path.join(a, 'a.ini'), '[TextureOverrideBody]\nhash = 11111111\nmatch_first_index = 0\nib = ResourceA\n');
+  fs.writeFileSync(path.join(b, 'b.ini'), '[TextureOverrideDress]\nhash = 11111111\nmatch_first_index = 4512\nib = ResourceB\n');
+  const r = findConflicts([{ path: a, name: 'A', enabled: true }, { path: b, name: 'B', enabled: true }], (p) => modHashes(p));
+  assert.deepEqual(r.pairs, []);
+  fs.writeFileSync(path.join(b, 'b.ini'), '[TextureOverrideBody]\nhash = 11111111\nmatch_first_index = 0\nib = ResourceB\n');
+  assert.equal(findConflicts([{ path: a, name: 'A', enabled: true }, { path: b, name: 'B', enabled: true }], (p) => modHashes(p)).pairs.length, 1);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

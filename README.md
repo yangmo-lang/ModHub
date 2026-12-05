@@ -134,6 +134,9 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 - **衝突偵測**（`electron/conflicts.cjs`）：
   - 讀啟用中 MOD 的 ini，找出 `[TextureOverride…]` 用到同一個 hash 的 MOD（改到同一個模型 / 貼圖，遊戲裡通常只會顯示其中一個）
   - 只看 TextureOverride（ShaderOverride 常是共用修正，算進來誤報太多）；超過 30 個 MOD 共用的 hash 視為共用資源不算；略過 DISABLED 開頭的 ini；依檔案修改時間快取
+  - 只算真的會互相蓋掉的區段：有替換或繪製（`this`、`ib`、`vb0`、`handling`、`run`…）而且沒設 `match_priority` / `allow_duplicate_hash`
+    - 設了 `match_priority` 的是作者安排好可以並存的（例如終末地 EFMI 的共用貼圖只在偵測到自己的模型時替換、光錐動畫的偵測區段）
+    - 只設變數（`$seen = 1`）的偵測區段不算；同一個 hash 但 `match_first_index` / `match_index_count` 不同（不同部位）也不算
   - 卡片標「⚠ 衝突 N」（滑過去看是哪幾個）、左側分類顯示紅色「!」；工具列「⚠ N 組衝突」列出每一組，可以直接停用其中一個
   - 原本「同角色啟用多個 MOD」的提醒還在（顏色較淡）；EFF 的 MOD 不檢查
 - **一鍵檢查更新**（`electron/mod-updates.cjs`）：
