@@ -160,6 +160,13 @@ export function AppearanceSettings({ settings, onChange }) {
         </div>
       </div>
       <span className="card-meta">「跟隨 Windows」會照 Windows 設定 →「個人化」→「色彩」的應用程式模式自動切換；字體大小會等比例縮放整個畫面。</span>
+      <div className="row">
+        <span className="card-meta">截圖資料夾</span>
+        <span className="shot-dir">{settings.screenshotDir || '自動（遊戲的 ScreenShot、圖片\\Screenshots、影片\\Captures）'}</span>
+        <button type="button" className="btn small" onClick={async () => { const p = await api.pickFolder(); if (p) set({ screenshotDir: p }); }}>選擇…</button>
+        {settings.screenshotDir && <button type="button" className="btn small ghost" onClick={() => set({ screenshotDir: '' })}>改回自動</button>}
+      </div>
+      <span className="card-meta">換 MOD 預覽圖時會列出這裡最近的截圖。</span>
     </div>
   );
 }

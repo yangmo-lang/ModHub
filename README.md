@@ -109,6 +109,7 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
   - 雙擊卡片標題直接改名（Enter 確定、Esc 取消）；改的是資料夾名稱，停用中的 MOD 保留 `DISABLED_` 前綴，預設組合裡的記錄會跟著改；不能用 Windows 不允許的字元或保留名稱
   - 卡片預覽圖右上角的圖片按鈕選一張圖當預覽圖；也可以把圖片檔拖到卡片上，或選取一張卡片後 Ctrl + V 貼上剪貼簿的圖片
   - 存成 MOD 資料夾裡的 `_cover.<副檔名>`（上限 30 MB），舊的預覽圖移到資源回收筒
+  - **用遊戲截圖**（`electron/screenshots.cjs`、`src/local/ShotPicker.jsx`）：按圖片按鈕先列出最近 40 張截圖，點一下就用；找的地方：XXMI 設定的遊戲資料夾裡的 ScreenShot（星鐵 `StarRail_Data\ScreenShots`，也會往下 2 層找名字像 Screenshot 的資料夾）、`圖片\Screenshots`（Win + PrtScn）、`影片\Captures`（Xbox Game Bar）、OneDrive 的截圖資料夾；「設定 → 外觀 → 截圖資料夾」可以另外指定（`screenshotDir`）。也可以「從檔案選…」
 - **多張預覽圖**：MOD 資料夾（第一層與往下 2 層）有不只一張圖片時，卡片預覽圖左右出現 ‹ › 切換、下方有小圓點；滑鼠停在圖上每 1.5 秒自動換下一張。封面（`_cover`、`preview`…）排第一，最多 8 張（`scanner.cjs` 的 `findPreviews`）；清單模式不顯示
 - **大量 MOD 的效能與顯示密度**：
   - 預覽圖自動產生縮圖（`electron/thumbs.cjs`，存在 `%APPDATA%\modhub\thumbs\`，依路徑、大小、修改時間命名；超過 4000 張自動清掉最舊的）；150 KB 以下的原圖與 Electron 讀不了的格式直接用原圖
@@ -748,6 +749,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `mod-tags.cjs` | MOD 標籤與備註 |
 | `mod-options.cjs` | MOD 選項預設值（ini [Constants] 與 d3dx_user.ini） |
 | `random-outfit.cjs` | 隨機換裝 |
+| `screenshots.cjs` | 找遊戲 / Windows 的截圖資料夾，換預覽圖時列出最近的截圖 |
 | `prelaunch.cjs` | 開遊戲前檢查（衝突、缺檔、有新版） |
 | `mod-health.cjs` | MOD 健康檢查（缺檔、ini 格式、重複）與占用空間 |
 | `undo.cjs` | 本機 MOD 操作的復原紀錄 |

@@ -3,6 +3,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const scanner = require('./scanner.cjs');
+const screenshots = require('./screenshots.cjs');
 const config = require('./config.cjs');
 const chars = require('./characters.cjs');
 const skland = require('./skland.cjs');
@@ -112,6 +113,7 @@ function allModsRoots() {
     path.join(app.getPath('userData'), 'characters'),
     background.bgDir(app.getPath('userData')),
     tilesDir(),
+    ...screenshots.knownDirs(),
   ];
 }
 
@@ -208,7 +210,7 @@ app.whenReady().then(() => {
   }));
 
   // 介面只能改這些設定；金鑰等由專用 IPC 處理
-  const RENDERER_KEYS = new Set(['xxmiRoot', 'qaqRoot', 'lastGame', 'showAdult', 'trayOnMinimize', 'trayOnClose', 'effGameDir', 'odRoot', 'odAfter', 'odInstance', 'odLaunchVia', 'odScheduleEnabled', 'odScheduleTime', 'meRoot', 'meInstance', 'meQuit', 'meLaunchVia', 'meScheduleEnabled', 'meScheduleTime', 'meBypassModCheck', 'meRegion', 'backupKeep', 'prelaunchCheck', 'randomOnLaunch', 'theme', 'fontSize']);
+  const RENDERER_KEYS = new Set(['xxmiRoot', 'qaqRoot', 'lastGame', 'showAdult', 'trayOnMinimize', 'trayOnClose', 'effGameDir', 'odRoot', 'odAfter', 'odInstance', 'odLaunchVia', 'odScheduleEnabled', 'odScheduleTime', 'meRoot', 'meInstance', 'meQuit', 'meLaunchVia', 'meScheduleEnabled', 'meScheduleTime', 'meBypassModCheck', 'meRegion', 'backupKeep', 'prelaunchCheck', 'randomOnLaunch', 'theme', 'fontSize', 'screenshotDir']);
   ipcMain.handle('settings:save', (_e, patch) => {
     const clean = Object.fromEntries(Object.entries(patch || {}).filter(([k]) => RENDERER_KEYS.has(k)));
     settings = { ...settings, ...clean };

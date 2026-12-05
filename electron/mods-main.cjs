@@ -24,6 +24,8 @@ const modTags = require('./mod-tags.cjs');
 const presetShare = require('./preset-share.cjs');
 const prelaunch = require('./prelaunch.cjs');
 const randomOutfit = require('./random-outfit.cjs');
+const screenshots = require('./screenshots.cjs');
+const epic = require('./epic.cjs');
 
 const keyCache = new Map(); // ini 路徑 → 解析過的按鍵（依大小 + 修改時間失效）
 const hashCache = new Map(); // ini 路徑 → TextureOverride hash（衝突偵測用，同樣依大小 + 修改時間失效）
@@ -412,6 +414,19 @@ ${modPath}`,
     // 舊的 _cover.* 移到資源回收筒，再寫新的
     for (const old of scanner.modCoverFiles(modPath)) await shell.trashItem(old).catch(() => fs.rmSync(old, { force: true }));
     return scanner.writeModCover(gameId === eff.EFF_ID ? path.dirname(root) : root, modPath, buf, ext);
+  });
+
+  // 換預覽圖時列出最近的遊戲截圖（遊戲的 ScreenShot 資料夾、Windows 截圖、Xbox Game Bar、設定 screenshotDir）
+  ipcMain.handle('shots:list', (_e, gameId) => {
+    const id = gameId === eff.EFF_ID ? 'EFMI' : gameById(gameId).id;
+    const dirs = screenshots.candidateDirs({
+      gameId: id,
+      gameFolder: epic.xxmiGameFolder(S().xxmiRoot, id) || (id === 'EFMI' ? effGameDir() : ''),
+      home: app.getPath('home'),
+      custom: S().screenshotDir || '',
+    });
+    screenshots.remember(dirs);
+    return { dirs, files: screenshots.listRecent(dirs) };
   });
 
   // ---------- 多選批次操作 ----------

@@ -9,6 +9,7 @@ import { ago } from '../hooks.js';
 import { UNCAT, nextSelection, pruneSelection, soloPlan } from '../lib/localMods.js';
 import { MOD_MIME, dragPaths } from '../lib/dragMods.js';
 import { moveFocus, columnsOf } from '../lib/kbNav.js';
+import ShotPicker from './ShotPicker.jsx';
 
 const DENSITY_KEY = 'modhub.cardDensity';
 // 卡片密度：大卡片（預設）、小卡片、清單；縮圖寬度跟著換
@@ -87,6 +88,7 @@ export default function LocalView({
   const [showHealth, setShowHealth] = useState(false);
   const [tagging, setTagging] = useState(null); // [mod]
   const [showRandom, setShowRandom] = useState(false);
+  const [shotFor, setShotFor] = useState(null); // 換預覽圖的 MOD
   const [healthKey, setHealthKey] = useState(0);
   const [density, setDensityState] = useState(() => localStorage.getItem(DENSITY_KEY) || 'large');
   const setDensity = (d) => { setDensityState(d); localStorage.setItem(DENSITY_KEY, d); };
@@ -335,7 +337,7 @@ export default function LocalView({
               onKeys={() => setKeysFor(m)}
               onTrash={() => trash(m)}
               onRename={(name) => rename(m, name)}
-              onSetPreview={() => setPreview(m)}
+              onSetPreview={() => setShotFor(m)}
               onTags={isEff ? null : () => setTagging([m])}
               onTagClick={(t) => setQuery(query.trim().toLowerCase() === `#${t}`.toLowerCase() ? '' : `#${t}`)}
               thumbWidth={thumbWidth} />
@@ -344,6 +346,11 @@ export default function LocalView({
             <div ref={sentinel} className="grid-more">還有 {visibleMods.length - shown.length} 個，捲動載入…</div>
           )}
         </div>
+      )}
+
+      {shotFor && (
+        <ShotPicker scanId={scanId} mod={shotFor} onClose={() => setShotFor(null)}
+          onPick={(src) => { const m = shotFor; setShotFor(null); setPreview(m, src); }} />
       )}
 
       {showRandom && (

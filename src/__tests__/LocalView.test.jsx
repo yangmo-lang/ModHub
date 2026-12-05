@@ -10,6 +10,7 @@ const api = {
   openPath: vi.fn(),
   renameMod: vi.fn(async () => ({ path: 'x', presets: 0 })),
   setModPreview: vi.fn(async () => 'x'),
+  listScreenshots: vi.fn(async () => ({ dirs: ['D:\\Game\\ScreenShot'], files: [{ path: 'D:\\Game\\ScreenShot\\1.png', name: '1.png', mtime: Date.now() - 120000 }] })),
   overviewGet: vi.fn(async () => [{
     id: 'SRMI', name: '崩壞：星穹鐵道', short: '星鐵', logo: null, features: null, available: true,
     mods: 12, enabled: 5, uncategorized: 2, tracked: 3, updates: 1, updatesCheckedAt: Date.now(),
@@ -131,6 +132,21 @@ describe('LocalView 鍵盤操作', () => {
     fireEvent.keyDown(window, { key: 'ArrowRight', shiftKey: true });
     fireEvent.keyDown(window, { key: 'ArrowRight', shiftKey: true });
     expect(container.querySelectorAll('.card.selected')).toHaveLength(3);
+  });
+});
+
+describe('換預覽圖：最近的截圖', () => {
+  it('列出截圖，點一張就設成預覽圖；也能從檔案選', async () => {
+    renderView();
+    fireEvent.click(screen.getAllByLabelText('換預覽圖')[0]);
+    const shot = await screen.findByText('2 分鐘前');
+    expect(api.listScreenshots).toHaveBeenCalledWith('SRMI');
+    await rtlAct(async () => { fireEvent.click(shot.closest('button')); });
+    expect(api.setModPreview).toHaveBeenCalledWith('SRMI', 'A', { path: 'D:\\Game\\ScreenShot\\1.png' });
+    fireEvent.click(screen.getAllByLabelText('換預覽圖')[1]);
+    await screen.findByText('2 分鐘前');
+    await rtlAct(async () => { fireEvent.click(screen.getByText('從檔案選…')); });
+    expect(api.setModPreview).toHaveBeenLastCalledWith('SRMI', 'B', undefined);
   });
 });
 
