@@ -74,6 +74,12 @@ export default function ModCard({
             <Icon name="image" size={15} />
           </button>
         )}
+        {onTags && (
+          <button className={`thumb-btn tag-btn ${m.tags?.length || m.note ? 'has-tags' : ''}`} onClick={(e) => { e.stopPropagation(); onTags(); }} onDoubleClick={(e) => e.stopPropagation()}
+            title="標籤與備註" aria-label="標籤與備註">
+            <Icon name="tag" size={15} />
+          </button>
+        )}
         {onSelect && (
           <label className="sel-box" title="選取（Ctrl / Shift + 點卡片也可以）" onClick={(e) => e.stopPropagation()}>
             <input type="checkbox" checked={selected} onChange={(e) => onSelect({ shift: e.nativeEvent?.shiftKey })} aria-label={`選取 ${m.name}`} />
@@ -141,11 +147,6 @@ export default function ModCard({
               <button className="mc-btn keys-btn" onClick={onKeys}
                 title={m.controlCount ? `按鍵 ${m.keyCount || 0} 個、滑桿 ${m.controlCount} 個` : `按鍵 ${m.keyCount} 個`} aria-label="按鍵設定">
                 <Icon name="keys" /><span>{(m.keyCount || 0) + (m.controlCount || 0)}</span>
-              </button>
-            )}
-            {onTags && (
-              <button className={`mc-btn ${m.tags?.length || m.note ? 'has-tags' : ''}`} onClick={onTags} title="標籤與備註" aria-label="標籤與備註">
-                <Icon name="tag" />
               </button>
             )}
             <button className="mc-btn" onClick={onOpen} title="在檔案總管開啟" aria-label="開啟資料夾"><Icon name="open" /></button>

@@ -979,7 +979,8 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .tag-edit input { flex: 1; min-width: 140px; border: none; background: transparent; padding: 4px; }
 .tag-suggest { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .tag-dialog textarea { width: 100%; resize: vertical; }
-.mc-btn.has-tags { color: var(--accent); }
+.thumb-btn.tag-btn { right: 38px; }
+.grid.density-list .thumb-btn.tag-btn { right: 28px; }
 .grid.density-list .card-tags { display: none; }
 /* 線上下載：收藏與追蹤作者 */
 .fav-btn { position: absolute; bottom: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%; border: none; background: rgba(0,0,0,.55); color: #fff; font-size: 15px; cursor: pointer; opacity: 0; transition: opacity .15s; }
@@ -999,3 +1000,6 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .st-download .ps-st { background: rgba(180, 83, 9, .7); }
 .st-missing .ps-st { background: rgba(230, 90, 90, .35); }
 .presets .row.end .spacer { flex: 1; }
+.opt-row select { width: 96px; }
+.opt-section .ctl-title { margin: 0; }
+.tag-filter { padding-top: 2px; }
