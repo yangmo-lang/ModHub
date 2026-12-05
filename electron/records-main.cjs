@@ -90,7 +90,11 @@ function register(ipcMain, ctx) {
   ipcMain.handle('records:copyBanner', () => {
     if (!lastBanner) throw new Error('請先產生角色圖');
     const { clipboard, nativeImage } = require('electron');
-    clipboard.writeImage(nativeImage.createFromBuffer(lastBanner.png));
+    const image = nativeImage.createFromBuffer(lastBanner.png);
+    // 有些環境的 clipboard 沒有 writeImage：改用 write({ image })
+    if (typeof clipboard?.writeImage === 'function') clipboard.writeImage(image);
+    else if (typeof clipboard?.write === 'function') clipboard.write({ image });
+    else throw new Error('這個環境不能把圖片放進剪貼簿，請改用「儲存 PNG」');
     return true;
   });
   ipcMain.handle('records:refresh', (_e, gameId, opts) => {
