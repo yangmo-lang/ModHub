@@ -121,7 +121,11 @@ function register(ipcMain, ctx) {
   ipcMain.handle('planner:get', (_e, gameId) => readPlans()[gameId] || { entries: [], inventory: {} });
   ipcMain.handle('planner:save', (_e, gameId, plan) => {
     const all = readPlans();
-    all[gameId] = { entries: Array.isArray(plan?.entries) ? plan.entries : [], inventory: plan?.inventory && typeof plan.inventory === 'object' ? plan.inventory : {} };
+    all[gameId] = {
+      entries: Array.isArray(plan?.entries) ? plan.entries : [],
+      inventory: plan?.inventory && typeof plan.inventory === 'object' ? plan.inventory : {},
+      ...(plan?.farm && typeof plan.farm === 'object' ? { farm: plan.farm } : {}), // 「要刷幾天」：每天體力與各材料的來源
+    };
     writePlans(all);
     return true;
   });

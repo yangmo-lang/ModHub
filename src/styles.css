@@ -1052,3 +1052,22 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .gplan-curve text { font-size: 10px; fill: #9ca3af; }
 .gplan-note { color: #6b7280; font-size: 11px; }
 @media (max-width: 900px) { .gplan-out { grid-template-columns: 1fr; } }
+
+/* 養成計算：要刷幾天 */
+.farm { display: flex; flex-direction: column; gap: 10px; }
+.farm-total { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.farm-total > div { background: var(--panel-2); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; align-items: center; }
+.farm-total b { font-size: 24px; color: var(--accent-2); line-height: 1.2; }
+.farm-total small { color: var(--muted); font-size: 11px; }
+.farm-day { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.farm-day .muted { font-size: 11px; }
+.farm-rows { display: flex; flex-direction: column; gap: 6px; }
+.farm-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
+.farm-row.skip { opacity: 0.6; }
+.farm-name { flex: 1 1 120px; min-width: 0; display: flex; flex-direction: column; }
+.farm-name b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.farm-name small { color: var(--muted); font-size: 11px; }
+.farm-row select { max-width: 150px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; font-size: 12px; }
+.farm-custom { display: flex; align-items: center; gap: 4px; font-size: 12px; width: 100%; justify-content: flex-end; }
+.farm-custom input { width: 56px; }
+.farm-note { font-size: 11px; line-height: 1.5; }

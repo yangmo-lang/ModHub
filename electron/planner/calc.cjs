@@ -68,10 +68,14 @@ function defaultConfig(model, key) {
   });
 }
 
-function addTo(map, mats, mult = 1) {
+function addTo(map, mats, mult = 1, uses = null, use = '') {
   for (const m of mats || []) {
     if (!m || !m.id || !m.count) continue;
     map.set(String(m.id), (map.get(String(m.id)) || 0) + m.count * mult);
+    if (uses) {
+      if (!uses.has(String(m.id))) uses.set(String(m.id), new Set());
+      uses.get(String(m.id)).add(use);
+    }
   }
 }
 
@@ -79,23 +83,24 @@ function addTo(map, mats, mult = 1) {
 function calcEntry(model, rawCfg) {
   const cfg = normalizeConfig(model, rawCfg);
   const materials = new Map();
+  const uses = new Map(); // id → Set('gold' | 'stage' | 'skill' | 'node')：給「要刷幾天」猜材料從哪裡來
   const exp = {};
   const { cur, tgt } = cfg;
   for (const row of model.levels) {
     if (row.level >= cur.level && row.level < tgt.level) {
       if (row.exp) exp[row.pool] = (exp[row.pool] || 0) + row.exp;
-      if (row.gold && model.currencyId) addTo(materials, [{ id: model.currencyId, count: row.gold }]);
+      if (row.gold && model.currencyId) addTo(materials, [{ id: model.currencyId, count: row.gold }], 1, uses, 'gold');
     }
   }
-  for (const st of model.stages) if (st.stage > cur.stage && st.stage <= tgt.stage) addTo(materials, st.materials);
+  for (const st of model.stages) if (st.stage > cur.stage && st.stage <= tgt.stage) addTo(materials, st.materials, 1, uses, `${model.kind === 'weapon' ? 'w' : 'c'}stage`);
   for (const sk of model.skills) {
     const a = cur.skills[sk.id] ?? sk.minLevel;
     const b = tgt.skills[sk.id] ?? a;
-    for (let lvl = a + 1; lvl <= b; lvl++) addTo(materials, sk.costs[lvl]);
+    for (let lvl = a + 1; lvl <= b; lvl++) addTo(materials, sk.costs[lvl], 1, uses, 'skill');
   }
   const have = new Set(cur.nodes);
-  for (const n of model.nodes) if (tgt.nodes.includes(n.id) && !have.has(n.id)) addTo(materials, n.materials);
-  return { cfg, materials, exp };
+  for (const n of model.nodes) if (tgt.nodes.includes(n.id) && !have.has(n.id)) addTo(materials, n.materials, 1, uses, 'node');
+  return { cfg, materials, exp, uses };
 }
 
 /**
@@ -133,6 +138,7 @@ function convertExp(need, pool, inventory = {}) {
 function summarize(entries, pools, inventory = {}) {
   const total = new Map();
   const usedBy = new Map(); // id → [{ key, name, count }]
+  const usesAll = new Map(); // id → Set(用途)
   const expNeed = {};
   const perEntry = [];
   for (const { model, cfg } of entries) {
@@ -141,6 +147,10 @@ function summarize(entries, pools, inventory = {}) {
       total.set(id, (total.get(id) || 0) + n);
       if (!usedBy.has(id)) usedBy.set(id, []);
       usedBy.get(id).push({ key: cfg.key, name: model.name, count: n });
+    }
+    for (const [id, set] of r.uses) {
+      if (!usesAll.has(id)) usesAll.set(id, new Set());
+      for (const u of set) usesAll.get(id).add(u);
     }
     for (const [pool, n] of Object.entries(r.exp)) expNeed[pool] = (expNeed[pool] || 0) + n;
     perEntry.push({ key: cfg.key, materials: Object.fromEntries(r.materials), exp: r.exp, cfg: r.cfg });
@@ -152,12 +162,14 @@ function summarize(entries, pools, inventory = {}) {
       total.set(p.currencyId, (total.get(p.currencyId) || 0) + conv.currency);
       if (!usedBy.has(p.currencyId)) usedBy.set(p.currencyId, []);
       usedBy.get(p.currencyId).push({ key: `exp:${pool}`, name: `${p.label}（使用經驗道具）`, count: conv.currency });
+      if (!usesAll.has(p.currencyId)) usesAll.set(p.currencyId, new Set());
+      usesAll.get(p.currencyId).add('gold');
     }
     return { pool, label: p.label, items: p.items, ...conv };
   });
   const materials = [...total.entries()].map(([id, need]) => {
     const have = Number(inventory[id]) || 0;
-    return { id, need, have, short: Math.max(0, need - have), usedBy: usedBy.get(id) || [] };
+    return { id, need, have, short: Math.max(0, need - have), usedBy: usedBy.get(id) || [], uses: [...(usesAll.get(id) || [])].sort() };
   });
   return { materials, exp, perEntry };
 }

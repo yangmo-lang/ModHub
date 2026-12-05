@@ -312,6 +312,16 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 - 原神升級的摩拉依經驗書 / 魔礦換算（每 5 點角色經驗、每 10 點武器經驗 1 摩拉）
 - 已知限制：星鐵、鳴潮、絕區零角色升級時消耗的貨幣未計入（遊戲資料未提供）
 
+### 要刷幾天
+
+資源彙總的「天數」分頁（`src/FarmDays.jsx`、`src/lib/farm.js`）：把缺的材料換算成要刷的體力和天數
+
+- 每天可用體力預設是自然回復：原神原粹樹脂 180、星鐵開拓力 240、絕區零電量 240（可以改，例如加上喝藥）
+- 每個缺的材料依用途（突破 / 技能 / 行跡 / 貨幣，`calc.cjs` 的 `uses`）和星級猜來源，例如原神只用在天賦的 2–4★ → 天賦秘境、星鐵行跡材料 → 擬造花萼（赤）；猜錯可以改，也能自訂「每次幾體力、掉幾個」，選擇存在養成存檔的 `farm`
+- 秘境掉的高星材料用 3 合 1 換算成低星，所以同一套書分開算加起來就是合成後要刷的次數
+- 掉落數字是社群統計的平均，只是估算；怪物掉落、採集、商店材料選「不用體力」
+- 終末地目前沒有內建來源與體力數字，可以每個材料自訂
+
 ### 從 HoYoLAB 同步
 
 `electron/planner/hoyosync.cjs`：
@@ -768,6 +778,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 - `local/`：本機 MOD 頁，`Sidebar.jsx`（左側分類）、`LocalView.jsx`（工具列、多選操作列、卡片、衝突清單）、`useModInsights.js`（檢查更新與衝突的狀態）、`HealthDialog.jsx`（MOD 檢查結果）、`TagDialog.jsx`（標籤與備註）
 - `CommandPalette.jsx` + `lib/palette.js`：Ctrl+K 指令面板與它的搜尋排序
 - `GachaPlanner.jsx` + `lib/gachaOdds.js`：抽卡規劃（機率分布計算）
+- `FarmDays.jsx` + `lib/farm.js`：養成計算的「要刷幾天」
 - `lib/localMods.js`：本機 MOD 的純函式（分類排序、篩選、多選），測試在 `__tests__/`（`test-setup.js` 是測試用的 localStorage 替身）
 - `Overview.jsx` 首頁總覽、`Backups.jsx` 設定裡的備份管理、`DataTransfer.jsx` 匯出 / 匯入設定與資料、`useDailyToasts.js` 自動每日的提示
 - 其他各自一個檔案：`ModCard`、`Picker`、`Settings`、`Presets`、`KeysDialog`、`Online`、`Jobs`、`Codex`、`Planner`、`Gacha`、

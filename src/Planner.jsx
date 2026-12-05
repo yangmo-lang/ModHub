@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import FarmDays from './FarmDays.jsx';
 
 const api = window.modhub;
 const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -250,10 +251,17 @@ export default function Planner({ gameId, gameName, showToast }) {
           <div className="seg small">
             <button className={summaryTab === 'short' ? 'active' : ''} onClick={() => setSummaryTab('short')}>缺口</button>
             <button className={summaryTab === 'all' ? 'active' : ''} onClick={() => setSummaryTab('all')}>全部</button>
+            <button className={summaryTab === 'farm' ? 'active' : ''} onClick={() => setSummaryTab('farm')} title="缺的材料要刷多少體力、幾天">天數</button>
           </div>
         </div>
         {!result && <div className="card-meta pad">加入目標後會在這裡顯示所需材料</div>}
-        {result && (
+        {result && summaryTab === 'farm' && (
+          <div className="pl-sum-body">
+            <FarmDays gameId={gameId} materials={result.materials.filter((m) => !result.expItemIds.includes(m.id))} farm={plan.farm || {}}
+              onChange={(farm) => setPlan((p) => ({ ...p, farm }))} />
+          </div>
+        )}
+        {result && summaryTab !== 'farm' && (
           <div className="pl-sum-body">
             {result.exp.map((x) => (
               <div key={x.pool} className="exp-box">

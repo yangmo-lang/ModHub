@@ -60,3 +60,11 @@ test('彙總、庫存缺口、材料反查', () => {
   assert.equal(s.exp[0].shortExp, 4800);
   assert.deepEqual(s.exp[0].buy, [{ id: 'xp', count: 5 }], '4800 經驗要 5 個 1000 的道具');
 });
+
+test('彙總記下每個材料用在哪裡（給「要刷幾天」猜來源）', () => {
+  const r = summarize([{ model, cfg: defaultConfig(model, 'k') }], { charExp: { label: 'EXP', items: [] } }, {});
+  const uses = Object.fromEntries(r.materials.map((m) => [m.id, m.uses]));
+  assert.deepEqual(uses.gem, ['cstage']);
+  assert.deepEqual(uses.book, ['node', 'skill']);
+  assert.deepEqual(uses.gold, ['cstage', 'gold']);
+});
