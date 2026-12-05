@@ -363,4 +363,4 @@ async function withHoyoPage(gameBiz, pageUrl, fn) {
   }
 }
 
-module.exports = { PROVIDERS, isHoyo, hoyoProviderFor, flushAll, status, openLogin, logout, hgRoles, hgU8Token, hoyoRoles, hoyoAuthKey, hoyoOfficial, hoyoFetchJson, withHoyoPage };
+module.exports = { PROVIDERS, isHoyo, hoyoProviderFor, flushAll, status, openLogin, logout, hgAccountToken, hgRoles, hgU8Token, hoyoRoles, hoyoAuthKey, hoyoOfficial, hoyoFetchJson, withHoyoPage };

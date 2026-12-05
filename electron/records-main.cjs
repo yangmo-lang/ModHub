@@ -1,0 +1,66 @@
+// 戰績分頁的 IPC：查詢（星鐵、絕區零走 HoYoLAB，終末地走 SKPORT／森空島）並把最後一次結果存在本機
+const fs = require('node:fs');
+const path = require('node:path');
+const records = require('./records.cjs');
+
+const HOYO_BIZ = { SRMI: 'hkrpg_global', ZZMI: 'nap_global' };
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36';
+const TIMEOUT_MS = 30000;
+
+/** SKPORT 用一般 fetch（不需要瀏覽器 cookie，憑證都在 header） */
+async function httpJson(url, init = {}) {
+  const r = await fetch(url, { ...init, headers: { 'User-Agent': BROWSER_UA, ...(init.headers || {}) }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const text = await r.text();
+  try { return JSON.parse(text); } catch { throw new Error(`${new URL(url).hostname} 回應不是 JSON（HTTP ${r.status}）`); }
+}
+
+function register(ipcMain, ctx) {
+  // ctx: { userData(), emit(channel, payload) }
+  const file = () => path.join(ctx.userData(), 'records.json');
+  const readAll = () => { try { return JSON.parse(fs.readFileSync(file(), 'utf8')); } catch { return {}; } };
+  const writeAll = (all) => { fs.mkdirSync(path.dirname(file()), { recursive: true }); fs.writeFileSync(file(), JSON.stringify(all)); };
+  const running = new Map();
+
+  async function refresh(gameId, opts = {}) {
+    if (!records.RECORD_GAMES.includes(gameId)) throw new Error('這個遊戲沒有戰績查詢');
+    const login = require('./gacha/login.cjs');
+    const onProgress = (stage) => ctx.emit('records:progress', { gameId, stage });
+    let result;
+    if (HOYO_BIZ[gameId]) {
+      const biz = HOYO_BIZ[gameId];
+      const roles = await login.hoyoRoles(biz);
+      if (!roles) throw new Error('還沒登入 HoYoLAB：請先按上方「登入」');
+      if (!roles.length) throw new Error('這個 HoYoLAB 帳號沒有綁定遊戲角色');
+      const role = roles.find((r) => opts.uid && r.uid === String(opts.uid)) || roles[0];
+      const fetchJson = (url, init) => login.hoyoFetchJson(url, init, biz);
+      result = gameId === 'SRMI' ? await records.fetchHsr({ role, fetchJson, onProgress }) : await records.fetchZzz({ role, fetchJson, onProgress });
+      result.roles = roles.map((r) => ({ uid: r.uid, name: r.name, server: r.server }));
+    } else {
+      let lastErr = null;
+      for (const provider of ['gryphline', 'hypergryph']) {
+        const accountToken = await login.hgAccountToken(provider);
+        if (!accountToken) continue;
+        try {
+          result = await records.fetchEndfield({ provider, accountToken, http: httpJson, onProgress, roleId: opts.uid });
+          result.provider = provider;
+          break;
+        } catch (e) { lastErr = e; }
+      }
+      if (!result) throw lastErr || new Error('還沒登入鷹角通行證：請先按上方「登入」');
+    }
+    result.fetchedAt = Date.now();
+    const all = readAll();
+    all[gameId] = result;
+    writeAll(all);
+    return result;
+  }
+
+  ipcMain.handle('records:get', (_e, gameId) => readAll()[gameId] || null);
+  ipcMain.handle('records:refresh', (_e, gameId, opts) => {
+    // 同一個遊戲同時只查一次
+    if (!running.has(gameId)) running.set(gameId, refresh(gameId, opts).finally(() => running.delete(gameId)));
+    return running.get(gameId);
+  });
+}
+
+module.exports = { register, httpJson };

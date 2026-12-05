@@ -36,6 +36,7 @@ const modsMain = require('./mods-main.cjs');
 const thumbs = require('./thumbs.cjs');
 const planner = require('./planner/index.cjs');
 const gacha = require('./gacha/index.cjs');
+const recordsMain = require('./records-main.cjs');
 const updater = require('./updater.cjs');
 const blueprint = require('./blueprint.cjs');
 const launcher = require('./launcher.cjs');
@@ -350,6 +351,12 @@ app.whenReady().then(() => {
     appVersion: () => app.getVersion(),
     xxmiRoot: () => settings.xxmiRoot,
     getCodex: (gameId) => codex.getCodex(app.getPath('userData'), gameId, { loadWiki: () => skland.loadWiki(), DETAIL: skland.DETAIL }),
+    emit: (channel, payload) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload); },
+  });
+
+  // ---- 戰績（角色狀況與深淵類挑戰） ----
+  recordsMain.register(ipcMain, {
+    userData: () => app.getPath('userData'),
     emit: (channel, payload) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload); },
   });
 

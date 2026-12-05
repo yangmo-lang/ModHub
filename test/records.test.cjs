@@ -1,0 +1,233 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const crypto = require('node:crypto');
+const rec = require('../electron/records.cjs');
+
+test('時間格式：物件、unix 秒、空值', () => {
+  assert.strictEqual(rec.fmtTime({ year: 2026, month: 3, day: 5, hour: 4, minute: 0 }), '2026/03/05 04:00');
+  assert.strictEqual(rec.fmtTime({ year: 0, month: 0, day: 0 }), '');
+  assert.strictEqual(rec.fmtTime(null), '');
+  assert.strictEqual(rec.fmtTime('0'), '');
+  assert.match(rec.fmtTime(1700000000), /^2023\/11\/1[45] \d\d:\d\d$/);
+  assert.strictEqual(rec.fmtSecs(125), '2 分 5 秒');
+  assert.strictEqual(rec.fmtSecs(0), '');
+  assert.strictEqual(rec.fmtPercent(1234), '12.34%');
+  assert.strictEqual(rec.fmtPercent(500), '5%');
+});
+
+test('HoYoLAB DS：t,r,md5(salt=…&t=…&r=…)', () => {
+  const ds = rec.hoyoDs('salt', 1700000000000, () => 0);
+  const [t, r, h] = ds.split(',');
+  assert.strictEqual(t, '1700000000');
+  assert.strictEqual(r, 'aaaaaa');
+  assert.strictEqual(h, crypto.createHash('md5').update('salt=salt&t=1700000000&r=aaaaaa').digest('hex'));
+});
+
+test('SKPORT 簽名：MD5(HEX(HMAC-SHA256(path+query+ts+headerJson)))（和 Python 算出的值一致）', () => {
+  assert.strictEqual(rec.skSign('/api/v1/game/player/binding', '', '1700000000', 'abc'), '0d396af4112fccaa97606857bfd6096d');
+  assert.notStrictEqual(rec.skSign('/api/v1/game/endfield/card/detail', 'roleId=1&serverId=2', '1700000000', 'abc'), rec.skSign('/api/v1/game/endfield/card/detail', '', '1700000000', 'abc'));
+});
+
+test('HoYoLAB 錯誤碼 → 看得懂的說明', () => {
+  assert.match(rec.hoyoError('戰績', { retcode: 10102 }, '星鐵').message, /沒有公開/);
+  assert.match(rec.hoyoError('戰績', { retcode: -100 }, '星鐵').message, /重新登入/);
+  assert.match(rec.hoyoError('戰績', { retcode: 1034 }, '絕區零').message, /驗證/);
+  assert.match(rec.hoyoError('戰績', { retcode: 7, message: 'x' }, '絕區零').message, /7 x/);
+});
+
+const T = { year: 2026, month: 11, day: 20, hour: 4, minute: 0 };
+const hsrAvatar = (id, extra = {}) => ({ id, level: 80, rank: 1, rarity: 5, icon: `https://x/${id}.png`, element: 'fire', ...extra });
+
+test('星鐵：概況、角色排序與光錐、忘卻之庭樓層與隊伍', () => {
+  const r = rec.normalizeHsr({
+    role: { uid: '800000001', name: '開拓者', server: 'Asia', level: 70 },
+    index: { stats: { active_days: 300, avatar_num: 40, achievement_num: 500, chest_num: 2000, abyss_process: '已通關第十二層', dream_paster_num: 30 } },
+    avatars: { avatar_list: [
+      { id: 1001, name: '三月七', level: 80, rank: 6, rarity: 4, element: 'ice', icon: 'a' },
+      { id: 1212, name: '鏡流', level: 80, rank: 0, rarity: 5, element: 'ice', icon: 'b', equip: { name: '此身為劍', level: 80, rank: 1, icon: 'c', rarity: 5 } },
+    ] },
+    moc: [{
+      has_data: true, star_num: 33, extra_star_num: 0, max_floor: '混沌回憶 12', battle_num: 24,
+      groups: [{ name_mi18n: '永恆的長夜', begin_time: T, end_time: T }],
+      all_floor_detail: [{ name: '混沌回憶 12', star_num: 3, round_num: 6, is_fast: false, node_1: { challenge_time: T, avatars: [hsrAvatar(1212)] }, node_2: { challenge_time: T, avatars: [hsrAvatar(1001, { rarity: 4 })] } }],
+    }, { has_data: false, all_floor_detail: [], groups: [] }],
+    pf: [{ has_data: true, star_num: 12, max_floor: '4', battle_num: 4, groups: [{ name_mi18n: 'PF' }], all_floor_detail: [{ name: '4', star_num: 3, node_1: { score: 20000, avatars: [hsrAvatar(1)] }, node_2: { score: 20000, avatars: [hsrAvatar(2)] } }] }],
+    as: [],
+    peak: { challenge_peak_records: [{
+      group: { name_mi18n: '異相一', begin_time: T, end_time: T }, boss_info: { name_mi18n: '首領', hard_mode_name_mi18n: '極難' }, has_challenge_record: true, battle_num: 3, mob_stars: 9, boss_stars: 3,
+      mob_infos: [{ maze_id: 1, monster_name: '騎士甲' }],
+      mob_records: [{ maze_id: 1, has_challenge_record: true, star_num: 3, round_num: 2, challenge_time: T, avatars: [hsrAvatar(3)] }],
+      boss_record: { has_challenge_record: true, star_num: 3, round_num: 5, hard_mode: true, challenge_time: T, avatars: [hsrAvatar(4)] },
+    }] },
+  });
+  assert.strictEqual(r.gameId, 'SRMI');
+  assert.deepStrictEqual(r.stats.find((s) => s.label === '活躍天數'), { label: '活躍天數', value: '300' });
+  assert.deepStrictEqual(r.characters.map((c) => c.name), ['鏡流', '三月七']); // 5★ 在前
+  assert.strictEqual(r.characters[0].weapon.name, '此身為劍');
+  assert.strictEqual(r.characters[0].rank, '0 魂');
+  const moc = r.challenges.find((c) => c.key === 'moc' && c.period === '本期');
+  assert.strictEqual(moc.name, '永恆的長夜');
+  assert.strictEqual(moc.begin, '2026/11/20 04:00');
+  assert.strictEqual(moc.floors[0].result, '★★★');
+  assert.strictEqual(moc.floors[0].detail, '6 輪');
+  assert.deepStrictEqual(moc.floors[0].teams.map((t) => t.label), ['上半', '下半']);
+  assert.strictEqual(moc.floors[0].teams[0].members[0].id, '1212');
+  assert.strictEqual(r.challenges.find((c) => c.key === 'moc' && c.period === '上期').hasData, false);
+  const pf = r.challenges.find((c) => c.key === 'pf');
+  assert.strictEqual(pf.floors[0].detail, '40000 分');
+  const peak = r.challenges.find((c) => c.key === 'peak');
+  assert.deepStrictEqual(peak.floors.map((f) => f.name), ['騎士甲', '首領（極難）']);
+  assert.ok(peak.hasData);
+});
+
+test('絕區零：代理人帶音擎與技能、式輿防衛戰 v2、危局強襲戰', () => {
+  const agent = (id, rarity) => ({ id, name_mi18n: `A${id}`, level: 60, rank: 2, rarity, element_type: 203, role_square_url: `u${id}` });
+  const r = rec.normalizeZzz({
+    role: { uid: '1300000001', name: '繩匠', server: 'Asia' },
+    index: { stats: { active_days: 100, avatar_num: 20, world_level_name: '傳說', cur_period_zone_layer_count: 7, buddy_num: 10, achievement_count: 300 } },
+    basic: { avatar_list: [agent(1011, 'A'), agent(1091, 'S')] },
+    infos: new Map([['1091', { weapon: { name: '深海訪客', level: 60, star: 1, icon: 'w', rarity: 'S' }, skills: [{ level: 12 }, { level: 11 }] }]]),
+    shiyu: [{
+      hadal_ver: 'v2',
+      hadal_info_v2: {
+        hadal_begin_time: T, hadal_end_time: T, pass_fifth_floor: true,
+        brief: { score: 60000, max_score: 65000, rank_percent: 250, rating: 'S+', battle_time: 400 },
+        fourth_layer_detail: { rating: 'S', challenge_time: T, layer_challenge_info_list: [{ battle_time: 90, avatar_list: [agent(1091, 'S')], buddy: { name: '鯊牙布' } }, { battle_time: 80, avatar_list: [agent(1011, 'A')] }] },
+        fitfh_layer_detail: { layer_challenge_info_list: [{ rating: 'S', score: 20000, max_score: 22000, battle_time: 100, monster_pic: 'm', avatar_list: [agent(1091, 'S')] }] },
+      },
+    }, null],
+    assault: [{
+      has_data: true, total_score: 50000, total_star: 9, rank_percent: 1200, start_time: T, end_time: T,
+      list: [{ score: 20000, star: 3, total_star: 3, challenge_time: T, boss: [{ name: '冥寧芙', icon: 'b' }], buffer: [{ name: '增益' }], avatar_list: [agent(1091, 'S')], buddy: null }],
+    }],
+  });
+  assert.deepStrictEqual(r.characters.map((c) => c.id), ['1091', '1011']);
+  assert.strictEqual(r.characters[0].weapon.refine, '精煉 1');
+  assert.strictEqual(r.characters[0].skills, '12/11');
+  assert.strictEqual(r.characters[0].rank, '影畫 2');
+  assert.strictEqual(r.characters[0].element, '電');
+  assert.strictEqual(r.characters[1].weapon, null);
+  const sy = r.challenges.find((c) => c.key === 'shiyu');
+  assert.ok(sy.hasData);
+  assert.deepStrictEqual(sy.summary.map((s) => s.label), ['評級', '分數', '排名', '總時間', '第五防線']);
+  assert.strictEqual(sy.summary.find((s) => s.label === '排名').value, '前 2.5%');
+  assert.deepStrictEqual(sy.floors.map((f) => f.name), ['第五防線 · 關卡 1', '第四防線 · 上半', '第四防線 · 下半']);
+  assert.strictEqual(sy.floors[1].teams[0].label, ' · 邦布 鯊牙布');
+  assert.strictEqual(r.challenges.filter((c) => c.key === 'shiyu').length, 1); // 上期是 null 時略過
+  const as = r.challenges.find((c) => c.key === 'assault');
+  assert.strictEqual(as.floors[0].name, '冥寧芙');
+  assert.strictEqual(as.floors[0].detail, '20000 分 · 增益');
+  assert.strictEqual(as.summary.find((s) => s.label === '排名').value, '前 12%');
+});
+
+test('絕區零：式輿防衛戰 v1 格式', () => {
+  const sy = rec.zzzShiyu({ hadal_ver: 'v1', hadal_info_v1: { has_data: true, max_layer: 7, fast_layer_time: 300, rating_list: [{ rating: 'S', times: 7 }], all_floor_detail: [{ layer_index: 7, rating: 'S', zone_name: '第七防線', floor_challenge_time: T, node_1: { avatars: [{ id: 1, level: 60, rank: 0, rarity: 'S' }] }, node_2: { avatars: [] } }] } }, '本期');
+  assert.strictEqual(sy.floors[0].name, '第七防線');
+  assert.strictEqual(sy.floors[0].teams.length, 1);
+  assert.strictEqual(sy.summary[0].value, 'S×7');
+});
+
+test('終末地：名片 → 幹員、帳號概況、地區發展，沒有挑戰紀錄時說明', () => {
+  const r = rec.normalizeEndfield({
+    role: { roleId: '1', serverId: '2', name: 'Endmin' },
+    detail: {
+      base: { roleId: '1', name: '管理員', serverName: 'Asia', level: 40, worldLevel: 4, charNum: 12, weaponNum: 20, docNum: 50, createTime: 1700000000 },
+      dungeon: { curStamina: 120, maxStamina: 240, maxTs: 0 },
+      bpSystem: { curLevel: 30, maxLevel: 60 },
+      dailyMission: { dailyActivation: 100, maxDailyActivation: 100 },
+      achieve: { count: 15 },
+      chars: [
+        { charData: { id: 'c1', name: '佩麗卡', avatarSqUrl: 'p', rarity: { key: 'rarity_5' }, property: { value: '物理' }, profession: { value: '近衛' } }, level: 60, evolvePhase: 3, potentialLevel: 1, userSkills: { a: { level: 7 }, b: { level: 5 } } },
+        { charData: { id: 'c2', name: '管理員', rarity: { key: 'rarity_6' } }, level: 70, evolvePhase: 4, potentialLevel: 0, weapon: { weaponData: { name: '劍', iconUrl: 'w', rarity: { key: 'rarity_6' } }, level: 70, refineLevel: 2 } },
+      ],
+      domain: [{ name: '四號谷地', level: 5, settlements: [{ name: '據點', level: 3 }], collections: [{ puzzleCount: 2, trchestCount: 3 }, { puzzleCount: 1 }] }],
+    },
+  });
+  assert.strictEqual(r.role.name, '管理員');
+  assert.deepStrictEqual(r.characters.map((c) => c.id), ['c2', 'c1']);
+  assert.strictEqual(r.characters[0].weapon.refine, '潛能 2');
+  assert.strictEqual(r.characters[1].stage, '突破 3');
+  assert.strictEqual(r.characters[1].skills, '7/5');
+  assert.strictEqual(r.characters[1].profession, '近衛');
+  assert.strictEqual(r.stats.find((s) => s.label === '理智').value, '120/240');
+  assert.ok(!r.stats.some((s) => s.label === '理智回滿'));
+  assert.deepStrictEqual(r.domains[0].collections, { 謎題: 3, 寶箱: 3 });
+  assert.deepStrictEqual(r.challenges, []);
+  assert.match(r.note, /沒有公開/);
+});
+
+test('終末地：查詢流程（授權 → cred → 簽名 token → 綁定角色 → 名片），請求都有簽名', async () => {
+  const calls = [];
+  const http = async (url, init = {}) => {
+    calls.push({ url, init });
+    if (url.includes('/oauth2/v2/grant')) {
+      assert.deepStrictEqual(JSON.parse(init.body), { token: 'ACC', appCode: '6eb76d4e13aa36e6', type: 0 });
+      return { status: 0, data: { code: 'CODE' } };
+    }
+    if (url.includes('generate_cred_by_code')) return { code: 0, data: { cred: 'CRED' } };
+    if (url.includes('/auth/refresh')) return { code: 0, data: { token: 'SALT' } };
+    if (url.includes('/player/binding')) return { code: 0, data: { list: [{ appCode: 'endfield', bindingList: [{ defaultRole: { roleId: '9', serverId: '3', nickname: 'Me' }, roles: [{ roleId: '8', serverId: '3', nickname: 'Alt' }, { roleId: '9', serverId: '3', nickname: 'Me', serverName: 'Asia' }] }] }] } };
+    if (url.includes('/card/detail')) return { code: 0, data: { detail: { base: { roleId: '9', name: 'Me', level: 30 }, chars: [] } } };
+    throw new Error(`unexpected ${url}`);
+  };
+  const r = await rec.fetchEndfield({ provider: 'gryphline', accountToken: 'ACC', http, now: () => 1700000000000 });
+  assert.strictEqual(r.role.uid, '9');
+  assert.deepStrictEqual(r.roles.map((x) => x.uid), ['8', '9']);
+  const card = calls.find((c) => c.url.includes('/card/detail'));
+  assert.strictEqual(card.url, 'https://zonai.skport.com/api/v1/game/endfield/card/detail?roleId=9&serverId=3');
+  assert.strictEqual(card.init.headers['sk-game-role'], '3_9_3');
+  assert.strictEqual(card.init.headers.cred, 'CRED');
+  assert.strictEqual(card.init.headers.sign, rec.skSign('/api/v1/game/endfield/card/detail', 'roleId=9&serverId=3', '1700000000', 'SALT'));
+  // 指定角色
+  const r2 = await rec.fetchEndfield({ provider: 'gryphline', accountToken: 'ACC', http, roleId: '8', now: () => 1700000000000 });
+  assert.ok(calls.filter((c) => c.url.includes('/card/detail')).pop().url.includes('roleId=8'));
+  assert.strictEqual(r2.role.uid, '9'); // 名片回傳的 base.roleId 優先
+});
+
+test('終末地：授權失敗時提示重新登入', async () => {
+  const http = async () => ({ status: 3, msg: 'token expired' });
+  await assert.rejects(rec.fetchEndfield({ provider: 'gryphline', accountToken: 'X', http }), /重新登入/);
+});
+
+test('星鐵：查詢流程帶 DS，個別挑戰失敗時繼續並列出警告', async () => {
+  const seen = [];
+  const fetchJson = async (url, init) => {
+    seen.push({ url, init });
+    assert.ok(init.headers.ds && init.headers['x-rpc-client_type'] === '5');
+    const p = new URL(url).pathname.split('/api/')[1];
+    if (p === 'index') return { retcode: 0, data: { stats: { active_days: 1 } } };
+    if (p === 'avatar/info') return { retcode: 0, data: { avatar_list: [{ id: 1, name: 'A', level: 1, rank: 0, rarity: 4 }] } };
+    if (p === 'challenge_boss') return { retcode: 10102, message: 'private' };
+    return { retcode: 0, data: { has_data: false, all_floor_detail: [], groups: [] } };
+  };
+  const r = await rec.fetchHsr({ role: { uid: '8', region: 'prod_official_asia', name: 'n' }, fetchJson });
+  assert.strictEqual(r.characters.length, 1);
+  assert.strictEqual(r.warnings.length, 2);
+  assert.match(r.warnings[0], /末日幻影.*沒有公開/);
+  assert.ok(seen[0].url.includes('server=prod_official_asia') && seen[0].url.includes('role_id=8'));
+});
+
+test('星鐵：概況讀不到（例如登入失效）時整個查詢失敗', async () => {
+  const fetchJson = async () => ({ retcode: -100, message: 'login' });
+  await assert.rejects(rec.fetchHsr({ role: { uid: '8', region: 'r' }, fetchJson }), /重新登入/);
+});
+
+test('絕區零：危局強襲戰用 uid/region，其他用 role_id/server；代理人詳情每 8 個一批', async () => {
+  const seen = [];
+  const ids = Array.from({ length: 10 }, (_, i) => ({ id: 1000 + i, level: 60, rank: 0, rarity: 'A' }));
+  const fetchJson = async (url) => {
+    seen.push(url);
+    const u = new URL(url);
+    const p = u.pathname.split('/api/zzz/')[1];
+    if (p === 'avatar/basic') return { retcode: 0, data: { avatar_list: ids } };
+    if (p === 'avatar/info') return { retcode: 0, data: { avatar_list: u.searchParams.getAll('id_list[]').map((id) => ({ id, weapon: null })) } };
+    return { retcode: 0, data: {} };
+  };
+  await rec.fetchZzz({ role: { uid: '13', region: 'prod_gf_jp' }, fetchJson });
+  const info = seen.filter((u) => u.includes('avatar/info'));
+  assert.strictEqual(info.length, 2);
+  assert.strictEqual(new URL(info[0]).searchParams.getAll('id_list[]').length, 8);
+  const mem = seen.find((u) => u.includes('hadal_mem_detail_v2'));
+  assert.ok(mem.includes('uid=13') && mem.includes('region=prod_gf_jp'));
+  assert.ok(seen.find((u) => u.includes('hadal_info_v2')).includes('role_id=13'));
+});
