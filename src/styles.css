@@ -10,6 +10,7 @@
   --on: #4ade80;
   --danger: #f87171;
   --radius: 10px;
+  color-scheme: dark;
   font-family: 'Segoe UI', 'Microsoft JhengHei', 'PingFang TC', sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -1018,7 +1019,7 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .pal-list { overflow-y: auto; padding: 6px; display: flex; flex-direction: column; }
 .pal-group { font-size: 11px; color: var(--muted); letter-spacing: 1px; padding: 8px 10px 2px; }
 .pal-item { display: flex; align-items: center; gap: 10px; text-align: left; border: 0; background: transparent; color: var(--text); padding: 8px 10px; border-radius: 8px; }
-.pal-item.sel { background: var(--panel-2); box-shadow: inset 2px 0 0 var(--accent); }
+.pal-item.pal-on { background: var(--panel-2); box-shadow: inset 2px 0 0 var(--accent); }
 .pal-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pal-item small { white-space: nowrap; }
 .pal-tag { font-size: 11px; color: var(--accent-2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; }
@@ -1071,3 +1072,48 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .farm-custom { display: flex; align-items: center; gap: 4px; font-size: 12px; width: 100%; justify-content: flex-end; }
 .farm-custom input { width: 56px; }
 .farm-note { font-size: 11px; line-height: 1.5; }
+
+/* 淺色主題（設定 → 外觀）：換掉變數，再蓋掉寫死的深色 */
+:root[data-theme='light'] {
+  --bg: #f4f5f8;
+  --panel: #ffffff;
+  --panel-2: #eceef4;
+  --line: #d8dce6;
+  --text: #1f2330;
+  --muted: #5f6678;
+  --accent: #4f5fe0;
+  --accent-2: #3846c4;
+  --on: #16a34a;
+  --danger: #dc2626;
+  color-scheme: light;
+}
+:root[data-theme='light'] .games { background: #e9ebf1; }
+:root[data-theme='light'] .cat.active,
+:root[data-theme='light'] .pl-entry.active { background: #dfe3fb; }
+:root[data-theme='light'] .thumb,
+:root[data-theme='light'] .ov-logo { background: #e3e6ee; }
+:root[data-theme='light'] .gallery-main { background: #e3e6ee; }
+:root[data-theme='light'] .switch span { background: #c5cad6; }
+:root[data-theme='light'] .badge.manual,
+:root[data-theme='light'] .badge.up { background: #dbeafe; color: #1e40af; }
+:root[data-theme='light'] .warn-box,
+:root[data-theme='light'] .nexus-hint { background: #fff7ed; border-color: #f59e0b; color: #7c2d12; }
+:root[data-theme='light'] .info-box { background: #eef2ff; border-color: #a5b4fc; color: #1e3a8a; }
+:root[data-theme='light'] .codex-card.r5 .codex-icon, :root[data-theme='light'] .codex-card.r6 .codex-icon,
+:root[data-theme='light'] .pl-icon.r5, :root[data-theme='light'] .pl-icon.r6 { background: linear-gradient(160deg, #fde68a, #fef3c7); }
+:root[data-theme='light'] .codex-card.r4 .codex-icon, :root[data-theme='light'] .pl-icon.r4 { background: linear-gradient(160deg, #ddd6fe, #f3e8ff); }
+:root[data-theme='light'] .pl-icon.r3 { background: linear-gradient(160deg, #bfdbfe, #e0f2fe); }
+:root[data-theme='light'] .cd-portrait { background: radial-gradient(circle at 50% 30%, #e5e7f5, #cfd4e4 70%); }
+:root[data-theme='light'] .toast,
+:root[data-theme='light'] .update-bar { background: #ffffff; color: var(--text); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15); }
+:root[data-theme='light'] .toast.error { background: #fef2f2; }
+:root[data-theme='light'] .modal-bg { background: rgba(30, 35, 50, 0.35); }
+:root[data-theme='light'] .app-bg-tint { background: rgba(244, 245, 248, var(--tint)); }
+:root[data-theme='light'] .app.has-bg .games { background: rgba(233, 235, 241, var(--glass)); }
+:root[data-theme='light'] .app.has-bg .cats,
+:root[data-theme='light'] .app.has-bg .card,
+:root[data-theme='light'] .app.has-bg .ov-card { background: rgba(255, 255, 255, var(--glass-card)); }
+:root[data-theme='light'] .app.has-bg .toolbar,
+:root[data-theme='light'] .app.has-bg .viewtabs { background: rgba(244, 245, 248, var(--glass)); }
+.appearance .row { align-items: center; gap: 8px; flex-wrap: wrap; }
+:root[data-theme='light'] .seg button.seg-update { color: #b45309; }

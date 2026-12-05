@@ -3,6 +3,7 @@ import { api, errText, img } from './common.jsx';
 import ElevatedSettings from './Elevated.jsx';
 import BackupSettings from './Backups.jsx';
 import DataTransfer from './DataTransfer.jsx';
+import { THEMES, FONT_SIZES } from './theme.js';
 
 function NexusSettings() {
   const [st, setSt] = useState(null);
@@ -136,6 +137,33 @@ function DiagSettings() {
 export const BG_DEFAULTS = { bgDim: 60, bgBlur: 0 };
 
 /** 自訂背景：選圖、移除，遮罩濃度與模糊立即套用 */
+
+/** 外觀：主題與字體大小，選了立刻套用並存檔 */
+export function AppearanceSettings({ settings, onChange }) {
+  const set = (patch) => {
+    onChange({ ...settings, ...patch });
+    api.saveSettings(patch).catch(() => {});
+  };
+  const theme = settings.theme || 'dark';
+  const fontSize = settings.fontSize || 'normal';
+  return (
+    <div className="update-settings appearance">
+      <b>外觀</b>
+      <div className="row">
+        <span className="card-meta">主題</span>
+        <div className="seg small" role="group" aria-label="主題">
+          {THEMES.map(([k, label]) => <button key={k} type="button" className={theme === k ? 'active' : ''} onClick={() => set({ theme: k })}>{label}</button>)}
+        </div>
+        <span className="card-meta">字體大小</span>
+        <div className="seg small" role="group" aria-label="字體大小">
+          {FONT_SIZES.map(([k, label]) => <button key={k} type="button" className={fontSize === k ? 'active' : ''} onClick={() => set({ fontSize: k })}>{label}</button>)}
+        </div>
+      </div>
+      <span className="card-meta">「跟隨 Windows」會照 Windows 設定 →「個人化」→「色彩」的應用程式模式自動切換；字體大小會等比例縮放整個畫面。</span>
+    </div>
+  );
+}
+
 function BackgroundSettings({ settings, onChange }) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -220,6 +248,7 @@ export default function Settings({ settings, onClose, onSave, onBgChange }) {
             <button className="btn" onClick={() => pick(setEffGameDir)}>瀏覽</button>
           </div>
         </label>
+        {onBgChange && <AppearanceSettings settings={settings} onChange={onBgChange} />}
         {onBgChange && <BackgroundSettings settings={settings} onChange={onBgChange} />}
         <div className="update-settings">
           <b>啟動遊戲</b>

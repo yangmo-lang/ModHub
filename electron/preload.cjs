@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const { contextBridge, ipcRenderer, webUtils, webFrame } = require('electron');
 
 const on = (channel) => (cb) => {
   const h = (_e, p) => cb(p);
@@ -126,6 +126,7 @@ contextBridge.exposeInMainWorld('modhub', {
   gachaOverview: () => ipcRenderer.invoke('gacha:overview'),
 
   randomOutfit: (gameId, opts) => ipcRenderer.invoke('mods:random', gameId, opts),
+  setZoom: (f) => webFrame.setZoomFactor(Math.min(1.5, Math.max(0.75, Number(f) || 1))), // 設定 → 外觀 → 字體大小
   prelaunchCheck: (gameId) => ipcRenderer.invoke('prelaunch:check', gameId),
   xxmiLaunch: (gameId, opts) => ipcRenderer.invoke('xxmi:launch', gameId, opts),
   xxmiAvailable: () => ipcRenderer.invoke('xxmi:available'),

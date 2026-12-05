@@ -12,7 +12,7 @@ export default function CommandPalette({ commands, onClose }) {
   const results = useMemo(() => searchCommands(commands, q), [commands, q]);
   useEffect(() => { setSel(0); }, [q]);
   useEffect(() => {
-    listRef.current?.querySelector('.pal-item.sel')?.scrollIntoView?.({ block: 'nearest' });
+    listRef.current?.querySelector('.pal-item.pal-on')?.scrollIntoView?.({ block: 'nearest' });
   }, [sel]);
 
   const run = (c) => { onClose(); c.run(); };
@@ -38,7 +38,7 @@ export default function CommandPalette({ commands, onClose }) {
             return (
               <React.Fragment key={c.id}>
                 {head && <div className="pal-group">{head}</div>}
-                <button type="button" role="option" aria-selected={i === sel} className={`pal-item ${i === sel ? 'sel' : ''}`}
+                <button type="button" role="option" aria-selected={i === sel} className={`pal-item ${i === sel ? 'pal-on' : ''}`}
                   onMouseMove={() => setSel(i)} onClick={() => run(c)}>
                   <span className="pal-label">{c.label}</span>
                   {c.hint && <small className="muted">{c.hint}</small>}

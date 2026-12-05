@@ -21,6 +21,7 @@ import useModInsights from './local/useModInsights.js';
 import Settings, { useUpdate, UpdateBar, BG_DEFAULTS } from './Settings.jsx';
 import { api, img, errText } from './common.jsx';
 import { useToast } from './hooks.js';
+import { useAppearance } from './theme.js';
 import useDailyToasts from './useDailyToasts.js';
 import { ALL, EMPTY_FACET, facetIsActive, facetOptionsOf, splitCategories, missingCharsOf, filterMods } from './lib/localMods.js';
 
@@ -396,6 +397,7 @@ export default function App() {
     }
     return out;
   };
+  useAppearance({ theme: state?.settings?.theme, fontSize: state?.settings?.fontSize });
   const gameNames = Object.fromEntries((state?.games || []).map((g) => [g.id, g.short]));
 
   if (!state) return <div className="loading">載入中…</div>;
