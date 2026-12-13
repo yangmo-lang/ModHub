@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const PLUGIN_ID = 'modhub_zh_tw';
-const VERSION = 2; // 外掛內容改了就加一（2：對照表不再轉換本身是簡體結果的字），ModHub 會提示更新
+const VERSION = 3; // 外掛內容改了就加一（2：對照表不再轉換本身是簡體結果的字；3：「錄影帶店」換成「录像店」），ModHub 會提示更新
 const SOURCE_DIR = path.join(__dirname, 'onedragon-plugin');
 const FILES = ['__init__.py', `${PLUGIN_ID}_const.py`, `${PLUGIN_ID}_factory.py`];
 

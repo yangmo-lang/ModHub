@@ -32,3 +32,9 @@ test('安裝外掛：外掛資料夾名稱 = APP_ID，有 const / factory / 對�
   fs.writeFileSync(path.join(dir, 'modhub.json'), JSON.stringify({ version: 0 }));
   assert.equal(z.status(root).outdated, true, '舊版提示更新');
 });
+
+test('外掛：繁中用詞不同的地圖名稱（錄影帶店）換成 OneDragon 的寫法', () => {
+  const py = fs.readFileSync(path.join(__dirname, '..', 'electron', 'onedragon-plugin', 'modhub_zh_tw_factory.py'), 'utf8');
+  assert.match(py, /'录影带店': '录像店'/);
+  assert.ok(z.VERSION >= 3, '外掛內容改了要加版本，ModHub 才會提示更新');
+});

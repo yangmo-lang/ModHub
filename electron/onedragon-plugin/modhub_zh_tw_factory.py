@@ -28,12 +28,23 @@ def _load_map() -> dict:
 
 _T2S = _load_map()
 
+# 繁中遊戲和簡中用詞不同、逐字轉換也對不上的名稱（轉成簡體後再換成 OneDragon 資料裡的寫法）
+# 例：繁中地圖的「錄影帶店」在 OneDragon 是「录像店」，不換的話情報板等傳送找不到這個區域
+_PHRASES = {
+    '录影带店': '录像店',
+}
+
 
 def to_simplified(text: str) -> str:
-    """逐字把繁體轉成簡體（對照表裡沒有的字原樣保留）"""
-    if not _T2S or not text:
+    """逐字把繁體轉成簡體（對照表裡沒有的字原樣保留），再換掉用詞不同的名稱"""
+    if not text:
         return text
-    return ''.join(_T2S.get(ch, ch) for ch in text)
+    if _T2S:
+        text = ''.join(_T2S.get(ch, ch) for ch in text)
+    for tw, cn in _PHRASES.items():
+        if tw in text:
+            text = text.replace(tw, cn)
+    return text
 
 
 def _convert(value):
