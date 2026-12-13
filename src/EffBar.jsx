@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api, errText } from './common.jsx';
-import { fmtSize } from './Online.jsx';
+import { fmtSize } from './common.jsx';
 
 /** 版本比較：'2.0.18' > '2.0.17' */
 function newer(a, b) {

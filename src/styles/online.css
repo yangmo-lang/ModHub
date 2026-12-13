@@ -1,0 +1,69 @@
+/* 線上 */
+.online { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.online .toolbar { flex-wrap: wrap; }
+.online-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.online-body .grid { overflow: visible; flex: none; }
+.online-meta { padding: 10px 16px 0; color: var(--muted); font-size: 12px; display: flex; gap: 8px; }
+.online-card { cursor: pointer; transition: transform 0.12s, border-color 0.12s; }
+.online-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+.online-card .thumb { aspect-ratio: 16 / 10; }
+.chip.state { left: auto; right: 6px; background: rgba(22, 101, 52, 0.9); }
+.chip.state.update { background: rgba(180, 83, 9, 0.95); }
+.chip.adult { top: auto; bottom: 6px; background: rgba(153, 27, 27, 0.85); }
+.more { display: flex; justify-content: center; padding: 8px 0 24px; }
+.empty.small { margin: 12px auto; }
+
+.modal.detail { width: min(1100px, 95vw); max-height: 90vh; overflow: hidden; }
+.detail-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+.detail-head h3 { margin: 0 0 4px; }
+.installed-note { margin-top: 6px; font-size: 12px; color: var(--on); }
+.installed-note.update { color: #fbbf24; }
+.detail-body { display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; min-height: 0; overflow: hidden; }
+.gallery { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.gallery-main { width: 100%; max-height: 56vh; object-fit: contain; background: #0b0c10; border-radius: 10px; }
+.gallery-strip { display: flex; gap: 6px; overflow-x: auto; }
+.gallery-strip img { width: 72px; height: 48px; object-fit: cover; border-radius: 6px; opacity: 0.55; cursor: pointer; flex: none; }
+.gallery-strip img.active, .gallery-strip img:hover { opacity: 1; }
+.detail-side { overflow-y: auto; min-height: 0; max-height: 70vh; padding-right: 4px; }
+.detail-side h4 { margin: 4px 0 8px; font-size: 13px; color: var(--muted); }
+.file-row { display: flex; gap: 10px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; background: var(--bg); }
+.file-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.file-info b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-info small { color: var(--muted); font-size: 11px; }
+.file-desc { white-space: pre-wrap; }
+.desc { white-space: pre-wrap; font-size: 13px; line-height: 1.6; color: #c9cdd8; }
+.nexus-hint { border: 1px solid #b45309; background: #2a1d10; border-radius: 8px; padding: 10px; margin: 8px 0; font-size: 13px; }
+.nexus-hint p { margin: 0 0 8px; }
+
+/* 下載佇列 */
+.jobs { position: fixed; right: 16px; bottom: 16px; width: 340px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); z-index: 20; overflow: hidden; }
+.jobs-head { width: 100%; display: flex; justify-content: space-between; background: var(--panel-2); border: 0; padding: 8px 12px; font-weight: 600; font-size: 13px; }
+.jobs-list { max-height: 320px; overflow-y: auto; }
+.job { padding: 8px 12px; border-top: 1px solid var(--line); }
+.job-title { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-sub { font-size: 11px; color: var(--muted); }
+.job.ready .job-sub { color: var(--accent-2); }
+.job.done .job-sub { color: var(--on); }
+.job.error .job-sub { color: var(--danger); }
+.job-actions { display: flex; gap: 12px; margin-top: 4px; }
+.bar { height: 4px; background: var(--bg); border-radius: 4px; overflow: hidden; margin-top: 4px; }
+.bar span { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
+
+/* 安裝確認 */
+.modal.install { width: min(620px, 94vw); }
+.analysis { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.warn-box, .info-box { border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.5; }
+.warn-box { background: #2a1d10; border: 1px solid #b45309; color: #fcd9a8; }
+.info-box { background: #172036; border: 1px solid #334a7a; color: #c7d5f5; }
+.warn-box .check { margin-top: 6px; color: #fcd9a8; }
+.modal label.check { flex-direction: row; }
+
+/* 拖曳安裝 */
+.app.drag::after { content: ''; position: fixed; inset: 0; border: 3px dashed var(--accent); pointer-events: none; z-index: 40; }
+.drop-hint { position: fixed; top: 40%; left: 50%; transform: translateX(-50%); background: var(--panel-2); border: 1px solid var(--accent); padding: 16px 24px; border-radius: 12px; z-index: 41; pointer-events: none; font-size: 15px; }
+
+/* 設定：Nexus */
+.nexus-settings { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.nexus-settings small { color: var(--muted); font-size: 12px; }
+.ns-title { font-weight: 700; }
+.ns-status { flex: 1; align-self: center; color: var(--muted); }

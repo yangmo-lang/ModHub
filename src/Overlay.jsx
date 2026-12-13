@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errText, img } from './common.jsx';
-import MapView from './MapView.jsx';
 import KeysDialog from './KeysDialog.jsx';
+
+const MapView = lazy(() => import('./MapView.jsx'));
 
 const VIEW_KEY = 'modhub.overlayView';
 const MODE_KEY = 'modhub.overlayMode';
@@ -191,7 +192,9 @@ export default function Overlay() {
       </header>
 
       {showMap ? <>
-        <MapView gameId={gameId} compact />
+        <Suspense fallback={<div className="empty">載入互動地圖…</div>}>
+          <MapView gameId={gameId} compact />
+        </Suspense>
         <footer className="ov-foot">地圖模式點回遊戲不會收起 · 按 {hotkey ? <kbd>{hotkey}</kbd> : null}{hotkey ? ' 或 ' : ''}右上角 ✕ 收起</footer>
       </> : <>
       <div className="ov-tools">

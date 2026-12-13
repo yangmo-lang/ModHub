@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { api, errText, fmtSize } from './common.jsx';
 
-const api = window.modhub;
-const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
-export const fmtSize = (n) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(2)} GB` : n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const fmtDate = (t) => (t ? new Date(t).toLocaleDateString() : '');
 const SOURCES = [['gamebanana', 'GameBanana'], ['nexus', 'Nexus Mods']];
 const AUTO_TR_KEY = 'modhub.autoTranslate';
