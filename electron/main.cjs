@@ -493,6 +493,7 @@ app.whenReady().then(() => {
     getSettings: () => settings,
     userData: () => app.getPath('userData'),
     dialog,
+    shell,
     BrowserWindow,
     emit: (channel, payload) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload); },
   });

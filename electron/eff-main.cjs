@@ -100,6 +100,23 @@ function register(ipcMain, ctx) {
       const res = eff.installFramework({ gameDir: dir, sourceRoot: tree.root, files: tree.files, backupDir });
       if (!res.backedUp.length) fs.rmSync(backupDir, { recursive: true, force: true });
       return { ...info(l), installedVersion: rel.version, kept: res.kept, backedUp: res.backedUp.length, backupDir: res.backedUp.length ? backupDir : '' };
+    } catch (err) {
+      // 防毒把暫存區的下載檔隔離時，Windows 只回「UNKNOWN: unknown error, open ...」，換成看得懂的說明
+      const why = eff.explainBlockedDownload(err, work);
+      if (why.code === 'EFF_AV_BLOCKED') {
+        const b = await ctx.dialog.showMessageBox(win, {
+          type: 'warning',
+          title: 'EFF（Endfield Framework）',
+          message: why.message,
+          detail: why.detail,
+          buttons: ['開啟 Windows 安全性', '關閉'],
+          defaultId: 1,
+          cancelId: 1,
+          noLink: true,
+        });
+        if (b.response === 0) ctx.shell?.openExternal('windowsdefender://threat/').catch(() => {});
+      }
+      throw why;
     } finally {
       ctx.emit('eff:progress', null);
       fs.rmSync(work, { recursive: true, force: true });

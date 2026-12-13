@@ -423,8 +423,27 @@ function pickRelease(release) {
   };
 }
 
+/**
+ * 下載 / 驗證 / 解壓時的錯誤若是暫存區裡的檔案被防毒隔離或擋住（Windows 回 UNKNOWN / EPERM / EACCES / EBUSY，
+ * 或剛下載好的檔案不見了 ENOENT），換成看得懂的說明；其他錯誤原樣回傳
+ */
+const AV_CODES = new Set(['UNKNOWN', 'EPERM', 'EACCES', 'EBUSY', 'ENOENT']);
+function explainBlockedDownload(err, workDir) {
+  const p = err?.path ? path.resolve(String(err.path)) : '';
+  if (!err || !AV_CODES.has(err.code) || !p || !isInside(workDir, p)) return err;
+  const e = new Error(`防毒（Windows 安全性）把下載的 ${path.basename(p).replace(/\.part$/i, '')} 隔離或擋住了，無法安裝 EFF`);
+  e.code = 'EFF_AV_BLOCKED';
+  e.detail = [
+    'EFF 是會載入遊戲的代理 DLL，防毒常把這類檔案判為可疑。ModHub 無法判斷這次是不是誤判，也不會替你更改防毒設定。',
+    '',
+    '可到「Windows 安全性 → 病毒與威脅防護 → 保護歷程記錄」查看偵測名稱，自行決定要不要放行；或等防毒定義更新後再試。',
+  ].join('\n');
+  e.cause = err;
+  return e;
+}
+
 module.exports = {
   EFF_ID, GAME_EXE, REPO, PAGES, effPaths, gameDirFromXxmi, resolveGameDir, readDllVersion, status,
   isEffIni, iniValue, parseControls, modControls, actorKeys, characterForKey, findModDirs, scanEff, locate, setEnabled, uniqueModTarget,
-  classifyFiles, checkFrameworkTree, installFramework, pickRelease,
+  classifyFiles, checkFrameworkTree, installFramework, pickRelease, explainBlockedDownload,
 };

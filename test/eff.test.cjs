@@ -173,6 +173,22 @@ test('讀 DLL 版本資源；挑 GitHub release 的 DLL 套件', () => {
   assert.equal(eff.pickRelease({ tag_name: 'v1', assets: [] }), null);
 });
 
+test('下載檔被防毒擋住時換成看得懂的說明', () => {
+  const work = path.join(os.tmpdir(), 'modhub-staging', 'eff-x');
+  const mk = (code, p) => Object.assign(new Error(`${code}: unknown error, open '${p}'`), { code, path: p });
+  const e = eff.explainBlockedDownload(mk('UNKNOWN', path.join(work, 'EFF_v2.0.27_dll.zip')), work);
+  assert.equal(e.code, 'EFF_AV_BLOCKED');
+  assert.match(e.message, /防毒/);
+  assert.match(e.message, /EFF_v2\.0\.27_dll\.zip/);
+  assert.match(e.detail, /保護歷程記錄/);
+  assert.match(eff.explainBlockedDownload(mk('ENOENT', path.join(work, 'a.zip.part')), work).message, /a\.zip 隔離/);
+  // 暫存區以外的路徑、或不是檔案存取錯誤：原樣回傳
+  const outside = mk('EPERM', path.join(os.tmpdir(), 'game', 'vulkan-1.dll'));
+  assert.equal(eff.explainBlockedDownload(outside, work), outside);
+  const http = Object.assign(new Error('下載失敗 HTTP 404'), { status: 404 });
+  assert.equal(eff.explainBlockedDownload(http, work), http);
+});
+
 test('遊戲資料夾：設定優先，其次 XXMI 設定', () => {
   const x = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-xxmi-'));
   fs.writeFileSync(path.join(x, 'XXMI Launcher Config.json'), JSON.stringify({ Importers: { EFMI: { Importer: { game_folder: 'D:\\Games\\Endfield' } } } }));
