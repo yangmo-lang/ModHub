@@ -5,6 +5,7 @@ const me = require('./maaend.cjs');
 const meTasks = require('./maaend-tasks.cjs');
 const bypass = require('./maaend-bypass.cjs');
 const zhtw = require('./maaend-zhtw.cjs');
+const ocrfix = require('./maaend-ocrfix.cjs');
 const eff = require('./eff.cjs');
 const od = require('./onedragon.cjs'); // 共用 parseTime / dueNow / dateKey
 const { waitFor, processRunning, gameWindowShown, sha256File, sleep } = require('./onedragon-main.cjs');
@@ -78,6 +79,8 @@ function register(ipcMain, ctx) {
     }
     // MaaEnd 原生支援繁中遊戲畫面（比對文字裡繁簡都有），舊版 ModHub 的 OCR 字典繁轉簡反而會讓它比對不到，有備份就還原
     restoreZhtw(found);
+    // 補上繁中 OCR 常見的誤讀寫法（例如「行動手册」），MaaEnd 更新資源會蓋掉，每次執行前重新套用；失敗不影響執行
+    try { ocrfix.apply(found); } catch {}
     // 交給 MaaEnd 開遊戲：打開實例的「啟動遊戲」前置任務並設定伺服器（這兩項在 ModHub 的任務清單裡不顯示）
     if (o.meLaunchVia === 'maaend') {
       const id = cfg.instances.find((i) => i.name === instance)?.id;

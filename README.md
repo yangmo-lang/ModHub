@@ -835,6 +835,7 @@ OneDragon 只支援遊戲文字為简体中文 / English（用 OCR 比對簡體�
 
 - OneDragon 載入外掛時，把 OCR 模型（`onnxocr.onnx_paddleocr.ONNXPaddleOcr.ocr`）輸出的文字逐字繁轉簡
 - 對照表 `t2s.json` 安裝時用 opencc-js 產生（OpenCC 字典，Apache-2.0），排除本身就是簡體轉換結果的字（例如「么」不會變成「幺」）
+- 逐字轉換後，再把繁中用詞不同的名稱換成 OneDragon 資料裡的寫法（例如地圖的「錄影帶店」→「录像店」，情報板才傳送得到「录像店 房间」）
 - 外掛有新版時，「自動每日」分頁提示更新
 - 外掛是 `INTERNAL_APP`，不會出現在一條龍任務
 - `plugins\` 在 OneDragon 的 .gitignore 裡，不會被它啟動時的程式更新（`force_update`）蓋掉；也不修改 OneDragon 本身的檔案
@@ -880,6 +881,15 @@ MaaEnd 原生支援繁體中文遊戲畫面（比對文字裡繁、簡、日、�
 
 - 曾試過把 OCR 字典繁轉簡，但兩岸用詞不同（「按下任意位置繼續」與「点击任意位置继续」），反而兩邊都比對不到，已停用
 - 看到舊版留下的 `keys.txt.modhub-bak` 會自動還原（`electron/maaend-zhtw.cjs`）
+
+### OCR 誤讀補丁
+
+`electron/maaend-ocrfix.cjs`：繁中遊戲有些字 OCR 會讀成繁簡混雜，MaaEnd 列的繁、簡寫法都對不上。
+
+- 例：行動手冊標題常被讀成「行動手册」，MaaEnd 一直以為還沒進到行動手冊，每日獎勵反覆退出重進直到失敗
+- 在 `resource*\pipeline\nodes.json` 含有「行動手冊」的 `expected` 陣列裡，緊接著補一行「行動手册」；只新增、保留縮排與換行，可精確移除
+- 改完必須還是合法 JSON 才寫入
+- MaaEnd 更新資源會蓋掉，所以 ModHub 每次執行 MaaEnd 前重新套用；失敗不影響執行
 
 ### 繞過隱藏 UID 的 MOD 檢查
 
@@ -1005,6 +1015,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `planner/` | 養成計算：`index.cjs`（IPC 與快取）、`calc.cjs`（材料計算）、`nanoka.cjs` / `endfield.cjs`（資料轉換）、`hoyosync.cjs`（HoYoLAB 同步）、`exp-constants.json` |
 | `gacha/` | 抽卡紀錄：`index.cjs`（IPC 與存檔）、`hsr.cjs` / `zzz.cjs` / `gi.cjs` / `endfield.cjs`（各遊戲 API）、`login.cjs`（官方帳號登入）、`stats.cjs`、`visual.cjs`（圖像化總覽）、`uigf.cjs`、`lcx.cjs` / `lcx-window.cjs`（離愁軒） |
 | `records.cjs`、`records-main.cjs` | 戰績：HoYoLAB 戰績（DS 簽名）與 SKPORT 名片（cred + HMAC 簽名）的查詢與整理成共用格式；IPC 與 `records.json` 快取 |
+| `records/` | 戰績各遊戲實作：`shared.cjs`（共用常數、格式化、DS 簽名）、`hsr.cjs`、`zzz.cjs`、`gi.cjs`、`endfield.cjs`（`records.cjs` 是入口） |
 | `signature.cjs` | 戰績頭像角標的專武判定（星鐵專武對照存在 `record-signatures.json`） |
 | `records-banner.cjs` | 戰績角色圖：產生橫幅 HTML，在離屏視窗排版後截圖成 PNG |
 | `records-history.cjs` | 戰績歷史：每期挑戰紀錄的合併與上期比較 |
@@ -1018,6 +1029,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `maaend-tasks.cjs` | MaaEnd 任務清單與選項 |
 | `maaend-bypass.cjs` | 繞過隱藏 UID 的 MOD 檢查（MaaEnd v3.4.0 起已移除這項檢查） |
 | `maaend-zhtw.cjs` | 還原舊版 ModHub 改過的 OCR 字典 |
+| `maaend-ocrfix.cjs` | MaaEnd 繁中 OCR 誤讀補丁（例如「行動手册」） |
 | `eff.cjs`、`eff-main.cjs` | 終末地 EFF |
 | `blueprint.cjs`、`bp-convert.cjs`、`maps.cjs` | 終末地 AIC 藍圖、藍圖跨服轉換、互動地圖 |
 
@@ -1026,7 +1038,8 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | 檔案 | 用途 |
 | --- | --- |
 | `main.jsx`、`App.jsx` | 進入點；主畫面（遊戲欄、分頁切換、對話框、開遊戲流程） |
-| `styles.css`、`theme.js` | 樣式；外觀（主題與字體大小） |
+| `styles.css`、`theme.js` | 樣式入口（依層疊順序匯入 `styles/`）；外觀（主題與字體大小） |
+| `styles/base.css`、`styles/online.css`、`styles/codex-planner.css`、`styles/gacha.css`、`styles/features.css`、`styles/daily.css`、`styles/local-enhancements.css`、`styles/theme-and-records.css` | 各功能區塊的樣式 |
 | `common.jsx`、`hooks.js` | 共用元件（例如任務列的「⚙ 設定」與上移 / 下移按鈕）；提示訊息、大小與時間格式 |
 | `Welcome.jsx` | 第一次使用導引 |
 | `Overview.jsx`、`GiToday.jsx`、`HoyoDaily.jsx` | 首頁總覽；原神「今天能刷」；HoYoLAB 每日（便籤、簽到、兌換碼） |
