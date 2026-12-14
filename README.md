@@ -887,7 +887,11 @@ MaaEnd 原生支援繁體中文遊戲畫面（比對文字裡繁、簡、日、�
 `electron/maaend-ocrfix.cjs`：繁中遊戲有些字 OCR 會讀成繁簡混雜，MaaEnd 列的繁、簡寫法都對不上。
 
 - 例：行動手冊標題常被讀成「行動手册」，MaaEnd 一直以為還沒進到行動手冊，每日獎勵反覆退出重進直到失敗
-- 在 `resource*\pipeline\nodes.json` 含有「行動手冊」的 `expected` 陣列裡，緊接著補一行「行動手册」；只新增、保留縮排與換行，可精確移除
+- 目前補上的誤讀：
+  - 「行動手冊」→「行動手册」（每日獎勵）
+  - 「本地區倉儲節點」→「本地区倉儲節點」（送貨委託切回倉儲頁籤）
+  - 「交易」→「ぐ勿」（據點貿易的交易按鈕偶爾只畫出字的下半截）
+- 在 `resource*\pipeline\nodes.json` 含有原比對字的 `expected` 陣列裡，緊接著補一行誤讀寫法；只新增、保留縮排與換行，可精確移除
 - 改完必須還是合法 JSON 才寫入
 - MaaEnd 更新資源會蓋掉，所以 ModHub 每次執行 MaaEnd 前重新套用；失敗不影響執行
 
@@ -1029,7 +1033,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `maaend-tasks.cjs` | MaaEnd 任務清單與選項 |
 | `maaend-bypass.cjs` | 繞過隱藏 UID 的 MOD 檢查（MaaEnd v3.4.0 起已移除這項檢查） |
 | `maaend-zhtw.cjs` | 還原舊版 ModHub 改過的 OCR 字典 |
-| `maaend-ocrfix.cjs` | MaaEnd 繁中 OCR 誤讀補丁（例如「行動手册」） |
+| `maaend-ocrfix.cjs` | MaaEnd 繁中 OCR 誤讀補丁（例如「行動手册」「本地区倉儲節點」） |
 | `eff.cjs`、`eff-main.cjs` | 終末地 EFF |
 | `blueprint.cjs`、`bp-convert.cjs`、`maps.cjs` | 終末地 AIC 藍圖、藍圖跨服轉換、互動地圖 |
 

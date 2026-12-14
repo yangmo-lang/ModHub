@@ -12,6 +12,10 @@ const path = require('node:path');
 /** [原本的比對字, 要補上的誤讀寫法] */
 const FIXES = [
   ['行動手冊', '行動手册'],
+  // 送貨委託切回倉儲頁籤時，「本地區倉儲節點」幾乎每次都被讀成「本地区倉儲節點」，DeliveryJobs 因此卡住
+  ['本地區倉儲節點', '本地区倉儲節點'],
+  // 據點貿易的「交易」按鈕偶爾只畫出字的下半截，OCR 讀成「~ぐ勿」，比對範圍只限按鈕那一塊
+  ['交易', 'ぐ勿'],
 ];
 
 /** MaaEnd 各控制器的資源資料夾（resource、resource_adb、resource_cloud…）裡的 nodes.json */

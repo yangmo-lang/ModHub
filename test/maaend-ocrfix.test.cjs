@@ -63,6 +63,37 @@ test('OCR 補丁：MaaEnd 更新蓋掉後重新套用；移除後和原本一模
   assert.equal(fix.remove(root), 0);
 });
 
+test('OCR 補丁：倉儲節點頁籤與「交易」按鈕的誤讀也補上，desc 那一行不動', () => {
+  const text = [
+    '{',
+    '    "CheckLocalDepotNodeText": {',
+    '        "expected": [',
+    '            "本地仓储节点",',
+    '            "本地區",',
+    '            "本地區倉儲節點",',
+    '            "(?i)Local\\\\s*Depot\\\\s*Node"',
+    '        ]',
+    '    },',
+    '    "OutpostTradingSubmitTrade": {',
+    '        "desc": "交易",',
+    '        "expected": [',
+    '            "交易",',
+    '            "(?i)Trade"',
+    '        ]',
+    '    }',
+    '}',
+    '',
+  ].join('\r\n');
+  const root = fixture(text);
+  assert.equal(fix.apply(root), 4);
+  const j = JSON.parse(fs.readFileSync(path.join(root, 'resource', 'pipeline', 'nodes.json'), 'utf8'));
+  assert.deepEqual(j.CheckLocalDepotNodeText.expected.slice(2, 4), ['本地區倉儲節點', '本地区倉儲節點']);
+  assert.deepEqual(j.OutpostTradingSubmitTrade.expected, ['交易', 'ぐ勿', '(?i)Trade']);
+  assert.equal(j.OutpostTradingSubmitTrade.desc, '交易');
+  assert.equal(fix.remove(root), 4);
+  assert.equal(fs.readFileSync(path.join(root, 'resource', 'pipeline', 'nodes.json'), 'utf8'), text);
+});
+
 test('OCR 補丁：沒有這個比對字或找不到 MaaEnd 時不改', () => {
   const plain = '{\n    "A": {\n        "expected": [\n            "x",\n            "y"\n        ]\n    }\n}\n';
   const root = fixture(plain);
