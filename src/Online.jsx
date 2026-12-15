@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api, errText, fmtSize } from './common.jsx';
+import { useDialog } from './lib/useDialog.js';
+import { pressable } from './lib/a11y.js';
 
 const fmtDate = (t) => (t ? new Date(t).toLocaleDateString() : '');
 const SOURCES = [['gamebanana', 'GameBanana'], ['nexus', 'Nexus Mods']];
@@ -283,7 +285,7 @@ function TranslateBar({ t, hasText }) {
 /** 線上 MOD 卡片（瀏覽、收藏、追蹤作者共用） */
 function OnlineCard({ it, fav, onFav, onOpen, onAuthor, badge }) {
   return (
-    <article className="card online-card" onClick={onOpen}>
+    <article className="card online-card" onClick={onOpen} {...pressable(onOpen, it.name)}>
       <div className="thumb">
         {it.thumb ? <img src={it.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <div className="noimg">無預覽圖</div>}
         {it.suggest && <span className="chip">{it.suggest.nameTw}</span>}
@@ -302,6 +304,7 @@ function OnlineCard({ it, fav, onFav, onOpen, onAuthor, badge }) {
 }
 
 function Detail({ gameId, detail, source, onClose, onDownload, fav, onFav, following = [], onFollow, onAuthor }) {
+  const dlg = useDialog({ onClose, label: detail?.name || 'MOD 詳細資料' });
   const d = detail.data;
   const [img, setImg] = useState(0);
   const t = useTranslation(gameId, d);
@@ -309,7 +312,7 @@ function Detail({ gameId, detail, source, onClose, onDownload, fav, onFav, follo
   const images = d?.images?.length ? d.images : [it.thumb].filter(Boolean);
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal detail" onClick={(e) => e.stopPropagation()}>
+      <div className="modal detail" onClick={(e) => e.stopPropagation()} {...dlg}>
         <div className="detail-head">
           <div>
             <h3>{it.name}</h3>
@@ -341,7 +344,7 @@ function Detail({ gameId, detail, source, onClose, onDownload, fav, onFav, follo
             {images[img] && <img className="gallery-main" src={images[img]} alt="" referrerPolicy="no-referrer" />}
             {images.length > 1 && (
               <div className="gallery-strip">
-                {images.slice(0, 12).map((u, i) => <img key={u} src={u} alt="" className={i === img ? 'active' : ''} onClick={() => setImg(i)} referrerPolicy="no-referrer" />)}
+                {images.slice(0, 12).map((u, i) => <img key={u} src={u} alt="" className={i === img ? 'active' : ''} onClick={() => setImg(i)} {...pressable(() => setImg(i), `第 ${i + 1} 張圖`)} aria-pressed={i === img} referrerPolicy="no-referrer" />)}
               </div>
             )}
           </div>

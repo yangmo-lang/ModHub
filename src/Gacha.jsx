@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import GachaPlanner, { PLAN_POOLS, groupForPool } from './GachaPlanner.jsx';
 import GachaSpend from './GachaSpend.jsx';
+import { useDialog } from './lib/useDialog.js';
 
 const api = window.modhub;
 const UIGF_GAMES = new Set(['SRMI', 'ZZMI', 'GIMI']);
@@ -491,10 +492,11 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack }) {
 }
 
 function PasteDialog({ busy, onClose, onSubmit, error, T }) {
+  const dlg = useDialog({ onClose: busy ? null : onClose, label: '貼上網址' });
   const [url, setUrl] = useState('');
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal" onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>貼上紀錄網址</h3>
         <p className="card-meta">貼上含 {T.token}=… 的{T.page}網址。網址只用來這次下載，不會被保存。請勿把網址分享給別人。</p>
         <textarea className="paste" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />

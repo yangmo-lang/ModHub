@@ -13,6 +13,8 @@ const ICONS = {
   trash: <><path d="M4 7h16" /><path d="M9 7V4.5h6V7" /><path d="M6.5 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5l1-12.5" /><path d="M10 11v6m4-6v6" /></>,
 };
 
+// 系統設定「減少動態效果」時不自動輪播（還是可以用左右箭頭切換）
+const prefersReducedMotion = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 const CAROUSEL_MS = 1500;
 
 export function Icon({ name, size = 17 }) {
@@ -56,7 +58,7 @@ export default function ModCard({
   const [hover, setHover] = useState(false);
   useEffect(() => { setIdx(0); }, [m.preview, pics.length]);
   useEffect(() => {
-    if (!hover || pics.length < 2) return undefined;
+    if (!hover || pics.length < 2 || prefersReducedMotion()) return undefined;
     const t = setInterval(() => setIdx((i) => (i + 1) % pics.length), CAROUSEL_MS);
     return () => clearInterval(t);
   }, [hover, pics.length]);

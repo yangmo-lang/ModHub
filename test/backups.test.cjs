@@ -35,6 +35,23 @@ test('install 取代舊版時寫下備份說明檔，list 讀得到原本位置'
   assert.equal(list[0].originalRel, path.join('流萤', 'DISABLED_SkinA'));
   assert.equal(list[0].restorable, true);
   assert.ok(list[0].size > 0);
+  assert.equal(backups.list(path.join(root, 'backups'), { withSize: false })[0].size, 0);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('listAsync 非同步算大小，結果跟 list 一樣', async () => {
+  const root = tmp();
+  const g = path.join(root, 'SRMI');
+  for (const n of ['A-1700000000001', 'B-1700000000002']) {
+    fs.mkdirSync(path.join(g, n, 'sub'), { recursive: true });
+    fs.writeFileSync(path.join(g, n, 'a.ini'), 'x'.repeat(100));
+    fs.writeFileSync(path.join(g, n, 'sub', 'b.dds'), 'y'.repeat(50));
+  }
+  const sync = backups.list(root);
+  const async = await backups.listAsync(root);
+  assert.deepEqual(async.map((e) => [e.id, e.size]), sync.map((e) => [e.id, e.size]));
+  assert.equal(async[0].size, 150);
+  assert.equal(await backups.dirSizeAsync(path.join(root, 'nope')), 0);
   fs.rmSync(root, { recursive: true, force: true });
 });
 

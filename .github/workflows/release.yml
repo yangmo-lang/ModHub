@@ -1,0 +1,38 @@
+name: Release
+
+# 推 v* tag 時在乾淨的 Windows 環境建置並發布（取代在自己電腦上跑 scripts/release.cjs）
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - name: 確認有這版的發布說明
+        shell: bash
+        run: test -f "release-notes/${GITHUB_REF_NAME}.md" || { echo "缺少 release-notes/${GITHUB_REF_NAME}.md"; exit 1; }
+      - name: 建置、掃描、上傳並驗證
+        shell: bash
+        run: node scripts/release.cjs --ci --notes "release-notes/${GITHUB_REF_NAME}.md" --publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}

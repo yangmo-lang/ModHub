@@ -607,18 +607,18 @@ ${modPath}`,
 
   // ---------- 備份管理（更新 MOD 時被取代的舊版） ----------
   const backupRoot = () => path.join(app.getPath('userData'), 'backups');
-  ipcMain.handle('backups:list', () => backups.list(backupRoot()));
+  ipcMain.handle('backups:list', () => backups.listAsync(backupRoot()));
   ipcMain.handle('backups:remove', (_e, ids) => backups.remove(backupRoot(), Array.isArray(ids) ? ids : [], (p) => shell.trashItem(p)));
   ipcMain.handle('backups:prune', (_e, keep) => backups.prune(backupRoot(), Math.max(1, Number(keep) || 1), (p) => shell.trashItem(p)));
   ipcMain.handle('backups:open', (_e, id) => {
     const root = backupRoot();
     fs.mkdirSync(root, { recursive: true });
     const target = id ? path.resolve(root, String(id)) : root;
-    if (target !== root && (!backups.list(root).some((b) => b.path === target))) throw new Error('找不到這份備份');
+    if (target !== root && (!backups.list(root, { withSize: false }).some((b) => b.path === target))) throw new Error('找不到這份備份');
     return shell.openPath(target);
   });
   ipcMain.handle('backups:restore', (_e, id) => {
-    const entry = backups.list(backupRoot()).find((b) => b.id === id);
+    const entry = backups.list(backupRoot(), { withSize: false }).find((b) => b.id === id);
     if (!entry) throw new Error('找不到這份備份（可能已經刪除）');
     const gameId = gameById(entry.gameId).id;
     const modsRoot = config.modsDirFor(S(), gameId);

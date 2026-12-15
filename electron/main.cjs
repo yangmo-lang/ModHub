@@ -45,6 +45,7 @@ const launcher = require('./launcher.cjs');
 const overlayMod = require('./overlay.cjs');
 const trayMod = require('./tray.cjs');
 const maps = require('./maps.cjs');
+const navGuard = require('./nav-guard.cjs');
 const eff = require('./eff.cjs');
 const epic = require('./epic.cjs');
 const effMain = require('./eff-main.cjs');
@@ -127,9 +128,20 @@ function isInsideAnyRoot(p) {
 }
 
 // 主視窗與疊加介面共用同一份前端，疊加介面用 #overlay
+const INDEX_FILE = path.join(__dirname, '..', 'dist', 'index.html');
+const guardedWindows = new WeakSet();
 function loadRenderer(win, hash) {
+  if (!guardedWindows.has(win)) {
+    guardedWindows.add(win);
+    navGuard.guard(win.webContents, {
+      isAppUrl: navGuard.appUrlMatcher({ isDev, indexFile: INDEX_FILE }),
+      allowExternal: (url) => online.ALLOWED_EXTERNAL.test(String(url)),
+      openExternal: (url) => shell.openExternal(url).catch(() => {}),
+      log: (msg) => logger.write('WARN', msg),
+    });
+  }
   if (isDev) win.loadURL(`http://localhost:5173/${hash ? `#${hash}` : ''}`);
-  else win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), hash ? { hash } : undefined);
+  else win.loadFile(INDEX_FILE, hash ? { hash } : undefined);
 }
 
 function createWindow() {
@@ -186,16 +198,16 @@ app.whenReady().then(() => {
   // &w=<寬>：卡片用的縮圖（electron/thumbs.cjs），做不了就給原圖
   const IMAGE_FILE = /\.(png|jpe?g|webp|gif|bmp|avif)$/i;
   const thumbDir = path.join(app.getPath('userData'), 'thumbs');
-  const makeThumb = thumbs.nativeMaker(nativeImage);
+  const makeThumb = thumbs.nativeMakerAsync(nativeImage);
   setTimeout(() => thumbs.prune(thumbDir), 10000);
-  protocol.handle('modimg', (req) => {
+  protocol.handle('modimg', async (req) => {
     const q = new URL(req.url).searchParams;
     const p = q.get('p');
     // 只給圖片：允許的資料夾裡也有 ini、設定檔等（例如使用者自己指定的截圖資料夾），不能被當成任意讀檔
     if (!p || !IMAGE_FILE.test(p) || !isInsideAnyRoot(p) || !fs.existsSync(p)) {
       return new Response('not found', { status: 404 });
     }
-    const t = q.get('w') ? thumbs.getThumb(thumbDir, p, q.get('w'), makeThumb) : null;
+    const t = q.get('w') ? await thumbs.getThumbAsync(thumbDir, p, q.get('w'), makeThumb).catch(() => null) : null;
     return net.fetch(pathToFileURL(t || p).toString());
   });
 

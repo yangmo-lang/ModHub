@@ -1,0 +1,80 @@
+// 戰績 IPC：查詢後存檔、同時只查一次、歷史補登、沒登入的錯誤（登入與官方 API 都用假的）
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+// gacha/login.cjs 會載入 electron，先放一個假的進 require 快取
+const loginPath = require.resolve('../electron/gacha/login.cjs');
+const fakeLogin = { roles: null, hoyoRoles: async () => fakeLogin.roles, hoyoFetchJson: async () => ({}), hgAccountToken: async () => null };
+require.cache[loginPath] = { id: loginPath, filename: loginPath, loaded: true, exports: fakeLogin };
+
+const records = require('../electron/records.cjs');
+const recordsMain = require('../electron/records-main.cjs');
+
+function setup() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rec-'));
+  const handlers = {};
+  const events = [];
+  recordsMain.register({ handle: (ch, fn) => { handlers[ch] = fn; } }, { userData: () => dir, emit: (ch, p) => events.push([ch, p]) });
+  const call = (ch, ...a) => handlers[ch]({}, ...a);
+  return { dir, call, events };
+}
+
+const challenge = (begin) => ({ key: 'moc', title: '忘卻之庭', hasData: true, begin, end: begin, summary: { 星數: '36' } });
+
+test('沒登入、沒綁角色、不支援的遊戲都有清楚的錯誤', async () => {
+  const { call } = setup();
+  fakeLogin.roles = null;
+  await assert.rejects(call('records:refresh', 'SRMI'), /還沒登入 HoYoLAB/);
+  fakeLogin.roles = [];
+  await assert.rejects(call('records:refresh', 'SRMI'), /沒有綁定遊戲角色/);
+  await assert.rejects(call('records:refresh', 'WWMI'), /沒有戰績查詢/);
+  await assert.rejects(call('records:refresh', 'EFMI'), /還沒登入鷹角通行證/);
+});
+
+test('查詢：選指定 UID、存到 records.json、寫入歷史，同一遊戲同時只查一次', async () => {
+  const { dir, call, events } = setup();
+  fakeLogin.roles = [{ uid: '1', name: 'A', server: 'asia' }, { uid: '2', name: 'B', server: 'asia' }];
+  let calls = 0;
+  const orig = records.fetchHsr;
+  records.fetchHsr = async ({ role, onProgress }) => {
+    calls++;
+    onProgress('stage-1');
+    await new Promise((r) => setTimeout(r, 10));
+    return { role: { uid: role.uid, name: role.name }, challenges: [challenge('2026-12-01')], characters: [] };
+  };
+  try {
+    const [a, b] = await Promise.all([call('records:refresh', 'SRMI', { uid: '2' }), call('records:refresh', 'SRMI', { uid: '2' })]);
+    assert.strictEqual(calls, 1);
+    assert.strictEqual(a, b);
+    assert.strictEqual(a.role.uid, '2');
+    assert.deepStrictEqual(a.roles.map((r) => r.uid), ['1', '2']);
+    assert.ok(a.fetchedAt > 0);
+    assert.deepStrictEqual(events[0], ['records:progress', { gameId: 'SRMI', stage: 'stage-1' }]);
+    assert.strictEqual((await call('records:get', 'SRMI')).role.uid, '2');
+    assert.strictEqual(await call('records:get', 'ZZMI'), null);
+    const hist = await call('records:history', 'SRMI');
+    assert.strictEqual(hist.length, 1);
+    assert.ok(fs.existsSync(path.join(dir, 'records-history.json')));
+  } finally {
+    records.fetchHsr = orig;
+  }
+});
+
+test('歷史：舊版只存了最後一次結果時，第一次打開會補登', async () => {
+  const { dir, call } = setup();
+  fs.writeFileSync(path.join(dir, 'records.json'), JSON.stringify({ ZZMI: { role: { uid: '9' }, challenges: [challenge('2026-11-01')], fetchedAt: 1 } }));
+  assert.deepStrictEqual(await call('records:history', 'GIMI'), []);
+  const hist = await call('records:history', 'ZZMI');
+  assert.strictEqual(hist.length, 1);
+  assert.ok(fs.existsSync(path.join(dir, 'records-history.json')));
+});
+
+test('角色圖：還沒查詢時不能產生或儲存', async () => {
+  const { call } = setup();
+  await assert.rejects(call('records:renderBanner', 'SRMI'), /還沒有角色資料/);
+  await assert.rejects(call('records:saveBanner'), /請先產生角色圖/);
+  await assert.rejects(call('records:copyBanner'), /請先產生角色圖/);
+});

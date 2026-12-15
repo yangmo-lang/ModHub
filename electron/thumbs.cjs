@@ -1,12 +1,16 @@
 // 預覽圖縮圖快取：MOD 的預覽圖常是好幾 MB 的原圖，卡片只需要 400 px 寬
 // modimg://img/?p=<路徑>&w=<寬> 時產生 JPEG 縮圖，存在 %APPDATA%\modhub\thumbs\（依路徑、大小、修改時間、寬度命名）
 // 原圖已經夠小、或是 Electron 讀不了的格式（WebP、GIF 動圖），就直接用原圖
+// 主程序用 getThumbAsync：只讀檔頭判斷尺寸、用系統的非同步縮圖、同時最多處理 MAX_CONCURRENT 張，
+// 一次開很多張大圖時不會把整個視窗卡住
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
 const WIDTHS = [160, 240, 400, 640]; // 只允許這幾種寬度，避免快取被任意參數塞爆
 const MAX_FILES = 4000;
+const MAX_CONCURRENT = 2;
+const MIN_BYTES = 150 * 1024; // 原圖小於這個大小不值得縮
 
 /** 要求的寬度 → 允許的寬度（往上取） */
 function pickWidth(w) {
@@ -28,7 +32,7 @@ function getThumb(dir, file, width, make) {
   if (!w) return null;
   let st;
   try { st = fs.statSync(file); } catch { return null; }
-  if (st.size < 150 * 1024) return null; // 原圖很小，不值得
+  if (st.size < MIN_BYTES) return null; // 原圖很小，不值得
   const out = path.join(dir, thumbName(file, st, w));
   if (fs.existsSync(out)) return out;
   let buf = null;
@@ -67,4 +71,125 @@ function nativeMaker(nativeImage) {
   };
 }
 
-module.exports = { WIDTHS, pickWidth, thumbName, getThumb, prune, nativeMaker };
+// ---------------- 非同步版本 ----------------
+
+/** 只看檔頭取得圖片寬高（PNG / JPEG / GIF / BMP / WebP），看不懂回傳 null */
+function imageSize(buf) {
+  if (!buf || buf.length < 24) return null;
+  // PNG
+  if (buf.readUInt32BE(0) === 0x89504e47 && buf.toString('ascii', 12, 16) === 'IHDR') {
+    return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+  }
+  // GIF
+  if (buf.toString('ascii', 0, 3) === 'GIF') return { width: buf.readUInt16LE(6), height: buf.readUInt16LE(8) };
+  // BMP
+  if (buf.toString('ascii', 0, 2) === 'BM' && buf.length >= 26) return { width: buf.readInt32LE(18), height: Math.abs(buf.readInt32LE(22)) };
+  // WebP
+  if (buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP' && buf.length >= 30) {
+    const kind = buf.toString('ascii', 12, 16);
+    if (kind === 'VP8X') return { width: 1 + buf.readUIntLE(24, 3), height: 1 + buf.readUIntLE(27, 3) };
+    if (kind === 'VP8L') { const b = buf.readUInt32LE(21); return { width: 1 + (b & 0x3fff), height: 1 + ((b >> 14) & 0x3fff) }; }
+    if (kind === 'VP8 ') return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff };
+    return null;
+  }
+  // JPEG：找 SOFn 區段
+  if (buf[0] === 0xff && buf[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < buf.length) {
+      if (buf[i] !== 0xff) { i++; continue; }
+      const marker = buf[i + 1];
+      if (marker === 0xff) { i++; continue; }
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { i += 2; continue; }
+      const len = buf.readUInt16BE(i + 2);
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+        return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
+      }
+      i += 2 + len;
+    }
+  }
+  return null;
+}
+
+/** 讀檔案開頭的 bytes（JPEG 的 SOF 可能在 EXIF 後面，所以讀 256 KB） */
+async function readHead(file, n = 256 * 1024) {
+  const fh = await fs.promises.open(file, 'r');
+  try {
+    const buf = Buffer.alloc(n);
+    const { bytesRead } = await fh.read(buf, 0, n, 0);
+    return buf.subarray(0, bytesRead);
+  } finally {
+    await fh.close();
+  }
+}
+
+/** 簡單的併發限制：同時最多 max 個工作在跑 */
+function limiter(max) {
+  let active = 0;
+  const queue = [];
+  const next = () => {
+    if (active >= max || !queue.length) return;
+    active++;
+    const { fn, resolve, reject } = queue.shift();
+    Promise.resolve().then(fn).then(resolve, reject).finally(() => { active--; next(); });
+  };
+  const run = (fn) => new Promise((resolve, reject) => { queue.push({ fn, resolve, reject }); next(); });
+  run.pending = () => active + queue.length;
+  return run;
+}
+
+const defaultLimit = limiter(MAX_CONCURRENT);
+const inflight = new Map(); // 同一張縮圖同時被要很多次時只做一次
+
+/**
+ * getThumb 的非同步版本（主程序用這個）
+ * @param make async (file, width, size) => Buffer | null    size 是從檔頭讀到的原圖寬高（可能是 null）
+ */
+async function getThumbAsync(dir, file, width, make, { limit = defaultLimit } = {}) {
+  const w = pickWidth(width);
+  if (!w) return null;
+  let st;
+  try { st = await fs.promises.stat(file); } catch { return null; }
+  if (st.size < MIN_BYTES) return null;
+  const out = path.join(dir, thumbName(file, st, w));
+  try { await fs.promises.access(out); return out; } catch {}
+  if (inflight.has(out)) return inflight.get(out);
+  const job = limit(async () => {
+    try { await fs.promises.access(out); return out; } catch {}
+    let size = null;
+    try { size = imageSize(await readHead(file)); } catch {}
+    if (size && size.width <= w * 1.2) return null; // 原圖不比目標寬，直接用原圖
+    let buf = null;
+    try { buf = await make(file, w, size); } catch { buf = null; }
+    if (!buf || !buf.length) return null;
+    await fs.promises.mkdir(dir, { recursive: true });
+    const tmp = `${out}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+    await fs.promises.writeFile(tmp, buf);
+    await fs.promises.rename(tmp, out);
+    return out;
+  }).finally(() => inflight.delete(out));
+  inflight.set(out, job);
+  return job;
+}
+
+/**
+ * 非同步縮圖：優先用系統的 nativeImage.createThumbnailFromPath（不在主執行緒解碼）；
+ * 系統不支援、或回傳的比例不對時才退回同步的 nativeMaker
+ */
+function nativeMakerAsync(nativeImage, fallback = nativeMaker(nativeImage)) {
+  return async (file, w, size) => {
+    if (size && size.width > 0 && size.height > 0 && typeof nativeImage.createThumbnailFromPath === 'function') {
+      const h = Math.max(1, Math.round((w * size.height) / size.width));
+      try {
+        const img = await nativeImage.createThumbnailFromPath(file, { width: w, height: h });
+        if (img && !img.isEmpty()) {
+          const got = img.getSize();
+          // 系統縮圖快取可能給更小的版本或不同比例，差太多就不用
+          if (got.width >= w * 0.9 && Math.abs(got.width / got.height - size.width / size.height) < 0.05) return img.toJPEG(85);
+        }
+      } catch {}
+    }
+    return fallback(file, w);
+  };
+}
+
+module.exports = { WIDTHS, pickWidth, thumbName, getThumb, getThumbAsync, imageSize, limiter, prune, nativeMaker, nativeMakerAsync };

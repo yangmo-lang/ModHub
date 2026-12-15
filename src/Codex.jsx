@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useDialog } from './lib/useDialog.js';
 
 const api = window.modhub;
 const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -282,6 +283,7 @@ function PreviewPage({ codex, modCount, onSelect }) {
 }
 
 function ItemDetail({ gameId, it, mods, onClose, onShowLocal, onFindMods }) {
+  const dlg = useDialog({ onClose, label: it?.name || '圖鑑詳細資料' });
   const [detail, setDetail] = useState(null);
   const [err, setErr] = useState('');
   useEffect(() => {
@@ -293,7 +295,7 @@ function ItemDetail({ gameId, it, mods, onClose, onShowLocal, onFindMods }) {
   const isChar = it.kind === 'character';
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal codex-detail" onClick={(e) => e.stopPropagation()}>
+      <div className="modal codex-detail" onClick={(e) => e.stopPropagation()} {...dlg}>
         <div className="cd-portrait">
           {it.portrait ? <img src={it.portrait} alt="" referrerPolicy="no-referrer" /> : <div className="noimg">無圖片</div>}
         </div>

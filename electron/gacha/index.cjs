@@ -319,7 +319,6 @@ function register(ipcMain, ctx) {
     return visual.pullGrid(d.records, icons, opts);
   });
 
-  ipcMain.handle('gacha:records', (_e, gameId, accountId) => load(gameId, accountId)?.records || []);
 
   // ---- 官方帳號登入 ----
   // 原神沒有抽卡紀錄，登入只給養成計算同步用

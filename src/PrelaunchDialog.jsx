@@ -1,19 +1,16 @@
-import React, { useEffect } from 'react';
+import React from 'react';
+import { useDialog } from './lib/useDialog.js';
 
 /**
  * 開遊戲前的提醒：啟用中的 MOD 有衝突、缺檔、有新版
  * 「仍然啟動」照常開遊戲；「先處理」回到本機 MOD；可以勾「以後不要檢查」（設定裡也能改回來）
  */
 export default function PrelaunchDialog({ result, gameName, onLaunch, onFix, onClose, onDisableCheck }) {
-  useEffect(() => {
-    const k = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
+  const dlg = useDialog({ onClose, label: '開遊戲前的檢查' });
   const { conflicts = [], issues = [], updates = [] } = result;
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal prelaunch" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="開遊戲前的檢查">
+      <div className="modal prelaunch" onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>啟動{gameName}前的檢查</h3>
         <span className="card-meta">啟用中的 MOD 有下面這些狀況，可以先處理，也可以直接啟動。</span>
         <div className="pl-list">

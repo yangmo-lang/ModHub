@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { searchCommands } from './lib/palette.js';
+import { useDialog } from './lib/useDialog.js';
 
 /**
  * Ctrl+K 指令面板：切遊戲、跳分頁、找角色或 MOD、執行常用動作
  * commands: [{ id, group, label, hint?, keywords?, hideWhenEmpty?, run }]
  */
 export default function CommandPalette({ commands, onClose }) {
+  const dlg = useDialog({ onClose, label: '指令面板' });
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(0);
   const listRef = useRef(null);
@@ -26,7 +28,7 @@ export default function CommandPalette({ commands, onClose }) {
   let lastGroup = null;
   return (
     <div className="modal-bg palette-bg" onClick={onClose}>
-      <div className="palette" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="指令面板">
+      <div className="palette" onClick={(e) => e.stopPropagation()} {...dlg}>
         <input autoFocus className="pal-input" placeholder="輸入遊戲、分頁、角色、MOD 或動作…（↑↓ 選擇，Enter 執行）"
           value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} aria-label="搜尋指令" />
         <div className="pal-list" ref={listRef} role="listbox">

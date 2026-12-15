@@ -5,6 +5,7 @@ import BackupSettings from './Backups.jsx';
 import DataTransfer from './DataTransfer.jsx';
 import { THEMES, FONT_SIZES, BG_DEFAULTS } from './theme.js';
 import { useUpdate } from './UpdateBar.jsx';
+import { useDialog } from './lib/useDialog.js';
 
 function NexusSettings() {
   const [st, setSt] = useState(null);
@@ -228,6 +229,7 @@ function BackgroundSettings({ settings, onChange }) {
 }
 
 export default function Settings({ settings, onClose, onSave, onBgChange, onShowWelcome }) {
+  const dlg = useDialog({ onClose, label: '設定' });
   const [xxmiRoot, setXxmiRoot] = useState(settings.xxmiRoot);
   const [qaqRoot, setQaqRoot] = useState(settings.qaqRoot);
   const [trayOnMinimize, setTrayOnMinimize] = useState(settings.trayOnMinimize ?? true);
@@ -242,7 +244,7 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
   };
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal" onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>設定</h3>
         <label>XXMI Launcher 資料夾
           <div className="row"><input value={xxmiRoot} onChange={(e) => setXxmiRoot(e.target.value)} /><button className="btn" onClick={() => pick(setXxmiRoot)}>瀏覽</button></div>

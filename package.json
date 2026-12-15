@@ -32,6 +32,7 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@electron/fuses": "^1.8.0",
     "@eslint/js": "^9.39.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
@@ -66,6 +67,7 @@
       "node_modules/7zip-bin/**"
     ],
     "npmRebuild": false,
+    "afterPack": "scripts/fuses.cjs",
     "electronLanguages": [
       "zh-TW",
       "zh-CN",

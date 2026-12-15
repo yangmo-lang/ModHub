@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { api, errText } from '../common.jsx';
 import { formatSize } from '../hooks.js';
 import ArchivePanel from './ArchivePanel.jsx';
+import { useDialog } from '../lib/useDialog.js';
 
 const KIND_LABEL = { missing: '缺少檔案', syntax: 'ini 格式', empty: '空資料夾', noini: '沒有 ini' };
 
@@ -10,6 +11,7 @@ const KIND_LABEL = { missing: '缺少檔案', syntax: 'ini 格式', empty: '空�
  * 只讀；列表上的按鈕交給本機清單原本的動作（開啟資料夾、停用、刪除、在清單裡找）
  */
 export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, onDisable, onTrash, refreshKey, canArchive = true, onArchived, showToast }) {
+  const dlg = useDialog({ onClose, label: 'MOD 檢查' });
   const [tab, setTab] = useState('issues');
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
@@ -23,11 +25,6 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
     return () => { alive = false; off?.(); };
   }, [scanId, refreshKey]);
 
-  useEffect(() => {
-    const k = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
 
   const withIssues = useMemo(() => (data?.mods || []).filter((m) => m.issues.length), [data]);
   const byPath = useMemo(() => new Map((data?.mods || []).map((m) => [m.path, m])), [data]);
@@ -48,7 +45,7 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
 
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal health" onClick={(e) => e.stopPropagation()}>
+      <div className="modal health" onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>MOD 檢查</h3>
         <div className="seg" role="tablist">
           <button role="tab" aria-selected={tab === 'issues'} className={tab === 'issues' ? 'active' : ''} onClick={() => setTab('issues')}>問題{data ? ` ${withIssues.length}` : ''}</button>
