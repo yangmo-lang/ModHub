@@ -186,16 +186,16 @@ app.whenReady().then(() => {
   // &w=<寬>：卡片用的縮圖（electron/thumbs.cjs），做不了就給原圖
   const IMAGE_FILE = /\.(png|jpe?g|webp|gif|bmp|avif)$/i;
   const thumbDir = path.join(app.getPath('userData'), 'thumbs');
-  const makeThumb = thumbs.nativeMaker(nativeImage);
+  const makeThumb = thumbs.nativeMakerAsync(nativeImage);
   setTimeout(() => thumbs.prune(thumbDir), 10000);
-  protocol.handle('modimg', (req) => {
+  protocol.handle('modimg', async (req) => {
     const q = new URL(req.url).searchParams;
     const p = q.get('p');
     // 只給圖片：允許的資料夾裡也有 ini、設定檔等（例如使用者自己指定的截圖資料夾），不能被當成任意讀檔
     if (!p || !IMAGE_FILE.test(p) || !isInsideAnyRoot(p) || !fs.existsSync(p)) {
       return new Response('not found', { status: 404 });
     }
-    const t = q.get('w') ? thumbs.getThumb(thumbDir, p, q.get('w'), makeThumb) : null;
+    const t = q.get('w') ? await thumbs.getThumbAsync(thumbDir, p, q.get('w'), makeThumb).catch(() => null) : null;
     return net.fetch(pathToFileURL(t || p).toString());
   });
 

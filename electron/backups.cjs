@@ -22,10 +22,26 @@ function dirSize(dir, depth = 0) {
   return n;
 }
 
+/** dirSize 的非同步版本（備份管理列表用，不卡主程序） */
+async function dirSizeAsync(dir, depth = 0) {
+  let entries;
+  try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return 0; }
+  let n = 0;
+  for (const e of entries) {
+    const full = path.join(dir, e.name);
+    if (e.isFile()) { try { n += (await fs.promises.stat(full)).size; } catch {} }
+    else if (e.isDirectory() && depth < 12) n += await dirSizeAsync(full, depth + 1);
+  }
+  return n;
+}
+
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 
-/** 列出所有備份（新的在前） */
-function list(root) {
+/**
+ * 列出所有備份（新的在前）
+ * @param o.withSize 要不要算每份的大小（預設要；內部查找用 false，比較快）
+ */
+function list(root, { withSize = true } = {}) {
   const out = [];
   let groups;
   try { groups = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()); } catch { return out; }
@@ -54,12 +70,26 @@ function list(root) {
         modId: origin?.modId ? String(origin.modId) : '',
         originalRel: note.originalRel || '',
         createdAt,
-        size: dirSize(full),
+        size: withSize ? dirSize(full) : 0,
         restorable: !isFramework && gameId !== 'EFF',
       });
     }
   }
   return out.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+/** 給介面用：先列出（不算大小），再非同步算大小，最多同時 4 份 */
+async function listAsync(root) {
+  const items = list(root, { withSize: false });
+  let i = 0;
+  const worker = async () => {
+    while (i < items.length) {
+      const it = items[i++];
+      it.size = await dirSizeAsync(it.path);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, items.length) }, worker));
+  return items;
 }
 
 function resolveId(root, id) {
@@ -100,7 +130,7 @@ function planPrune(entries, keep) {
 }
 
 async function prune(root, keep, trash) {
-  const ids = planPrune(list(root), keep);
+  const ids = planPrune(list(root, { withSize: false }), keep);
   if (ids.length) await remove(root, ids, trash);
   return ids.length;
 }
@@ -121,7 +151,7 @@ async function autoPrune(root, keep, trash) {
  */
 function restore(root, id, o) {
   const full = resolveId(root, id);
-  const entry = list(root).find((e) => e.path === full);
+  const entry = list(root, { withSize: false }).find((e) => e.path === full);
   if (!entry?.restorable) throw new Error('這份備份不能自動還原，請開啟資料夾手動處理');
   const { modsRoot } = o;
   if (!fs.existsSync(modsRoot)) throw new Error(`找不到 Mods 資料夾：${modsRoot}`);
@@ -155,4 +185,4 @@ function restore(root, id, o) {
   return dest;
 }
 
-module.exports = { list, remove, planPrune, prune, autoPrune, restore, dirSize };
+module.exports = { list, listAsync, remove, planPrune, prune, autoPrune, restore, dirSize, dirSizeAsync };

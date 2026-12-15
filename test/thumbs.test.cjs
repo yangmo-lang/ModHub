@@ -38,3 +38,61 @@ test('prune 刪掉最舊的', () => {
   assert.strictEqual(thumbs.prune(dir, 3), 2);
   assert.deepStrictEqual(fs.readdirSync(dir).sort(), ['2.jpg', '3.jpg', '4.jpg']);
 });
+
+function png(w, h, pad = 0) {
+  const b = Buffer.alloc(33 + pad);
+  b.writeUInt32BE(0x89504e47, 0); b.writeUInt32BE(0x0d0a1a0a, 4);
+  b.writeUInt32BE(13, 8); b.write('IHDR', 12, 'ascii');
+  b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20);
+  return b;
+}
+
+test('imageSize 讀得出 PNG / JPEG / GIF / BMP / WebP 的寬高', () => {
+  assert.deepStrictEqual(thumbs.imageSize(png(1920, 1080)), { width: 1920, height: 1080 });
+  const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x02, 0xd0, 0x05, 0x00, 0x03, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.deepStrictEqual(thumbs.imageSize(jpg), { width: 1280, height: 720 });
+  const gif = Buffer.alloc(24); gif.write('GIF89a', 0, 'ascii'); gif.writeUInt16LE(300, 6); gif.writeUInt16LE(200, 8);
+  assert.deepStrictEqual(thumbs.imageSize(gif), { width: 300, height: 200 });
+  const bmp = Buffer.alloc(30); bmp.write('BM', 0, 'ascii'); bmp.writeInt32LE(640, 18); bmp.writeInt32LE(-480, 22);
+  assert.deepStrictEqual(thumbs.imageSize(bmp), { width: 640, height: 480 });
+  const webp = Buffer.alloc(30); webp.write('RIFF', 0, 'ascii'); webp.write('WEBP', 8, 'ascii'); webp.write('VP8X', 12, 'ascii');
+  webp.writeUIntLE(1999, 24, 3); webp.writeUIntLE(999, 27, 3);
+  assert.deepStrictEqual(thumbs.imageSize(webp), { width: 2000, height: 1000 });
+  assert.strictEqual(thumbs.imageSize(Buffer.from('not an image at all, really')), null);
+});
+
+test('getThumbAsync：窄圖不縮、同一張同時要只做一次、限制同時數量', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbs-'));
+  const narrow = path.join(dir, 'narrow.png');
+  fs.writeFileSync(narrow, png(300, 300, 200 * 1024));
+  let calls = 0;
+  const make = async (_f, _w, size) => { calls++; assert.ok(size); await new Promise((r) => setTimeout(r, 20)); return Buffer.from('jpg'); };
+  assert.strictEqual(await thumbs.getThumbAsync(path.join(dir, 'c'), narrow, 400, make), null);
+  assert.strictEqual(calls, 0);
+  const big = path.join(dir, 'big.png');
+  fs.writeFileSync(big, png(4000, 2000, 200 * 1024));
+  const [a, b] = await Promise.all([
+    thumbs.getThumbAsync(path.join(dir, 'c'), big, 400, make),
+    thumbs.getThumbAsync(path.join(dir, 'c'), big, 400, make),
+  ]);
+  assert.ok(a && fs.existsSync(a));
+  assert.strictEqual(a, b);
+  assert.strictEqual(calls, 1);
+  assert.strictEqual(await thumbs.getThumbAsync(path.join(dir, 'c'), big, 400, make), a);
+  assert.strictEqual(calls, 1);
+
+  const limit = thumbs.limiter(2);
+  let active = 0; let peak = 0;
+  await Promise.all(Array.from({ length: 6 }, () => limit(async () => { active++; peak = Math.max(peak, active); await new Promise((r) => setTimeout(r, 5)); active--; })));
+  assert.strictEqual(peak, 2);
+});
+
+test('nativeMakerAsync：系統縮圖比例對就用，不對就退回同步版', async () => {
+  const img = (w, h) => ({ isEmpty: () => false, getSize: () => ({ width: w, height: h }), toJPEG: () => Buffer.from(`sys${w}x${h}`) });
+  const fake = (thumbSize) => ({ createThumbnailFromPath: async () => img(...thumbSize) });
+  const fallback = () => Buffer.from('fallback');
+  assert.strictEqual(String(await thumbs.nativeMakerAsync(fake([400, 200]), fallback)('x', 400, { width: 4000, height: 2000 })), 'sys400x200');
+  assert.strictEqual(String(await thumbs.nativeMakerAsync(fake([400, 400]), fallback)('x', 400, { width: 4000, height: 2000 })), 'fallback');
+  assert.strictEqual(String(await thumbs.nativeMakerAsync(fake([96, 48]), fallback)('x', 400, { width: 4000, height: 2000 })), 'fallback');
+  assert.strictEqual(String(await thumbs.nativeMakerAsync({ createThumbnailFromPath: async () => { throw new Error('no'); } }, fallback)('x', 400, { width: 4000, height: 2000 })), 'fallback');
+});
