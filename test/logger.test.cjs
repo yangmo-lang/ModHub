@@ -37,3 +37,25 @@ test('redact 遮掉使用者資料夾與名稱；diagnostics 不含金鑰', () =
   assert.match(d, /"manualMap": "2 筆"/);
   assert.match(d, /SRMI  Mods 資料夾存在/);
 });
+
+test('scrubSecrets 遮蔽網址參數、Cookie、JSON 與標頭裡的帳號憑證', () => {
+  const s = logger.scrubSecrets;
+  assert.strictEqual(s('GET https://x.com/api?authkey=abc%2Bdef&lang=zh-tw&size=20'), 'GET https://x.com/api?authkey=***&lang=zh-tw&size=20');
+  assert.strictEqual(s('Cookie: ltoken_v2=v2_xyz; ltuid_v2=123; mi18nLang=zh-tw'), 'Cookie: ***');
+  assert.strictEqual(s('ltoken_v2=v2_xyz; ltuid_v2=123; mi18nLang=zh-tw'), 'ltoken_v2=***; ltuid_v2=***; mi18nLang=zh-tw');
+  assert.strictEqual(s('{"cred":"abc","code":0,"token":"t1"}'), '{"cred":"***","code":0,"token":"***"}');
+  assert.strictEqual(s('Authorization: Bearer abc.def'), 'Authorization: ***');
+  assert.strictEqual(s('failed with Bearer abc.def-1'), 'failed with Bearer ***');
+  assert.strictEqual(s('retcode=-100 message=authkey error'), 'retcode=-100 message=authkey error');
+});
+
+test('write 與 diagnostics 都不會留下憑證', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'log-'));
+  logger.init(dir);
+  logger.write('WARN', new Error('request failed: https://api/x?authkey=SECRET123&game=hk4e'));
+  fs.appendFileSync(path.join(dir, 'modhub.log'), 'old line account_token=OLDSECRET\n');
+  assert.doesNotMatch(fs.readFileSync(path.join(dir, 'modhub.log'), 'utf8'), /SECRET123/);
+  const d = logger.diagnostics({ version: '1', settings: {} });
+  assert.doesNotMatch(d, /SECRET123|OLDSECRET/);
+  assert.match(d, /authkey=\*\*\*/);
+});

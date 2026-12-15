@@ -1,5 +1,6 @@
 // 錯誤紀錄：寫到 %APPDATA%\modhub\logs\modhub.log（超過 1 MB 換成 modhub.1.log，只留一份舊的）
 // 記錄：主程序未處理的例外、IPC 丟出的錯誤、介面的錯誤、console.warn / console.error、子程序意外結束
+// 寫入前會把 authkey、ltoken、cookie_token、account_token、cred 等帳號憑證換成 ***（scrubSecrets）
 // 「設定 → 匯出診斷資訊」把版本、系統、設定（去掉金鑰、使用者名稱換成 %USERNAME%）與最近的紀錄存成一個文字檔
 const fs = require('node:fs');
 const path = require('node:path');
@@ -26,8 +27,34 @@ function redact(text, home = os.homedir(), user = os.userInfo?.().username) {
   return s;
 }
 
+// 帳號憑證：網址參數、Cookie、JSON 欄位、HTTP 標頭裡出現就換成 ***（錯誤訊息常帶著完整網址或回應內容）
+const SECRET_NAMES = [
+  'authkey', 'auth_key', 'ltoken', 'ltoken_v2', 'cookie_token', 'cookie_token_v2', 'account_token', 'stoken',
+  'ltuid', 'ltuid_v2', 'ltmid_v2', 'account_id', 'account_id_v2', 'account_mid_v2', 'login_ticket',
+  'cred', 'token', 'access_token', 'refresh_token', 'game_token', 'apikey', 'api_key', 'x-rpc-cred', 'authorization',
+];
+const NAME_ALT = SECRET_NAMES.map((n) => n.replace(/[-]/g, '\\-')).join('|');
+const SECRET_PATTERNS = [
+  // name=value（網址參數、Cookie）
+  new RegExp(`\\b(${NAME_ALT})=([^&;\\s"',}]+)`, 'gi'),
+  // "name": "value"（JSON）
+  new RegExp(`(["'](?:${NAME_ALT})["']\\s*:\\s*["'])([^"']+)`, 'gi'),
+  // Name: value（HTTP 標頭）
+  new RegExp(`^(\\s*(?:${NAME_ALT}|cookie)\\s*:\\s*)(.+)$`, 'gim'),
+];
+
+/** 把文字裡的帳號憑證換成 *** */
+function scrubSecrets(text) {
+  let s = String(text);
+  s = s.replace(SECRET_PATTERNS[0], (_m, k) => `${k}=***`);
+  s = s.replace(SECRET_PATTERNS[1], (_m, k) => `${k}***`);
+  s = s.replace(SECRET_PATTERNS[2], (_m, k) => `${k}***`);
+  s = s.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/g, 'Bearer ***');
+  return s;
+}
+
 function line(level, parts, now = new Date()) {
-  return `${now.toISOString()} [${level}] ${parts.map(describe).join(' ')}\n`;
+  return `${now.toISOString()} [${level}] ${scrubSecrets(parts.map(describe).join(' '))}\n`;
 }
 
 function rotate() {
@@ -107,7 +134,7 @@ function diagnostics({ version, electron, settings, games, extra } = {}, now = n
     '== 最近的紀錄 ==',
     ...tail(400),
   ].join('\n');
-  return redact(out);
+  return redact(scrubSecrets(out)); // 舊版寫下的紀錄可能還沒遮蔽，匯出時再過一次
 }
 
-module.exports = { init, write, tail, describe, redact, captureConsole, captureProcess, wrapIpc, diagnostics, MAX_BYTES, _dir: () => logDir };
+module.exports = { init, write, tail, describe, redact, scrubSecrets, captureConsole, captureProcess, wrapIpc, diagnostics, MAX_BYTES, _dir: () => logDir };
