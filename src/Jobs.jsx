@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { fmtSize } from './common.jsx';
+import { useDialog } from './lib/useDialog.js';
 
 const api = window.modhub;
 const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -53,6 +54,7 @@ export function JobsPanel({ jobs, onInstall, onDismiss, gameNames }) {
 
 /** 安裝確認：選角色分類、資料夾名稱、安全選項 */
 export function InstallDialog({ job, characters, categories, onClose, onDone }) {
+  const dlg = useDialog({ onClose, label: '安裝 MOD' });
   const a = job.analysis;
   const sortedChars = useMemo(() => [...characters].sort((x, y) => x.nameTw.localeCompare(y.nameTw, 'zh-Hant')), [characters]);
   const otherCats = categories.filter((c) => !c.character && !c.virtual);
@@ -89,7 +91,7 @@ export function InstallDialog({ job, characters, categories, onClose, onDone }) 
 
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal install" onClick={(e) => e.stopPropagation()}>
+      <div className="modal install" onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>安裝：{job.title}</h3>
         <div className="analysis">
           <span>{a.fileCount} 個檔案 · {fmtSize(a.totalSize)} · {a.iniCount} 個 ini</span>

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api, errText } from './common.jsx';
+import { useDialog } from './lib/useDialog.js';
 
 /** MOD 選項的預設值：改 ini 的 [Constants]（persist 的話連 d3dx_user.ini），不用每次進遊戲再按 */
 export function OptionsSection({ gameId, mod }) {
@@ -42,6 +43,7 @@ export function OptionsSection({ gameId, mod }) {
 
 /** 一個 MOD 的按鍵設定（ini 的 [Key…] 區段）：哪個鍵會切換什麼 */
 export default function KeysDialog({ gameId, mod, onClose, compact = false }) {
+  const dlg = useDialog({ onClose, label: `按鍵設定：${mod.name}` });
   const [list, setList] = useState(null);
   const [err, setErr] = useState('');
   const [showPad, setShowPad] = useState(false);
@@ -70,7 +72,7 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false }) {
 
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className={`modal keys-modal ${compact ? 'compact' : ''}`} onClick={(e) => e.stopPropagation()}>
+      <div className={`modal keys-modal ${compact ? 'compact' : ''}`} onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>{controls.length && !groups.length ? '滑桿設定' : '按鍵設定'}：{mod.name}</h3>
         <p className="card-meta">
           從 MOD 的 ini 讀出（[Key…] 區段）。在遊戲裡按下對應按鍵切換；{mod.enabled ? '' : '這個 MOD 目前停用中，啟用並按 F10 後才有作用；'}

@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, errText } from './common.jsx';
+import { useDialog } from './lib/useDialog.js';
+import { pressable } from './lib/a11y.js';
 
 // 戰績：角色狀況與深淵類挑戰（星鐵、絕區零、終末地）
 const TEXT = {
@@ -189,6 +191,7 @@ function ChallengePicker({ challenges, current, onPick, chId }) {
 
 /** 角色圖預覽：主程序產生 PNG，這裡顯示，再決定儲存或複製 */
 function BannerPreview({ gameId, ids, onClose, showToast }) {
+  const dlg = useDialog({ onClose, label: '角色圖預覽' });
   const [img, setImg] = useState(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
@@ -207,11 +210,6 @@ function BannerPreview({ gameId, ids, onClose, showToast }) {
       .finally(() => { if (alive) setBusy(false); });
     return () => { alive = false; };
   }, [gameId, ids, opts]);
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
   const save = async () => { try { const p = await api.recordsSaveBanner(); if (p) showToast(`已儲存角色圖：${p}`); } catch (e) { showToast(errText(e), 'error'); } };
   // 先用瀏覽器的剪貼簿 API（不經主程序），不行再請主程序複製
   const copy = async () => {
@@ -232,7 +230,7 @@ function BannerPreview({ gameId, ids, onClose, showToast }) {
   useEffect(() => { if (viewRef.current) { viewRef.current.scrollLeft = 0; viewRef.current.scrollTop = 0; } }, [zoom, img]);
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal rec-banner-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal rec-banner-modal" onClick={(e) => e.stopPropagation()} {...dlg}>
         <div className="row rec-banner-head">
           <h3>角色圖預覽</h3>
           {img && <span className="card-meta">{img.count} 位 · {img.width}×{img.height}</span>}
@@ -245,7 +243,7 @@ function BannerPreview({ gameId, ids, onClose, showToast }) {
         <div ref={viewRef} className={`rec-banner-view ${zoom ? 'zoom' : ''}`}>
           {busy && <div className="rec-banner-busy">產生中…（等頭像下載完）</div>}
           {error && <div className="warn-box big">{error}</div>}
-          {img && <img src={img.dataUrl} alt="角色圖" style={{ opacity: busy ? 0.35 : 1, ...(zoom ? { width: Math.round(img.width / 2) } : {}) }} onClick={() => setZoom((z) => !z)} />}
+          {img && <img src={img.dataUrl} alt="角色圖" style={{ opacity: busy ? 0.35 : 1, ...(zoom ? { width: Math.round(img.width / 2) } : {}) }} onClick={() => setZoom((z) => !z)} {...pressable(() => setZoom((z) => !z), zoom ? '縮小' : '放大')} />}
         </div>
         <div className="row end">
           <button className="btn" onClick={onClose}>關閉</button>

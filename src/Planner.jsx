@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import FarmDays from './FarmDays.jsx';
 import { BookDay } from './GiToday.jsx';
+import { useDialog } from './lib/useDialog.js';
 
 const api = window.modhub;
 const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -443,6 +444,7 @@ function Editor({ gameId, model, cfg, onChange, perEntry }) {
 }
 
 function EntityPicker({ kind, gameId, entities, taken, onPick, onClose }) {
+  const dlg = useDialog({ onClose, label: kind === 'weapon' ? '選擇武器' : '選擇角色' });
   const [q, setQ] = useState('');
   const [rarity, setRarity] = useState('');
   const rarities = [...new Set(entities.map((e) => e.rarityLabel || (e.rarity ? String(e.rarity) : '')).filter(Boolean))].sort().reverse();
@@ -452,7 +454,7 @@ function EntityPicker({ kind, gameId, entities, taken, onPick, onClose }) {
   });
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal picker" onClick={(e) => e.stopPropagation()}>
+      <div className="modal picker" onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>加入{kind === 'character' ? '角色' : WEAPON_LABEL[gameId]}</h3>
         <div className="row">
           <input className="search" autoFocus placeholder="搜尋名稱（中 / 英）" value={q} onChange={(e) => setQ(e.target.value)} />

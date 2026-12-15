@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api, img, errText } from '../common.jsx';
+import { useDialog } from '../lib/useDialog.js';
 
 const ago = (t) => {
   const m = Math.round((Date.now() - t) / 60000);
@@ -14,19 +15,15 @@ const ago = (t) => {
  * 也可以「從檔案選…」，或關掉視窗後把圖片拖到卡片上 / Ctrl+V 貼上
  */
 export default function ShotPicker({ scanId, mod, onPick, onClose }) {
+  const dlg = useDialog({ onClose, label: '選擇預覽圖' });
   const [res, setRes] = useState(null);
   const [err, setErr] = useState('');
   useEffect(() => {
     api.listScreenshots(scanId).then(setRes).catch((e) => setErr(errText(e)));
   }, [scanId]);
-  useEffect(() => {
-    const k = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal shot-picker" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="選擇預覽圖">
+      <div className="modal shot-picker" onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>「{mod.name}」的預覽圖</h3>
         <span className="card-meta">最近的遊戲截圖，點一下就換成這張（原本的 _cover 會移到資源回收筒）。也可以把圖片拖到卡片上，或選取卡片後按 Ctrl+V 貼上。</span>
         {err && <div className="warn-box">{err}</div>}

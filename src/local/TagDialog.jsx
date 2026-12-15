@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { useDialog } from '../lib/useDialog.js';
 
 /**
  * 標籤與備註
@@ -6,6 +7,7 @@ import React, { useEffect, useMemo, useState } from 'react';
  * - 多個 MOD：加上標籤到全部、從全部移除某個標籤（備註不動）
  */
 export default function TagDialog({ mods, allTags = [], onSave, onClose }) {
+  const dlg = useDialog({ onClose, label: '編輯標籤' });
   const single = mods.length === 1;
   const union = useMemo(() => {
     const m = new Map();
@@ -17,11 +19,6 @@ export default function TagDialog({ mods, allTags = [], onSave, onClose }) {
   const [note, setNote] = useState(single ? mods[0].note || '' : '');
   const [input, setInput] = useState('');
 
-  useEffect(() => {
-    const k = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
 
   const add = (raw) => {
     const t = String(raw || '').replace(/^#+/, '').trim();
@@ -38,7 +35,7 @@ export default function TagDialog({ mods, allTags = [], onSave, onClose }) {
 
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal tag-dialog" onClick={(e) => e.stopPropagation()}>
+      <div className="modal tag-dialog" onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>{single ? `標籤與備註：${mods[0].name}` : `替 ${mods.length} 個 MOD 加標籤`}</h3>
         <div className="tag-edit">
           {tags.map((t) => (

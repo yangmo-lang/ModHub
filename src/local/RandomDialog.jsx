@@ -1,22 +1,19 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
+import { useDialog } from '../lib/useDialog.js';
 
 /**
  * 隨機換裝：每個角色從它的 MOD 裡隨機挑一個啟用（可以只從某個標籤挑）
  * 「每次啟動前自動換」存在設定 randomOnLaunch[gameId] = { on, tag }
  */
 export default function RandomDialog({ gameName, allTags = [], saved, busy, onRun, onSaveAuto, onClose }) {
+  const dlg = useDialog({ onClose, label: '隨機換裝' });
   const [tag, setTag] = useState(saved?.tag || '');
   const [auto, setAuto] = useState(Boolean(saved?.on));
-  useEffect(() => {
-    const k = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
   const toggleAuto = (on) => { setAuto(on); onSaveAuto({ on, tag }); };
   const pickTag = (t) => { setTag(t); if (auto) onSaveAuto({ on: true, tag: t }); };
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal random-dialog" onClick={(e) => e.stopPropagation()}>
+      <div className="modal random-dialog" onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>🎲 隨機換裝 · {gameName}</h3>
         <span className="card-meta">每個角色分類從它的 MOD 裡隨機挑一個啟用，同分類其他的停用；「未分類」不動。換完可以按「復原」或 Ctrl+Z 換回來。</span>
         <label>從哪些 MOD 挑

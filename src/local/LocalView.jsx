@@ -10,6 +10,7 @@ import { UNCAT, nextSelection, pruneSelection, soloPlan } from '../lib/localMods
 import { MOD_MIME, dragPaths } from '../lib/dragMods.js';
 import { moveFocus, columnsOf } from '../lib/kbNav.js';
 import ShotPicker from './ShotPicker.jsx';
+import { useDialog } from '../lib/useDialog.js';
 
 const DENSITY_KEY = 'modhub.cardDensity';
 // 卡片密度：大卡片（預設）、小卡片、清單；縮圖寬度跟著換
@@ -40,14 +41,10 @@ function BulkBar({ count, total, busy, isEff, onAll, onClear, onEnable, onDisabl
 
 /** 衝突清單：兩兩列出改到同一個模型的 MOD，各自可以停用 */
 function ConflictsDialog({ pairs, busy, catLabel = (x) => x, onDisable, onShow, onClose }) {
-  useEffect(() => {
-    const k = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
+  const dlg = useDialog({ onClose, label: 'MOD 衝突' });
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal conflicts" onClick={(e) => e.stopPropagation()}>
+      <div className="modal conflicts" onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>MOD 衝突（{pairs.length} 組）</h3>
         <span className="card-meta">下面每一組的兩個 MOD 都在 ini 裡改了同一個模型或貼圖（[TextureOverride…] 的 hash 相同），同時啟用時遊戲裡通常只會看到其中一個，或互相蓋掉。停用不要的那個即可；按名稱可以在清單裡找到它。</span>
         {pairs.length === 0 ? <div className="empty small">目前沒有偵測到衝突</div> : (

@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { Avatar } from './common.jsx';
+import { useDialog } from './lib/useDialog.js';
 
 /** 選角色：手動對應分類資料夾，或把未分類 MOD 移進去 */
 export default function Picker({ picker, characters, categories, onClose, onMap, onMove }) {
+  const dlg = useDialog({ onClose, label: '選擇角色或分類' });
   const [q, setQ] = useState('');
   const isMap = picker.mode === 'map';
   const title = isMap ? `「${picker.category.name}」對應哪個角色？` : `把「${picker.mod.name}」移到…`;
@@ -13,7 +15,7 @@ export default function Picker({ picker, characters, categories, onClose, onMap,
   const curCat = isMap ? null : categories.find((c) => c.name === picker.mod.category);
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal picker" onClick={(e) => e.stopPropagation()}>
+      <div className="modal picker" onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>{title}</h3>
         <input className="search" autoFocus placeholder="搜尋角色（中文 / 英文）" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="pick-grid">

@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, errText } from './common.jsx';
 import { ago } from './hooks.js';
+import { useDialog } from './lib/useDialog.js';
 
 export const HOYO_GAMES = ['SRMI', 'ZZMI', 'GIMI'];
 const GAME_NAME = { SRMI: '星鐵', ZZMI: '絕區零', GIMI: '原神', EFMI: '終末地' };
@@ -147,6 +148,7 @@ export function RedeemDialog({ onClose, showToast, initialGame = 'SRMI' }) {
   const [uid, setUid] = useState('');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const dlg = useDialog({ onClose: busy ? null : onClose, label: '兌換碼' });
   const [prog, setProg] = useState(null);
   const [results, setResults] = useState(null);
   useEffect(() => {
@@ -166,7 +168,7 @@ export function RedeemDialog({ onClose, showToast, initialGame = 'SRMI' }) {
   // 放到 body 底下：首頁卡片開了自訂背景會有 backdrop-filter（自成一層），對話框留在列裡會被後面的卡片蓋住
   return createPortal(
     <div className="modal-bg" onClick={busy ? undefined : onClose}>
-      <div className="modal redeem-dialog" onClick={(e) => e.stopPropagation()}>
+      <div className="modal redeem-dialog" onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>🎁 兌換碼</h3>
         <div className="redeem-row">
           <div className="seg">

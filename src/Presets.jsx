@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useDialog } from './lib/useDialog.js';
 
 const api = window.modhub;
 const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -20,6 +21,7 @@ function KeyList({ title, keys, kind }) {
 
 /** 預設組合：把目前「哪些 MOD 啟用」存起來，之後一鍵切換 */
 export default function Presets({ gameId, gameName, enabledCount, onClose, onApplied, showToast }) {
+  const dlg = useDialog({ onClose, label: `${gameName} 的組合` });
   const [list, setList] = useState(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -92,7 +94,7 @@ export default function Presets({ gameId, gameName, enabledCount, onClose, onApp
 
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal presets" onClick={(e) => e.stopPropagation()}>
+      <div className="modal presets" onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>預設組合 · {gameName}</h3>
         {importing ? (
           <ImportView importing={importing} setImporting={setImporting} busy={busy} err={err}
@@ -134,7 +136,7 @@ export default function Presets({ gameId, gameName, enabledCount, onClose, onApp
                         {renaming?.id === p.id ? (
                           <div className="row">
                             <input autoFocus value={renaming.name} maxLength={60} onChange={(e) => setRenaming({ ...renaming, name: e.target.value })}
-                              onKeyDown={(e) => { if (e.key === 'Enter') rename(); if (e.key === 'Escape') setRenaming(null); }} />
+                              onKeyDown={(e) => { if (e.key === 'Enter') rename(); if (e.key === 'Escape') { e.preventDefault(); setRenaming(null); } }} />
                             <button className="btn small" onClick={rename} disabled={busy || !renaming.name.trim()}>確定</button>
                             <button className="link" onClick={() => setRenaming(null)}>取消</button>
                           </div>

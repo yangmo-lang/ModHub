@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api, errText } from './common.jsx';
+import { useDialog } from './lib/useDialog.js';
 
 const GAME_NAME = { SRMI: '星鐵', WWMI: '鳴潮', ZZMI: '絕區零', EFMI: '終末地', GIMI: '原神' };
 const TOUR = [
@@ -16,6 +17,7 @@ const TOUR = [
  * onDone(patch)：存設定（onboarded，以及選了別的 XXMI 資料夾時的 xxmiRoot）
  */
 export default function Welcome({ onDone, onClose }) {
+  const dlg = useDialog({ onClose, label: '歡迎使用 ModHub' });
   const [step, setStep] = useState(0);
   const [det, setDet] = useState(null);
   const [root, setRoot] = useState('');
@@ -33,7 +35,7 @@ export default function Welcome({ onDone, onClose }) {
 
   return (
     <div className="modal-bg">
-      <div className="modal welcome" role="dialog" aria-label="歡迎使用 ModHub">
+      <div className="modal welcome" onClick={(e) => e.stopPropagation()} {...dlg}>
         {step === 0 ? (
           <>
             <h3>歡迎使用 ModHub</h3>
