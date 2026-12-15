@@ -12,7 +12,7 @@ jobs:
   test:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           # 跟 Electron 45 內建的 Node 同一個大版本（lts/* 換版時曾讓 localStorage 等行為跟 App 裡不一樣）
