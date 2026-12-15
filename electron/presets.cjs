@@ -3,9 +3,8 @@
 // MOD 以「相對 Mods 的路徑、去掉 DISABLED_ 前綴」當作識別，例如 `流萤/SkinA`、`LooseMod`，
 // 所以 MOD 被停用 / 啟用改名後仍認得出來。套用 = 組合裡的 MOD 啟用，其他 MOD 停用（只改資料夾名稱，可還原）。
 
-const fs = require('node:fs');
 const path = require('node:path');
-const { readJson, writeJson, writeJsonQuiet, isObject } = require('./json-store.cjs');
+const { readJson, writeJson, isObject } = require('./json-store.cjs');
 const crypto = require('node:crypto');
 const { scanMods, setModEnabled, cleanName } = require('./scanner.cjs');
 

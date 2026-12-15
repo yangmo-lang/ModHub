@@ -1,7 +1,7 @@
 // 養成計算機：IPC 與資料快取
 const fs = require('node:fs');
 const path = require('node:path');
-const { readJson, writeJson, writeJsonQuiet, isObject } = require('../json-store.cjs');
+const { readJson, writeJson, isObject } = require('../json-store.cjs');
 const calc = require('./calc.cjs');
 const nanoka = require('./nanoka.cjs');
 const endfield = require('./endfield.cjs');

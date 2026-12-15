@@ -4,9 +4,8 @@
 // 在目標服重新分享，產生新的藍圖碼。ModHub 只呼叫它公開的 API（網頁本身用的同一組），
 // 不內建、不複製它的程式；畫面上標示服務來源與原網頁連結。
 // 本機只記錄「這台電腦送出的任務」id，方便之後再查（服務端的任務清單是所有人共用的）。
-const fs = require('node:fs');
 const path = require('node:path');
-const { readJson, writeJson, writeJsonQuiet, isObject } = require('./json-store.cjs');
+const { readJson, writeJson } = require('./json-store.cjs');
 const { UA } = require('./net.cjs');
 const { toTw } = require('./characters.cjs');
 

@@ -1,6 +1,4 @@
 // 絕區零一條龍（OneDragon）的主程序：狀態、啟動、定時、下載官方安裝程式
-const fs = require('node:fs');
-const path = require('node:path');
 const od = require('./onedragon.cjs');
 const tasks = require('./onedragon-tasks.cjs');
 const apps = require('./onedragon-apps.cjs');

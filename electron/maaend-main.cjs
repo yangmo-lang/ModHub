@@ -1,6 +1,5 @@
 // 終末地自動每日（MaaEnd）的主程序：狀態、啟動、定時、下載官方壓縮檔
 const fs = require('node:fs');
-const path = require('node:path');
 const me = require('./maaend.cjs');
 const meTasks = require('./maaend-tasks.cjs');
 const bypass = require('./maaend-bypass.cjs');

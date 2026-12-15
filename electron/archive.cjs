@@ -4,7 +4,7 @@
 // 另外記錄每個 MOD 什麼時候被停用（mod-usage.json），用來挑「停用很久」的 MOD
 const fs = require('node:fs');
 const path = require('node:path');
-const { readJson, writeJson, writeJsonQuiet, isObject } = require('./json-store.cjs');
+const { readJson, writeJson, isObject } = require('./json-store.cjs');
 
 const DAY = 86400000;
 

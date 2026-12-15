@@ -1,7 +1,6 @@
 // HoYoLAB 每日的 IPC：即時便籤、每日簽到（手動＋每天固定時間自動；終末地走 SKPORT / 森空島）、兌換碼
-const fs = require('node:fs');
 const path = require('node:path');
-const { readJson, writeJson, writeJsonQuiet, isObject } = require('./json-store.cjs');
+const { readJson, writeJsonQuiet, isObject } = require('./json-store.cjs');
 const hd = require('./hoyo-daily.cjs');
 const { createCache, withFallback } = require('./offline-cache.cjs');
 

@@ -1,8 +1,6 @@
 // MOD 的自訂標籤與備註：存在 <userData>/mod-tags.json → { [gameId]: { [modKey]: { tags: [], note } } }
 // modKey 和預設組合相同（相對 Mods 的路徑、去掉 DISABLED_），所以啟用 / 停用不影響；改名或移動時由呼叫端 renameKey
-const fs = require('node:fs');
-const path = require('node:path');
-const { readJson, writeJson, writeJsonQuiet, isObject } = require('./json-store.cjs');
+const { readJson, writeJson, isObject } = require('./json-store.cjs');
 
 const MAX_TAGS = 12;
 const MAX_TAG_LEN = 20;

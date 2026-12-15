@@ -1,6 +1,5 @@
 // 崩壞：星穹鐵道自動每日（March7thAssistant 三月七小助手）的主程序：狀態、啟動、定時、完整任務設定讀寫、下載官方壓縮檔
 const fs = require('node:fs');
-const path = require('node:path');
 const m7a = require('./m7a.cjs');
 const m7aSettings = require('./m7a-settings.cjs');
 const od = require('./onedragon.cjs'); // 共用 dueNow / nextRun / dateKey / scheduleKey

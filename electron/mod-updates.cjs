@@ -1,8 +1,7 @@
 // 本機 MOD 一鍵檢查更新：讀 .modhub.json 記錄的來源，問 GameBanana / Nexus 最新的更新時間
 // 結果存在 %APPDATA%\modhub\mod-updates.json（每個遊戲分開），重開程式後卡片上的「有更新」還在
-const fs = require('node:fs');
 const path = require('node:path');
-const { readJson, writeJson, writeJsonQuiet, isObject } = require('./json-store.cjs');
+const { readJson, writeJson, isObject } = require('./json-store.cjs');
 
 // 線上列表也是用這個規則（electron/online.cjs annotate）：遠端更新時間比安裝時記錄的晚 1 分鐘以上
 const GRACE_MS = 60000;

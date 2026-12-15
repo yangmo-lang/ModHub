@@ -1,9 +1,7 @@
 // 線上下載的收藏：收藏 MOD（看它有沒有更新）、追蹤作者（看他有沒有出新作）
 // 存在 <userData>/online-favs.json：{ mods: [...], authors: [...] }
 // 追蹤作者只支援 GameBanana（用作者 id 查；Nexus 的公開 API 沒有依作者查詢）
-const fs = require('node:fs');
-const path = require('node:path');
-const { readJson, writeJson, writeJsonQuiet, isObject } = require('./json-store.cjs');
+const { readJson, writeJson, isObject } = require('./json-store.cjs');
 
 const MAX_MODS = 500;
 const MAX_AUTHORS = 200;
