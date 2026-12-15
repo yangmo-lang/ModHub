@@ -12,7 +12,6 @@ const visual = require('./visual.cjs');
 const lcx = require('./lcx.cjs');
 const { createLcxWindow } = require('./lcx-window.cjs');
 const schedule = require('../schedule.cjs');
-const { UA } = require('../net.cjs');
 const uigf = require('./uigf.cjs');
 const { normalizeName, toTw, loadCache: loadCharCache } = require('../characters.cjs');
 
@@ -247,9 +246,8 @@ function register(ipcMain, ctx) {
     try { cache = JSON.parse(fs.readFileSync(f, 'utf8')); } catch {}
     if (cache && Date.now() - cache.fetchedAt < 12 * 3600 * 1000) return cache.pools;
     try {
-      const r = await fetch(schedule.bhUrl(gameId), { headers: { 'User-Agent': UA, Accept: 'text/html' } });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const pools = schedule.parseBannerHistory(await r.text())
+      const html = await require('../net.cjs').getText(schedule.bhUrl(gameId), { headers: { Accept: 'text/html' } });
+      const pools = schedule.parseBannerHistory(html)
         .filter((p) => p.start)
         .map((p) => ({ start: p.start, end: p.end, version: p.version, phase: p.phase, characters: p.characters.map((c) => ({ name: c.name })) }));
       if (!pools.length) throw new Error('沒有卡池資料');

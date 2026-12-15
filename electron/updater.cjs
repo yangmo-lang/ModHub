@@ -67,9 +67,7 @@ function register(ipcMain, { emit }) {
     // portable：只查最新版號
     set({ status: 'checking', error: null });
     try {
-      const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'ModHub' } });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const j = await r.json();
+      const j = await require('./net.cjs').getText(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'ModHub' }, as: 'json', timeoutMs: 15000 });
       const latest = String(j.tag_name || '').replace(/^v/, '');
       return done(newer(latest, state.version) ? { status: 'available', latest } : { status: 'latest', latest });
     } catch (e) {

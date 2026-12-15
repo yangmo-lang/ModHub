@@ -110,3 +110,37 @@ test('withFallback：網路失敗時回傳上次存的資料並標記時間；�
   cache.put('a', 1, 1); cache.put('b', 2, 2); cache.put('c', 3, 3);
   assert.equal(cache.get('a'), null);
 });
+
+test('retryFetch：伺服器不回應時逾時並重試，最後丟出「連線逾時」', async () => {
+  let n = 0;
+  // AbortSignal.timeout 的計時器不會讓程序保持執行，測試裡另外放一個計時器撐著
+  const hang = (_u, init) => new Promise((_r, rej) => { n++; const keep = setInterval(() => {}, 1000); init.signal.addEventListener('abort', () => { clearInterval(keep); rej(init.signal.reason); }); });
+  await assert.rejects(net.retryFetch('https://slow.example/x', {}, { sleep: noSleep, timeoutMs: 30, fetchImpl: hang }), /連線逾時（slow\.example 超過 0 秒/);
+  assert.equal(n, 3, '逾時算暫時性錯誤，會重試');
+});
+
+test('fetchWithTimeout：使用者自己取消不當成逾時', async () => {
+  const ac = new AbortController();
+  const hang = (_u, init) => new Promise((_r, rej) => { init.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' }))); });
+  const p = net.fetchWithTimeout('https://x/', { signal: ac.signal }, { timeoutMs: 5000, fetchImpl: hang });
+  ac.abort();
+  await assert.rejects(p, (e) => e.name === 'AbortError' && !e.timeout);
+});
+
+test('getText：HTTP 錯誤帶主機名稱，as=json 解析 JSON', async () => {
+  await assert.rejects(net.getText('https://a.example/x', { fetchImpl: async () => res(404) }), /HTTP 404（a\.example）/);
+  assert.deepEqual(await net.getText('https://a.example/x', { as: 'json', fetchImpl: async () => res(200, '{"a":1}') }), { a: 1 });
+});
+
+test('download：遲遲拿不到回應標頭時逾時', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dl-to-'));
+  const orig = setTimeout;
+  // 把 30 秒的計時器縮短，免得測試真的等 30 秒
+  global.setTimeout = (fn, ms, ...a) => orig(fn, ms >= net.DEFAULT_TIMEOUT_MS ? 20 : ms, ...a);
+  try {
+    const hang = (_u, init) => new Promise((_r, rej) => { init.signal.addEventListener('abort', () => rej(new Error('aborted'))); });
+    await assert.rejects(net.download('https://slow.example/f.zip', path.join(dir, 'f.zip'), { retries: 0, fetchImpl: hang }), /連線逾時/);
+  } finally {
+    global.setTimeout = orig;
+  }
+});

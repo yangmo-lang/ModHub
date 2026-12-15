@@ -6,7 +6,7 @@
 //   另外補上 BWiki 列出的光錐活動躍迁（bannerhistory 只有角色）
 //
 // 只在執行時讀取公開頁面顯示，不把資料存進 repo。來源格式改變時回傳空陣列，不影響圖鑑其他部分。
-const { UA } = require('./net.cjs');
+const { getText } = require('./net.cjs');
 const { toTw } = require('./characters.cjs');
 
 const BH_PAGE = { SRMI: 'hsr', WWMI: 'wuwa', ZZMI: 'zzz', GIMI: 'genshin' };
@@ -19,9 +19,7 @@ const DAY = 86400000;
 const RECENT = 14 * DAY; // 已結束的卡池保留兩週
 
 async function fetchText(url) {
-  const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html,application/json' } });
-  if (!r.ok) throw new Error(`HTTP ${r.status}（${new URL(url).host}）`);
-  return r.text();
+  return getText(url, { headers: { Accept: 'text/html,application/json' } });
 }
 
 // ---- bannerhistory ----

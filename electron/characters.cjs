@@ -12,7 +12,7 @@ const OpenCC = require('opencc-js');
 const endfieldEn = require('./endfield-en.cjs');
 
 const BASE = 'https://static.nanoka.cc';
-const UA = 'ModHub/0.1 (+local mod manager)';
+const net = require('./net.cjs');
 const toTwText = OpenCC.Converter({ from: 'cn', to: 'tw' });
 // 人名 / 物品名：OpenCC 會把「里」轉成「裡」（例如 賽維里安 → 賽維裡安），名稱裡幾乎不會用「裡」，轉回來
 const toTw = (s) => toTwText(String(s ?? '')).replace(/裡/g, '里');
@@ -291,15 +291,11 @@ function buildEndfieldList(items, tagTree, autoEn = {}) {
 }
 
 async function fetchJson(url) {
-  const r = await fetch(url, { headers: { 'User-Agent': UA } });
-  if (!r.ok) throw new Error(`下載失敗 ${r.status}：${url}`);
-  return r.json();
+  return net.getText(url, { as: 'json' });
 }
 
 async function downloadFile(url, dest) {
-  const r = await fetch(url, { headers: { 'User-Agent': UA } });
-  if (!r.ok) throw new Error(`下載失敗 ${r.status}`);
-  const buf = Buffer.from(await r.arrayBuffer());
+  const buf = Buffer.from(await net.getText(url, { as: 'arrayBuffer', timeoutMs: 60000 }));
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.writeFileSync(dest + '.part', buf);
   fs.renameSync(dest + '.part', dest);
@@ -353,9 +349,7 @@ async function refreshEndfieldEn(userDataDir, fetchText = defaultFetchText) {
   }
 }
 async function defaultFetchText(url) {
-  const r = await fetch(url, { headers: { 'User-Agent': UA } });
-  if (!r.ok) throw new Error(`下載失敗 ${r.status}：${url}`);
-  return r.text();
+  return net.getText(url);
 }
 
 async function loadNanoka(gameId) {
