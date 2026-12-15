@@ -1,0 +1,25 @@
+# 每週檢查相依套件更新（安全性更新 GitHub 會另外馬上開 PR）
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Taipei
+    open-pull-requests-limit: 5
+    groups:
+      # Electron 主版本更新可能有破壞性變更，單獨一組（也要一起改 package.json 的 build.electronVersion）
+      electron:
+        patterns: ['electron']
+      build-tools:
+        patterns: ['electron-builder', '@electron/*', 'vite', '@vitejs/*', 'vitest', 'eslint*', '@eslint/*', 'jsdom', '@testing-library/*']
+      runtime:
+        patterns: ['*']
+        exclude-patterns: ['electron', 'electron-builder', '@electron/*', 'vite', '@vitejs/*', 'vitest', 'eslint*', '@eslint/*', 'jsdom', '@testing-library/*']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Taipei

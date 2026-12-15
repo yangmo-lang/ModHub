@@ -4,7 +4,11 @@
 //   node scripts/release.cjs --notes changes.md            只建置與檢查，不上傳
 //   node scripts/release.cjs --notes changes.md --publish  上傳並驗證
 //
+//   node scripts/release.cjs --ci --notes release-notes/v1.2.3.md --publish
+//                                                           GitHub Actions（.github/workflows/release.yml）推 tag 時用
+//
 // changes.md 只寫「## 變更」底下的條列；下載表與 SHA-256 由腳本加上。
+// 有設定 CSC_LINK / CSC_KEY_PASSWORD（程式碼簽章憑證）時 electron-builder 會自動簽章。
 // 版本號取自 package.json（請先 `npm version <ver> --no-git-tag-version`、commit、push）。
 const { spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
@@ -41,6 +45,8 @@ function ghExe() {
   return process.platform === 'win32' && fs.existsSync(win) ? win : 'gh';
 }
 
+const SIGNED = Boolean(process.env.CSC_LINK && process.env.CSC_LINK.trim());
+
 const sha = (file, algo, enc) => crypto.createHash(algo).update(fs.readFileSync(file)).digest(enc);
 
 // ---- 1. 檢查 ----
@@ -52,7 +58,12 @@ function preflight() {
   if (dirty) die(`有尚未 commit 的變更：\n${dirty}`);
   run('git', ['fetch', '-q', 'origin']);
   const head = git('rev-parse', 'HEAD');
-  if (head !== git('rev-parse', 'origin/main')) die('HEAD 和 origin/main 不同，請先 push');
+  if (flag('--ci')) {
+    // CI：從 tag 建置，tag 必須等於 package.json 的版本，而且已經在 main 上
+    const tag = process.env.GITHUB_REF_NAME;
+    if (tag && tag !== `v${VER}`) die(`tag ${tag} 和 package.json 版本 v${VER} 不同`);
+    if (run('git', ['merge-base', '--is-ancestor', head, 'origin/main'], { allowFail: true }) !== 0) die('這個 tag 的 commit 不在 main 上');
+  } else if (head !== git('rev-parse', 'origin/main')) die('HEAD 和 origin/main 不同，請先 push');
   if (flag('--publish') && run(ghExe(), ['release', 'view', `v${VER}`, '--repo', REPO], { capture: true, allowFail: true }) !== '') {
     // gh release view 找不到時回傳非 0、輸出空白
     die(`GitHub 上已經有 v${VER}`);
@@ -120,7 +131,7 @@ function writeNotes(changes) {
 
 - 已安裝 0.1.2 以後的安裝版：ModHub 會自動提示更新，按「下載更新」→「重新啟動並更新」即可。
 - 從免安裝版升級：下載安裝版裝一次，資料（\`%APPDATA%\\modhub\`）會沿用。
-- 沒有程式碼簽章，SmartScreen 顯示警告時按「其他資訊」→「仍要執行」。
+${SIGNED ? '- 安裝檔已加上程式碼簽章。' : '- 沒有程式碼簽章，SmartScreen 顯示警告時按「其他資訊」→「仍要執行」。'}
 
 SHA-256
 - \`${setup}\`：\`${sha(path.join(OUT, setup), 'sha256', 'hex')}\`
