@@ -1,0 +1,63 @@
+import { useCallback, useEffect, useState } from 'react';
+import { api, errText } from './common.jsx';
+
+// 三套自動每日（三月七小助手、MaaEnd、OneDragon）分頁共用的狀態：
+// 讀狀態（切回視窗時重讀）、下載進度、啟動階段、執行按鈕、存設定、下載官方檔案。
+// tool = { status?, onProgress?, onStage, run, download?, downloadedMsg?(path) }，都是 window.modhub 上的函式名稱
+export default function useAutomationTool(tool) {
+  const [st, setSt] = useState(null);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(null);
+  const [stage, setStage] = useState(null);
+  const [running, setRunning] = useState(false);
+
+  const refresh = useCallback(
+    () => (tool.status ? api[tool.status]().then(setSt).catch((e) => setMsg(errText(e))) : Promise.resolve()),
+    [tool.status],
+  );
+
+  useEffect(() => {
+    refresh();
+    const offs = [];
+    if (tool.onProgress) offs.push(api[tool.onProgress](setProgress));
+    offs.push(api[tool.onStage]((s) => setStage(s?.stage || null)));
+    // 切回這個視窗時重讀（使用者可能剛在工具裡改了設定）
+    const onFocus = () => refresh();
+    if (tool.status) window.addEventListener('focus', onFocus);
+    return () => {
+      for (const off of offs) if (typeof off === 'function') off();
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [refresh, tool.onProgress, tool.onStage, tool.status]);
+
+  const save = async (patch) => {
+    setSt((s) => ({ ...s, ...patch }));
+    await api.saveSettings(patch);
+    refresh();
+  };
+
+  // 錯誤由主視窗的 <prefix>:error 提示，這裡只管按鈕狀態
+  const run = async () => {
+    setRunning(true);
+    try { await api[tool.run](); } catch { /* 主視窗會提示 */ } finally { setTimeout(() => setRunning(false), 3000); }
+  };
+
+  const download = async () => {
+    setBusy(true);
+    setMsg('');
+    try {
+      const r = await api[tool.download]();
+      if (!r.cancelled) setMsg(tool.downloadedMsg ? tool.downloadedMsg(r.path) : `已下載到 ${r.path}`);
+    } catch (e) {
+      setMsg(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const starting = running || Boolean(stage);
+  const progressText = busy ? (progress?.total ? `下載中 ${Math.round((progress.received / progress.total) * 100)}%` : '下載中…') : '';
+
+  return { st, setSt, msg, setMsg, busy, setBusy, progress, progressText, stage, running, starting, refresh, save, run, download };
+}

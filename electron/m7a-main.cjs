@@ -4,15 +4,13 @@ const path = require('node:path');
 const m7a = require('./m7a.cjs');
 const m7aSettings = require('./m7a-settings.cjs');
 const od = require('./onedragon.cjs'); // 共用 dueNow / nextRun / dateKey / scheduleKey
-const { waitFor, processRunning, gameWindowShown, sha256File, sleep } = require('./onedragon-main.cjs');
-const net = require('./net.cjs');
-const queue = require('./daily-queue.cjs');
+const auto = require('./automation.cjs');
 
-const GAME_SETTLE_MS = 20000;
+const { processRunning } = auto;
 const TASK_NAME = 'March7thAssistant';
 
 // dueNow / nextRun 使用 od* 欄位名稱
-const schedule = (o) => ({ odScheduleEnabled: o.m7aScheduleEnabled, odScheduleTime: o.m7aScheduleTime, odLastScheduleKey: o.m7aLastScheduleKey });
+const schedule = (o) => auto.scheduleOf(o, 'm7a');
 
 /**
  * @param ctx { getSettings(), saveSettings(patch), dialog, shell, BrowserWindow, downloadsDir(), xxmiRoot(),
@@ -68,14 +66,9 @@ function register(ipcMain, ctx) {
 
     busy = true;
     try {
-      if (o.m7aLaunchVia === 'xxmi' && !(await processRunning(m7a.GAME_EXE))) {
-        ctx.emit('m7a:stage', { stage: 'launching' });
-        await ctx.launchGame();
-        ctx.emit('m7a:stage', { stage: 'waiting' });
-        // 等遊戲視窗出現再交給三月七小助手，避免它重複開一個未載入 MOD 的遊戲
-        const ok = await waitFor(() => gameWindowShown(m7a.GAME_EXE, m7a.GAME_TITLES), 240000, 3000);
-        if (!ok) throw new Error('4 分鐘內沒看到星穹鐵道的遊戲視窗（XXMI 沒開成功、被取消，或遊戲自己關掉了），沒有啟動三月七小助手');
-        await sleep(GAME_SETTLE_MS);
+      // 等遊戲視窗出現再交給三月七小助手，避免它重複開一個未載入 MOD 的遊戲
+      if (o.m7aLaunchVia === 'xxmi') {
+        await auto.launchGameAndWait({ ctx, prefix: 'm7a', gameExe: m7a.GAME_EXE, titles: m7a.GAME_TITLES, gameName: '星穹鐵道', toolName: '三月七小助手' });
       }
       ctx.emit('m7a:stage', { stage: 'm7a' });
       await ctx.startElevated(TASK_NAME, exe, args, found);
@@ -122,49 +115,16 @@ function register(ipcMain, ctx) {
   });
 
   // 從 GitHub 下載官方 Windows 壓縮檔到「下載」資料夾，由使用者自己解壓縮（ModHub 不執行）
-  ipcMain.handle('m7a:downloadPackage', async (e) => {
-    const rel = m7a.pickPackage(await net.fetchJson(`https://api.github.com/repos/${m7a.REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } }));
-    if (!rel) throw new Error('GitHub 最新版裡找不到 March7thAssistant 的 Windows 壓縮檔');
-    const dest = path.join(ctx.downloadsDir(), net.safeFileName(rel.name));
-    const r = await ctx.dialog.showMessageBox(ctx.BrowserWindow.fromWebContents(e.sender), {
-      type: 'question',
-      title: '下載三月七小助手（March7thAssistant）',
-      message: `下載 ${rel.name}（v${rel.version}，${(rel.size / 1048576).toFixed(0)} MB）？`,
-      detail: [
-        `來源：${rel.page}`,
-        `存到：${dest}`,
-        rel.sha256 ? '下載後會比對 GitHub 提供的 SHA-256。' : '',
-        '',
-        'ModHub 只下載，不會解壓縮或執行；請自己解壓縮到全英文路徑（例如 C:\\March7thAssistant），打開 March7th Launcher.exe 完成初次設定，再回來選資料夾。',
-        'March7thAssistant 是第三方工具（GPL-3.0），會模擬操作遊戲，可能違反遊戲條款，風險自負。',
-      ].join('\n'),
-      buttons: ['下載', '取消'],
-      defaultId: 0,
-      cancelId: 1,
-      noLink: true,
-    });
-    if (r.response !== 0) return { cancelled: true };
-    await net.download(rel.url, dest, { onProgress: (p) => ctx.emit('m7a:progress', p) });
-    ctx.emit('m7a:progress', null);
-    if (rel.sha256 && (await sha256File(dest)) !== rel.sha256) {
-      fs.rmSync(dest, { force: true });
-      throw new Error('下載的檔案 SHA-256 與 GitHub 不符，已刪除');
-    }
-    ctx.shell.showItemInFolder(dest);
-    return { path: dest, version: rel.version };
-  });
+  ipcMain.handle('m7a:downloadPackage', (e) => auto.downloadRelease({
+    ctx, sender: e.sender, prefix: 'm7a', repo: m7a.REPO, pick: m7a.pickPackage,
+    title: '下載三月七小助手（March7thAssistant）',
+    notFound: 'GitHub 最新版裡找不到 March7thAssistant 的 Windows 壓縮檔',
+    howTo: 'ModHub 只下載，不會解壓縮或執行；請自己解壓縮到全英文路徑（例如 C:\\March7thAssistant），打開 March7th Launcher.exe 完成初次設定，再回來選資料夾。',
+    license: 'March7thAssistant 是第三方工具（GPL-3.0），會模擬操作遊戲，可能違反遊戲條款，風險自負。',
+  }));
 
-  // 定時：ModHub 開著時每 30 秒檢查一次；到時間（30 分鐘內）且今天還沒跑過就啟動。
-  // 觸發時先記下，失敗也不重試；其他自動每日工具還在跑時先排隊（daily-queue.cjs）
-  const scheduler = queue.createScheduler({
-    id: 'm7a',
-    due: () => od.dueNow(new Date(), schedule(m7a.options(ctx.getSettings()))),
-    claim: () => ctx.saveSettings({ m7aLastScheduleKey: od.scheduleKey(new Date(), m7a.options(ctx.getSettings()).m7aScheduleTime) }),
-    run: () => run('schedule'),
-    onError: (err) => ctx.emit('m7a:error', { message: err.message, reason: 'schedule' }),
-    onWaiting: (p) => ctx.emit('daily:waiting', p),
-    onResume: (p) => ctx.emit('daily:resume', p),
-  });
+  // 定時（排隊、先記下不重試）見 automation.cjs startSchedule
+  const scheduler = auto.startSchedule({ ctx, id: 'm7a', options: m7a.options, run: () => run('schedule') });
 
   return { status, run, taskEntry, stop: scheduler.stop };
 }

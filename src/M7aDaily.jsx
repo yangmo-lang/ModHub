@@ -1,41 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { api, errText } from './common.jsx';
+import useAutomationTool from './useAutomationTool.js';
 import ElevatedSettings from './Elevated.jsx';
 import M7aTasks from './M7aTasks.jsx';
 
 const STAGE = { launching: '透過 XXMI 開遊戲…', waiting: '等遊戲開好…', m7a: '啟動三月七小助手…' };
 
+const TOOL = {
+  status: 'm7aStatus', onProgress: 'onM7aProgress', onStage: 'onM7aStage', run: 'm7aRun', download: 'm7aDownloadPackage',
+  downloadedMsg: (p) => `已下載到 ${p}。請自行解壓縮到全英文資料夾（例如 C:\\March7thAssistant），開啟 March7th Launcher.exe 完成初次設定，再回來選資料夾。`,
+};
+
 /** 主畫面「星鐵 → 自動每日」：第三方工具 March7thAssistant 的資料夾、執行任務、定時與完整任務設定 */
 export default function M7aDaily({ showToast }) {
-  const [st, setSt] = useState(null);
-  const [msg, setMsg] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState(null);
-  const [stage, setStage] = useState(null);
-  const [running, setRunning] = useState(false);
-
-  const refresh = () => api.m7aStatus().then(setSt).catch((e) => setMsg(errText(e)));
-  useEffect(() => {
-    refresh();
-    const offP = api.onM7aProgress(setProgress);
-    const offS = api.onM7aStage((s) => setStage(s?.stage || null));
-    const onFocus = () => refresh();
-    window.addEventListener('focus', onFocus);
-    return () => { offP(); offS(); window.removeEventListener('focus', onFocus); };
-  }, []);
-
+  const { st, setSt, msg, setMsg, busy, progressText, stage, starting, save, run, download } = useAutomationTool(TOOL);
   if (!st) return null;
-
-  const save = async (patch) => {
-    setSt((s) => ({ ...s, ...patch }));
-    await api.saveSettings(patch);
-    refresh();
-  };
-
-  const run = async () => {
-    setRunning(true);
-    try { await api.m7aRun(); } catch { /* 錯誤由主視窗的 m7a:error 提示 */ } finally { setTimeout(() => setRunning(false), 3000); }
-  };
 
   const openLauncher = async () => {
     setMsg('');
@@ -43,19 +22,6 @@ export default function M7aDaily({ showToast }) {
       await api.m7aOpenLauncher();
     } catch (e) {
       setMsg(errText(e));
-    }
-  };
-
-  const download = async () => {
-    setBusy(true);
-    setMsg('');
-    try {
-      const r = await api.m7aDownloadPackage();
-      if (!r.cancelled) setMsg(`已下載到 ${r.path}。請自行解壓縮到全英文資料夾（例如 C:\\March7thAssistant），開啟 March7th Launcher.exe 完成初次設定，再回來選資料夾。`);
-    } catch (e) {
-      setMsg(errText(e));
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -68,7 +34,7 @@ export default function M7aDaily({ showToast }) {
         {st.found && st.launcherExe && (
           <button className="btn" onClick={openLauncher} title="開啟 March7th Launcher.exe 進行完整設定">開啟啟動器</button>
         )}
-        <button className="btn primary" disabled={!st.exe || running || Boolean(stage)} onClick={run}>{running || stage ? '啟動中…' : '▶ 執行三月七小助手'}</button>
+        <button className="btn primary" disabled={!st.exe || starting} onClick={run}>{starting ? '啟動中…' : '▶ 執行三月七小助手'}</button>
       </header>
       <div className="ad-body">
         <div className="update-settings od-settings">
@@ -97,7 +63,7 @@ export default function M7aDaily({ showToast }) {
             <div className="row">
               <span className="card-meta">{st.configuredButMissing ? '這個資料夾裡找不到 March7th Assistant.exe 或 March7th Launcher.exe' : '還沒找到三月七小助手'}</span>
               <button className="btn small" disabled={busy} onClick={download}>
-                {busy ? (progress?.total ? `下載中 ${Math.round((progress.received / progress.total) * 100)}%` : '下載中…') : '下載官方 Windows 版'}
+                {progressText || '下載官方 Windows 版'}
               </button>
               <button className="link" onClick={() => api.openExternal(st.pages.home)}>官方網站</button>
             </div>

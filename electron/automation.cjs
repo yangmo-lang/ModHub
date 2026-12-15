@@ -1,0 +1,165 @@
+// 三套自動每日（絕區零 OneDragon、終末地 MaaEnd、星鐵 三月七小助手）共用的主程序工具：
+// 程序 / 視窗偵測、透過 XXMI 開遊戲並等畫面出來、從 GitHub 下載官方壓縮檔、定時排程的欄位對應。
+// 原本散在 onedragon-main.cjs，m7a-main / maaend-main 各抄一份下載與開遊戲流程。
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { spawn, execFile } = require('node:child_process');
+const { parseTasklist } = require('./overlay.cjs');
+const net = require('./net.cjs');
+const queue = require('./daily-queue.cjs');
+const od = require('./onedragon.cjs'); // dueNow / nextRun / scheduleKey / dateKey
+
+const GAME_SETTLE_MS = 20000;
+const GAME_WAIT_MS = 240000;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** 每 intervalMs 檢查一次，timeoutMs 內成立就回傳 true */
+async function waitFor(check, timeoutMs, intervalMs) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    if (await check()) return true;
+    await sleep(intervalMs);
+  }
+  return false;
+}
+
+/** 執行中的程序名稱（小寫 Set）；查不到回傳 null */
+function runningSet(execFileImpl = execFile) {
+  return new Promise((resolve) => {
+    execFileImpl('tasklist', ['/fo', 'csv', '/nh'], { windowsHide: true, timeout: 5000 }, (err, out) => resolve(err ? null : parseTasklist(out)));
+  });
+}
+
+/** 某個程序是否在執行（tasklist）；match 可以是程序名稱或 (小寫名稱) => boolean */
+async function processRunning(match, execFileImpl) {
+  const set = await runningSet(execFileImpl);
+  if (!set) return false;
+  if (typeof match === 'function') return [...set].some(match);
+  return set.has(String(match).toLowerCase());
+}
+
+/** tasklist /v 的 CSV 一行 → 欄位 */
+function csvFields(line) {
+  return [...String(line).matchAll(/"((?:[^"]|"")*)"/g)].map((m) => m[1].replace(/""/g, '"'));
+}
+
+/**
+ * 遊戲視窗是否已經出現：用 tasklist 的視窗標題篩選（和 OneDragon / MaaEnd 一樣看標題；系統管理員權限的程序也查得到、不受系統語言影響）
+ * titles：可能的視窗標題，結尾可用 * 萬用字元
+ */
+async function gameWindowShown(exe, titles) {
+  for (const title of titles) {
+    const found = await new Promise((resolve) => {
+      execFile('tasklist', ['/fo', 'csv', '/nh', '/fi', `IMAGENAME eq ${exe}`, '/fi', `WINDOWTITLE eq ${title}`], { windowsHide: true, timeout: 8000 }, (err, out) => {
+        if (err) return resolve(false);
+        resolve(String(out).split(/\r?\n/).some((line) => (csvFields(line)[0] || '').toLowerCase() === exe.toLowerCase()));
+      });
+    });
+    if (found) return true;
+  }
+  return false;
+}
+
+function sha256File(file) {
+  return new Promise((resolve, reject) => {
+    const h = crypto.createHash('sha256');
+    fs.createReadStream(file).on('data', (d) => h.update(d)).on('end', () => resolve(h.digest('hex'))).on('error', reject);
+  });
+}
+
+/** 透過 Windows Shell 啟動（和雙擊一樣，需要系統管理員權限時會跳 UAC） */
+function shellStart(exe, args, spawnImpl = spawn, toolName = 'OneDragon') {
+  if (/["%^&|<>]/.test(exe) || args.some((a) => /["%^&|<>]/.test(a))) throw new Error(`路徑含有不支援的字元：${exe}`);
+  const cmd = `start "" /D "${path.win32.dirname(exe)}" "${exe}" ${args.join(' ')}`;
+  return new Promise((resolve, reject) => {
+    const child = spawnImpl(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${cmd}"`], { windowsVerbatimArguments: true, windowsHide: true, stdio: 'ignore' });
+    child.on('error', (e) => reject(new Error(`無法啟動 ${toolName}：${e.message}`)));
+    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${toolName} 沒有啟動（可能是在系統管理員權限詢問視窗按了「否」）`))));
+  });
+}
+
+/**
+ * 先由 ModHub 透過 XXMI 開遊戲（和「▶ 啟動」相同，Epic 版需要這樣才有啟動參數），
+ * 等遊戲「視窗」出現（不只是程序）再交給自動化工具：太早交棒時工具看不到視窗，會自己再開一個沒載入 MOD 的遊戲。
+ * 遊戲已經開著就直接回傳。
+ * @param p { ctx, prefix: 'od' | 'me' | 'm7a', gameExe, titles, gameName, toolName, deps? }
+ */
+async function launchGameAndWait({ ctx, prefix, gameExe, titles, gameName, toolName, deps = {} }) {
+  const d = { processRunning, gameWindowShown, waitFor, sleep, waitMs: GAME_WAIT_MS, settleMs: GAME_SETTLE_MS, ...deps };
+  if (await d.processRunning(gameExe)) return false;
+  ctx.emit(`${prefix}:stage`, { stage: 'launching' });
+  await ctx.launchGame();
+  ctx.emit(`${prefix}:stage`, { stage: 'waiting' });
+  const ok = await d.waitFor(() => d.gameWindowShown(gameExe, titles), d.waitMs, 3000);
+  if (!ok) throw new Error(`${Math.round(d.waitMs / 60000)} 分鐘內沒看到${gameName}的遊戲視窗（XXMI 沒開成功、被取消，或遊戲自己關掉了），沒有啟動 ${toolName}`);
+  await d.sleep(d.settleMs); // 讓遊戲開始載入
+  return true;
+}
+
+/**
+ * 從 GitHub 最新版下載官方檔案到「下載」資料夾，先跳確認、下載後比對 SHA-256，由使用者自己解壓 / 安裝（ModHub 不執行）
+ * @param p { ctx, sender, prefix, repo, pick(release) → { name, version, size, url, page, sha256 } | null,
+ *            title, notFound, howTo（一行說明怎麼安裝）, license, sizeDigits? }
+ */
+async function downloadRelease({ ctx, sender, prefix, repo, pick, title, notFound, howTo, license, sizeDigits = 0, deps = {} }) {
+  const d = { fetchJson: net.fetchJson, download: net.download, sha256File, ...deps };
+  const rel = pick(await d.fetchJson(`https://api.github.com/repos/${repo}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } }));
+  if (!rel) throw new Error(notFound);
+  const dest = path.join(ctx.downloadsDir(), net.safeFileName(rel.name));
+  const r = await ctx.dialog.showMessageBox(ctx.BrowserWindow.fromWebContents(sender), {
+    type: 'question',
+    title,
+    message: `下載 ${rel.name}（v${rel.version}，${(rel.size / 1048576).toFixed(sizeDigits)} MB）？`,
+    detail: [
+      `來源：${rel.page}`,
+      `存到：${dest}`,
+      rel.sha256 ? '下載後會比對 GitHub 提供的 SHA-256。' : '',
+      '',
+      howTo,
+      license,
+    ].join('\n'),
+    buttons: ['下載', '取消'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (r.response !== 0) return { cancelled: true };
+  await d.download(rel.url, dest, { onProgress: (p) => ctx.emit(`${prefix}:progress`, p) });
+  ctx.emit(`${prefix}:progress`, null);
+  if (rel.sha256 && (await d.sha256File(dest)) !== rel.sha256) {
+    fs.rmSync(dest, { force: true });
+    throw new Error('下載的檔案 SHA-256 與 GitHub 不符，已刪除');
+  }
+  ctx.shell.showItemInFolder(dest);
+  return { path: dest, version: rel.version };
+}
+
+/** 各工具自己的設定欄位（m7aScheduleTime、meScheduleTime…）→ onedragon.cjs dueNow / nextRun 用的 od* 欄位 */
+function scheduleOf(o, prefix) {
+  return { odScheduleEnabled: o[`${prefix}ScheduleEnabled`], odScheduleTime: o[`${prefix}ScheduleTime`], odLastScheduleKey: o[`${prefix}LastScheduleKey`] };
+}
+
+/**
+ * 定時：ModHub 開著時每 30 秒檢查一次；到時間（30 分鐘內）且這次還沒觸發過就啟動。
+ * 定時有自己的紀錄（日期 + 時間），手動執行不影響；觸發時先記下，失敗也不重試（避免一直跳 UAC）。
+ * 其他自動每日工具還在跑時先排隊（daily-queue.cjs）
+ * @param p { ctx, id: 'od' | 'me' | 'm7a', options(settings) → o, run() → Promise, createScheduler? }
+ */
+function startSchedule({ ctx, id, options, run, createScheduler = queue.createScheduler }) {
+  const sched = () => scheduleOf(options(ctx.getSettings()), id);
+  return createScheduler({
+    id,
+    due: () => od.dueNow(new Date(), sched()),
+    claim: () => ctx.saveSettings({ [`${id}LastScheduleKey`]: od.scheduleKey(new Date(), sched().odScheduleTime) }),
+    run,
+    onError: (err) => ctx.emit(`${id}:error`, { message: err.message, reason: 'schedule' }),
+    onWaiting: (p) => ctx.emit('daily:waiting', p),
+    onResume: (p) => ctx.emit('daily:resume', p),
+  });
+}
+
+module.exports = {
+  GAME_SETTLE_MS, sleep, waitFor, runningSet, processRunning, csvFields, gameWindowShown, sha256File, shellStart,
+  launchGameAndWait, downloadRelease, scheduleOf, startSchedule,
+};
