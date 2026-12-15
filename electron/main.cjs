@@ -59,6 +59,7 @@ const background = require('./background.cjs');
 const isDev = process.argv.includes('--dev');
 const logger = require('./logger.cjs');
 const startup = require('./startup.cjs');
+const crashGuard = require('./crash-guard.cjs');
 // 錯誤紀錄：要在任何 ipcMain.handle 之前包好，IPC 丟出的錯誤才會記到
 logger.captureProcess();
 logger.captureConsole();
@@ -145,6 +146,19 @@ function loadRenderer(win, hash) {
   else win.loadFile(INDEX_FILE, hash ? { hash } : undefined);
 }
 
+/** 畫面崩潰自動重新載入、沒有回應時詢問（每個視窗只掛一次） */
+const guarded = new WeakSet();
+function guardWindow(win, name, hash) {
+  if (guarded.has(win)) return;
+  guarded.add(win);
+  crashGuard.attach(win, {
+    name,
+    reload: () => loadRenderer(win, hash),
+    log: (level, msg, detail) => logger.write(level, msg, detail),
+    ask: async (opts) => (await dialog.showMessageBox(win, { type: 'warning', defaultId: 0, cancelId: 1, noLink: true, ...opts })).response,
+  });
+}
+
 function createWindow({ hidden = false } = {}) {
   const win = new BrowserWindow({
     show: !hidden, // 開機自動啟動時先縮在系統匣
@@ -165,6 +179,7 @@ function createWindow({ hidden = false } = {}) {
     },
   });
   loadRenderer(win);
+  guardWindow(win, '主視窗');
   mainWin = win;
   tray?.attach(win, () => quitting);
   // 疊加視窗是隱藏的常駐視窗，主視窗關閉時一起關掉，程式才會結束
@@ -535,7 +550,7 @@ app.whenReady().then(() => {
   overlay = overlayMod.createOverlay({
     BrowserWindow, globalShortcut, screen,
     preload: path.join(__dirname, 'preload.cjs'),
-    load: loadRenderer,
+    load: (w, hash) => { loadRenderer(w, hash); guardWindow(w, '遊戲內面板', hash); },
     currentGame: () => settings.lastGame || 'SRMI',
   });
   const savedHotkey = settings.overlayHotkey ?? overlayMod.DEFAULT_HOTKEY;
