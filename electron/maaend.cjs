@@ -89,15 +89,15 @@ function taskLabels(root, lang = 'zh_tw') {
     const iface = readJsonc(path.join(root, 'interface.json'));
     let locale = {};
     const locFile = iface.languages?.[lang] || iface.languages?.zh_cn;
-    if (locFile) try { locale = readJsonc(path.join(root, locFile)); } catch {}
+    if (locFile) try { locale = readJsonc(path.join(root, locFile)); } catch (e) { console.warn('MaaEnd 讀取語系檔失敗：', e); }
     const tr = (s) => (typeof s === 'string' && s.startsWith('$') ? locale[s.slice(1)] || '' : s || '');
     const tasks = [...(iface.task || [])];
     for (const rel of iface.import || []) {
       if (typeof rel !== 'string' || rel.includes('..')) continue;
-      try { tasks.push(...(readJsonc(path.join(root, rel)).task || [])); } catch {}
+      try { tasks.push(...(readJsonc(path.join(root, rel)).task || [])); } catch (e) { console.warn(`MaaEnd 讀取 ${rel} 失敗：`, e); }
     }
     for (const t of tasks) if (t?.name) labels[t.name] = tr(t.label) || t.name;
-  } catch {}
+  } catch (e) { console.warn('MaaEnd 讀取 interface.json 失敗：', e); }
   return labels;
 }
 

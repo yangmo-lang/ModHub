@@ -72,7 +72,7 @@ function register(ipcMain, ctx) {
     const fj = fetchJson(gameId);
     const r = await hd.signIn({ gameId, fetchJson: fj });
     let info = null;
-    try { info = await hd.signInfo({ gameId, fetchJson: fj }); } catch {}
+    try { info = await hd.signInfo({ gameId, fetchJson: fj }); } catch (e) { console.warn(`HoYoLAB ${gameId} 簽到狀態讀取失敗：`, e); }
     return { gameId, loggedIn: true, ...r, info, page: hd.SIGN_PAGES[gameId] };
   }
   /** 簽一輪：games 沒給就簽所有已登入的遊戲；結果存起來給畫面看 */
@@ -110,7 +110,7 @@ function register(ipcMain, ctx) {
     if (signing || !hd.signDue(now, ctx.getSettings())) return;
     signing = true;
     ctx.saveSettings({ signLastDate: hd.dateKey(now) }); // 先記下，失敗也不在今天一直重試
-    try { await signAll(SIGN_GAMES, 'schedule'); } catch {} finally { signing = false; }
+    try { await signAll(SIGN_GAMES, 'schedule'); } catch (e) { console.warn('定時簽到失敗：', e); } finally { signing = false; }
   }
   const first = setTimeout(() => tick(), 15000); // 開程式 15 秒後先看一次
   const timer = setInterval(() => tick(), CHECK_MS);

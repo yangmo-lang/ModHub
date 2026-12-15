@@ -333,7 +333,7 @@ function register(ipcMain, ctx) {
     if (!gameId) return dialog.showErrorBox('ModHub', `不支援的遊戲：${n.domain}`);
     if (!key) return dialog.showErrorBox('ModHub', '請先在「設定」輸入 Nexus API 金鑰，再從網頁按 Mod Manager Download。');
     let d = null;
-    try { d = await nx.details(gameId, n.modId); } catch {}
+    try { d = await nx.details(gameId, n.modId); } catch (e) { console.warn('讀取 Nexus MOD 資訊失敗：', e); }
     const f = d?.files.find((x) => x.id === n.fileId);
     const inst = installedIndex(gameId).get(`nexus:${n.modId}`);
     const j = newJob({
@@ -442,7 +442,7 @@ function register(ipcMain, ctx) {
       backups.autoPrune(dirs().backups, ctx.getSettings().backupKeep, shell.trashItem).catch(() => {});
       // 壓縮檔裡沒有圖片時，存一張線上預覽圖
       if (!j.analysis.hasImage && j.thumb) {
-        try { await net.download(j.thumb, path.join(target, `preview${path.extname(new URL(j.thumb).pathname) || '.jpg'}`)); } catch {}
+        try { await net.download(j.thumb, path.join(target, `preview${path.extname(new URL(j.thumb).pathname) || '.jpg'}`)); } catch (e) { console.warn('下載預覽圖失敗：', e); }
       }
       cleanup(j);
       update(j, { status: 'done', installedPath: target });
@@ -481,7 +481,7 @@ function register(ipcMain, ctx) {
       });
       backups.autoPrune(dirs().backups, ctx.getSettings().backupKeep, shell.trashItem).catch(() => {});
       if (!j.analysis.hasImage && j.thumb) {
-        try { await net.download(j.thumb, path.join(target, `preview${path.extname(new URL(j.thumb).pathname) || '.jpg'}`)); } catch {}
+        try { await net.download(j.thumb, path.join(target, `preview${path.extname(new URL(j.thumb).pathname) || '.jpg'}`)); } catch (e) { console.warn('下載預覽圖失敗：', e); }
       }
       cleanup(j);
       update(j, { status: 'done', installedPath: target, installedLoader: 'eff' });

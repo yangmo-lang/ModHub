@@ -654,7 +654,7 @@ export default function App() {
           onDisableCheck={async () => {
             const done = prelaunch.randomDone;
             setPrelaunch(null);
-            await api.saveSettings({ prelaunchCheck: false }).catch(() => {});
+            await api.saveSettings({ prelaunchCheck: false }).catch((e) => showToast(`設定存檔失敗：${errText(e)}`, 'error'));
             await loadState();
             showToast('已關閉開遊戲前檢查（可以在「設定 → 啟動遊戲」再打開）');
             launchGame(false, { skipCheck: true, randomDone: done });
@@ -665,7 +665,7 @@ export default function App() {
         <Welcome onClose={() => setWelcome(false)}
           onDone={async (patch) => {
             setWelcome(false);
-            await api.saveSettings(patch).catch(() => {});
+            await api.saveSettings(patch).catch((e) => showToast(`設定存檔失敗：${errText(e)}`, 'error'));
             await loadState();
             rescan();
             if (patch.xxmiRoot) showToast(`已改用 XXMI 資料夾：${patch.xxmiRoot}`);

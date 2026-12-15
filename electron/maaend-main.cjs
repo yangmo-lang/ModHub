@@ -34,7 +34,7 @@ function register(ipcMain, ctx) {
 
   /** 還原舊版 ModHub 改過的 OCR 字典（MaaEnd 原生支援繁中，不需要也不能轉換） */
   function restoreZhtw(dir) {
-    try { if (dir && fs.existsSync(zhtw.backupFile(dir))) zhtw.remove(dir); } catch {}
+    try { if (dir && fs.existsSync(zhtw.backupFile(dir))) zhtw.remove(dir); } catch (e) { console.warn('MaaEnd 移除繁中補丁失敗：', e); }
   }
 
   /** 交給 MaaEnd 開遊戲用的伺服器：手動指定 → 依終末地資料夾判斷 → 沿用 MaaEnd 原本的設定 */
@@ -43,7 +43,7 @@ function register(ipcMain, ctx) {
     const guess = me.guessRegion(gameDir);
     const id = cfg.instances.find((i) => i.name === instance)?.id;
     let pretask = null;
-    try { if (found && id) pretask = meTasks.readLaunchPretask(found, id); } catch {}
+    try { if (found && id) pretask = meTasks.readLaunchPretask(found, id); } catch (e) { console.warn('MaaEnd 讀取啟動前置任務失敗：', e); }
     const chosen = me.options(ctx.getSettings()).meRegion;
     return { gameDir, guess, pretask, region: (me.REGIONS.includes(chosen) && chosen) || guess || pretask?.region || '' };
   }
@@ -52,7 +52,7 @@ function register(ipcMain, ctx) {
     const { o, found, cfg, instance } = info();
     restoreZhtw(found);
     let bypassState = 'missing';
-    try { bypassState = found ? bypass.status(found) : 'missing'; } catch {}
+    try { bypassState = found ? bypass.status(found) : 'missing'; } catch (e) { console.warn('MaaEnd 讀取 MOD 檢查略過狀態失敗：', e); }
     return { ...o, found, exe: found ? me.exePath(found) : '', pages: me.PAGES, configuredButMissing: Boolean(o.meRoot && !found), ...cfg, instance, bypassState, launch: launchInfo(found, cfg, instance), nextRun: od.nextRun(new Date(), schedule(o)) };
   }
 
@@ -75,12 +75,12 @@ function register(ipcMain, ctx) {
     // 繞過「隱藏 UID MOD」檢查：MaaEnd 更新資源會蓋掉，每次執行前重新套用；同時修正會遮擋選單標題的 $uid_extended_hider
     if (o.meBypassModCheck) {
       bypass.apply(found, true);
-      try { bypass.fixHudTitleMask(ctx.modsDir?.()); } catch {}
+      try { bypass.fixHudTitleMask(ctx.modsDir?.()); } catch (e) { console.warn('MaaEnd 修正 HUD 標題遮罩失敗：', e); }
     }
     // MaaEnd 原生支援繁中遊戲畫面（比對文字裡繁簡都有），舊版 ModHub 的 OCR 字典繁轉簡反而會讓它比對不到，有備份就還原
     restoreZhtw(found);
     // 補上繁中 OCR 常見的誤讀寫法（例如「行動手册」），MaaEnd 更新資源會蓋掉，每次執行前重新套用；失敗不影響執行
-    try { ocrfix.apply(found); } catch {}
+    try { ocrfix.apply(found); } catch (e) { console.warn('MaaEnd OCR 補丁套用失敗：', e); }
     // 交給 MaaEnd 開遊戲：打開實例的「啟動遊戲」前置任務並設定伺服器（這兩項在 ModHub 的任務清單裡不顯示）
     if (o.meLaunchVia === 'maaend') {
       const id = cfg.instances.find((i) => i.name === instance)?.id;
@@ -113,7 +113,7 @@ function register(ipcMain, ctx) {
     const dir = root();
     ctx.saveSettings({ meBypassModCheck: Boolean(on) });
     if (dir) bypass.apply(dir, Boolean(on));
-    if (on) { try { bypass.fixHudTitleMask(ctx.modsDir?.()); } catch {} }
+    if (on) { try { bypass.fixHudTitleMask(ctx.modsDir?.()); } catch (e) { console.warn('MaaEnd 修正 HUD 標題遮罩失敗：', e); } }
     return status();
   });
   ipcMain.handle('me:run', async () => {

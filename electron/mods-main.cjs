@@ -158,8 +158,8 @@ function register(ipcMain, ctx) {
     if (!newPath || newPath === oldPath) return 0;
     const from = presets.modKey(root, oldPath);
     const to = presets.modKey(root, newPath);
-    try { tagStore().renameKey(gameId, from, to); } catch {}
-    try { usageStore().renameKey(gameId, from, to); } catch {}
+    try { tagStore().renameKey(gameId, from, to); } catch (e) { console.warn('改名後搬移標籤失敗：', e); }
+    try { usageStore().renameKey(gameId, from, to); } catch (e) { console.warn('改名後搬移停用紀錄失敗：', e); }
     try { return presetStore().renameKey(gameId, from, to); } catch { return 0; }
   }
   const tagStore = () => modTags.createStore(path.join(app.getPath('userData'), 'mod-tags.json'));
@@ -225,7 +225,7 @@ function register(ipcMain, ctx) {
     if (gameId === eff.EFF_ID) return eff.setEnabled(effGameDir(), modPath, Boolean(enabled));
     const root = config.modsDirFor(S(), gameById(gameId).id);
     const to = scanner.setModEnabled(root, modPath, enabled);
-    try { usageStore().mark(gameId, presets.modKey(root, to || modPath), Boolean(enabled)); } catch {}
+    try { usageStore().mark(gameId, presets.modKey(root, to || modPath), Boolean(enabled)); } catch (e) { console.warn('記錄停用時間失敗：', e); }
     return to;
   };
   ipcMain.handle('mods:setEnabled', (_e, gameId, modPath, enabled) => {
@@ -348,7 +348,7 @@ function register(ipcMain, ctx) {
     return config.GAMES.filter((g) => fs.existsSync(config.modsDirFor(S(), g.id)))
       .map((g) => ({ gameId: g.id, name: g.name, items: all.list(g.id).map(presetSummary) }));
   }
-  const changed = () => { try { ctx.onPresetsChanged?.(); } catch {} };
+  const changed = () => { try { ctx.onPresetsChanged?.(); } catch (e) { console.warn('更新系統匣組合選單失敗：', e); } };
 
   // 刪除 MOD：確認後移到資源回收筒（不做永久刪除）
   ipcMain.handle('mods:trash', async (e, gameId, modPath) => {

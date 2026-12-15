@@ -64,7 +64,7 @@ function register(ipcMain, ctx) {
     try {
       const gameExe = m7a.findGameExe(ctx.xxmiRoot?.() || '');
       if (gameExe) m7a.ensureGamePath(found, gameExe);
-    } catch {}
+    } catch (e) { console.warn('三月七小助手自動填入遊戲路徑失敗：', e); }
 
     busy = true;
     try {
