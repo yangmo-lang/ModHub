@@ -5,6 +5,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { readJson, writeJson, writeJsonQuiet, isObject } = require('./json-store.cjs');
 const crypto = require('node:crypto');
 const { scanMods, setModEnabled, cleanName } = require('./scanner.cjs');
 
@@ -59,13 +60,10 @@ function applyPlan(modsRoot, plan) {
 
 function createStore(file) {
   const readAll = () => {
-    try { return JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { return {}; }
+    return readJson(file, () => ({}), { validate: isObject });
   };
   const writeAll = (all) => {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(all, null, 1), 'utf8');
-    fs.renameSync(tmp, file);
+    writeJson(file, all, { space: 1, backup: true });
   };
   const list = (gameId) => (readAll()[gameId] || []).filter((p) => p && p.id && Array.isArray(p.enabled));
   const save = (gameId, items) => { const all = readAll(); all[gameId] = items; writeAll(all); };

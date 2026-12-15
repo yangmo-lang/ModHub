@@ -6,6 +6,7 @@
 // 本機只記錄「這台電腦送出的任務」id，方便之後再查（服務端的任務清單是所有人共用的）。
 const fs = require('node:fs');
 const path = require('node:path');
+const { readJson, writeJson, writeJsonQuiet, isObject } = require('./json-store.cjs');
 const { UA } = require('./net.cjs');
 const { toTw } = require('./characters.cjs');
 
@@ -132,8 +133,8 @@ function mergeHistory(list, job) {
 function register(ipcMain, ctx) {
   const client = makeClient();
   const file = () => path.join(ctx.userData(), 'blueprints', 'conversions.json');
-  const load = () => { try { const a = JSON.parse(fs.readFileSync(file(), 'utf8')); return Array.isArray(a) ? a : []; } catch { return []; } };
-  const save = (list) => { fs.mkdirSync(path.dirname(file()), { recursive: true }); fs.writeFileSync(file(), JSON.stringify(list)); };
+  const load = () => readJson(file(), () => [], { validate: Array.isArray });
+  const save = (list) => writeJson(file(), list);
   const remember = (job) => { if (job?.id) save(mergeHistory(load(), job)); return job; };
   const checked = (req) => {
     const r = { source: req?.source, target: req?.target, code: String(req?.code || '').trim() };

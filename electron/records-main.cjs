@@ -1,6 +1,7 @@
 // 戰績分頁的 IPC：查詢（星鐵、絕區零走 HoYoLAB，終末地走 SKPORT／森空島）並把最後一次結果存在本機
 const fs = require('node:fs');
 const path = require('node:path');
+const { readJson, writeJson, writeJsonQuiet, isObject } = require('./json-store.cjs');
 const records = require('./records.cjs');
 const { retryFetch } = require('./net.cjs');
 const history = require('./records-history.cjs');
@@ -23,15 +24,15 @@ async function httpJson(url, { once = false, ...init } = {}) {
 function register(ipcMain, ctx) {
   // ctx: { userData(), emit(channel, payload) }
   const file = () => path.join(ctx.userData(), 'records.json');
-  const readAll = () => { try { return JSON.parse(fs.readFileSync(file(), 'utf8')); } catch { return {}; } };
-  const writeAll = (all) => { fs.mkdirSync(path.dirname(file()), { recursive: true }); fs.writeFileSync(file(), JSON.stringify(all)); };
+  const readAll = () => readJson(file(), () => ({}), { validate: isObject });
+  const writeAll = (all) => writeJson(file(), all);
   const running = new Map();
   const histFile = () => path.join(ctx.userData(), 'records-history.json');
-  const readHist = () => { try { return JSON.parse(fs.readFileSync(histFile(), 'utf8')); } catch { return {}; } };
+  const readHist = () => readJson(histFile(), () => ({}), { validate: isObject });
   const saveHist = (gameId, result) => {
     const uid = String(result?.role?.uid || '');
     if (!uid || !result.challenges?.length) return;
-    try { fs.writeFileSync(histFile(), JSON.stringify(history.merge(readHist(), gameId, uid, result.challenges, result.fetchedAt))); } catch {}
+    writeJsonQuiet(histFile(), history.merge(readHist(), gameId, uid, result.challenges, result.fetchedAt), { backup: true });
   };
 
   async function refresh(gameId, opts = {}) {

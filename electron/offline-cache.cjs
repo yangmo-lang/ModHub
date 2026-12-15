@@ -1,11 +1,12 @@
 // 網路讀不到時的後備：把最近一次成功的結果存在本機，失敗時改回傳那份並標記時間
 const fs = require('node:fs');
 const path = require('node:path');
+const { readJson, writeJson, writeJsonQuiet, isObject } = require('./json-store.cjs');
 const { isTransient } = require('./net.cjs');
 
 /** file：JSON 檔；max：最多留幾筆（最舊的先丟） */
 function createCache(file, { max = 40 } = {}) {
-  const read = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { return {}; } };
+  const read = () => readJson(file, () => ({}), { validate: isObject });
   return {
     get(key) { return read()[key] || null; },
     put(key, value, at = Date.now()) {
@@ -13,10 +14,7 @@ function createCache(file, { max = 40 } = {}) {
       all[key] = { at, value };
       const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
       for (const k of keys.slice(max)) delete all[k];
-      try {
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, JSON.stringify(all));
-      } catch {}
+      writeJsonQuiet(file, all);
     },
   };
 }

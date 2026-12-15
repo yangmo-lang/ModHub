@@ -1,6 +1,7 @@
 // HoYoLAB 每日的 IPC：即時便籤、每日簽到（手動＋每天固定時間自動；終末地走 SKPORT / 森空島）、兌換碼
 const fs = require('node:fs');
 const path = require('node:path');
+const { readJson, writeJson, writeJsonQuiet, isObject } = require('./json-store.cjs');
 const hd = require('./hoyo-daily.cjs');
 const { createCache, withFallback } = require('./offline-cache.cjs');
 
@@ -12,10 +13,10 @@ function register(ipcMain, ctx) {
   // ctx: { userData(), getSettings(), saveSettings(patch), emit(channel, payload), shell }
   const login = () => require('./gacha/login.cjs');
   const stateFile = () => path.join(ctx.userData(), 'hoyo-daily.json');
-  const readState = () => { try { return JSON.parse(fs.readFileSync(stateFile(), 'utf8')) || {}; } catch { return {}; } };
+  const readState = () => readJson(stateFile(), () => ({}), { validate: isObject });
   const writeState = (patch) => {
     const next = { ...readState(), ...patch };
-    try { fs.writeFileSync(stateFile(), JSON.stringify(next)); } catch {}
+    writeJsonQuiet(stateFile(), next);
     return next;
   };
   let noteCache = null;

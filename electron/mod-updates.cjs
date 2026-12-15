@@ -2,6 +2,7 @@
 // 結果存在 %APPDATA%\modhub\mod-updates.json（每個遊戲分開），重開程式後卡片上的「有更新」還在
 const fs = require('node:fs');
 const path = require('node:path');
+const { readJson, writeJson, writeJsonQuiet, isObject } = require('./json-store.cjs');
 
 // 線上列表也是用這個規則（electron/online.cjs annotate）：遠端更新時間比安裝時記錄的晚 1 分鐘以上
 const GRACE_MS = 60000;
@@ -74,14 +75,13 @@ function storeFile(userDataDir) {
 }
 
 function loadStore(userDataDir) {
-  try { return JSON.parse(fs.readFileSync(storeFile(userDataDir), 'utf8')) || {}; } catch { return {}; }
+  return readJson(storeFile(userDataDir), () => ({}), { validate: isObject });
 }
 
 function saveResult(userDataDir, gameId, results) {
   const all = loadStore(userDataDir);
   all[gameId] = { checkedAt: Date.now(), results };
-  fs.mkdirSync(userDataDir, { recursive: true });
-  fs.writeFileSync(storeFile(userDataDir), JSON.stringify(all), 'utf8');
+  writeJson(storeFile(userDataDir), all);
   return all[gameId];
 }
 
