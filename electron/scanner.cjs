@@ -84,7 +84,9 @@ function countIni(dir, depth = 0) {
   return n;
 }
 
-function makeMod(fullPath, category) {
+// light：只要名稱 / 啟用 / 分類 / 來源（總覽、組合、衝突、隨機換裝等），
+// 略過找預覽圖與數 ini 這兩個會往子資料夾遞迴的步驟，MOD 多的時候快很多
+function makeMod(fullPath, category, light = false) {
   const name = path.basename(fullPath);
   let mtime = 0;
   try { mtime = fs.statSync(fullPath).mtimeMs; } catch {}
@@ -94,7 +96,7 @@ function makeMod(fullPath, category) {
     // fileName：更新時用來挑「同一個檔案的新版」（electron/mod-updates.cjs pickUpdateFile）
     origin = { source: o.source, modId: String(o.modId), fileId: o.fileId ? String(o.fileId) : null, fileName: o.fileName || '', name: o.name || '', version: o.version || '', url: o.url || '', updatedAt: o.updatedAt || 0, installedAt: o.installedAt };
   } catch {}
-  const preview = findPreviewDeep(fullPath);
+  const preview = light ? null : findPreviewDeep(fullPath);
   return {
     id: fullPath,
     path: fullPath,
@@ -103,8 +105,8 @@ function makeMod(fullPath, category) {
     enabled: !isDisabledName(name),
     category,
     preview,
-    previews: findPreviews(fullPath, preview),
-    iniCount: countIni(fullPath),
+    previews: light ? undefined : findPreviews(fullPath, preview),
+    iniCount: light ? undefined : countIni(fullPath),
     mtime,
     origin,
   };
@@ -136,7 +138,7 @@ function charInfo(c) {
  * 掃描一個 Mods 目錄
  * @returns {{categories: Array, mods: Array}}
  */
-function scanMods(modsDir, { knownCategories, matchCharacter, guessCharacter, characters } = {}) {
+function scanMods(modsDir, { knownCategories, matchCharacter, guessCharacter, characters, light = false } = {}) {
   const categories = [];
   const mods = [];
   const UNCATEGORIZED = '未分類';
@@ -150,7 +152,7 @@ function scanMods(modsDir, { knownCategories, matchCharacter, guessCharacter, ch
     if (isCategoryFolder(full, entries, knownCategories, character)) {
       const catMods = entries
         .filter((c) => c.isDirectory())
-        .map((c) => makeMod(path.join(full, c.name), e.name));
+        .map((c) => makeMod(path.join(full, c.name), e.name, light));
       if (character) matchedIds.add(character.id);
       const cover = findCover(full, entries);
       categories.push({
@@ -164,7 +166,7 @@ function scanMods(modsDir, { knownCategories, matchCharacter, guessCharacter, ch
       });
       mods.push(...catMods);
     } else {
-      const mod = makeMod(full, UNCATEGORIZED);
+      const mod = makeMod(full, UNCATEGORIZED, light);
       // 未分類 MOD 名稱若能對應角色，標出建議分類
       const guess = (guessCharacter || matchCharacter)?.(mod.name) || null;
       if (guess) {

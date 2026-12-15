@@ -29,6 +29,7 @@ const archive = require('./archive.cjs');
 const installer = require('./installer.cjs');
 const epic = require('./epic.cjs');
 
+const LIGHT = { light: true };
 const keyCache = new Map(); // ini 路徑 → 解析過的按鍵（依大小 + 修改時間失效）
 const hashCache = new Map(); // ini 路徑 → TextureOverride hash（衝突偵測用，同樣依大小 + 修改時間失效）
 
@@ -47,10 +48,12 @@ function register(ipcMain, ctx) {
   const nameOf = (p) => path.basename(p).replace(/^DISABLED_/i, '');
 
   // 掃描選項：介面掃描與預設組合共用，兩邊對「哪些是分類、哪些是 MOD」的判斷才會一致
-  const scanOptions = (gameId) => {
+  // light：不找預覽圖、不數 ini（除了「本機 MOD」畫面本身，其他用途都用不到）
+  const scanOptions = (gameId, { light = false } = {}) => {
     const game = gameById(gameId);
     const { c, matchCharacter, guessCharacter } = matcherFor(gameId);
     return {
+      light,
       knownCategories: config.loadKnownCategories(S(), game),
       characters: c?.data.characters,
       matchCharacter: c ? matchCharacter : null,
@@ -200,7 +203,7 @@ function register(ipcMain, ctx) {
     const root = config.modsDirFor(S(), gameById(gameId).id);
     const c = getChars(gameId);
     if (!c) throw new Error('請先同步圖鑑');
-    const { categories } = scanner.scanMods(root, { matchCharacter: matcherFor(gameId).matchCharacter });
+    const { categories } = scanner.scanMods(root, { matchCharacter: matcherFor(gameId).matchCharacter, light: true });
     let written = 0;
     for (const cat of categories) {
       if (!cat.hasOwnCover && cat.character?.avatar && scanner.writeCover(root, cat.path, cat.character.avatar)) written++;
@@ -257,7 +260,7 @@ function register(ipcMain, ctx) {
   // ---- 分享組合：匯出 / 匯入 ----
   const sharedMods = (gameId) => {
     const root = presetRoot(gameId);
-    return scanner.scanMods(root, scanOptions(gameId)).mods.map((m) => ({ key: presets.modKey(root, m.path), name: m.name, category: m.category, origin: m.origin }));
+    return scanner.scanMods(root, scanOptions(gameId, LIGHT)).mods.map((m) => ({ key: presets.modKey(root, m.path), name: m.name, category: m.category, origin: m.origin }));
   };
   let pendingShare = null;
   ipcMain.handle('presets:export', async (e, gameId, id) => {
@@ -494,7 +497,7 @@ ${modPath}`,
     const root = config.modsDirFor(S(), gameById(gameId).id);
     if (!fs.existsSync(root)) return { pairs: [], byMod: {} };
     // 要帶 scanOptions：沒有 _cover 的角色資料夾才會被當成分類，不然整個資料夾被當成一個 MOD、漏掉裡面的衝突
-    const { mods } = scanner.scanMods(root, scanOptions(gameId));
+    const { mods } = scanner.scanMods(root, scanOptions(gameId, LIGHT));
     return conflicts.findConflicts(mods, (p) => conflicts.modHashes(p, hashCache));
   });
 
@@ -525,7 +528,7 @@ ${modPath}`,
     const root = config.modsDirFor(S(), id);
     if (!fs.existsSync(root)) throw new Error(`找不到 Mods 資料夾：${root}`);
     const tagMap = tagStore().get(id);
-    const mods = scanner.scanMods(root, scanOptions(id)).mods.map((m) => ({ ...m, tags: tagMap[presets.modKey(root, m.path)]?.tags || [] }));
+    const mods = scanner.scanMods(root, scanOptions(id, LIGHT)).mods.map((m) => ({ ...m, tags: tagMap[presets.modKey(root, m.path)]?.tags || [] }));
     const plan = randomOutfit.planRandom(mods, { tag, category });
     const steps = [];
     const errors = [];
@@ -545,7 +548,7 @@ ${modPath}`,
     const id = gameById(gameId).id;
     const root = config.modsDirFor(S(), id);
     if (!fs.existsSync(root)) return { conflicts: [], issues: [], updates: [], total: 0 };
-    const mods = scanner.scanMods(root, scanOptions(id)).mods;
+    const mods = scanner.scanMods(root, scanOptions(id, LIGHT)).mods;
     const updates = modUpdates.currentResult(app.getPath('userData'), id, mods).results;
     return prelaunch.check(mods, { hashesOf: (p) => conflicts.modHashes(p, hashCache), updates });
   });
@@ -557,7 +560,7 @@ ${modPath}`,
     else {
       const root = config.modsDirFor(S(), gameById(gameId).id);
       if (!fs.existsSync(root)) return { mods: [], duplicates: [], totalSize: 0, categories: [] };
-      mods = scanner.scanMods(root, scanOptions(gameId)).mods;
+      mods = scanner.scanMods(root, scanOptions(gameId, LIGHT)).mods;
     }
     const r = await health.checkAll(mods, { onProgress: (p) => { if (!e.sender.isDestroyed()) e.sender.send('mods:healthProgress', p); } });
     for (const m of r.mods) m.categoryTw = chars.toTw(m.category);
@@ -575,7 +578,7 @@ ${modPath}`,
   ipcMain.handle('archive:candidates', async (_e, gameId, days) => {
     const { id, root } = archiveGame(gameId);
     if (!fs.existsSync(root)) return [];
-    const off = scanner.scanMods(root, scanOptions(id)).mods.filter((m) => !m.enabled);
+    const off = scanner.scanMods(root, scanOptions(id, LIGHT)).mods.filter((m) => !m.enabled);
     const usage = usageStore().get(id);
     const list = [];
     for (const m of off) {
@@ -621,24 +624,30 @@ ${modPath}`,
     const modsRoot = config.modsDirFor(S(), gameId);
     // 目前裝著同一個線上 MOD → 互換（等於退回上一版）
     const current = entry.source && entry.modId && fs.existsSync(modsRoot)
-      ? scanner.scanMods(modsRoot, scanOptions(gameId)).mods.find((m) => m.origin && m.origin.source === entry.source && m.origin.modId === entry.modId) || null
+      ? scanner.scanMods(modsRoot, scanOptions(gameId, LIGHT)).mods.find((m) => m.origin && m.origin.source === entry.source && m.origin.modId === entry.modId) || null
       : null;
     const dest = backups.restore(backupRoot(), id, { modsRoot, current });
     return { path: dest, gameId, swapped: Boolean(current) };
   });
 
   // ---------- 首頁總覽 ----------
-  ipcMain.handle('overview:get', () => {
+  // 一次看 5 個遊戲：用 light 掃描，且每個遊戲之間讓出主程序，其他 IPC / 視窗事件不會被卡住
+  const yieldToLoop = () => new Promise((r) => setImmediate(r));
+  ipcMain.handle('overview:get', async () => {
     const ud = app.getPath('userData');
-    return config.GAMES.map((g) => {
+    const out = [];
+    for (const g of config.GAMES) {
+      await yieldToLoop();
       const modsDir = config.modsDirFor(S(), g.id);
       let mods = [];
       const available = fs.existsSync(modsDir);
-      if (available) { try { mods = scanner.scanMods(modsDir, scanOptions(g.id)).mods; } catch {} }
+      if (available) {
+        try { mods = scanner.scanMods(modsDir, scanOptions(g.id, LIGHT)).mods; } catch (e) { console.warn(`總覽掃描 ${g.id} 失敗：`, e); }
+      }
       const installed = mods.filter((m) => m.origin).map((m) => ({ path: m.path, origin: m.origin }));
       const upd = modUpdates.currentResult(ud, g.id, installed);
       const cx = overviewLib.readCodexCache(ud, g.id);
-      return {
+      out.push({
         id: g.id,
         name: g.name,
         short: g.short,
@@ -654,8 +663,9 @@ ${modPath}`,
         pools: cx ? overviewLib.currentPools(cx.preview) : [],
         poolsFetchedAt: cx?.fetchedAt || null,
         daily: config.hasFeature(g.id, 'daily') ? overviewLib.dailyBrief(g.id, S()) : null,
-      };
-    });
+      });
+    }
+    return out;
   });
 
   ipcMain.handle('shell:open', (_e, gameId, p) => {

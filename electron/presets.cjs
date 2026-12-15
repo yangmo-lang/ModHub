@@ -21,7 +21,7 @@ function modKey(modsRoot, modPath) {
 
 // scanOpts 要和介面掃描用的一樣（已知分類、角色比對），否則分類資料夾可能被當成 MOD 整個停用
 function currentMods(modsRoot, scanOpts) {
-  return scanMods(modsRoot, scanOpts).mods.map((m) => ({ key: modKey(modsRoot, m.path), path: m.path, name: m.name, category: m.category, enabled: m.enabled }));
+  return scanMods(modsRoot, { ...scanOpts, light: true }).mods.map((m) => ({ key: modKey(modsRoot, m.path), path: m.path, name: m.name, category: m.category, enabled: m.enabled }));
 }
 
 /** 把目前的啟用狀態做成組合內容 */

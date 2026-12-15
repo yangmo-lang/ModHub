@@ -76,7 +76,7 @@ function register(ipcMain, ctx) {
     const root = ctx.modsDirFor(gameId);
     const idx = new Map();
     if (!fs.existsSync(root)) return idx;
-    for (const m of scanner.scanMods(root, ctx.scanOptions?.(gameId) || {}).mods) {
+    for (const m of scanner.scanMods(root, { ...(ctx.scanOptions?.(gameId) || {}), light: true }).mods) {
       if (m.origin) idx.set(`${m.origin.source}:${m.origin.modId}`, { path: m.path, name: m.name, category: m.category, ...m.origin });
     }
     // 終末地：裝在 EFF 的 MOD 也算已安裝（更新時取代那一份）
