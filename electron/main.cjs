@@ -58,6 +58,7 @@ const background = require('./background.cjs');
 
 const isDev = process.argv.includes('--dev');
 const logger = require('./logger.cjs');
+const startup = require('./startup.cjs');
 // 錯誤紀錄：要在任何 ipcMain.handle 之前包好，IPC 丟出的錯誤才會記到
 logger.captureProcess();
 logger.captureConsole();
@@ -144,8 +145,9 @@ function loadRenderer(win, hash) {
   else win.loadFile(INDEX_FILE, hash ? { hash } : undefined);
 }
 
-function createWindow() {
+function createWindow({ hidden = false } = {}) {
   const win = new BrowserWindow({
+    show: !hidden, // 開機自動啟動時先縮在系統匣
     width: 1400,
     height: 900,
     minWidth: 960,
@@ -233,11 +235,14 @@ app.whenReady().then(() => {
   }));
 
   // 介面只能改這些設定；金鑰等由專用 IPC 處理
-  const RENDERER_KEYS = new Set(['xxmiRoot', 'qaqRoot', 'lastGame', 'showAdult', 'trayOnMinimize', 'trayOnClose', 'effGameDir', 'odRoot', 'odAfter', 'odInstance', 'odLaunchVia', 'odScheduleEnabled', 'odScheduleTime', 'meRoot', 'meInstance', 'meQuit', 'meLaunchVia', 'meScheduleEnabled', 'meScheduleTime', 'meBypassModCheck', 'meRegion', 'backupKeep', 'prelaunchCheck', 'randomOnLaunch', 'theme', 'fontSize', 'screenshotDir', 'onboarded', 'signScheduleEnabled', 'signScheduleTime']);
+  const RENDERER_KEYS = new Set(['xxmiRoot', 'qaqRoot', 'lastGame', 'showAdult', 'trayOnMinimize', 'trayOnClose', 'effGameDir', 'odRoot', 'odAfter', 'odInstance', 'odLaunchVia', 'odScheduleEnabled', 'odScheduleTime', 'meRoot', 'meInstance', 'meQuit', 'meLaunchVia', 'meScheduleEnabled', 'meScheduleTime', 'meBypassModCheck', 'meRegion', 'backupKeep', 'prelaunchCheck', 'randomOnLaunch', 'theme', 'fontSize', 'screenshotDir', 'onboarded', 'signScheduleEnabled', 'signScheduleTime', 'openAtLogin', 'dailyCatchUp']);
   ipcMain.handle('settings:save', (_e, patch) => {
     const clean = Object.fromEntries(Object.entries(patch || {}).filter(([k]) => RENDERER_KEYS.has(k)));
     settings = { ...settings, ...clean };
     config.saveSettings(app.getPath('userData'), settings);
+    if ('openAtLogin' in clean) {
+      try { startup.applyLoginItem(app, settings.openAtLogin); } catch (e) { logger.write('WARN', '開機啟動設定失敗', e); }
+    }
     return publicSettings();
   });
 
@@ -569,7 +574,11 @@ app.whenReady().then(() => {
     onQuit: () => { quitting = true; app.quit(); },
   });
 
-  createWindow();
+  // 開機啟動：以設定為準（重灌、換路徑後重新登記）；開機時帶 --hidden 只在系統匣
+  try { if (settings.openAtLogin) startup.applyLoginItem(app, true); } catch (e) { logger.write('WARN', '開機啟動設定失敗', e); }
+  const hidden = startup.startHidden(process.argv, app.isPackaged ? app.getLoginItemSettings({ args: [startup.HIDDEN_ARG] }) : null);
+  createWindow({ hidden });
+  if (hidden) logger.write('INFO', '開機自動啟動，縮在系統匣');
 });
 
 app.on('window-all-closed', () => app.quit());

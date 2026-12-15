@@ -234,6 +234,8 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
   const [qaqRoot, setQaqRoot] = useState(settings.qaqRoot);
   const [trayOnMinimize, setTrayOnMinimize] = useState(settings.trayOnMinimize ?? true);
   const [trayOnClose, setTrayOnClose] = useState(settings.trayOnClose ?? true);
+  const [openAtLogin, setOpenAtLogin] = useState(Boolean(settings.openAtLogin));
+  const [dailyCatchUp, setDailyCatchUp] = useState(Boolean(settings.dailyCatchUp));
   const [prelaunchCheck, setPrelaunchCheck] = useState(settings.prelaunchCheck ?? true);
   const [effGameDir, setEffGameDir] = useState(settings.effGameDir || '');
   const [effAuto, setEffAuto] = useState('');
@@ -270,10 +272,16 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
           <b>系統匣</b>
           <label className="check"><input type="checkbox" checked={trayOnMinimize} onChange={(e) => setTrayOnMinimize(e.target.checked)} />最小化時縮到系統匣</label>
           <label className="check"><input type="checkbox" checked={trayOnClose} onChange={(e) => setTrayOnClose(e.target.checked)} />按 ✕ 關閉時縮到系統匣（右鍵系統匣圖示 →「結束 ModHub」才會真的結束）</label>
-          <span className="card-meta">縮到系統匣時，遊戲內面板的快捷鍵仍然有效</span>
+          <label className="check"><input type="checkbox" checked={openAtLogin} onChange={(e) => setOpenAtLogin(e.target.checked)} />開機時自動啟動 ModHub（直接縮在系統匣，不跳出視窗）</label>
+          <span className="card-meta">縮到系統匣時，遊戲內面板的快捷鍵仍然有效；定時簽到、自動每日也要 ModHub 開著才會執行</span>
         </div>
         <ElevatedSettings />
-        <div className="update-settings"><b>自動每日</b><span className="card-meta">設定在主畫面：選星鐵（三月七小助手）、絕區零（OneDragon）或終末地（MaaEnd）→「自動每日」分頁。</span></div>
+        <div className="update-settings">
+          <b>自動每日</b>
+          <span className="card-meta">設定在主畫面：選星鐵（三月七小助手）、絕區零（OneDragon）或終末地（MaaEnd）→「自動每日」分頁。</span>
+          <label className="check"><input type="checkbox" checked={dailyCatchUp} onChange={(e) => setDailyCatchUp(e.target.checked)} />錯過定時的話，當天之後打開 ModHub（或開機）仍補跑一次</label>
+          <span className="card-meta">沒勾時只在定時後 30 分鐘內執行，免得晚上打開 ModHub 突然啟動遊戲。</span>
+        </div>
         <NexusSettings />
         <BackupSettings keep={settings.backupKeep} />
         <DataTransfer />
@@ -281,7 +289,7 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
         <UpdateSettings />
         <div className="row end">
           <button className="btn ghost" onClick={onClose}>取消</button>
-          <button className="btn primary" onClick={() => onSave({ xxmiRoot, qaqRoot, trayOnMinimize, trayOnClose, prelaunchCheck, effGameDir: effGameDir.trim() })}>儲存</button>
+          <button className="btn primary" onClick={() => onSave({ xxmiRoot, qaqRoot, trayOnMinimize, trayOnClose, openAtLogin, dailyCatchUp, prelaunchCheck, effGameDir: effGameDir.trim() })}>儲存</button>
         </div>
       </div>
     </div>

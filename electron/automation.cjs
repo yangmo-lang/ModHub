@@ -141,7 +141,7 @@ function scheduleOf(o, prefix) {
 }
 
 /**
- * 定時：ModHub 開著時每 30 秒檢查一次；到時間（30 分鐘內）且這次還沒觸發過就啟動。
+ * 定時：ModHub 開著時每 30 秒檢查一次；到時間（30 分鐘內，開了 dailyCatchUp 則當天都算）且這次還沒觸發過就啟動。
  * 定時有自己的紀錄（日期 + 時間），手動執行不影響；觸發時先記下，失敗也不重試（避免一直跳 UAC）。
  * 其他自動每日工具還在跑時先排隊（daily-queue.cjs）
  * @param p { ctx, id: 'od' | 'me' | 'm7a', options(settings) → o, run() → Promise, createScheduler? }
@@ -150,7 +150,7 @@ function startSchedule({ ctx, id, options, run, createScheduler = queue.createSc
   const sched = () => scheduleOf(options(ctx.getSettings()), id);
   return createScheduler({
     id,
-    due: () => od.dueNow(new Date(), sched()),
+    due: () => od.dueNow(new Date(), sched(), od.windowFor(ctx.getSettings())),
     claim: () => ctx.saveSettings({ [`${id}LastScheduleKey`]: od.scheduleKey(new Date(), sched().odScheduleTime) }),
     run,
     onError: (err) => ctx.emit(`${id}:error`, { message: err.message, reason: 'schedule' }),

@@ -50,7 +50,7 @@ function register(ipcMain, ctx) {
     restoreZhtw(found);
     let bypassState = 'missing';
     try { bypassState = found ? bypass.status(found) : 'missing'; } catch (e) { console.warn('MaaEnd 讀取 MOD 檢查略過狀態失敗：', e); }
-    return { ...o, found, exe: found ? me.exePath(found) : '', pages: me.PAGES, configuredButMissing: Boolean(o.meRoot && !found), ...cfg, instance, bypassState, launch: launchInfo(found, cfg, instance), nextRun: od.nextRun(new Date(), schedule(o)) };
+    return { ...o, found, exe: found ? me.exePath(found) : '', pages: me.PAGES, configuredButMissing: Boolean(o.meRoot && !found), ...cfg, instance, bypassState, launch: launchInfo(found, cfg, instance), nextRun: od.nextRun(new Date(), schedule(o), od.windowFor(ctx.getSettings())) };
   }
 
   /** 工作排程用的命令列（找不到 MaaEnd 或沒有實例時不建立） */

@@ -36,7 +36,7 @@ function register(ipcMain, ctx) {
   function status() {
     const o = od.options(ctx.getSettings());
     const found = root();
-    return { ...o, found, exe: found ? od.launcherPath(found) : '', pages: od.PAGES, configuredButMissing: Boolean(o.odRoot && !found), zhtw: found ? zhtw.status(found) : { installed: false }, gamePath: gamePathStatus(found), nextRun: od.nextRun(new Date(), o) };
+    return { ...o, found, exe: found ? od.launcherPath(found) : '', pages: od.PAGES, configuredButMissing: Boolean(o.odRoot && !found), zhtw: found ? zhtw.status(found) : { installed: false }, gamePath: gamePathStatus(found), nextRun: od.nextRun(new Date(), o, od.windowFor(ctx.getSettings())) };
   }
 
   let busy = false;
