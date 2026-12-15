@@ -74,7 +74,8 @@ function preflight() {
 // ---- 2. 測試與建置 ----
 function build() {
   step('測試');
-  node('--test', 'test/');
+  // 用 glob 而不是資料夾：Node 22（CI）的 --test 會把資料夾當模組載入而失敗
+  node('--test', 'test/*.test.cjs');
   step('建置前端');
   node(path.join('node_modules', 'vite', 'bin', 'vite.js'), 'build');
   step(`打包到 release/v${VER}`);
