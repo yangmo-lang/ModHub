@@ -8,6 +8,11 @@ export const SECTIONS = [
   ['tags', 'MOD 標籤與備註'],
   ['gacha', '抽卡紀錄'],
   ['planner', '養成計畫'],
+  ['recordsHistory', '戰績歷史'],
+  ['onlineFavs', '線上收藏與追蹤作者'],
+  ['hoyoCodes', '兌換碼紀錄'],
+  ['modUsage', 'MOD 停用時間'],
+  ['bpHistory', '藍圖轉換紀錄'],
 ];
 
 /** 設定 → 匯出 / 匯入設定與資料（換電腦、重灌用） */
@@ -25,14 +30,14 @@ export default function DataTransfer({ onImported = () => window.location.reload
   const doExport = () => run(async () => {
     const r = await api.dataExport();
     if (!r) return;
-    const parts = SECTIONS.map(([k, label]) => `${label} ${r.summary[k].text}`).join('、');
+    const parts = SECTIONS.filter(([k]) => r.summary[k]).map(([k, label]) => `${label} ${r.summary[k].text}`).join('、');
     setMsg({ kind: 'info', text: `已匯出到 ${r.file}（${parts}）` });
   });
   const choose = () => run(async () => {
     const r = await api.dataImportPick();
     if (!r) return;
     setPending(r);
-    setPick(Object.fromEntries(SECTIONS.map(([k]) => [k, r.summary[k].count > 0])));
+    setPick(Object.fromEntries(SECTIONS.map(([k]) => [k, (r.summary[k]?.count || 0) > 0])));
   });
   const apply = () => run(async () => {
     const sections = SECTIONS.map(([k]) => k).filter((k) => pick[k]);
@@ -60,8 +65,8 @@ export default function DataTransfer({ onImported = () => window.location.reload
           </span>
           {SECTIONS.map(([k, label]) => (
             <label key={k} className="check">
-              <input type="checkbox" checked={Boolean(pick[k])} disabled={!pending.summary[k].count} onChange={(e) => setPick({ ...pick, [k]: e.target.checked })} />
-              {label}（{pending.summary[k].text}）
+              <input type="checkbox" checked={Boolean(pick[k])} disabled={!pending.summary[k]?.count} onChange={(e) => setPick({ ...pick, [k]: e.target.checked })} />
+              {label}（{pending.summary[k]?.text || '沒有'}）
             </label>
           ))}
           <span className="card-meta">和目前的資料合併：抽卡紀錄依紀錄合併不會變少；同一個預設組合、同一個資料夾的手動對應、同一個遊戲的養成計畫以匯入的為準。匯入前會先備份。</span>

@@ -102,3 +102,71 @@ test('匯入：只匯入選取的區塊', () => {
   assert.ok(!fs.existsSync(path.join(dst, 'presets.json')));
   assert.ok(fs.existsSync(path.join(dst, 'gacha', 'SRMI', '100.json')));
 });
+
+test('匯出入：戰績歷史、線上收藏、兌換碼、停用時間、藍圖轉換紀錄', () => {
+  const { ud, settings } = source();
+  write(path.join(ud, 'records-history.json'), { SRMI: { 1: { 'moc|1': { id: 'moc|1', key: 'moc' } } } });
+  write(path.join(ud, 'online-favs.json'), { mods: [{ gameId: 'SRMI', source: 'gb', id: '9' }], authors: [{ id: 7, name: 'A' }] });
+  write(path.join(ud, 'hoyo-daily.json'), { lastSign: { at: 1 }, codes: { 'SRMI|1': { ABC: { at: 1 } } } });
+  write(path.join(ud, 'mod-usage.json'), { SRMI: { 'x/y': 500 } });
+  write(path.join(ud, 'blueprints', 'conversions.json'), [{ id: 'j1', createdAt: 1 }]);
+  const data = dt.buildExport(ud, settings, { settingKeys: KEYS, now: 0 });
+  const sum = dt.summarize(data);
+  assert.strictEqual(sum.recordsHistory.count, 1);
+  assert.strictEqual(sum.onlineFavs.count, 2);
+  assert.strictEqual(sum.hoyoCodes.count, 1);
+  assert.strictEqual(sum.modUsage.count, 1);
+  assert.strictEqual(sum.bpHistory.count, 1);
+  assert.ok(!('lastSign' in data.hoyoCodes));
+
+  const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-dst-'));
+  write(path.join(dst, 'records-history.json'), { SRMI: { 1: { 'moc|0': { id: 'moc|0', key: 'moc' } } } });
+  write(path.join(dst, 'online-favs.json'), { mods: [{ gameId: 'SRMI', source: 'gb', id: '9', mine: true }], authors: [] });
+  write(path.join(dst, 'hoyo-daily.json'), { lastSign: { at: 2 } });
+  write(path.join(dst, 'mod-usage.json'), { SRMI: { 'x/y': 900, 'z/w': 1 } });
+  write(path.join(dst, 'blueprints', 'conversions.json'), [{ id: 'j2', createdAt: 2 }]);
+  const r = dt.applyImport(dst, {}, data, ['recordsHistory', 'onlineFavs', 'hoyoCodes', 'modUsage', 'bpHistory'], { settingKeys: KEYS, now: 1 });
+  assert.deepStrictEqual(r.done, ['recordsHistory', 'onlineFavs', 'hoyoCodes', 'modUsage', 'bpHistory']);
+  assert.deepStrictEqual(Object.keys(read(path.join(dst, 'records-history.json')).SRMI['1']).sort(), ['moc|0', 'moc|1']);
+  const favs = read(path.join(dst, 'online-favs.json'));
+  assert.strictEqual(favs.mods.length, 1);
+  assert.ok(favs.mods[0].mine, '這台電腦已有的收藏保留');
+  assert.deepStrictEqual(favs.authors.map((a) => a.id), [7]);
+  const hoyo = read(path.join(dst, 'hoyo-daily.json'));
+  assert.strictEqual(hoyo.lastSign.at, 2);
+  assert.ok(hoyo.codes['SRMI|1'].ABC);
+  assert.deepStrictEqual(read(path.join(dst, 'mod-usage.json')).SRMI, { 'x/y': 500, 'z/w': 1 });
+  assert.deepStrictEqual(read(path.join(dst, 'blueprints', 'conversions.json')).map((x) => x.id), ['j2', 'j1']);
+  assert.ok(fs.existsSync(path.join(r.backupDir, 'online-favs.json')));
+});
+
+test('舊版匯出檔（沒有新區段）也能匯入與顯示摘要', () => {
+  const { ud, settings } = source();
+  const data = dt.buildExport(ud, settings, { settingKeys: KEYS, now: 0 });
+  for (const k of ['recordsHistory', 'onlineFavs', 'hoyoCodes', 'modUsage', 'bpHistory']) delete data[k];
+  const sum = dt.summarize(data);
+  assert.strictEqual(sum.onlineFavs.count, 0);
+  const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-dst-'));
+  const r = dt.applyImport(dst, {}, data, null, { settingKeys: KEYS, now: 1, pathExists: () => true });
+  assert.ok(!r.done.includes('onlineFavs'));
+});
+
+test('electron/ 裡存在 userData 的每個 JSON 檔都有歸類（匯出或刻意不帶走）', () => {
+  const root = path.join(__dirname, '..', 'electron');
+  const names = new Set();
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) { if (e.name !== 'onedragon-plugin' && e.name !== 'assets') walk(p); continue; }
+      if (!e.name.endsWith('.cjs')) continue;
+      const src = fs.readFileSync(p, 'utf8');
+      // 只看和 userData 有關的檔案
+      if (!/userData|userDataDir|ctx\.userData|\bud\b/.test(src)) continue;
+      for (const m of src.matchAll(/['"`]([a-z0-9][a-z0-9_-]*\.json)['"`]/g)) names.add(m[1]);
+    }
+  };
+  walk(root);
+  const known = new Set([...dt.TRANSFERRED, ...Object.keys(dt.NOT_TRANSFERRED), ...dt.IGNORED_NAMES]);
+  const missing = [...names].filter((n) => !known.has(n));
+  assert.deepStrictEqual(missing, [], `新的存檔要加到 data-transfer.cjs 的 TRANSFERRED 或 NOT_TRANSFERRED：${missing.join(', ')}`);
+});
