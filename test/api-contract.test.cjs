@@ -65,7 +65,9 @@ for (const f of files(SRC)) {
 }
 
 test('modhub-api.d.ts 是最新的（改了 preload 要執行 node scripts/api-types.cjs）', () => {
-  assert.strictEqual(fs.readFileSync(types.OUT, 'utf8'), types.generate());
+  // Windows 的 git 取出時可能把換行改成 CRLF，比對前統一
+  const lf = (s) => s.replace(/\r\n/g, '\n');
+  assert.strictEqual(lf(fs.readFileSync(types.OUT, 'utf8')), lf(types.generate()));
 });
 
 test('有抓到呼叫（避免正規表示式失效時測試空跑）', () => {

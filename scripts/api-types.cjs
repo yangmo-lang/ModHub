@@ -59,14 +59,14 @@ function render(entries) {
 }
 
 function generate() {
-  return render(parsePreload(fs.readFileSync(PRELOAD, 'utf8')));
+  return render(parsePreload(fs.readFileSync(PRELOAD, 'utf8').replace(/\r\n/g, '\n')));
 }
 
 if (require.main === module) {
   const text = generate();
   if (process.argv.includes('--check')) {
     const cur = fs.existsSync(OUT) ? fs.readFileSync(OUT, 'utf8') : '';
-    if (cur !== text) { console.error('src/modhub-api.d.ts 不是最新的，請執行 node scripts/api-types.cjs'); process.exit(1); }
+    if (cur.replace(/\r\n/g, '\n') !== text) { console.error('src/modhub-api.d.ts 不是最新的，請執行 node scripts/api-types.cjs'); process.exit(1); }
     console.log('src/modhub-api.d.ts 是最新的');
   } else {
     fs.writeFileSync(OUT, text);
