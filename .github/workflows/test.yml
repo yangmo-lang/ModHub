@@ -21,6 +21,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
+      - name: 實機冒煙測試（Electron 打開每個分頁，確認沒有崩潰）
+        run: npm run smoke
       - name: 打包冒煙測試（不簽章、不發布）
         run: npm run pack:check
         env:

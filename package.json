@@ -20,6 +20,7 @@
     "lint": "eslint .",
     "dist": "vite build && electron-builder --win --x64 --publish never",
     "release": "node scripts/release.cjs",
+    "smoke": "vite build && node scripts/smoke.cjs",
     "pack:check": "vite build && electron-builder --win --x64 --dir --publish never && node scripts/check-pack.cjs"
   },
   "dependencies": {
@@ -45,6 +46,7 @@
     "eslint-plugin-react-hooks": "^5.2.0",
     "globals": "^17.15.0",
     "jsdom": "^26.1.0",
+    "playwright-core": "^1.66.0",
     "vite": "^6.0.7",
     "vitest": "^3.2.7",
     "wait-on": "^8.0.1"

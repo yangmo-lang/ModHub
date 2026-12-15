@@ -57,6 +57,8 @@ const elevatedMain = require('./elevated-main.cjs');
 const background = require('./background.cjs');
 
 const isDev = process.argv.includes('--dev');
+// 冒煙測試（scripts/smoke.cjs）用另一個資料夾當 userData，不碰使用者真正的設定；要在單一實例鎖之前設定
+if (!app.isPackaged && process.env.MODHUB_USER_DATA) app.setPath('userData', process.env.MODHUB_USER_DATA);
 const logger = require('./logger.cjs');
 const startup = require('./startup.cjs');
 const crashGuard = require('./crash-guard.cjs');
