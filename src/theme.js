@@ -33,3 +33,6 @@ export function useAppearance({ theme = 'dark', fontSize = 'normal' } = {}) {
   }, [fontSize]);
   return resolved;
 }
+
+/** 自訂背景的預設遮罩濃度與模糊 */
+export const BG_DEFAULTS = { bgDim: 60, bgBlur: 0 };

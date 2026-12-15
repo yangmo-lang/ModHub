@@ -1,8 +1,7 @@
 // 線上下載的收藏：收藏 MOD（看它有沒有更新）、追蹤作者（看他有沒有出新作）
 // 存在 <userData>/online-favs.json：{ mods: [...], authors: [...] }
 // 追蹤作者只支援 GameBanana（用作者 id 查；Nexus 的公開 API 沒有依作者查詢）
-const fs = require('node:fs');
-const path = require('node:path');
+const { readJson, writeJson, isObject } = require('./json-store.cjs');
 
 const MAX_MODS = 500;
 const MAX_AUTHORS = 200;
@@ -10,14 +9,12 @@ const MAX_AUTHORS = 200;
 function createStore(file) {
   const read = () => {
     try {
-      const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const j = readJson(file, () => ({}), { validate: isObject });
       return { mods: Array.isArray(j.mods) ? j.mods : [], authors: Array.isArray(j.authors) ? j.authors : [] };
     } catch { return { mods: [], authors: [] }; }
   };
   const write = (d) => {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(`${file}.tmp`, JSON.stringify(d, null, 1), 'utf8');
-    fs.renameSync(`${file}.tmp`, file);
+    writeJson(file, d, { space: 1, backup: true });
   };
   const modKey = (m) => `${m.gameId}:${m.source}:${m.id}`;
 

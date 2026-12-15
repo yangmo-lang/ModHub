@@ -1,6 +1,6 @@
 // HoYoLAB 每日的 IPC：即時便籤、每日簽到（手動＋每天固定時間自動；終末地走 SKPORT / 森空島）、兌換碼
-const fs = require('node:fs');
 const path = require('node:path');
+const { readJson, writeJsonQuiet, isObject } = require('./json-store.cjs');
 const hd = require('./hoyo-daily.cjs');
 const { createCache, withFallback } = require('./offline-cache.cjs');
 
@@ -12,10 +12,10 @@ function register(ipcMain, ctx) {
   // ctx: { userData(), getSettings(), saveSettings(patch), emit(channel, payload), shell }
   const login = () => require('./gacha/login.cjs');
   const stateFile = () => path.join(ctx.userData(), 'hoyo-daily.json');
-  const readState = () => { try { return JSON.parse(fs.readFileSync(stateFile(), 'utf8')) || {}; } catch { return {}; } };
+  const readState = () => readJson(stateFile(), () => ({}), { validate: isObject });
   const writeState = (patch) => {
     const next = { ...readState(), ...patch };
-    try { fs.writeFileSync(stateFile(), JSON.stringify(next)); } catch {}
+    writeJsonQuiet(stateFile(), next);
     return next;
   };
   let noteCache = null;
@@ -71,7 +71,7 @@ function register(ipcMain, ctx) {
     const fj = fetchJson(gameId);
     const r = await hd.signIn({ gameId, fetchJson: fj });
     let info = null;
-    try { info = await hd.signInfo({ gameId, fetchJson: fj }); } catch {}
+    try { info = await hd.signInfo({ gameId, fetchJson: fj }); } catch (e) { console.warn(`HoYoLAB ${gameId} 簽到狀態讀取失敗：`, e); }
     return { gameId, loggedIn: true, ...r, info, page: hd.SIGN_PAGES[gameId] };
   }
   /** 簽一輪：games 沒給就簽所有已登入的遊戲；結果存起來給畫面看 */
@@ -109,7 +109,7 @@ function register(ipcMain, ctx) {
     if (signing || !hd.signDue(now, ctx.getSettings())) return;
     signing = true;
     ctx.saveSettings({ signLastDate: hd.dateKey(now) }); // 先記下，失敗也不在今天一直重試
-    try { await signAll(SIGN_GAMES, 'schedule'); } catch {} finally { signing = false; }
+    try { await signAll(SIGN_GAMES, 'schedule'); } catch (e) { console.warn('定時簽到失敗：', e); } finally { signing = false; }
   }
   const first = setTimeout(() => tick(), 15000); // 開程式 15 秒後先看一次
   const timer = setInterval(() => tick(), CHECK_MS);

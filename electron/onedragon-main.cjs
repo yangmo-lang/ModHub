@@ -1,8 +1,4 @@
 // 絕區零一條龍（OneDragon）的主程序：狀態、啟動、定時、下載官方安裝程式
-const fs = require('node:fs');
-const path = require('node:path');
-const crypto = require('node:crypto');
-const { spawn, execFile } = require('node:child_process');
 const od = require('./onedragon.cjs');
 const tasks = require('./onedragon-tasks.cjs');
 const apps = require('./onedragon-apps.cjs');
@@ -10,80 +6,14 @@ const zhtw = require('./onedragon-zhtw.cjs');
 const odGame = require('./onedragon-game.cjs');
 const odSettings = require('./onedragon-settings.cjs');
 const { toTw } = require('./characters.cjs');
-const { parseTasklist } = require('./overlay.cjs');
-const net = require('./net.cjs');
-const queue = require('./daily-queue.cjs');
+const auto = require('./automation.cjs');
 
-/** 透過 Windows Shell 啟動（和雙擊一樣，需要系統管理員權限時會跳 UAC） */
-function shellStart(exe, args, spawnImpl = spawn) {
-  if (/["%^&|<>]/.test(exe) || args.some((a) => /["%^&|<>]/.test(a))) throw new Error(`路徑含有不支援的字元：${exe}`);
-  const cmd = `start "" /D "${path.win32.dirname(exe)}" "${exe}" ${args.join(' ')}`;
-  return new Promise((resolve, reject) => {
-    const child = spawnImpl(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${cmd}"`], { windowsVerbatimArguments: true, windowsHide: true, stdio: 'ignore' });
-    child.on('error', (e) => reject(new Error(`無法啟動 OneDragon：${e.message}`)));
-    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error('OneDragon 沒有啟動（可能是在系統管理員權限詢問視窗按了「否」）'))));
-  });
-}
-
-const GAME_SETTLE_MS = 20000;
 const TASK_NAME = 'OneDragon';
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-/** 每 intervalMs 檢查一次，timeoutMs 內成立就回傳 true */
-async function waitFor(check, timeoutMs, intervalMs) {
-  const end = Date.now() + timeoutMs;
-  while (Date.now() < end) {
-    if (await check()) return true;
-    await sleep(intervalMs);
-  }
-  return false;
-}
-
-/** 某個程序是否在執行（tasklist） */
-function processRunning(exe) {
-  return new Promise((resolve) => {
-    execFile('tasklist', ['/fo', 'csv', '/nh'], { windowsHide: true, timeout: 5000 }, (err, out) => resolve(err ? false : parseTasklist(out).has(exe.toLowerCase())));
-  });
-}
-
-/** tasklist /v 的 CSV 一行 → 欄位 */
-function csvFields(line) {
-  return [...String(line).matchAll(/"((?:[^"]|"")*)"/g)].map((m) => m[1].replace(/""/g, '"'));
-}
-
-/**
- * 遊戲視窗是否已經出現：用 tasklist 的視窗標題篩選（和 OneDragon / MaaEnd 一樣看標題；系統管理員權限的程序也查得到、不受系統語言影響）
- * titles：可能的視窗標題，結尾可用 * 萬用字元
- */
-async function gameWindowShown(exe, titles) {
-  for (const title of titles) {
-    const found = await new Promise((resolve) => {
-      execFile('tasklist', ['/fo', 'csv', '/nh', '/fi', `IMAGENAME eq ${exe}`, '/fi', `WINDOWTITLE eq ${title}`], { windowsHide: true, timeout: 8000 }, (err, out) => {
-        if (err) return resolve(false);
-        resolve(String(out).split(/\r?\n/).some((line) => (csvFields(line)[0] || '').toLowerCase() === exe.toLowerCase()));
-      });
-    });
-    if (found) return true;
-  }
-  return false;
-}
+const GAME_TITLES = ['ZenlessZoneZero', '绝区零'];
 
 /** OneDragon 是否在執行（啟動器與它帶起來的程序名稱都以 OneDragon 開頭） */
-function oneDragonRunning() {
-  return new Promise((resolve) => {
-    execFile('tasklist', ['/fo', 'csv', '/nh'], { windowsHide: true, timeout: 5000 }, (err, out) => {
-      if (err) return resolve(false);
-      resolve([...parseTasklist(out)].some((n) => n.startsWith('onedragon')));
-    });
-  });
-}
-
-function sha256File(file) {
-  return new Promise((resolve, reject) => {
-    const h = crypto.createHash('sha256');
-    fs.createReadStream(file).on('data', (d) => h.update(d)).on('end', () => resolve(h.digest('hex'))).on('error', reject);
-  });
-}
+const oneDragonRunning = () => auto.processRunning((n) => n.startsWith('onedragon'));
+const shellStart = (exe, args, spawnImpl) => auto.shellStart(exe, args, spawnImpl, 'OneDragon');
 
 /**
  * @param ctx { getSettings(), saveSettings(patch), dialog, shell, BrowserWindow, downloadsDir(), launchGame() → Promise（透過 XXMI 開絕區零）, emit(channel, payload) }
@@ -126,15 +56,9 @@ function register(ipcMain, ctx) {
     }
     busy = true;
     try {
-      // 先由 ModHub 透過 XXMI 開遊戲（和「▶ 啟動」相同，Epic 版需要這樣才有啟動參數），遊戲畫面出來後再交給 OneDragon
-      if (o.odLaunchVia === 'xxmi' && !(await processRunning(od.GAME_EXE))) {
-        ctx.emit('od:stage', { stage: 'launching' });
-        await ctx.launchGame();
-        ctx.emit('od:stage', { stage: 'waiting' });
-        // 等遊戲「視窗」出現（不只是程序）：太早交給 OneDragon 時它看不到視窗，會自己再開一個沒有 Epic 登入參數的遊戲而失敗
-        const ok = await waitFor(() => gameWindowShown(od.GAME_EXE, ['ZenlessZoneZero', '绝区零']), 240000, 3000);
-        if (!ok) throw new Error('4 分鐘內沒看到絕區零的遊戲視窗（XXMI 沒開成功、被取消，或遊戲自己關掉了），沒有啟動 OneDragon');
-        await sleep(GAME_SETTLE_MS); // 讓遊戲開始載入
+      // 先由 ModHub 透過 XXMI 開遊戲，遊戲畫面出來後再交給 OneDragon（太早交棒它會自己開一個沒有 Epic 登入參數的遊戲而失敗）
+      if (o.odLaunchVia === 'xxmi') {
+        await auto.launchGameAndWait({ ctx, prefix: 'od', gameExe: od.GAME_EXE, titles: GAME_TITLES, gameName: '絕區零', toolName: 'OneDragon' });
       }
       ctx.emit('od:stage', { stage: 'onedragon' });
       // 有設定免確認啟動（工作排程）就不跳 UAC；沒有就和雙擊一樣透過 Shell 啟動
@@ -226,50 +150,16 @@ function register(ipcMain, ctx) {
   });
 
   // 從 GitHub 下載官方安裝程式到「下載」資料夾，由使用者自己雙擊安裝（需要系統管理員權限）
-  ipcMain.handle('od:downloadInstaller', async (e) => {
-    const rel = od.pickInstaller(await net.fetchJson(`https://api.github.com/repos/${od.REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } }));
-    if (!rel) throw new Error('GitHub 最新版裡找不到 OneDragon 安裝程式');
-    const dest = path.join(ctx.downloadsDir(), net.safeFileName(rel.name));
-    const r = await ctx.dialog.showMessageBox(ctx.BrowserWindow.fromWebContents(e.sender), {
-      type: 'question',
-      title: '下載 OneDragon 安裝程式',
-      message: `下載 ${rel.name}（v${rel.version}，${(rel.size / 1048576).toFixed(1)} MB）？`,
-      detail: [
-        `來源：${rel.page}`,
-        `存到：${dest}`,
-        rel.sha256 ? '下載後會比對 GitHub 提供的 SHA-256。' : '',
-        '',
-        'ModHub 只下載，不會執行；請自己雙擊安裝（需要系統管理員權限）。',
-        'OneDragon 是第三方工具（GPL-3.0），會模擬操作遊戲，可能違反遊戲條款，風險自負。',
-      ].filter((x) => x !== null).join('\n'),
-      buttons: ['下載', '取消'],
-      defaultId: 0,
-      cancelId: 1,
-      noLink: true,
-    });
-    if (r.response !== 0) return { cancelled: true };
-    await net.download(rel.url, dest, { onProgress: (p) => ctx.emit('od:progress', p) });
-    ctx.emit('od:progress', null);
-    if (rel.sha256 && (await sha256File(dest)) !== rel.sha256) {
-      fs.rmSync(dest, { force: true });
-      throw new Error('下載的檔案 SHA-256 與 GitHub 不符，已刪除');
-    }
-    ctx.shell.showItemInFolder(dest);
-    return { path: dest, version: rel.version };
-  });
+  ipcMain.handle('od:downloadInstaller', (e) => auto.downloadRelease({
+    ctx, sender: e.sender, prefix: 'od', repo: od.REPO, pick: od.pickInstaller, sizeDigits: 1,
+    title: '下載 OneDragon 安裝程式',
+    notFound: 'GitHub 最新版裡找不到 OneDragon 安裝程式',
+    howTo: 'ModHub 只下載，不會執行；請自己雙擊安裝（需要系統管理員權限）。',
+    license: 'OneDragon 是第三方工具（GPL-3.0），會模擬操作遊戲，可能違反遊戲條款，風險自負。',
+  }));
 
-  // 定時：ModHub 開著時每 30 秒檢查一次；到時間（30 分鐘內）且今天還沒跑過就啟動。
-  // 定時有自己的紀錄（日期 + 時間），手動執行不影響；觸發時先記下，失敗也不重試（避免一直跳 UAC）。
-  // 其他自動每日工具還在跑時先排隊（daily-queue.cjs）
-  queue.createScheduler({
-    id: 'od',
-    due: () => od.dueNow(new Date(), od.options(ctx.getSettings())),
-    claim: () => ctx.saveSettings({ odLastScheduleKey: od.scheduleKey(new Date(), od.options(ctx.getSettings()).odScheduleTime) }),
-    run: () => run('schedule'),
-    onError: (err) => ctx.emit('od:error', { message: err.message, reason: 'schedule' }),
-    onWaiting: (p) => ctx.emit('daily:waiting', p),
-    onResume: (p) => ctx.emit('daily:resume', p),
-  });
+  // 定時（排隊、先記下不重試）見 automation.cjs startSchedule
+  auto.startSchedule({ ctx, id: 'od', options: od.options, run: () => run('schedule') });
 
   /** 工作排程用的命令列（找不到 OneDragon 時不建立） */
   function taskEntry() {
@@ -281,4 +171,6 @@ function register(ipcMain, ctx) {
   return { status, run, taskEntry };
 }
 
+// 舊的匯出名稱保留（工具函式已搬到 automation.cjs）
+const { waitFor, processRunning, gameWindowShown, csvFields, sha256File, sleep } = auto;
 module.exports = { register, TASK_NAME, shellStart, waitFor, processRunning, gameWindowShown, csvFields, sha256File, sleep };

@@ -1,32 +1,41 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-// 分頁按需載入：點到才下載那一頁的程式，第一次開啟比較快
-const Online = lazy(() => import('./Online.jsx'));
-const Codex = lazy(() => import('./Codex.jsx'));
-const Blueprint = lazy(() => import('./Blueprint.jsx'));
-const Planner = lazy(() => import('./Planner.jsx'));
-const Gacha = lazy(() => import('./Gacha.jsx'));
-const Records = lazy(() => import('./Records.jsx'));
-const MapView = lazy(() => import('./MapView.jsx'));
-import KeysDialog from './KeysDialog.jsx';
-const AutoDaily = lazy(() => import('./AutoDaily.jsx'));
-const MaaEndDaily = lazy(() => import('./MaaEndDaily.jsx'));
-const M7aDaily = lazy(() => import('./M7aDaily.jsx'));
-import Presets from './Presets.jsx';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Overview from './Overview.jsx';
 import { JobsPanel, InstallDialog } from './Jobs.jsx';
-import Picker from './Picker.jsx';
 import Sidebar from './local/Sidebar.jsx';
 import LocalView from './local/LocalView.jsx';
-import PrelaunchDialog from './PrelaunchDialog.jsx';
-import CommandPalette from './CommandPalette.jsx';
-import Welcome from './Welcome.jsx';
 import useModInsights from './local/useModInsights.js';
-import Settings, { useUpdate, UpdateBar, BG_DEFAULTS } from './Settings.jsx';
+import { useUpdate, UpdateBar } from './UpdateBar.jsx';
+import PageBoundary, { lazyRetry } from './PageBoundary.jsx';
 import { api, img, errText } from './common.jsx';
 import { useToast } from './hooks.js';
-import { useAppearance } from './theme.js';
+import { useAppearance, BG_DEFAULTS } from './theme.js';
 import useDailyToasts from './useDailyToasts.js';
 import { ALL, EMPTY_FACET, facetIsActive, facetOptionsOf, splitCategories, missingCharsOf, filterMods } from './lib/localMods.js';
+
+// 分頁：切到才載入
+const Online = lazyRetry(() => import('./Online.jsx'));
+const Codex = lazyRetry(() => import('./Codex.jsx'));
+const Blueprint = lazyRetry(() => import('./Blueprint.jsx'));
+const Planner = lazyRetry(() => import('./Planner.jsx'));
+const Gacha = lazyRetry(() => import('./Gacha.jsx'));
+const Records = lazyRetry(() => import('./Records.jsx'));
+const MapView = lazyRetry(() => import('./MapView.jsx'));
+const AutoDaily = lazyRetry(() => import('./AutoDaily.jsx'));
+const MaaEndDaily = lazyRetry(() => import('./MaaEndDaily.jsx'));
+const M7aDaily = lazyRetry(() => import('./M7aDaily.jsx'));
+// 對話框：打開才載入（設定、組合、第一次導引、Ctrl+K 等不常用，不必塞在啟動時的主程式包）
+const KeysDialog = lazyRetry(() => import('./KeysDialog.jsx'));
+const Presets = lazyRetry(() => import('./Presets.jsx'));
+const Picker = lazyRetry(() => import('./Picker.jsx'));
+const PrelaunchDialog = lazyRetry(() => import('./PrelaunchDialog.jsx'));
+const CommandPalette = lazyRetry(() => import('./CommandPalette.jsx'));
+const Welcome = lazyRetry(() => import('./Welcome.jsx'));
+const Settings = lazyRetry(() => import('./Settings.jsx'));
+
+const VIEW_LABEL = {
+  local: '本機 MOD', online: '線上下載', codex: '圖鑑 / 前瞻', planner: '養成計算', gacha: '抽卡紀錄',
+  records: '戰績', blueprint: '藍圖', map: '互動地圖', daily: '自動每日',
+};
 
 const LOADER_KEY = 'modhub.efmiLoader';
 const DAILY_GAMES = new Set(['SRMI', 'ZZMI', 'EFMI']);
@@ -430,6 +439,8 @@ export default function App() {
   const totalOn = data.mods.filter((m) => m.enabled).length;
   // 自訂背景：遮罩 0–95% 對應面板不透明度；模糊時把圖放大一點，避免邊緣透出底色
   const bgImage = state.settings.bgImage;
+  // 開著哪些對話框：變了就清掉對話框區的錯誤（關掉壞掉的那個後其他對話框照常能開）
+  const dialogKey = [installing?.id, keysFor?.path, picker?.mode, showPresets, showSettings, Boolean(prelaunch), welcome, showPalette].join('|');
   const bgDim = (state.settings.bgDim ?? BG_DEFAULTS.bgDim) / 100;
   const bgBlur = state.settings.bgBlur ?? BG_DEFAULTS.bgBlur;
   const bgVars = bgImage ? {
@@ -492,7 +503,7 @@ export default function App() {
       )}
 
       <main className="main">
-        {isHome ? <Overview onOpen={openFromOverview} showToast={showToast} /> : (
+        {isHome ? <PageBoundary label="首頁總覽" resetKey="home"><Overview onOpen={openFromOverview} showToast={showToast} /></PageBoundary> : (
         <>
         <div className="viewtabs">
           <button className={view === 'local' ? 'active' : ''} onClick={() => setView('local')}>本機 MOD{insights.updateCount ? <span className="tab-badge" title="可以更新的 MOD">{insights.updateCount}</span> : null}</button>
@@ -514,6 +525,7 @@ export default function App() {
             </span>
           )}
         </div>
+        <PageBoundary label={VIEW_LABEL[view] || '這個分頁'} resetKey={`${gameId}:${view}`}>
         <Suspense fallback={<div className="lazy-loading">載入中…</div>}>
         {mapOpened && gameId === 'EFMI' && (
           <div className="map-host" style={{ display: view === 'map' ? 'flex' : 'none' }}><MapView gameId="EFMI" /></div>
@@ -555,12 +567,16 @@ export default function App() {
           />
         )}
         </Suspense>
+        </PageBoundary>
         </>
         )}
       </main>
 
       <JobsPanel jobs={jobs} gameNames={gameNames} onInstall={openInstall} onDismiss={dismissJob} />
 
+      <PageBoundary label="對話框" floating resetKey={dialogKey}
+        onClose={() => { setInstalling(null); setKeysFor(null); setPicker(null); setShowPresets(false); setShowSettings(false); setPrelaunch(null); setWelcome(false); setShowPalette(false); }}>
+      <Suspense fallback={null}>
       {installing && (
         <InstallDialog
           key={installing.id}
@@ -624,8 +640,6 @@ export default function App() {
           onSave={async (patch) => { await api.saveSettings(patch); await loadState(); setShowSettings(false); rescan(); }} />
       )}
 
-      {!updateHidden && <UpdateBar update={update} onHide={() => setUpdateHidden(true)} />}
-
       {prelaunch && (
         <PrelaunchDialog result={prelaunch} gameName={game?.short || ''}
           onClose={() => setPrelaunch(null)}
@@ -640,7 +654,7 @@ export default function App() {
           onDisableCheck={async () => {
             const done = prelaunch.randomDone;
             setPrelaunch(null);
-            await api.saveSettings({ prelaunchCheck: false }).catch(() => {});
+            await api.saveSettings({ prelaunchCheck: false }).catch((e) => showToast(`設定存檔失敗：${errText(e)}`, 'error'));
             await loadState();
             showToast('已關閉開遊戲前檢查（可以在「設定 → 啟動遊戲」再打開）');
             launchGame(false, { skipCheck: true, randomDone: done });
@@ -651,7 +665,7 @@ export default function App() {
         <Welcome onClose={() => setWelcome(false)}
           onDone={async (patch) => {
             setWelcome(false);
-            await api.saveSettings(patch).catch(() => {});
+            await api.saveSettings(patch).catch((e) => showToast(`設定存檔失敗：${errText(e)}`, 'error'));
             await loadState();
             rescan();
             if (patch.xxmiRoot) showToast(`已改用 XXMI 資料夾：${patch.xxmiRoot}`);
@@ -659,6 +673,10 @@ export default function App() {
       )}
 
       {showPalette && <CommandPalette commands={paletteCommands()} onClose={() => setShowPalette(false)} />}
+      </Suspense>
+      </PageBoundary>
+
+      {!updateHidden && <UpdateBar update={update} onHide={() => setUpdateHidden(true)} />}
 
       {toast && (
         <div key={toast.id} className={`toast ${toast.kind}`}>

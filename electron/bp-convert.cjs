@@ -4,8 +4,8 @@
 // 在目標服重新分享，產生新的藍圖碼。ModHub 只呼叫它公開的 API（網頁本身用的同一組），
 // 不內建、不複製它的程式；畫面上標示服務來源與原網頁連結。
 // 本機只記錄「這台電腦送出的任務」id，方便之後再查（服務端的任務清單是所有人共用的）。
-const fs = require('node:fs');
 const path = require('node:path');
+const { readJson, writeJson } = require('./json-store.cjs');
 const { UA } = require('./net.cjs');
 const { toTw } = require('./characters.cjs');
 
@@ -132,8 +132,8 @@ function mergeHistory(list, job) {
 function register(ipcMain, ctx) {
   const client = makeClient();
   const file = () => path.join(ctx.userData(), 'blueprints', 'conversions.json');
-  const load = () => { try { const a = JSON.parse(fs.readFileSync(file(), 'utf8')); return Array.isArray(a) ? a : []; } catch { return []; } };
-  const save = (list) => { fs.mkdirSync(path.dirname(file()), { recursive: true }); fs.writeFileSync(file(), JSON.stringify(list)); };
+  const load = () => readJson(file(), () => [], { validate: Array.isArray });
+  const save = (list) => writeJson(file(), list);
   const remember = (job) => { if (job?.id) save(mergeHistory(load(), job)); return job; };
   const checked = (req) => {
     const r = { source: req?.source, target: req?.target, code: String(req?.code || '').trim() };

@@ -1,6 +1,7 @@
 // 遊戲定義與使用者設定
 const fs = require('node:fs');
 const path = require('node:path');
+const { readJson, writeJson, isObject } = require('./json-store.cjs');
 const os = require('node:os');
 
 const APPDATA = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
@@ -32,17 +33,13 @@ function settingsFile(userDataDir) {
 }
 
 function loadSettings(userDataDir) {
-  try {
-    const raw = JSON.parse(fs.readFileSync(settingsFile(userDataDir), 'utf8'));
-    return { ...DEFAULT_SETTINGS, ...raw };
-  } catch {
-    return { ...DEFAULT_SETTINGS };
-  }
+  // 壞檔會先試 settings.json.bak，再另存成 .corrupt-* 保留，不會被預設值蓋掉
+  const raw = readJson(settingsFile(userDataDir), {}, { validate: isObject });
+  return { ...DEFAULT_SETTINGS, ...raw };
 }
 
 function saveSettings(userDataDir, settings) {
-  fs.mkdirSync(userDataDir, { recursive: true });
-  fs.writeFileSync(settingsFile(userDataDir), JSON.stringify(settings, null, 2), 'utf8');
+  writeJson(settingsFile(userDataDir), settings, { space: 2, backup: true });
 }
 
 function modsDirFor(settings, gameId) {

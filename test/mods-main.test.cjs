@@ -1,0 +1,157 @@
+// mods-main.cjs 的 IPC 層：用假的 electron 模組與 ipcMain 直接呼叫處理函式
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const Module = require('node:module');
+
+const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
+const userData = tmp('modhub-ud-');
+const opened = [];
+const quitHandlers = [];
+const fakeElectron = {
+  app: { getPath: () => userData, on: (ev, fn) => { if (ev === 'will-quit') quitHandlers.push(fn); } },
+  BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
+  dialog: { showMessageBox: async () => ({ response: 1 }) },
+  shell: { openPath: async (p) => { opened.push(p); return ''; }, trashItem: async (p) => fs.rmSync(p, { recursive: true, force: true }), showItemInFolder: () => {} },
+};
+const origLoad = Module._load;
+Module._load = function (req, ...rest) { return req === 'electron' ? fakeElectron : origLoad.call(this, req, ...rest); };
+const modsMain = require('../electron/mods-main.cjs');
+const config = require('../electron/config.cjs');
+Module._load = origLoad;
+
+// 關掉 Mods 資料夾監看，測試才結束得了
+test.after(() => { for (const fn of quitHandlers) fn(); });
+
+function mk(root, rel, content = '') {
+  const p = path.join(root, rel);
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, content);
+}
+
+function setup() {
+  const xxmi = tmp('modhub-xxmi-');
+  const mods = path.join(xxmi, 'SRMI', 'Mods');
+  mk(mods, 'Kafka/_cover.png');
+  mk(mods, 'Kafka/SkinA/mod.ini');
+  mk(mods, 'Kafka/SkinA/preview.png');
+  mk(mods, 'Kafka/DISABLED_SkinB/mod.ini');
+  mk(mods, 'Loose/x.ini');
+  let settings = { ...config.DEFAULT_SETTINGS, xxmiRoot: xxmi, qaqRoot: path.join(xxmi, 'noqaq') };
+  const handlers = new Map();
+  const ipcMain = { handle: (ch, fn) => handlers.set(ch, fn) };
+  modsMain.register(ipcMain, {
+    getSettings: () => settings,
+    setSettings: (next) => { settings = next; },
+    gameById: (id) => { const g = config.GAMES.find((x) => x.id === id); if (!g) throw new Error(`不明遊戲 ${id}`); return g; },
+    gameLogo: () => null,
+    effGameDir: () => '',
+    effRoots: () => [],
+    matcherFor: () => ({ c: null, byId: new Map(), matchCharacter: () => null, guessCharacter: () => null }),
+    getChars: () => null,
+    clearChars: () => {},
+    launchXxmi: async () => ({ args: [] }),
+  });
+  const call = (ch, ...args) => handlers.get(ch)({ sender: { send() {}, isDestroyed: () => false } }, ...args);
+  return { mods, xxmi, call, handlers };
+}
+
+test('mods:scan：分類、啟用狀態、預覽圖與 ini 數', async () => {
+  const { call, mods } = setup();
+  const r = await call('mods:scan', 'SRMI');
+  assert.equal(r.modsDir, mods);
+  const byName = Object.fromEntries(r.mods.map((m) => [m.name, m]));
+  assert.equal(byName.SkinA.category, 'Kafka');
+  assert.equal(byName.SkinA.enabled, true);
+  assert.equal(byName.SkinB.enabled, false);
+  assert.ok(byName.SkinA.preview);
+  assert.equal(byName.SkinA.iniCount, 1);
+  assert.equal(byName.Loose.category, '未分類');
+});
+
+test('mods:scan：Mods 資料夾不存在 → missing', async () => {
+  const { call, xxmi } = setup();
+  fs.rmSync(path.join(xxmi, 'SRMI'), { recursive: true });
+  const r = await call('mods:scan', 'SRMI');
+  assert.equal(r.missing, true);
+  assert.deepEqual(r.mods, []);
+});
+
+test('mods:setEnabled → mods:undo 還原，並記下停用時間', async () => {
+  const { call, mods } = setup();
+  const a = path.join(mods, 'Kafka', 'SkinA');
+  const to = await call('mods:setEnabled', 'SRMI', a, false);
+  assert.equal(path.basename(to), 'DISABLED_SkinA');
+  assert.ok(fs.existsSync(to));
+  const usage = JSON.parse(fs.readFileSync(path.join(userData, 'mod-usage.json'), 'utf8'));
+  assert.ok(usage.SRMI['Kafka/SkinA']);
+  assert.ok(await call('mods:undoPeek', 'SRMI'));
+  await call('mods:undo', 'SRMI');
+  assert.ok(fs.existsSync(a));
+});
+
+test('mods:rename 會把標籤跟著搬到新名稱', async () => {
+  const { call, mods } = setup();
+  const a = path.join(mods, 'Kafka', 'SkinA');
+  await call('tags:update', 'SRMI', [a], { add: ['泳裝'] });
+  const r = await call('mods:rename', 'SRMI', a, 'SkinRenamed');
+  assert.equal(path.basename(r.path), 'SkinRenamed');
+  const scan = await call('mods:scan', 'SRMI');
+  assert.deepEqual(scan.mods.find((m) => m.name === 'SkinRenamed').tags, ['泳裝']);
+});
+
+test('shell:open 只開 Mods 裡面的路徑', async () => {
+  const { call, mods } = setup();
+  opened.length = 0;
+  await call('shell:open', 'SRMI', mods);
+  await call('shell:open', 'SRMI', path.join(mods, 'Kafka'));
+  assert.equal(opened.length, 2);
+  await assert.rejects(async () => call('shell:open', 'SRMI', os.homedir()));
+  await assert.rejects(async () => call('shell:open', 'SRMI', path.join(mods, '..', '..')));
+  assert.equal(opened.length, 2);
+});
+
+test('backups:open 拒絕不是備份的路徑', async () => {
+  const { call } = setup();
+  opened.length = 0;
+  await call('backups:open', null);
+  assert.equal(opened.length, 1);
+  await assert.rejects(async () => call('backups:open', '../../Windows'), /找不到這份備份/);
+});
+
+test('不明遊戲 id 一律拒絕', async () => {
+  const { call } = setup();
+  await assert.rejects(async () => call('mods:scan', '../../etc'));
+  await assert.rejects(async () => call('mods:setEnabled', 'NOPE', '/x', true));
+});
+
+test('overview:get：每個遊戲的數量（輕量掃描）', async () => {
+  const { call } = setup();
+  const list = await call('overview:get');
+  const sr = list.find((g) => g.id === 'SRMI');
+  assert.equal(sr.available, true);
+  assert.equal(sr.mods, 3);
+  assert.equal(sr.enabled, 2);
+  assert.equal(sr.uncategorized, 1);
+  assert.equal(list.find((g) => g.id === 'ZZMI').available, false);
+});
+
+test('組合：建立 → 改狀態 → 套用回原本', async () => {
+  const { call, mods } = setup();
+  const p = await call('presets:create', 'SRMI', '日常');
+  await call('mods:setEnabled', 'SRMI', path.join(mods, 'Kafka', 'SkinA'), false);
+  const r = await call('presets:apply', 'SRMI', p.id);
+  assert.equal(r.enabled, 1);
+  assert.ok(fs.existsSync(path.join(mods, 'Kafka', 'SkinA')));
+});
+
+test('衝突偵測：同一個 hash 的兩個啟用 MOD', async () => {
+  const { call, mods } = setup();
+  const ini = '[TextureOverrideBody]\nhash = abcd1234\nthis = ResourceBody\n';
+  mk(mods, 'Kafka/SkinA/mod.ini', ini);
+  mk(mods, 'Loose/x.ini', ini);
+  const r = await call('mods:conflicts', 'SRMI');
+  assert.equal(r.pairs.length, 1);
+});

@@ -3,8 +3,8 @@
 // MOD 以「相對 Mods 的路徑、去掉 DISABLED_ 前綴」當作識別，例如 `流萤/SkinA`、`LooseMod`，
 // 所以 MOD 被停用 / 啟用改名後仍認得出來。套用 = 組合裡的 MOD 啟用，其他 MOD 停用（只改資料夾名稱，可還原）。
 
-const fs = require('node:fs');
 const path = require('node:path');
+const { readJson, writeJson, isObject } = require('./json-store.cjs');
 const crypto = require('node:crypto');
 const { scanMods, setModEnabled, cleanName } = require('./scanner.cjs');
 
@@ -20,7 +20,7 @@ function modKey(modsRoot, modPath) {
 
 // scanOpts 要和介面掃描用的一樣（已知分類、角色比對），否則分類資料夾可能被當成 MOD 整個停用
 function currentMods(modsRoot, scanOpts) {
-  return scanMods(modsRoot, scanOpts).mods.map((m) => ({ key: modKey(modsRoot, m.path), path: m.path, name: m.name, category: m.category, enabled: m.enabled }));
+  return scanMods(modsRoot, { ...scanOpts, light: true }).mods.map((m) => ({ key: modKey(modsRoot, m.path), path: m.path, name: m.name, category: m.category, enabled: m.enabled }));
 }
 
 /** 把目前的啟用狀態做成組合內容 */
@@ -59,13 +59,10 @@ function applyPlan(modsRoot, plan) {
 
 function createStore(file) {
   const readAll = () => {
-    try { return JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { return {}; }
+    return readJson(file, () => ({}), { validate: isObject });
   };
   const writeAll = (all) => {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(all, null, 1), 'utf8');
-    fs.renameSync(tmp, file);
+    writeJson(file, all, { space: 1, backup: true });
   };
   const list = (gameId) => (readAll()[gameId] || []).filter((p) => p && p.id && Array.isArray(p.enabled));
   const save = (gameId, items) => { const all = readAll(); all[gameId] = items; writeAll(all); };

@@ -4,17 +4,14 @@
 // 另外記錄每個 MOD 什麼時候被停用（mod-usage.json），用來挑「停用很久」的 MOD
 const fs = require('node:fs');
 const path = require('node:path');
+const { readJson, writeJson, isObject } = require('./json-store.cjs');
 
 const DAY = 86400000;
 
 /** 停用時間紀錄：{ [gameId]: { [modKey]: 停用時間 } }；modKey 跟預設組合一樣（去掉 DISABLED_） */
 function createUsage(file) {
-  const readAll = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { return {}; } };
-  const writeAll = (all) => {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(`${file}.tmp`, JSON.stringify(all), 'utf8');
-    fs.renameSync(`${file}.tmp`, file);
-  };
+  const readAll = () => readJson(file, () => ({}), { validate: isObject });
+  const writeAll = (all) => writeJson(file, all);
   return {
     get(gameId) { return readAll()[gameId] || {}; },
     /** 啟用時清掉；停用時記下時間（已經記過的不覆蓋） */
@@ -52,7 +49,6 @@ function candidates(mods, usage = {}, { days = 30, now = Date.now() } = {}) {
 }
 
 const sidecar = (file) => file.replace(/\.7z$/i, '.json');
-const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 
 /** 壓縮 → 檢查壓縮檔 → 寫說明檔 → 刪原資料夾（任何一步失敗都不刪原資料夾） */
 async function archiveMod({ gameId, modsRoot, modPath, archiveRoot, run7z, rm = (p) => fs.rmSync(p, { recursive: true, force: true }), size = 0, now = Date.now() }) {
@@ -73,7 +69,7 @@ async function archiveMod({ gameId, modsRoot, modPath, archiveRoot, run7z, rm = 
     gameId, rel, folder, name: folder.replace(/^DISABLED_?/i, ''), category: path.dirname(rel) === '.' ? '' : path.dirname(rel),
     size, archiveSize: fs.statSync(file).size, archivedAt: now,
   };
-  fs.writeFileSync(sidecar(file), JSON.stringify(info, null, 1), 'utf8');
+  writeJson(sidecar(file), info, { space: 1 });
   await rm(modPath);
   return { id: `${gameId}/${path.basename(file)}`, file, ...info };
 }

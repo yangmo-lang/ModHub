@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { api, errText } from './common.jsx';
+import useAutomationTool from './useAutomationTool.js';
 import ElevatedSettings from './Elevated.jsx';
 import MaaEndTasks from './MaaEndTasks.jsx';
 
@@ -8,42 +9,15 @@ const REGION_LABEL = { CN: '國服（官方啟動器）', Global: '國際服（�
 
 const STAGE = { launching: '透過 XXMI 開遊戲…', waiting: '等遊戲開好…', maaend: '啟動 MaaEnd…' };
 
+const TOOL = {
+  status: 'meStatus', onProgress: 'onMeProgress', onStage: 'onMeStage', run: 'meRun', download: 'meDownloadPackage',
+  downloadedMsg: (p) => `已下載到 ${p}。請自己解壓縮到想放的資料夾（例如 C:\\MaaEnd），打開 MaaEnd 設定好任務，再回來選資料夾。`,
+};
+
 /** 主畫面「終末地 → 自動每日」：第三方工具 MaaEnd 的資料夾、要執行的實例、定時；任務清單只讀（在 MaaEnd 裡設定） */
 export default function MaaEndDaily({ showToast }) {
-  const [st, setSt] = useState(null);
-  const [msg, setMsg] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState(null);
-  const [stage, setStage] = useState(null);
-  const [running, setRunning] = useState(false);
-  const refresh = () => api.meStatus().then(setSt).catch((e) => setMsg(errText(e)));
-  useEffect(() => {
-    refresh();
-    const offP = api.onMeProgress(setProgress);
-    const offS = api.onMeStage((s) => setStage(s?.stage || null));
-    // 切回這個分頁時重讀（使用者可能剛在 MaaEnd 裡改了實例或任務）
-    const onFocus = () => refresh();
-    window.addEventListener('focus', onFocus);
-    return () => { offP(); offS(); window.removeEventListener('focus', onFocus); };
-  }, []);
+  const { st, setSt, msg, setMsg, busy, setBusy, progressText, stage, starting, save, run, download } = useAutomationTool(TOOL);
   if (!st) return null;
-  const save = async (patch) => {
-    setSt((s) => ({ ...s, ...patch }));
-    await api.saveSettings(patch);
-    refresh();
-  };
-  const run = async () => {
-    setRunning(true);
-    try { await api.meRun(); } catch { /* 錯誤由主視窗的 me:error 提示 */ } finally { setTimeout(() => setRunning(false), 3000); }
-  };
-  const download = async () => {
-    setBusy(true);
-    setMsg('');
-    try {
-      const r = await api.meDownloadPackage();
-      if (!r.cancelled) setMsg(`已下載到 ${r.path}。請自己解壓縮到想放的資料夾（例如 C:\\MaaEnd），打開 MaaEnd 設定好任務，再回來選資料夾。`);
-    } catch (e) { setMsg(errText(e)); } finally { setBusy(false); }
-  };
   const inst = st.instances.find((i) => i.name === st.instance);
   return (
     <div className="autodaily">
@@ -51,7 +25,7 @@ export default function MaaEndDaily({ showToast }) {
         <b className="ad-title">自動每日（MaaEnd）</b>
         <div className="spacer" />
         {stage && <span className="card-meta">{STAGE[stage] || stage}</span>}
-        <button className="btn primary" disabled={!st.found || !st.instance || running || Boolean(stage)} onClick={run}>{running || stage ? '啟動中…' : '▶ 執行 MaaEnd'}</button>
+        <button className="btn primary" disabled={!st.found || !st.instance || starting} onClick={run}>{starting ? '啟動中…' : '▶ 執行 MaaEnd'}</button>
       </header>
       <div className="ad-body">
         <div className="update-settings od-settings">
@@ -70,7 +44,7 @@ export default function MaaEndDaily({ showToast }) {
             : (
               <div className="row">
                 <span className="card-meta">{st.configuredButMissing ? '這個資料夾裡找不到 MaaEnd.exe' : '還沒找到 MaaEnd'}</span>
-                <button className="btn small" disabled={busy} onClick={download}>{busy ? (progress?.total ? `下載中 ${Math.round((progress.received / progress.total) * 100)}%` : '下載中…') : '下載官方 Windows 版'}</button>
+                <button className="btn small" disabled={busy} onClick={download}>{progressText || '下載官方 Windows 版'}</button>
                 <button className="link" onClick={() => api.openExternal(st.pages.home)}>官方網站</button>
               </div>
             )}

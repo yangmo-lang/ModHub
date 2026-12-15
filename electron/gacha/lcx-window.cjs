@@ -16,6 +16,7 @@ function isLcxUrl(url) {
  * 在離愁軒頁面裡執行（序列化後用 executeJavaScript）：讀出五種卡池的卡片
  * 回傳 { loggedIn, uid, kinds: { limited|weapon|standard|newbie|joint: [{ head, items: [{ six, pull, date, stamps, fives }] }] } }
  */
+/* global document -- 這個函式會序列化後在登入視窗的網頁裡執行 */
 function scrapePage() {
   const KINDS = ['limited', 'weapon', 'standard', 'newbie', 'joint'];
   const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');

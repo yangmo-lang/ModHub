@@ -80,3 +80,25 @@ test('findPreviews：封面排第一、往下 2 層、只有一張時不回傳',
   mk(root, 'B/only.png', 'x');
   assert.equal(findPreviews(path.join(root, 'B'), path.join(root, 'B/only.png')), undefined);
 });
+
+test('light 掃描：結果的名稱 / 啟用 / 分類一樣，但不找預覽圖、不數 ini', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-light-'));
+  const cat = path.join(root, 'Kafka');
+  fs.mkdirSync(path.join(cat, 'DISABLED_A', 'sub'), { recursive: true });
+  fs.writeFileSync(path.join(cat, '_cover.png'), '');
+  fs.writeFileSync(path.join(cat, 'DISABLED_A', 'mod.ini'), '');
+  fs.writeFileSync(path.join(cat, 'DISABLED_A', 'sub', 'preview.png'), '');
+  fs.mkdirSync(path.join(root, 'Loose'));
+  fs.writeFileSync(path.join(root, 'Loose', 'x.ini'), '');
+  const full = scanMods(root);
+  const light = scanMods(root, { light: true });
+  const pick = (r) => r.mods.map((m) => [m.name, m.enabled, m.category]).sort();
+  assert.deepEqual(pick(light), pick(full));
+  assert.deepEqual(light.categories.map((c) => c.name), full.categories.map((c) => c.name));
+  const a = full.mods.find((m) => m.name === 'A');
+  assert.equal(a.iniCount, 1);
+  assert.ok(a.preview);
+  const al = light.mods.find((m) => m.name === 'A');
+  assert.equal(al.iniCount, undefined);
+  assert.equal(al.preview, null);
+});

@@ -1,6 +1,7 @@
 // 養成計算機：IPC 與資料快取
 const fs = require('node:fs');
 const path = require('node:path');
+const { readJson, writeJson, isObject } = require('../json-store.cjs');
 const calc = require('./calc.cjs');
 const nanoka = require('./nanoka.cjs');
 const endfield = require('./endfield.cjs');
@@ -15,8 +16,8 @@ function register(ipcMain, ctx) {
   let efData = null;
   let efLoading = null;
 
-  const readPlans = () => { try { return JSON.parse(fs.readFileSync(plansFile(), 'utf8')); } catch { return {}; } };
-  const writePlans = (all) => { fs.mkdirSync(path.dirname(plansFile()), { recursive: true }); fs.writeFileSync(plansFile(), JSON.stringify(all, null, 1)); };
+  const readPlans = () => readJson(plansFile(), () => ({}), { validate: isObject });
+  const writePlans = (all) => writeJson(plansFile(), all, { space: 1, backup: true });
 
   // ---------- 終末地資料 ----------
   async function ef(force = false) {

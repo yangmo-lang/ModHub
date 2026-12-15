@@ -182,7 +182,7 @@ function install(o) {
     // 旁邊放一個說明檔：原本在哪個分類，「設定 → 備份」還原時放回去（electron/backups.cjs）
     try {
       fs.writeFileSync(`${backupPath}.json`, JSON.stringify({ ...(o.backupNote || {}), originalRel: path.relative(modsRoot, o.replacePath), backedUpAt: new Date().toISOString() }, null, 2), 'utf8');
-    } catch {}
+    } catch (e) { console.warn('寫入備份說明檔失敗（還原時會放回根目錄）：', e); }
     target = path.join(path.dirname(o.replacePath), wasDisabled ? `DISABLED_${folderName}` : folderName);
     if (fs.existsSync(target)) target = uniqueTarget(path.dirname(o.replacePath), folderName);
   } else {

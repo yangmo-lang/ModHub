@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api, errText, GearButton, MoveButtons } from './common.jsx';
+import useAutomationTool from './useAutomationTool.js';
 import OneDragonTasks from './OneDragonTasks.jsx';
 import ElevatedSettings from './Elevated.jsx';
 import OneDragonSettingsForm from './OneDragonSettingsForm.jsx';
@@ -269,22 +270,17 @@ function TaskDetail({ idx, appId }) {
 
 /** 主畫面「絕區零 → 自動每日」：OneDragon 設定、任務勾選與順序、各任務的設定 */
 const STAGE = { launching: '透過 XXMI 開遊戲…', waiting: '等遊戲開好…', onedragon: '啟動 OneDragon…' };
+const OD_TOOL = { onStage: 'onOdStage', run: 'odRun' }; // 狀態與設定由 OneDragonSettings 自己讀
 
 export default function AutoDaily({ showToast }) {
-  const [running, setRunning] = useState(false);
-  const [stage, setStage] = useState(null);
-  useEffect(() => api.onOdStage((s) => setStage(s?.stage || null)), []);
-  const run = async () => {
-    setRunning(true);
-    try { await api.odRun(); } catch { /* 錯誤由主視窗的 od:error 提示 */ } finally { setTimeout(() => setRunning(false), 3000); }
-  };
+  const { stage, starting, run } = useAutomationTool(OD_TOOL);
   return (
     <div className="autodaily">
       <header className="toolbar">
         <b className="ad-title">自動每日（OneDragon 一條龍）</b>
         <div className="spacer" />
         {stage && <span className="card-meta">{STAGE[stage] || stage}</span>}
-        <button className="btn primary" disabled={running || Boolean(stage)} onClick={run}>{running || stage ? '啟動中…' : '▶ 執行一條龍'}</button>
+        <button className="btn primary" disabled={starting} onClick={run}>{starting ? '啟動中…' : '▶ 執行一條龍'}</button>
       </header>
       <div className="ad-body">
         <OneDragonSettings />

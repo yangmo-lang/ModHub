@@ -260,3 +260,11 @@
 .farm-custom { display: flex; align-items: center; gap: 4px; font-size: 12px; width: 100%; justify-content: flex-end; }
 .farm-custom input { width: 56px; }
 .farm-note { font-size: 11px; line-height: 1.5; }
+
+/* 分頁 / 對話框層級的錯誤畫面（PageBoundary） */
+.page-crash .row-actions { display: flex; gap: 8px; }
+.page-crash.floating {
+  position: fixed; z-index: 1000; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  max-width: min(560px, 90vw); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, .45);
+}
