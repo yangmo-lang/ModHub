@@ -3,7 +3,8 @@ import { api, errText, img } from './common.jsx';
 import ElevatedSettings from './Elevated.jsx';
 import BackupSettings from './Backups.jsx';
 import DataTransfer from './DataTransfer.jsx';
-import { THEMES, FONT_SIZES } from './theme.js';
+import { THEMES, FONT_SIZES, BG_DEFAULTS } from './theme.js';
+import { useUpdate } from './UpdateBar.jsx';
 
 function NexusSettings() {
   const [st, setSt] = useState(null);
@@ -134,7 +135,6 @@ function DiagSettings() {
   );
 }
 
-export const BG_DEFAULTS = { bgDim: 60, bgBlur: 0 };
 
 /** 自訂背景：選圖、移除，遮罩濃度與模糊立即套用 */
 
@@ -286,41 +286,6 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
   );
 }
 
-// ---------------- 自動更新 ----------------
-export function useUpdate() {
-  const [s, setS] = useState(null);
-  useEffect(() => {
-    api.updateState().then(setS).catch(() => {});
-    return api.onUpdateStatus(setS);
-  }, []);
-  return s;
-}
-
-/** 有新版時畫面右下角的提示 */
-export function UpdateBar({ update, onHide }) {
-  if (!update || !['available', 'downloading', 'downloaded'].includes(update.status)) return null;
-  const portable = update.mode === 'portable';
-  return (
-    <div className="update-bar">
-      {update.status === 'available' && (
-        <>
-          <span>ModHub 有新版本 <b>v{update.latest}</b>（目前 v{update.version}）</span>
-          <button className="btn small primary" onClick={() => api.updateDownload()}>{portable ? '到下載頁面' : '下載更新'}</button>
-          <button className="link" onClick={onHide}>稍後</button>
-        </>
-      )}
-      {update.status === 'downloading' && <span>正在下載 v{update.latest}… {update.percent || 0}%</span>}
-      {update.status === 'downloaded' && (
-        <>
-          <span>v{update.latest} 已下載完成</span>
-          <button className="btn small primary" onClick={() => api.updateInstall()}>重新啟動並更新</button>
-          <button className="link" onClick={onHide} title="下次關閉 ModHub 時自動安裝">稍後</button>
-        </>
-      )}
-    </div>
-  );
-}
-
 const UPDATE_TEXT = {
   idle: '', checking: '檢查中…', latest: '已是最新版本', dev: '開發模式不檢查更新',
   available: '有新版本', downloading: '下載中…', downloaded: '已下載，重新啟動即可更新', error: '檢查失敗',
@@ -359,3 +324,5 @@ function UpdateSettings() {
     </div>
   );
 }
+
+export { useUpdate, UpdateBar } from './UpdateBar.jsx';

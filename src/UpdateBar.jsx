@@ -1,0 +1,39 @@
+import React, { useEffect, useState } from 'react';
+import { api } from './common.jsx';
+
+// 從 Settings.jsx 拆出來：主畫面一開就要用，設定視窗本身則改成用到才載入
+// ---------------- 自動更新 ----------------
+export function useUpdate() {
+  const [s, setS] = useState(null);
+  useEffect(() => {
+    api.updateState().then(setS).catch(() => {});
+    return api.onUpdateStatus(setS);
+  }, []);
+  return s;
+}
+
+/** 有新版時畫面右下角的提示 */
+export function UpdateBar({ update, onHide }) {
+  if (!update || !['available', 'downloading', 'downloaded'].includes(update.status)) return null;
+  const portable = update.mode === 'portable';
+  return (
+    <div className="update-bar">
+      {update.status === 'available' && (
+        <>
+          <span>ModHub 有新版本 <b>v{update.latest}</b>（目前 v{update.version}）</span>
+          <button className="btn small primary" onClick={() => api.updateDownload()}>{portable ? '到下載頁面' : '下載更新'}</button>
+          <button className="link" onClick={onHide}>稍後</button>
+        </>
+      )}
+      {update.status === 'downloading' && <span>正在下載 v{update.latest}… {update.percent || 0}%</span>}
+      {update.status === 'downloaded' && (
+        <>
+          <span>v{update.latest} 已下載完成</span>
+          <button className="btn small primary" onClick={() => api.updateInstall()}>重新啟動並更新</button>
+          <button className="link" onClick={onHide} title="下次關閉 ModHub 時自動安裝">稍後</button>
+        </>
+      )}
+    </div>
+  );
+}
+

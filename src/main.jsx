@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
-import Overlay from './Overlay.jsx';
+// 遊戲內疊加介面只有 #overlay 視窗用得到，主視窗不載入
+const Overlay = lazy(() => import('./Overlay.jsx'));
 import './styles.css';
 
 // 介面的錯誤寫進主程序的紀錄檔（%APPDATA%\modhub\logs）
@@ -32,4 +33,4 @@ class ErrorBoundary extends React.Component {
 // 同一份前端：#overlay 是遊戲內疊加介面
 const isOverlay = window.location.hash === '#overlay';
 if (isOverlay) document.body.classList.add('overlay-body');
-createRoot(document.getElementById('root')).render(<ErrorBoundary>{isOverlay ? <Overlay /> : <App />}</ErrorBoundary>);
+createRoot(document.getElementById('root')).render(<ErrorBoundary>{isOverlay ? <Suspense fallback={null}><Overlay /></Suspense> : <App />}</ErrorBoundary>);
