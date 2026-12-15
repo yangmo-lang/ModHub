@@ -45,6 +45,7 @@ const launcher = require('./launcher.cjs');
 const overlayMod = require('./overlay.cjs');
 const trayMod = require('./tray.cjs');
 const maps = require('./maps.cjs');
+const navGuard = require('./nav-guard.cjs');
 const eff = require('./eff.cjs');
 const epic = require('./epic.cjs');
 const effMain = require('./eff-main.cjs');
@@ -127,9 +128,20 @@ function isInsideAnyRoot(p) {
 }
 
 // 主視窗與疊加介面共用同一份前端，疊加介面用 #overlay
+const INDEX_FILE = path.join(__dirname, '..', 'dist', 'index.html');
+const guardedWindows = new WeakSet();
 function loadRenderer(win, hash) {
+  if (!guardedWindows.has(win)) {
+    guardedWindows.add(win);
+    navGuard.guard(win.webContents, {
+      isAppUrl: navGuard.appUrlMatcher({ isDev, indexFile: INDEX_FILE }),
+      allowExternal: (url) => online.ALLOWED_EXTERNAL.test(String(url)),
+      openExternal: (url) => shell.openExternal(url).catch(() => {}),
+      log: (msg) => logger.write('WARN', msg),
+    });
+  }
   if (isDev) win.loadURL(`http://localhost:5173/${hash ? `#${hash}` : ''}`);
-  else win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), hash ? { hash } : undefined);
+  else win.loadFile(INDEX_FILE, hash ? { hash } : undefined);
 }
 
 function createWindow() {

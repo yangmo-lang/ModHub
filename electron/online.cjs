@@ -498,4 +498,4 @@ function register(ipcMain, ctx) {
   return { handleNxm };
 }
 
-module.exports = { register };
+module.exports = { register, ALLOWED_EXTERNAL };
