@@ -95,6 +95,17 @@ test('scheduleOf / startSchedule：各工具的欄位名稱對應到 od*，claim
   assert.deepEqual(ctx.events.at(-1), ['m7a:error', { message: 'x', reason: 'schedule' }]);
 });
 
+test('startSchedule：dailyCatchUp 開著時錯過時間也會觸發', () => {
+  let settings = { m7aScheduleEnabled: true, m7aScheduleTime: '00:00' };
+  let params;
+  const ctx = fakeCtx({ getSettings: () => settings });
+  auto.startSchedule({ ctx, id: 'm7a', options: (s) => s, run: async () => {}, createScheduler: (p) => { params = p; return { stop() {} }; } });
+  const late = new Date().getHours() * 60 + new Date().getMinutes() > 30;
+  if (late) assert.equal(params.due(), false, '預設只在 30 分鐘內');
+  settings = { ...settings, dailyCatchUp: true };
+  assert.equal(params.due(), true);
+});
+
 test('processRunning 可以用函式比對', async () => {
   const fake = (_c, _a, _o, cb) => cb(null, '"OneDragon-Launcher.exe","1","Console","1","1 K"\r\n');
   assert.equal(await auto.processRunning((n) => n.startsWith('onedragon'), fake), true);

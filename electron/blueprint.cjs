@@ -5,7 +5,7 @@
 // 快取在使用者自己的 %APPDATA%\modhub\blueprints\，畫面上標示來源、授權與原頁連結。
 const fs = require('node:fs');
 const path = require('node:path');
-const { UA } = require('./net.cjs');
+const { getText } = require('./net.cjs');
 const { toTw } = require('./characters.cjs');
 
 const PAGE_URL = 'https://ef.yituliu.cn/aic/blueprint';
@@ -186,17 +186,12 @@ async function locateSource(fetchText, fetchJson, lastUrl) {
 function register(ipcMain, ctx) {
   const file = () => path.join(ctx.userData(), 'blueprints', 'endfield.json');
   const loadCache = () => { try { return JSON.parse(fs.readFileSync(file(), 'utf8')); } catch { return null; } };
-  const get = async (url) => {
-    const r = await fetch(url, { headers: { 'User-Agent': UA } });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return r;
-  };
 
   ipcMain.handle('blueprint:get', async (_e, force) => {
     const cache = loadCache();
     if (cache && !force && Date.now() - cache.fetchedAt < MAX_AGE) return cache;
     try {
-      const found = await locateSource((u) => get(u).then((r) => r.text()), (u) => get(u).then((r) => r.json()), cache?.source?.file);
+      const found = await locateSource((u) => getText(u), (u) => getText(u, { as: 'json' }), cache?.source?.file);
       const data = {
         ...toTraditional(found.parsed),
         fetchedAt: Date.now(),

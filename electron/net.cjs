@@ -33,12 +33,51 @@ async function withRetry(fn, { tries = 3, baseMs = 700, retryIf = isTransient, s
   throw lastErr;
 }
 
-/** 和 fetch 一樣，但遇到斷線或 HTTP 429/5xx 會自動重試（預設只重試 GET，POST 要明確 retryPost） */
-async function retryFetch(url, init = {}, { tries = 3, retryPost = false, sleep, fetchImpl = (...a) => fetch(...a) } = {}) {
+/** 預設逾時：伺服器一直不回應時，不讓畫面轉圈好幾分鐘（Node 的 fetch 預設要 300 秒才放棄） */
+const DEFAULT_TIMEOUT_MS = 30000;
+
+const hostOf = (url) => { try { return new URL(url).hostname; } catch { return String(url); } };
+function timeoutError(url, ms) {
+  const e = new Error(`連線逾時（${hostOf(url)} 超過 ${Math.round(ms / 1000)} 秒沒有回應）`);
+  e.code = 'ETIMEDOUT';
+  e.timeout = true;
+  return e;
+}
+
+/**
+ * fetch 加上逾時（從送出到讀完內容都算在內）。使用者自己的 signal 取消時照常丟 AbortError；
+ * 逾時則丟「連線逾時（主機 超過 N 秒沒有回應）」，isTransient 會把它當成可以重試的錯誤
+ */
+async function fetchWithTimeout(url, init = {}, { timeoutMs = DEFAULT_TIMEOUT_MS, fetchImpl = (...a) => fetch(...a) } = {}) {
+  if (!timeoutMs) return fetchImpl(url, init);
+  const t = AbortSignal.timeout(timeoutMs);
+  const signal = init.signal ? AbortSignal.any([init.signal, t]) : t;
+  try {
+    return await fetchImpl(url, { ...init, signal });
+  } catch (e) {
+    if (t.aborted && !init.signal?.aborted) throw timeoutError(url, timeoutMs);
+    throw e;
+  }
+}
+
+/** 讀回應內容時也可能逾時（body 還沒傳完）：轉成同樣的逾時訊息 */
+async function readBody(url, r, how, timeoutMs = DEFAULT_TIMEOUT_MS) {
+  try { return await r[how](); } catch (e) {
+    if (e?.name === 'TimeoutError' || e?.name === 'AbortError') throw timeoutError(url, timeoutMs);
+    throw e;
+  }
+}
+
+/**
+ * 和 fetch 一樣，但遇到斷線、逾時或 HTTP 429/5xx 會自動重試（預設只重試 GET，POST 要明確 retryPost）。
+ * 每次嘗試各自有 timeoutMs 的逾時（預設 30 秒，0 = 不限）
+ */
+async function retryFetch(url, init = {}, { tries = 3, retryPost = false, sleep, timeoutMs = DEFAULT_TIMEOUT_MS, fetchImpl = (...a) => fetch(...a) } = {}) {
   const method = String(init.method || 'GET').toUpperCase();
-  if (method !== 'GET' && method !== 'HEAD' && !retryPost) return fetchImpl(url, init);
+  const once = () => fetchWithTimeout(url, init, { timeoutMs, fetchImpl });
+  if (method !== 'GET' && method !== 'HEAD' && !retryPost) return once();
   return withRetry(async (i) => {
-    const r = await fetchImpl(url, init);
+    const r = await once();
     if ((r.status === 429 || r.status >= 500) && i < tries - 1) {
       const e = new Error(`HTTP ${r.status}`);
       e.status = r.status;
@@ -50,6 +89,7 @@ async function retryFetch(url, init = {}, { tries = 3, retryPost = false, sleep,
 
 async function fetchJson(url, { headers = {}, method = 'GET', body, retry } = {}) {
   const r = await retryFetch(url, { method, body, headers: { 'User-Agent': UA, Accept: 'application/json', ...headers } }, retry);
+  const timeoutMs = retry?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (!r.ok) {
     let msg = '';
     try { msg = (await r.json()).message || ''; } catch {}
@@ -57,7 +97,35 @@ async function fetchJson(url, { headers = {}, method = 'GET', body, retry } = {}
     err.status = r.status;
     throw err;
   }
-  return r.json();
+  return readBody(url, r, 'json', timeoutMs);
+}
+
+/** GET 一個網址拿文字或 JSON（會重試、有逾時）；HTTP 錯誤丟 `HTTP 狀態碼（主機）` */
+async function getText(url, { headers = {}, timeoutMs = DEFAULT_TIMEOUT_MS, as = 'text', fetchImpl } = {}) {
+  const r = await retryFetch(url, { headers: { 'User-Agent': UA, ...headers } }, { timeoutMs, fetchImpl });
+  if (!r.ok) {
+    const e = new Error(`HTTP ${r.status}（${hostOf(url)}）`);
+    e.status = r.status;
+    throw e;
+  }
+  return readBody(url, r, as, timeoutMs);
+}
+
+/** 等回應標頭最多 DEFAULT_TIMEOUT_MS；拿到之後就不再計時（內容讓呼叫端慢慢讀） */
+async function fetchHeaders(url, init, fetchImpl) {
+  const ac = new AbortController();
+  const onAbort = () => ac.abort(init.signal.reason);
+  if (init.signal) { if (init.signal.aborted) ac.abort(init.signal.reason); else init.signal.addEventListener('abort', onAbort, { once: true }); }
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; ac.abort(); }, DEFAULT_TIMEOUT_MS);
+  try {
+    return await fetchImpl(url, { ...init, signal: ac.signal });
+  } catch (e) {
+    if (timedOut) throw timeoutError(url, DEFAULT_TIMEOUT_MS);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -76,7 +144,8 @@ async function download(url, dest, { onProgress, signal, headers = {}, retries =
     try {
       const h = { 'User-Agent': UA, ...headers };
       if (have > 0) h.Range = `bytes=${have}-`;
-      const r = await fetchImpl(url, { headers: h, redirect: 'follow', signal });
+      // 只限制「多久沒拿到回應標頭」：大檔案下載本身可能要好幾分鐘
+      const r = await fetchHeaders(url, { headers: h, redirect: 'follow', signal }, fetchImpl);
       if (r.status === 416 && have > 0) {
         // 已經下載完（伺服器說沒有更多內容）
         received = total = have;
@@ -136,4 +205,4 @@ function safeFileName(name, fallback = 'download.bin') {
   return n && n !== '.' && n !== '..' ? n.slice(0, 180) : fallback;
 }
 
-module.exports = { UA, fetchJson, retryFetch, withRetry, isTransient, download, safeFileName };
+module.exports = { UA, DEFAULT_TIMEOUT_MS, fetchJson, getText, retryFetch, fetchWithTimeout, withRetry, isTransient, download, safeFileName };

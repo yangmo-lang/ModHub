@@ -36,7 +36,7 @@ function register(ipcMain, ctx) {
   function status() {
     const o = od.options(ctx.getSettings());
     const found = root();
-    return { ...o, found, exe: found ? od.launcherPath(found) : '', pages: od.PAGES, configuredButMissing: Boolean(o.odRoot && !found), zhtw: found ? zhtw.status(found) : { installed: false }, gamePath: gamePathStatus(found), nextRun: od.nextRun(new Date(), o) };
+    return { ...o, found, exe: found ? od.launcherPath(found) : '', pages: od.PAGES, configuredButMissing: Boolean(o.odRoot && !found), zhtw: found ? zhtw.status(found) : { installed: false }, gamePath: gamePathStatus(found), nextRun: od.nextRun(new Date(), o, od.windowFor(ctx.getSettings())) };
   }
 
   let busy = false;
@@ -159,7 +159,7 @@ function register(ipcMain, ctx) {
   }));
 
   // 定時（排隊、先記下不重試）見 automation.cjs startSchedule
-  auto.startSchedule({ ctx, id: 'od', options: od.options, run: () => run('schedule') });
+  const scheduler = auto.startSchedule({ ctx, id: 'od', options: od.options, run: () => run('schedule') });
 
   /** 工作排程用的命令列（找不到 OneDragon 時不建立） */
   function taskEntry() {
@@ -168,7 +168,7 @@ function register(ipcMain, ctx) {
     return { name: TASK_NAME, label: 'OneDragon 一條龍', exe: od.launcherPath(dir), args: od.launchArgs(od.options(ctx.getSettings())), dir };
   }
 
-  return { status, run, taskEntry };
+  return { status, run, taskEntry, stop: scheduler.stop };
 }
 
 // 舊的匯出名稱保留（工具函式已搬到 automation.cjs）

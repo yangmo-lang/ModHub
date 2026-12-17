@@ -97,6 +97,15 @@ function dueNow(now, { odScheduleEnabled, odScheduleTime, odLastScheduleKey }, w
   return now.getTime() >= at && now.getTime() - at <= windowMin * 60000;
 }
 
+/**
+ * 定時的容許時間（分鐘）：預設 30 分鐘內；設定 dailyCatchUp（錯過時間後補跑）時放寬到當天結束，
+ * 例如 04:30 的定時，電腦 9 點才開機，開機後仍會跑一次（每天最多一次）
+ */
+const CATCH_UP_MIN = 24 * 60;
+function windowFor(settings) {
+  return settings?.dailyCatchUp ? CATCH_UP_MIN : 30;
+}
+
 /** 下一次定時執行：{ day: 'today' | 'tomorrow', time } 或 null（沒開定時 / 時間格式不對） */
 function nextRun(now, opts, windowMin = 30) {
   const { odScheduleEnabled, odScheduleTime, odLastScheduleKey } = opts;
@@ -123,4 +132,4 @@ function pickInstaller(release) {
   };
 }
 
-module.exports = { GAME_EXE, EXE, RUNTIME_EXE, EXES, REPO, PAGES, AFTER, DEFAULTS, options, launchArgs, launcherPath, detect, parseTime, dateKey, scheduleKey, dueNow, nextRun, pickInstaller };
+module.exports = { GAME_EXE, EXE, RUNTIME_EXE, EXES, REPO, PAGES, AFTER, DEFAULTS, options, launchArgs, launcherPath, detect, parseTime, dateKey, scheduleKey, dueNow, nextRun, windowFor, CATCH_UP_MIN, pickInstaller };

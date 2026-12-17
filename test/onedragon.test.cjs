@@ -83,3 +83,15 @@ test('一條龍前開遊戲：預設由 ModHub 透過 XXMI 開；waitFor 逾時�
   assert.equal(await waitFor(async () => ++n >= 3, 1000, 5), true);
   assert.equal(await waitFor(async () => false, 30, 10), false);
 });
+
+test('定時補跑：dailyCatchUp 開著時當天晚一點才開機也會跑一次', () => {
+  const s = { odScheduleEnabled: true, odScheduleTime: '04:30', odLastScheduleKey: '' };
+  const at = (h, m) => new Date(2026, 10, 28, h, m);
+  assert.equal(od.windowFor({}), 30);
+  const w = od.windowFor({ dailyCatchUp: true });
+  assert.equal(od.dueNow(at(9, 0), s, w), true);
+  assert.equal(od.dueNow(at(23, 59), s, w), true);
+  assert.equal(od.dueNow(at(4, 0), s, w), false, '時間還沒到');
+  assert.equal(od.dueNow(at(9, 0), { ...s, odLastScheduleKey: '2026-11-28 04:30' }, w), false, '今天跑過就不再跑');
+  assert.deepEqual(od.nextRun(at(9, 0), s, w), { day: 'today', time: '04:30' });
+});

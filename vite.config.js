@@ -11,5 +11,13 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['src/**/*.test.{js,jsx}'],
     setupFiles: ['src/test-setup.js'],
+    // npm run coverage：覆蓋率報告（文字摘要 + coverage/ui/index.html）
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{js,jsx}'],
+      exclude: ['src/**/__tests__/**', 'src/test-setup.js', 'src/main.jsx'],
+      reporter: ['text-summary', 'html', 'json-summary'],
+      reportsDirectory: 'coverage/ui',
+    },
   },
 });

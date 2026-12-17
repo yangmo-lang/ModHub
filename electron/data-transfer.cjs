@@ -1,13 +1,35 @@
-// 設定與資料的匯出 / 匯入：換電腦或重灌時，一個 JSON 檔帶走設定、預設組合、角色手動對應、抽卡紀錄與養成計畫
-// 不帶走：Nexus 金鑰（用 Windows 加密，只在這台電腦解得開）、背景圖、登入狀態、各種快取
+// 設定與資料的匯出 / 匯入：換電腦或重灌時，一個 JSON 檔帶走設定、預設組合、角色手動對應、抽卡紀錄、養成計畫、
+// 戰績歷史、線上收藏與追蹤作者、兌換碼紀錄、MOD 停用時間、藍圖轉換紀錄
+// 不帶走：Nexus 金鑰（用 Windows 加密，只在這台電腦解得開）、背景圖、登入狀態、各種快取（見 NOT_TRANSFERRED）
 // 匯入前先把會被改到的檔案複製到 <userData>/import-backups/<時間>/，匯入是「合併」不是整個取代
 const fs = require('node:fs');
 const path = require('node:path');
 const stats = require('./gacha/stats.cjs');
 
 const FORMAT = 1;
-const SECTIONS = ['settings', 'presets', 'manualMap', 'tags', 'gacha', 'planner'];
-const SECTION_LABEL = { settings: '設定', presets: '預設組合', manualMap: '角色手動對應', tags: 'MOD 標籤與備註', gacha: '抽卡紀錄', planner: '養成計畫' };
+const SECTIONS = ['settings', 'presets', 'manualMap', 'tags', 'gacha', 'planner', 'recordsHistory', 'onlineFavs', 'hoyoCodes', 'modUsage', 'bpHistory'];
+const SECTION_LABEL = {
+  settings: '設定', presets: '預設組合', manualMap: '角色手動對應', tags: 'MOD 標籤與備註', gacha: '抽卡紀錄', planner: '養成計畫',
+  recordsHistory: '戰績歷史', onlineFavs: '線上收藏與追蹤作者', hoyoCodes: '兌換碼紀錄', modUsage: 'MOD 停用時間（封存用）', bpHistory: '藍圖轉換紀錄',
+};
+// userData 裡的 JSON 檔：要嘛會被匯出（TRANSFERRED），要嘛刻意不帶走（NOT_TRANSFERRED）。
+// 新增存檔時兩邊都要想一下（test/data-transfer.test.cjs 會掃描 electron/ 裡的檔名，沒歸類就失敗）
+const TRANSFERRED = ['settings.json', 'presets.json', 'mod-tags.json', 'plans.json', 'records-history.json', 'online-favs.json', 'hoyo-daily.json', 'mod-usage.json', 'conversions.json'];
+const NOT_TRANSFERRED = {
+  'records.json': '最近一次查到的戰績，重新查詢就有',
+  'record-signatures.json': '專武對照快取',
+  'mod-updates.json': 'MOD 檢查更新的結果，重新檢查就有',
+  'hoyo-notes-cache.json': '即時便籤快取',
+  'characters.json': '角色資料快取',
+  'en-names.json': '終末地英文名快取',
+  'endfield.json': '藍圖庫快取',
+  'pools.json': '卡池資料快取',
+  'bannerhistory.json': '卡池時間表快取',
+  'online-list-cache.json': '線上列表快取',
+  'endfield-icons.json': '終末地圖示快取',
+};
+// 名字像 userData 存檔，但其實是讀別的程式的檔案
+const IGNORED_NAMES = ['character-config.json', 'installs.json'];
 const GAME_ID = /^[A-Z]{4}$/;
 // 存資料夾路徑的設定鍵：xxmiRoot、qaqRoot、effGameDir、odRoot、meRoot、m7aRoot、screenshotDir
 const PATH_KEY = /(Root|Dir)$/;
@@ -27,7 +49,14 @@ const files = (ud) => ({
   tags: path.join(ud, 'mod-tags.json'),
   plans: path.join(ud, 'planner', 'plans.json'),
   gacha: path.join(ud, 'gacha'),
+  recordsHistory: path.join(ud, 'records-history.json'),
+  onlineFavs: path.join(ud, 'online-favs.json'),
+  hoyo: path.join(ud, 'hoyo-daily.json'),
+  modUsage: path.join(ud, 'mod-usage.json'),
+  bpHistory: path.join(ud, 'blueprints', 'conversions.json'),
 });
+const asObj = (v) => (isObj(v) ? v : {});
+const asArr = (v) => (Array.isArray(v) ? v : []);
 
 function readGacha(dir) {
   const out = {};
@@ -60,6 +89,11 @@ function buildExport(userDataDir, settings, { settingKeys, version = '', now = D
     tags: readJson(f.tags, {}),
     gacha: readGacha(f.gacha),
     planner: readJson(f.plans, {}),
+    recordsHistory: asObj(readJson(f.recordsHistory, {})),
+    onlineFavs: (() => { const j = asObj(readJson(f.onlineFavs, {})); return { mods: asArr(j.mods), authors: asArr(j.authors) }; })(),
+    hoyoCodes: asObj(asObj(readJson(f.hoyo, {})).codes),
+    modUsage: asObj(readJson(f.modUsage, {})),
+    bpHistory: asArr(readJson(f.bpHistory, [])),
   };
 }
 
@@ -68,6 +102,13 @@ function validate(data) {
   if (!isObj(data) || data.app !== 'ModHub') throw new Error('這不是 ModHub 匯出的檔案');
   if (data.format !== FORMAT) throw new Error(`不支援的檔案格式版本（${data.format}），請更新 ModHub`);
   return data;
+}
+
+/** 巢狀物件第 depth 層有幾個鍵（例如 { game: { uid: { id: x } } } 第 3 層） */
+function nested(o, depth) {
+  if (!isObj(o)) return 0;
+  if (depth <= 1) return Object.keys(o).length;
+  return Object.values(o).reduce((s, v) => s + nested(v, depth - 1), 0);
 }
 
 /** 每一區有多少東西（給匯入前的確認畫面） */
@@ -82,6 +123,14 @@ function summarize(data) {
     tags: { count: count(data.tags), text: `${count(data.tags)} 個 MOD` },
     gacha: { count: gacha.length, text: `${gacha.length} 個帳號、${gacha.reduce((s, a) => s + (a.records?.length || 0), 0)} 筆紀錄` },
     planner: { count: plans, text: `${plans} 個養成目標` },
+    recordsHistory: (() => { const n = nested(data.recordsHistory, 3); return { count: n, text: `${n} 期挑戰紀錄` }; })(),
+    onlineFavs: (() => {
+      const m = asArr(data.onlineFavs?.mods).length; const a = asArr(data.onlineFavs?.authors).length;
+      return { count: m + a, text: `${m} 個 MOD、${a} 位作者` };
+    })(),
+    hoyoCodes: (() => { const n = nested(data.hoyoCodes, 2); return { count: n, text: `${n} 個兌換碼` }; })(),
+    modUsage: (() => { const n = nested(data.modUsage, 2); return { count: n, text: `${n} 個 MOD` }; })(),
+    bpHistory: { count: asArr(data.bpHistory).length, text: `${asArr(data.bpHistory).length} 筆` },
   };
 }
 
@@ -97,6 +146,11 @@ function backupBeforeImport(userDataDir, now) {
   copy(f.presets, 'presets.json');
   copy(f.tags, 'mod-tags.json');
   copy(f.plans, path.join('planner', 'plans.json'));
+  copy(f.recordsHistory, 'records-history.json');
+  copy(f.onlineFavs, 'online-favs.json');
+  copy(f.hoyo, 'hoyo-daily.json');
+  copy(f.modUsage, 'mod-usage.json');
+  copy(f.bpHistory, path.join('blueprints', 'conversions.json'));
   for (const g of fs.existsSync(f.gacha) ? fs.readdirSync(f.gacha).filter((x) => GAME_ID.test(x)) : []) copy(path.join(f.gacha, g), path.join('gacha', g));
   return dir;
 }
@@ -108,6 +162,10 @@ function backupBeforeImport(userDataDir, now) {
  * - 角色手動對應、MOD 標籤：依資料夾 / MOD 合併（同一個用匯入的）
  * - 抽卡紀錄：同帳號依紀錄 id 合併，不會少紀錄
  * - 養成計畫：依遊戲取代（匯入檔有的遊戲才換）
+ * - 戰績歷史、兌換碼：依遊戲 / 帳號 / 每一期（每個碼）合併
+ * - 線上收藏：依 MOD（遊戲＋來源＋id）、作者 id 合併，這台電腦已有的保留
+ * - MOD 停用時間：同一個 MOD 留比較早的時間
+ * - 藍圖轉換紀錄：依轉換 id 合併，新的在前
  * @returns { settings: 新設定, backupDir, done: [區塊], skipped: [這台電腦上不存在、沒有匯入的路徑設定] }
  */
 function applyImport(userDataDir, settings, data, sections, { settingKeys, now = Date.now(), pathExists = fs.existsSync } = {}) {
@@ -185,7 +243,56 @@ function applyImport(userDataDir, settings, data, sections, { settingKeys, now =
     writeJson(f.plans, all, 1);
     done.push('planner');
   }
+  if (want.has('recordsHistory') && isObj(data.recordsHistory)) {
+    const all = asObj(readJson(f.recordsHistory, {}));
+    for (const [g, byUid] of Object.entries(data.recordsHistory)) {
+      if (!GAME_ID.test(g) || !isObj(byUid)) continue;
+      const cur = { ...asObj(all[g]) };
+      for (const [uid, entries] of Object.entries(byUid)) if (isObj(entries)) cur[uid] = { ...asObj(cur[uid]), ...entries };
+      all[g] = cur;
+    }
+    writeJson(f.recordsHistory, all);
+    done.push('recordsHistory');
+  }
+  if (want.has('onlineFavs') && isObj(data.onlineFavs)) {
+    const cur = asObj(readJson(f.onlineFavs, {}));
+    const modKey = (m) => `${m.gameId}:${m.source}:${m.id}`;
+    const mods = asArr(cur.mods);
+    const seen = new Set(mods.map(modKey));
+    for (const m of asArr(data.onlineFavs.mods)) if (isObj(m) && m.id && !seen.has(modKey(m))) { mods.push(m); seen.add(modKey(m)); }
+    const authors = asArr(cur.authors);
+    const ids = new Set(authors.map((a) => String(a.id)));
+    for (const a of asArr(data.onlineFavs.authors)) if (isObj(a) && a.id && !ids.has(String(a.id))) { authors.push(a); ids.add(String(a.id)); }
+    writeJson(f.onlineFavs, { ...cur, mods, authors }, 1);
+    done.push('onlineFavs');
+  }
+  if (want.has('hoyoCodes') && isObj(data.hoyoCodes)) {
+    const st = asObj(readJson(f.hoyo, {}));
+    const codes = { ...asObj(st.codes) };
+    for (const [k, used] of Object.entries(data.hoyoCodes)) if (isObj(used)) codes[k] = { ...asObj(codes[k]), ...used };
+    writeJson(f.hoyo, { ...st, codes });
+    done.push('hoyoCodes');
+  }
+  if (want.has('modUsage') && isObj(data.modUsage)) {
+    const all = asObj(readJson(f.modUsage, {}));
+    for (const [g, map] of Object.entries(data.modUsage)) {
+      if (!GAME_ID.test(g) || !isObj(map)) continue;
+      const cur = { ...asObj(all[g]) };
+      for (const [k, at] of Object.entries(map)) if (Number(at) > 0) cur[k] = cur[k] ? Math.min(cur[k], Number(at)) : Number(at);
+      all[g] = cur;
+    }
+    writeJson(f.modUsage, all);
+    done.push('modUsage');
+  }
+  if (want.has('bpHistory') && Array.isArray(data.bpHistory)) {
+    const cur = asArr(readJson(f.bpHistory, []));
+    const ids = new Set(cur.map((x) => x?.id));
+    const merged = [...cur, ...data.bpHistory.filter((x) => isObj(x) && x.id && !ids.has(x.id))];
+    merged.sort((a, b) => (Number(b?.createdAt) || 0) - (Number(a?.createdAt) || 0));
+    writeJson(f.bpHistory, merged.slice(0, 50));
+    done.push('bpHistory');
+  }
   return { settings: next, backupDir, done, skipped };
 }
 
-module.exports = { FORMAT, SECTIONS, SECTION_LABEL, buildExport, validate, summarize, applyImport };
+module.exports = { FORMAT, SECTIONS, SECTION_LABEL, TRANSFERRED, NOT_TRANSFERRED, IGNORED_NAMES, buildExport, validate, summarize, applyImport };

@@ -191,7 +191,8 @@ contextBridge.exposeInMainWorld('modhub', {
   onRecordsProgress: on('records:progress'),
   gachaLoginStatus: (gameId) => ipcRenderer.invoke('gacha:loginStatus', gameId),
   gachaVisual: (gameId, accountId) => ipcRenderer.invoke('gacha:visual', gameId, accountId),
-  gachaGrid: (gameId, accountId, opts) => ipcRenderer.invoke('gacha:grid', gameId, accountId, opts),  gachaLogin: (gameId, provider) => ipcRenderer.invoke('gacha:login', gameId, provider),
+  gachaGrid: (gameId, accountId, opts) => ipcRenderer.invoke('gacha:grid', gameId, accountId, opts),
+  gachaLogin: (gameId, provider) => ipcRenderer.invoke('gacha:login', gameId, provider),
   gachaLogout: (gameId, provider) => ipcRenderer.invoke('gacha:logout', gameId, provider),
 
   // 線上

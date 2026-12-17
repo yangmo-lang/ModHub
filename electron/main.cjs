@@ -57,7 +57,11 @@ const elevatedMain = require('./elevated-main.cjs');
 const background = require('./background.cjs');
 
 const isDev = process.argv.includes('--dev');
+// 冒煙測試（scripts/smoke.cjs）用另一個資料夾當 userData，不碰使用者真正的設定；要在單一實例鎖之前設定
+if (!app.isPackaged && process.env.MODHUB_USER_DATA) app.setPath('userData', process.env.MODHUB_USER_DATA);
 const logger = require('./logger.cjs');
+const startup = require('./startup.cjs');
+const crashGuard = require('./crash-guard.cjs');
 // 錯誤紀錄：要在任何 ipcMain.handle 之前包好，IPC 丟出的錯誤才會記到
 logger.captureProcess();
 logger.captureConsole();
@@ -144,8 +148,22 @@ function loadRenderer(win, hash) {
   else win.loadFile(INDEX_FILE, hash ? { hash } : undefined);
 }
 
-function createWindow() {
+/** 畫面崩潰自動重新載入、沒有回應時詢問（每個視窗只掛一次） */
+const guarded = new WeakSet();
+function guardWindow(win, name, hash) {
+  if (guarded.has(win)) return;
+  guarded.add(win);
+  crashGuard.attach(win, {
+    name,
+    reload: () => loadRenderer(win, hash),
+    log: (level, msg, detail) => logger.write(level, msg, detail),
+    ask: async (opts) => (await dialog.showMessageBox(win, { type: 'warning', defaultId: 0, cancelId: 1, noLink: true, ...opts })).response,
+  });
+}
+
+function createWindow({ hidden = false } = {}) {
   const win = new BrowserWindow({
+    show: !hidden, // 開機自動啟動時先縮在系統匣
     width: 1400,
     height: 900,
     minWidth: 960,
@@ -163,6 +181,7 @@ function createWindow() {
     },
   });
   loadRenderer(win);
+  guardWindow(win, '主視窗');
   mainWin = win;
   tray?.attach(win, () => quitting);
   // 疊加視窗是隱藏的常駐視窗，主視窗關閉時一起關掉，程式才會結束
@@ -233,11 +252,14 @@ app.whenReady().then(() => {
   }));
 
   // 介面只能改這些設定；金鑰等由專用 IPC 處理
-  const RENDERER_KEYS = new Set(['xxmiRoot', 'qaqRoot', 'lastGame', 'showAdult', 'trayOnMinimize', 'trayOnClose', 'effGameDir', 'odRoot', 'odAfter', 'odInstance', 'odLaunchVia', 'odScheduleEnabled', 'odScheduleTime', 'meRoot', 'meInstance', 'meQuit', 'meLaunchVia', 'meScheduleEnabled', 'meScheduleTime', 'meBypassModCheck', 'meRegion', 'backupKeep', 'prelaunchCheck', 'randomOnLaunch', 'theme', 'fontSize', 'screenshotDir', 'onboarded', 'signScheduleEnabled', 'signScheduleTime']);
+  const RENDERER_KEYS = new Set(['xxmiRoot', 'qaqRoot', 'lastGame', 'showAdult', 'trayOnMinimize', 'trayOnClose', 'effGameDir', 'odRoot', 'odAfter', 'odInstance', 'odLaunchVia', 'odScheduleEnabled', 'odScheduleTime', 'meRoot', 'meInstance', 'meQuit', 'meLaunchVia', 'meScheduleEnabled', 'meScheduleTime', 'meBypassModCheck', 'meRegion', 'backupKeep', 'prelaunchCheck', 'randomOnLaunch', 'theme', 'fontSize', 'screenshotDir', 'onboarded', 'signScheduleEnabled', 'signScheduleTime', 'openAtLogin', 'dailyCatchUp']);
   ipcMain.handle('settings:save', (_e, patch) => {
     const clean = Object.fromEntries(Object.entries(patch || {}).filter(([k]) => RENDERER_KEYS.has(k)));
     settings = { ...settings, ...clean };
     config.saveSettings(app.getPath('userData'), settings);
+    if ('openAtLogin' in clean) {
+      try { startup.applyLoginItem(app, settings.openAtLogin); } catch (e) { logger.write('WARN', '開機啟動設定失敗', e); }
+    }
     return publicSettings();
   });
 
@@ -530,7 +552,7 @@ app.whenReady().then(() => {
   overlay = overlayMod.createOverlay({
     BrowserWindow, globalShortcut, screen,
     preload: path.join(__dirname, 'preload.cjs'),
-    load: loadRenderer,
+    load: (w, hash) => { loadRenderer(w, hash); guardWindow(w, '遊戲內面板', hash); },
     currentGame: () => settings.lastGame || 'SRMI',
   });
   const savedHotkey = settings.overlayHotkey ?? overlayMod.DEFAULT_HOTKEY;
@@ -569,7 +591,11 @@ app.whenReady().then(() => {
     onQuit: () => { quitting = true; app.quit(); },
   });
 
-  createWindow();
+  // 開機啟動：以設定為準（重灌、換路徑後重新登記）；開機時帶 --hidden 只在系統匣
+  try { if (settings.openAtLogin) startup.applyLoginItem(app, true); } catch (e) { logger.write('WARN', '開機啟動設定失敗', e); }
+  const hidden = startup.startHidden(process.argv, app.isPackaged ? app.getLoginItemSettings({ args: [startup.HIDDEN_ARG] }) : null);
+  createWindow({ hidden });
+  if (hidden) logger.write('INFO', '開機自動啟動，縮在系統匣');
 });
 
 app.on('window-all-closed', () => app.quit());

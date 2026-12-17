@@ -5,7 +5,7 @@
 // 需要時再用該分區的 cookie 呼叫官方 API 換取臨時憑證。「登出」= 清除該分區。
 const https = require('node:https');
 const { BrowserWindow, session } = require('electron');
-const { UA, retryFetch, withRetry } = require('../net.cjs');
+const { UA, retryFetch, withRetry, fetchWithTimeout } = require('../net.cjs');
 
 const PROVIDERS = {
   // 終末地（鷹角通行證）
@@ -145,7 +145,7 @@ function scheduleFlush(provider) {
 }
 
 async function postJson(url, body) {
-  const r = await fetch(url, { method: 'POST', headers: { 'User-Agent': UA, 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) });
+  const r = await fetchWithTimeout(url, { method: 'POST', headers: { 'User-Agent': UA, 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) }, { timeoutMs: REQUEST_TIMEOUT_MS });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.json();
 }

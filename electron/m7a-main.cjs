@@ -33,7 +33,7 @@ function register(ipcMain, ctx) {
       tasks: m7a.TASKS,
       configuredButMissing: Boolean(o.m7aRoot && !found),
       gameExe,
-      nextRun: od.nextRun(new Date(), schedule(o)),
+      nextRun: od.nextRun(new Date(), schedule(o), od.windowFor(ctx.getSettings())),
     };
   }
 
