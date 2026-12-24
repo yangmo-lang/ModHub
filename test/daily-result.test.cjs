@@ -182,15 +182,13 @@ test('通知：失敗、沒執行、沒紀錄；全部成功不通知', () => {
   assert.equal(d.noticeOf({ ...base, tasks: [{ name: '郵件', status: 'ok' }] }), null);
 });
 
-test('reporter 送出結果並通知；定時執行丟錯時通知後照樣丟出', async () => {
+test('reporter 送出結果並通知', () => {
   const sent = [];
   const notices = [];
   const ctx = { emit: (c, p) => sent.push([c, p]), notify: (n) => notices.push(n) };
   d.reporter(ctx, 'me', () => 123)(null, 'timeout');
   assert.deepEqual([sent[0][0], sent[0][1].none, sent[0][1].startedAt, sent[0][1].reason], ['daily:result', true, 123, 'timeout']);
   assert.equal(notices.length, 1);
-  await assert.rejects(d.notifyOnError(ctx, 'od', async () => { throw new Error('找不到'); })(), /找不到/);
-  assert.deepEqual(notices[1], { title: '絕區零一條龍：定時執行失敗', body: '找不到', level: 'error' });
 });
 
 test('一條龍跑到一半：好幾項失敗、沒有任何成功才算卡住', () => {
@@ -239,4 +237,22 @@ test('三月七：讀 userdata\\logs\\runs 最新一筆，帶出失敗原因；�
   assert.equal(d.summarizeM7a(root, { since: at(9) }).finished, false);
   rec('20261224-090000-e', 9, { status: 'stopped' });
   assert.equal(d.summarizeM7a(root).tasks[0].status, 'notrun');
+});
+
+test('一條龍：惡名狩獵還沒到設定的開始日是「今天不用跑」，不算沒執行', () => {
+  const mk = (weekday) => {
+    const root = odRoot({ email: [1, at(5, 1, 22)], notorious_hunt: [1, at(5, 0, 18)] });
+    write(path.join(root, 'config', '01', 'one_dragon', 'notorious_hunt.yml'), `weekly_challenge_start_weekday: ${weekday}\n`);
+    return root;
+  };
+  const file = require('../electron/onedragon-apps.cjs').appFile('R', 1, 'notorious_hunt');
+  const root = mk(5);
+  write(path.join(root, path.relative('R', file)), 'weekly_challenge_start_weekday: 5\n');
+  // 2026-12-22 是週二，開始日設週五
+  const r = d.summarizeOd(root, { since: at(5, 0, 22) });
+  assert.equal(statuses(r).notorious_hunt, 'skip');
+  assert.equal(d.odComplete(r), true);
+  assert.equal(d.noticeOf(r), null);
+  write(path.join(root, path.relative('R', file)), 'weekly_challenge_start_weekday: 2\n');
+  assert.equal(statuses(d.summarizeOd(root, { since: at(5, 0, 22) })).notorious_hunt, 'notrun', '到了開始日就要跑');
 });

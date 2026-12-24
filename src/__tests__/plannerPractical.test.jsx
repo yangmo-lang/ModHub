@@ -56,6 +56,20 @@ describe('養成計算', () => {
     await waitFor(() => expect(api.plannerSave).toHaveBeenCalledWith('SRMI', expect.objectContaining({ inventory: { mat: 5 } })));
     expect(api.plannerSave.mock.calls.filter(([g, p]) => g === 'ZZMI' && p.inventory.mat)).toEqual([]);
   });
+
+  it('同步途中離開再回來，結果套用到新的這一頁，之後的修改不會蓋回舊資料', async () => {
+    let done;
+    api.plannerHoyoSync = vi.fn(() => new Promise((r) => { done = r; }));
+    const first = render(<Planner gameId="SRMI" gameName="星鐵" showToast={() => {}} />);
+    await waitFor(() => expect(screen.getByText('↻ 從 HoYoLAB 同步').disabled).toBe(false));
+    fireEvent.click(screen.getByText('↻ 從 HoYoLAB 同步'));
+    first.unmount();
+    render(<Planner gameId="SRMI" gameName="星鐵" showToast={() => {}} />);
+    await waitFor(() => screen.getByTitle('移除'));
+    await act(async () => { done({ results: [], inventory: { mat: 5 } }); });
+    fireEvent.click(screen.getByTitle('移除'));
+    await waitFor(() => expect(api.plannerSave).toHaveBeenLastCalledWith('SRMI', expect.objectContaining({ entries: [], inventory: { mat: 5 } })));
+  });
 });
 
 describe('圖鑑', () => {

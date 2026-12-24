@@ -39,7 +39,7 @@ test('gachaBrief：只列有保底上限、抽過的卡池', () => {
 
 test('dailyBrief：各遊戲的定時設定', () => {
   assert.deepEqual(dailyBrief('ZZMI', { odScheduleEnabled: true, odScheduleTime: '06:00', odLastScheduleKey: '2026-12-05 06:00' }),
-    { tool: '一條龍', scheduled: true, time: '06:00', lastKey: '2026-12-05 06:00' });
+    { tool: '一條龍', scheduled: true, time: '06:00', lastRunDate: '', lastKey: '2026-12-05 06:00' });
   assert.equal(dailyBrief('SRMI', {}).time, '05:30');
   assert.equal(dailyBrief('GIMI', {}), null);
 });
@@ -47,4 +47,8 @@ test('dailyBrief：各遊戲的定時設定', () => {
 test('dailyBrief：帶上這次執行的結果數字', () => {
   const r = dailyBrief('ZZMI', {}, { startedAt: 5, ok: 1, fail: 2, tasks: [{ status: 'ok' }, { status: 'fail' }, { status: 'fail' }, { status: 'notrun' }] }).result;
   assert.deepEqual(r, { startedAt: 5, ok: 1, fail: 2, notrun: 1, none: false, running: false });
+  // 工具中途被關掉，紀錄停在「執行中」：沒在監看就算沒跑完，不能說今天完成了
+  const stuck = { startedAt: 5, ok: 1, fail: 0, tasks: [{ status: 'ok' }, { status: 'running' }] };
+  assert.equal(dailyBrief('ZZMI', {}, stuck).result.notrun, 1);
+  assert.equal(dailyBrief('ZZMI', {}, { ...stuck, watching: true }).result.notrun, 0);
 });

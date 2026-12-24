@@ -22,14 +22,15 @@ button:disabled { cursor: default; opacity: 0.6; }
 input { font: inherit; }
 .loading { display: grid; place-items: center; height: 100%; color: var(--muted); }
 
-.app { display: grid; grid-template-columns: 124px 260px 1fr; height: 100%; }
+.app { display: grid; grid-template-columns: 124px 260px 1fr; grid-template-rows: minmax(0, 1fr); height: 100%; }
 .game-logo { width: 100%; aspect-ratio: 204 / 113; object-fit: cover; border-radius: 8px; display: block; }
 .game.active .game-logo { box-shadow: 0 0 0 2px var(--accent); }
 .game:not(.active) .game-logo { filter: saturate(0.75) brightness(0.85); }
 .game:hover .game-logo { filter: none; }
 
 /* 遊戲欄 */
-.games { background: #101218; border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: stretch; padding: 12px 8px; gap: 6px; }
+.games { background: #101218; border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: stretch; padding: 12px 8px; gap: 6px; min-height: 0; overflow-y: auto; } /* 視窗矮時只捲這一欄，「設定」才按得到 */
+.games > * { flex-shrink: 0; }
 .brand { font-weight: 800; text-align: center; margin-bottom: 10px; letter-spacing: 0.5px; }
 .brand span { color: var(--accent); }
 .game { background: transparent; border: 1px solid transparent; border-radius: var(--radius); padding: 10px 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
@@ -148,7 +149,8 @@ img.cat-cover { object-position: center top; }
 .switch input:checked + span::before { transform: translateX(18px); }
 
 /* 設定視窗 */
-.modal-bg { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: grid; place-items: center; }
+/* 要在下載清單（20）與更新提示（50）上面，不然視窗窄時會蓋住對話框的按鈕；提示訊息（60）仍在最上面 */
+.modal-bg { position: fixed; inset: 0; z-index: 55; background: rgba(0, 0, 0, 0.55); display: grid; place-items: center; }
 /* 內容比視窗高時在對話框裡捲動（.detail / .codex-detail 等另有自己的捲動方式，後面的規則會覆蓋 overflow） */
 .modal { width: min(640px, 92vw); max-height: 92vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
 .modal:not(.detail):not(.codex-detail) > * { flex-shrink: 0; }

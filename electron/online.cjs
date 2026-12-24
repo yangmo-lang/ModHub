@@ -13,6 +13,7 @@ const eff = require('./eff.cjs');
 const translator = require('./translate.cjs');
 const modUpdates = require('./mod-updates.cjs');
 const backups = require('./backups.cjs');
+const store = require('./jobs-store.cjs');
 const { createCache, withFallback } = require('./offline-cache.cjs');
 
 const ALLOWED_EXTERNAL = /^https:\/\/((www\.)?gamebanana\.com|(www\.|next\.)?nexusmods\.com|users\.nexusmods\.com|(hsr|ww|zzz)\.nanoka\.cc|wiki\.skland\.com|www\.skland\.com|ef\.yituliu\.cn|cos\.yituliu\.cn|github\.com|creativecommons\.org|www\.bilibili\.com|bannerhistory\.app|wiki\.biligame\.com|www\.zmdmap\.com)\//i;
@@ -27,6 +28,13 @@ function register(ipcMain, ctx) {
   });
   const jobs = new Map();
   const controllers = new Map();
+  const storeFile = () => path.join(ud(), 'download-jobs.json');
+  let saved = ''; // 上次寫進檔案的內容：進度回報很頻繁，內容沒變就不寫
+  function persist() {
+    const records = [...jobs.values()].filter(store.keepable).map(store.toRecord);
+    const text = JSON.stringify(records);
+    if (text !== saved && store.save(storeFile(), records)) saved = text;
+  }
 
   const publicJob = (j) => {
     const { analysis, ...rest } = j;
@@ -34,12 +42,16 @@ function register(ipcMain, ctx) {
     return { ...rest, analysis: analysis ? { ...analysis, root: undefined } : null };
   };
   const emit = (j) => {
+    persist();
     for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('jobs:update', publicJob(j));
   };
   const settled = new Set(); // 通知過的「工作:狀態」
   const update = (j, patch) => {
+    if (patch.status && patch.status !== j.status) j.updatedAt = Date.now(); // 14 天沒動的未完成項目用這個判斷
     Object.assign(j, patch);
     emit(j);
+    // 又重試了一次：再失敗要能再通知
+    if (j.status === 'downloading' || j.status === 'extracting') settled.delete(`${j.id}:error`);
     const key = `${j.id}:${j.status}`;
     if ((j.status === 'ready' || j.status === 'error') && !settled.has(key)) {
       settled.add(key);
@@ -180,17 +192,21 @@ function register(ipcMain, ctx) {
   // 下載中可以暫停（保留 .part），之後按「繼續」從斷掉的地方接著下載；斷線失敗也能續傳
   async function prepare(j, getUrl, opts = {}) {
     const { md5, headers, password } = opts;
+    Object.assign(j, { note: undefined, needsLink: undefined, pageUrl: undefined, broken: undefined });
     j._getUrl = getUrl;
     j._opts = opts;
     j._pausing = false;
     const ac = new AbortController();
     controllers.set(j.id, ac);
     let downloading = false;
+    let linking = false;
     try {
       let archive = j.localPath || j.archivePath; // 已經下載完（只是解壓沒成功）就不重抓
       if (!archive) {
         update(j, { status: 'downloading', error: undefined, resumable: undefined, retrying: undefined });
+        linking = true;
         const url = await getUrl();
+        linking = false;
         archive = path.join(dirs().downloads, j.id, net.safeFileName(j.fileName));
         downloading = true;
         await net.download(url, archive, {
@@ -213,6 +229,7 @@ function register(ipcMain, ctx) {
       await installer.extractArchive(archive, staging, password);
       ac.signal.throwIfAborted(); // 解壓途中按了「移除」
       const analysis = installer.analyze(staging);
+      j._staged = stagedSize(analysis);
       update(j, { status: 'ready', analysis });
     } catch (e) {
       if (j._pausing) {
@@ -231,7 +248,8 @@ function register(ipcMain, ctx) {
       } else if (isDiskFull(e)) {
         update(j, { status: 'error', error: diskFullText(j) });
         cleanup(j);
-      } else if (downloading && !j.localPath) {
+      } else if ((downloading || linking) && !j.localPath) {
+        // 拿下載連結時離線也算：清掉的話，重開後按「繼續」會把已下載的部分丟掉
         // 下載到一半失敗：保留已下載的部分，可以按「繼續」續傳
         update(j, { status: 'error', error: e.message, resumable: true, retrying: undefined });
       } else {
@@ -243,7 +261,7 @@ function register(ipcMain, ctx) {
     }
   }
 
-  const isDiskFull = (e) => e?.code === 'ENOSPC' || /ENOSPC|not enough space|no space left|disk (is )?full/i.test(String(e?.message));
+  const isDiskFull = (e) => e?.code === 'ENOSPC';
   const diskFullText = (j) => `磁碟空間不足${j.total ? `（壓縮檔 ${Math.ceil(j.total / 1048576)} MB，解壓後還要更多）` : ''}。清出空間後再試；更新 MOD 的舊版備份可以在「設定 → 備份」清除。`;
 
   function cleanup(j) {
@@ -252,8 +270,18 @@ function register(ipcMain, ctx) {
     else if (!j.localPath) fs.rmSync(path.join(dirs().downloads, j.id), { recursive: true, force: true }); // 沒下載完的 .part
   }
 
+  /** 從清單拿掉並清掉暫存 */
+  function dropJob(j) {
+    cleanup(j);
+    jobs.delete(j.id);
+    persist();
+    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('jobs:removed', j.id);
+  }
+
+  const stagedSize = (a) => `${a.fileCount}:${a.totalSize}`;
+
   function newJob(fields) {
-    const j = { id: crypto.randomUUID(), createdAt: Date.now(), received: 0, total: 0, status: 'queued', ...fields };
+    const j = { id: crypto.randomUUID(), createdAt: Date.now(), updatedAt: Date.now(), received: 0, total: 0, status: 'queued', ...fields };
     jobs.set(j.id, j);
     emit(j);
     return j;
@@ -283,7 +311,10 @@ function register(ipcMain, ctx) {
     // 同一個檔案已經在清單裡（連按兩次、批次更新又按一次）就不重抓
     const dup = [...jobs.values()].find((j) => j.gameId === gameId && j.source === source && j.modId === d.id && j.fileId === f.id
       && (!['done', 'cancelled', 'error'].includes(j.status) || j.resumable || j.needPassword));
-    if (dup) return { ...publicJob(dup), existing: true };
+    if (dup && !dup.needsLink) {
+      resume(dup); // 停著的那份：使用者又按了一次下載，就是要它繼續
+      return { ...publicJob(dup), existing: true };
+    }
     const inst = installedIndex(gameId).get(`${source}:${d.id}`);
     const base = {
       gameId, source, modId: d.id, fileId: f.id, title: d.name, fileName: f.name, total: f.size,
@@ -298,18 +329,40 @@ function register(ipcMain, ctx) {
     // Nexus
     const key = getNexusKey();
     const s = ctx.getSettings();
+    if (dup?.needsLink && (!key || !s.nexusPremium)) return { needsBrowser: true, pageUrl: f.pageUrl, hasKey: Boolean(key), nxmRegistered: app.isDefaultProtocolClient('nxm', ...protocolArgs()) };
     if (!key || !s.nexusPremium) {
       // 免費會員（或沒設金鑰）只能從網頁按「Mod Manager Download」
       return { needsBrowser: true, pageUrl: f.pageUrl, hasKey: Boolean(key), nxmRegistered: app.isDefaultProtocolClient('nxm', ...protocolArgs()) };
     }
     const fileName = f.name.includes('.') ? f.name : `${f.name}-${f.id}.zip`;
+    if (dup?.needsLink) { // 升級成 Premium 了：接著原本那一份下載
+      prepare(dup, linkFor(dup));
+      return { ...publicJob(dup), existing: true };
+    }
     const j = newJob({ ...base, fileName });
-    prepare(j, async () => {
-      const url = await nx.downloadLink(d.domain, d.id, f.id, key);
-      j.fileName = net.safeFileName(decodeURIComponent(new URL(url).pathname.split('/').pop() || fileName));
-      return url;
-    });
+    prepare(j, linkFor(j));
     return publicJob(j);
+  }
+
+  /** 依工作記的來源重新取得下載連結（連結不存檔：重開後、續傳時都重新要） */
+  function linkFor(j, nxm) {
+    return async () => {
+      if (j.source === 'nexus') {
+        const url = await nx.downloadLink(nx.DOMAINS[j.gameId], j.modId, j.fileId, getNexusKey(), nxm);
+        j.fileName = net.safeFileName(decodeURIComponent(new URL(url).pathname.split('/').pop() || j.fileName));
+        return url;
+      }
+      const f = (await gb.details(j.modId)).files.find((x) => x.id === j.fileId);
+      if (!f) throw new Error('網站上已經沒有這個檔案了（作者可能換了新版）。移除這一項，再到 MOD 頁面下載新的檔案');
+      j._opts = { ...j._opts, md5: f.md5 };
+      return f.downloadUrl;
+    };
+  }
+
+  function resume(j) {
+    if (!j._getUrl || j.needsLink || controllers.has(j.id) || !(j.status === 'paused' || (j.status === 'error' && j.resumable))) return false;
+    prepare(j, j._getUrl, j._opts);
+    return true;
   }
 
   // ---- 本機 MOD 一鍵檢查更新（electron/mod-updates.cjs） ----
@@ -364,17 +417,24 @@ function register(ipcMain, ctx) {
     try { d = await nx.details(gameId, n.modId); } catch (e) { console.warn('讀取 Nexus MOD 資訊失敗：', e); }
     const f = d?.files.find((x) => x.id === n.fileId);
     const inst = installedIndex(gameId).get(`nexus:${n.modId}`);
+    // 清單裡已經有同一個檔案（上次沒下載完、連結過期）：用這次的新連結接著下載
+    const old = [...jobs.values()].find((x) => x.gameId === gameId && x.source === 'nexus' && x.modId === n.modId && x.fileId === n.fileId
+      && (!['done', 'cancelled', 'error'].includes(x.status) || x.resumable || x.needPassword));
+    if (old) {
+      if (!controllers.has(old.id) && (old.status === 'paused' || (old.status === 'error' && old.resumable))) prepare(old, linkFor(old, n));
+      return focusJob(old);
+    }
     const j = newJob({
       gameId, source: 'nexus', modId: n.modId, fileId: n.fileId, title: d?.name || `Nexus #${n.modId}`,
       fileName: `${n.modId}-${n.fileId}.zip`, total: f?.size || 0, thumb: d?.thumb || null,
       suggest: d ? suggestFor(gameId, d.category, d.name) : null, replacePath: inst?.path || null, replaceLoader: inst?.loader || null,
       meta: { source: 'nexus', modId: n.modId, fileId: n.fileId, name: d?.name || '', version: f?.version || '', url: d?.url || '', updatedAt: d?.updatedAt || 0 },
     });
-    prepare(j, async () => {
-      const url = await nx.downloadLink(n.domain, n.modId, n.fileId, key, n);
-      j.fileName = net.safeFileName(decodeURIComponent(new URL(url).pathname.split('/').pop() || j.fileName));
-      return url;
-    });
+    prepare(j, linkFor(j, n));
+    focusJob(j);
+  }
+
+  function focusJob(j) {
     // 主視窗可能已釋放（縮在系統匣）：交給 main.cjs 叫出主視窗並等頁面載入完再送
     if (ctx.focusMain) ctx.focusMain('jobs:focus', j.id);
     else {
@@ -411,10 +471,9 @@ function register(ipcMain, ctx) {
     const j = jobs.get(id);
     if (!j) return false;
     controllers.get(id)?.abort();
-    if (['ready', 'error', 'cancelled', 'done', 'paused'].includes(j.status)) {
-      cleanup(j);
-      jobs.delete(id);
-      for (const w of BrowserWindow.getAllWindows()) w.webContents.send('jobs:removed', id);
+    // 排隊等重新解壓的（沒有 controller）也要移得掉
+    if (['ready', 'error', 'cancelled', 'done', 'paused'].includes(j.status) || (!controllers.has(id) && j.status !== 'installing')) {
+      dropJob(j);
     }
     return true;
   });
@@ -429,9 +488,7 @@ function register(ipcMain, ctx) {
 
   ipcMain.handle('jobs:resume', (_e, id) => {
     const j = jobs.get(id);
-    if (!j || !j._getUrl || !(j.status === 'paused' || (j.status === 'error' && j.resumable))) return false;
-    prepare(j, j._getUrl, j._opts);
-    return true;
+    return j ? resume(j) : false;
   });
 
   // 輸入壓縮檔密碼後重解；或改解「壓縮檔裡的壓縮檔」（一包多個版本常這樣放）
@@ -447,16 +504,23 @@ function register(ipcMain, ctx) {
     if (!installer.isInside(j.analysis.root, archive)) throw new Error('壓縮檔路徑不正確');
     update(j, { status: 'extracting', error: undefined });
     const staging = installer.newStagingDir(dirs().staging);
+    const ac = new AbortController(); // 解壓途中按「移除」：等解完再收掉
+    controllers.set(id, ac);
     try {
       await installer.extractArchive(archive, staging, password);
+      if (ac.signal.aborted) throw new Error('已移除');
       const analysis = installer.analyze(staging);
       fs.rmSync(j.stagingDir, { recursive: true, force: true });
       j.stagingDir = staging;
+      j._staged = stagedSize(analysis);
       update(j, { status: 'ready', analysis });
     } catch (e) {
       fs.rmSync(staging, { recursive: true, force: true });
-      update(j, { status: 'ready' });
+      if (ac.signal.aborted) dropJob(j);
+      else update(j, { status: 'ready' });
       throw e;
+    } finally {
+      controllers.delete(id);
     }
     return publicJob(j);
   });
@@ -469,6 +533,11 @@ function register(ipcMain, ctx) {
     if (j.meta && !(j.replacePath && fs.existsSync(j.replacePath))) {
       const now = installedIndex(j.gameId).get(`${j.source}:${j.modId}`);
       if (now) { j.replacePath = now.path; j.replaceLoader = now.loader || null; }
+    }
+    // 「全部安裝更新」只能取代舊版：舊版不見了就停下來，不要默默裝成新的一份；有可執行檔的要逐一看過
+    if (opts.updateOnly) {
+      if (!(j.replacePath && fs.existsSync(j.replacePath))) throw new Error('找不到原本安裝的版本，請按「安裝…」自己選位置');
+      if (j.analysis.executables.length) throw new Error('含有可執行檔，請按「安裝…」確認');
     }
     // 一包多個版本時只裝選的那一個
     let analysis = j.analysis;
@@ -508,6 +577,7 @@ function register(ipcMain, ctx) {
         excludeExecutables: opts.excludeExecutables !== false,
         replacePath: opts.replace ? j.replacePath : null,
         backupDir: path.join(dirs().backups, j.gameId),
+        onPlan: (p) => plan(j, analysis, p),
         meta: j.meta,
         backupNote: { gameId: j.gameId },
       });
@@ -517,9 +587,11 @@ function register(ipcMain, ctx) {
         try { await net.download(j.thumb, path.join(target, `preview${path.extname(new URL(j.thumb).pathname) || '.jpg'}`)); } catch (e) { console.warn('下載預覽圖失敗：', e); }
       }
       cleanup(j);
+      j._plan = undefined;
       update(j, { status: 'done', installedPath: target });
       return target;
     } catch (e) {
+      j._plan = undefined;
       update(j, { status: 'ready', error: e.message });
       throw e;
     }
@@ -548,6 +620,7 @@ function register(ipcMain, ctx) {
         excludeExecutables: opts.excludeExecutables !== false,
         replacePath,
         backupDir: path.join(dirs().backups, 'EFF'),
+        onPlan: (x) => plan(j, analysis, x, 'eff'),
         meta: j.meta,
         backupNote: { gameId: 'EFF' },
       });
@@ -556,16 +629,104 @@ function register(ipcMain, ctx) {
         try { await net.download(j.thumb, path.join(target, `preview${path.extname(new URL(j.thumb).pathname) || '.jpg'}`)); } catch (e) { console.warn('下載預覽圖失敗：', e); }
       }
       cleanup(j);
+      j._plan = undefined;
       update(j, { status: 'done', installedPath: target, installedLoader: 'eff' });
       return target;
     } catch (e) {
+      j._plan = undefined;
       update(j, { status: 'ready', error: e.message });
       throw e;
     }
   }
 
-  // 啟動時清掉上次殘留的暫存
-  try { fs.rmSync(dirs().staging, { recursive: true, force: true }); fs.rmSync(dirs().downloads, { recursive: true, force: true }); } catch {}
+  function plan(j, analysis, p, loader = 'xxmi') {
+    j._plan = { ...p, loader, sourceRel: path.relative(j.stagingDir, analysis.root) };
+    persist();
+  }
+
+  // ---- 上次沒做完的工作：讀回清單。下載不自動開始；解壓好的回到可安裝 ----
+  function restore() {
+    const { records, readable } = store.load(storeFile());
+    const extract = []; // 要重新解壓的，排隊一個一個來
+    for (const r of records) {
+      const { archiveName, stagingName, md5, staged, plan: installPlan, ...fields } = r;
+      const j = { received: 0, total: 0, ...fields };
+      if (md5) j._opts = { md5 };
+      const downloadDir = path.join(dirs().downloads, j.id);
+      if (archiveName && fs.existsSync(path.join(downloadDir, archiveName))) j.archivePath = path.join(downloadDir, archiveName);
+      const stagingDir = stagingName ? path.join(dirs().staging, stagingName) : null;
+      if (j.source !== 'local') j._getUrl = linkFor(j);
+      jobs.set(j.id, j);
+      let status = j.status;
+
+      if (status === 'installing') {
+        const root = installPlan?.loader === 'eff'
+          ? (ctx.effGameDir?.() ? eff.effPaths(ctx.effGameDir()).plugin : null)
+          : ctx.modsDirFor(j.gameId);
+        const state = root ? store.recoverInstall(installPlan, { modsRoot: root, stagingDir, backupsRoot: dirs().backups }) : 'broken';
+        if (state === 'done') {
+          const meta = path.join(installPlan.target, '.modhub.json');
+          try { if (j.meta && !fs.existsSync(meta)) fs.writeFileSync(meta, JSON.stringify({ ...j.meta, installedAt: new Date().toISOString() }, null, 2), 'utf8'); } catch {}
+          cleanup(j);
+          Object.assign(j, { status: 'done', installedPath: installPlan.target, installedLoader: installPlan.loader === 'eff' ? 'eff' : undefined, error: undefined });
+          continue;
+        }
+        if (state === 'broken') {
+          Object.assign(j, { status: 'error', broken: true, stagingDir, _plan: installPlan, error: `上次安裝到一半 ModHub 就關掉了，請檢查「${installPlan?.target || 'Mods 資料夾'}」是否完整（被取代的舊版可以在「設定 → 備份」還原），確認後移除這一項` });
+          continue;
+        }
+        status = 'ready';
+      }
+      if (j.broken) { Object.assign(j, { stagingDir, _plan: installPlan }); continue; }
+
+      if (status === 'ready' && stagingDir) {
+        try {
+          const analysis = installer.analyze(stagingDir);
+          if (stagedSize(analysis) === staged) {
+            Object.assign(j, { status: 'ready', stagingDir, analysis, _staged: staged });
+            settled.add(`${j.id}:ready`); // 上次通知過了
+            continue;
+          }
+        } catch {} // 暫存資料夾不見了或不完整：往下重新解壓
+      }
+
+      if (r.status === 'ready' || r.status === 'installing') settled.add(`${j.id}:ready`); // 重新解壓好也不用再通知一次
+      const hasArchive = j.source === 'local' ? fs.existsSync(j.localPath) : Boolean(j.archivePath);
+      const wasError = status === 'error' && !j.needPassword;
+      if (j.needPassword && hasArchive) { Object.assign(j, { status: 'error' }); settled.add(`${j.id}:error`); continue; }
+      if (hasArchive && !wasError) {
+        Object.assign(j, { status: 'extracting', error: undefined });
+        extract.push(j);
+        continue;
+      }
+      if (j.source === 'local') {
+        Object.assign(j, { status: 'error', needPassword: undefined, error: `找不到原本的壓縮檔（可能被移走或刪除）：${j.localPath}。移除這一項，再把檔案拖進 ModHub` });
+        continue;
+      }
+      // 沒下載完
+      j.received = store.partialSize(downloadDir);
+      j.needPassword = undefined;
+      if (!wasError) Object.assign(j, { status: 'paused', error: undefined, note: '上次沒下載完，按「繼續」接著下載' });
+      else settled.add(`${j.id}:error`);
+      if (j.source === 'nexus' && !(getNexusKey() && ctx.getSettings().nexusPremium)) {
+        Object.assign(j, {
+          status: 'paused', needsLink: true, error: undefined,
+          pageUrl: `https://www.nexusmods.com/${nx.DOMAINS[j.gameId]}/mods/${j.modId}?tab=files&file_id=${j.fileId}`,
+          note: 'Nexus 免費會員的下載連結已經過期：請開啟網頁再按一次「Mod Manager Download」，會接著下載',
+        });
+      }
+    }
+    // 只刪沒有工作在用的暫存；清單讀不出來時寧可先留著
+    if (readable) {
+      const list = [...jobs.values()].filter(store.keepable);
+      store.removeOrphans(dirs().downloads, new Set(list.map((j) => j.id)));
+      store.removeOrphans(dirs().staging, new Set(list.filter((j) => j.stagingDir).map((j) => path.basename(j.stagingDir))));
+      persist();
+    }
+    extract.reduce((chain, j) => chain.then(() => (jobs.has(j.id) ? prepare(j, j._getUrl, j._opts) : null)), Promise.resolve())
+      .catch((e) => console.warn('重新解壓失敗：', e));
+  }
+  try { restore(); } catch (e) { console.warn('讀回下載清單失敗：', e); }
 
   return { handleNxm };
 }

@@ -203,7 +203,7 @@ function register(ipcMain, ctx) {
   }));
 
   // 定時（排隊、先記下不重試）見 automation.cjs startSchedule
-  const scheduler = auto.startSchedule({ ctx, id: 'od', options: od.options, run: daily.notifyOnError(ctx, 'od', () => run('schedule')) });
+  const scheduler = auto.startSchedule({ ctx, id: 'od', options: od.options, run: () => run('schedule') });
 
   /** 工作排程用的命令列（找不到 OneDragon 時不建立） */
   function taskEntry() {

@@ -3,10 +3,15 @@ const path = require('node:path');
 const { readJson, writeJsonQuiet, isObject } = require('./json-store.cjs');
 const hd = require('./hoyo-daily.cjs');
 const { createCache, withFallback } = require('./offline-cache.cjs');
+const { isTransient } = require('./net.cjs');
 
 const CHECK_MS = 60000;
 const SIGN_GAMES = [...hd.GAME_IDS, 'EFMI']; // 每日簽到：HoYoLAB 三款加上終末地（SKPORT）
 const CODE_GAP_MS = 5500; // 官方限制兌換間隔約 5 秒（genshin.py 也是這樣等）
+// 定時簽到連不上時的重試間隔（分鐘）：開機時網路常還沒好；試完這幾次就放棄並回報
+const RETRY_MIN = [2, 5, 15, 30, 60];
+/** 只有連線類的失敗值得重試；登入過期、要求驗證、官方回的錯誤碼都不算 */
+const isOffline = (message) => isTransient({ message }) || /net::ERR_|ENOTFOUND|EAI_AGAIN/.test(String(message || ''));
 
 function register(ipcMain, ctx) {
   // ctx: { userData(), getSettings(), saveSettings(patch), emit(channel, payload), shell }
@@ -26,6 +31,14 @@ function register(ipcMain, ctx) {
   const loginState = (g) => readState().login?.[g];
   const setLogin = (g, v) => { if (loginState(g) !== v) writeState({ login: { ...(readState().login || {}), [g]: v } }); };
 
+  // 使用者自己登出：不是登入過期，忘掉登入過的紀錄，之後就不報失敗
+  login().onLogout?.((provider) => {
+    const games = ['gryphline', 'hypergryph'].includes(provider) ? ['EFMI'] : hd.GAME_IDS.filter((g) => login().hoyoProviderFor?.(hd.GAMES[g].biz) === provider);
+    const left = { ...(readState().login || {}) };
+    for (const g of games) delete left[g];
+    writeState({ login: left });
+  });
+
   /** 這個遊戲登入的 HoYoLAB 角色（uid 指定就用那個，否則第一個）；沒登入回傳 null */
   async function roleFor(gameId, uid) {
     const roles = await login().hoyoRoles(hd.GAMES[gameId].biz);
@@ -34,10 +47,27 @@ function register(ipcMain, ctx) {
   }
   const fetchJson = (gameId) => (url, init) => login().hoyoFetchJson(url, init, hd.GAMES[gameId].biz);
 
+  /**
+   * 讀不到角色時分辨是不是網路問題（hoyoRoles / hgAccountToken 把連不上和沒登入都回成空值）；
+   * 是的話回傳要給使用者看的訊息
+   */
+  async function offlineMessage(gameId) {
+    const l = login();
+    const providers = gameId === 'EFMI' ? ['gryphline', 'hypergryph'] : [l.hoyoProviderFor?.(hd.GAMES[gameId].biz)];
+    for (const p of providers) {
+      const s = await l.status?.(p);
+      if (s?.error && isOffline(s.error)) return `連不上${gameId === 'EFMI' ? '鷹角' : ' HoYoLAB'}，請檢查網路（${s.error}）`;
+    }
+    return '';
+  }
+
   // ---- 即時便籤 ----
   async function note(gameId) {
     const role = await roleFor(gameId);
-    if (!role) return { gameId, loggedIn: false };
+    if (!role) {
+      const off = loginState(gameId) ? await offlineMessage(gameId) : '';
+      return off ? { gameId, loggedIn: true, error: off } : { gameId, loggedIn: false };
+    }
     noteCache = noteCache || createCache(path.join(ctx.userData(), 'hoyo-notes-cache.json'), { max: 10 });
     const r = await withFallback(noteCache, `${gameId}|${role.uid}`, () => hd.fetchNote({ gameId, role, fetchJson: fetchJson(gameId) }));
     return { ...r, loggedIn: true };
@@ -66,8 +96,11 @@ function register(ipcMain, ctx) {
 
   // ---- 每日簽到 ----
   /** 沒讀到帳號：以前登入過就當成失敗講清楚（定時只提醒一次，手動每次都說） */
-  function missing(gameId, reason, never) {
+  async function missing(gameId, reason, never) {
     const was = loginState(gameId);
+    // 網路問題不是登入過期：不要改登入狀態，定時簽到之後重試
+    const off = await offlineMessage(gameId);
+    if (off) return { gameId, loggedIn: !!was, ok: false, network: true, message: off };
     if (!was || (reason === 'schedule' && was === 'lapsed')) return { gameId, loggedIn: false, ok: false, message: never };
     setLogin(gameId, 'lapsed');
     return { gameId, loggedIn: true, ok: false, message: LAPSED };
@@ -93,11 +126,39 @@ function register(ipcMain, ctx) {
   async function signAll(games = SIGN_GAMES, reason = 'manual') {
     const results = {};
     for (const g of games) {
-      try { results[g] = await signOne(g, reason); } catch (e) { results[g] = { gameId: g, loggedIn: true, ok: false, message: e.message, page: hd.SIGN_PAGES[g] }; }
+      try { results[g] = await signOne(g, reason); } catch (e) { results[g] = { gameId: g, loggedIn: true, ok: false, network: isOffline(e.message), message: e.message, page: hd.SIGN_PAGES[g] }; }
     }
+    return results;
+  }
+  function publish(results, reason) {
     writeState({ lastSign: { at: Date.now(), reason, results } });
     ctx.emit('hoyo:signed', { reason, results });
+  }
+  async function signNow(games, reason = 'manual') {
+    const results = await signAll(games, reason);
+    // 手動簽好的就不用再重試了
+    const retry = readState().retry;
+    if (retry) writeState({ retry: { ...retry, games: retry.games.filter((g) => !results[g]?.ok) } });
+    publish(results, reason);
     return results;
+  }
+
+  /**
+   * 定時的一輪（attempt = 第幾次重試）。連不上的遊戲先排重試、不回報，
+   * 每款遊戲只在有定論（簽到了、其他錯誤、或重試用完）時回報一次，通知才不會重複
+   */
+  async function scheduled(games, attempt, now) {
+    const results = await signAll(games, 'schedule');
+    const waiting = attempt < RETRY_MIN.length ? games.filter((g) => results[g].network) : [];
+    writeState({ retry: waiting.length ? { date: hd.dateKey(now), games: waiting, attempt: attempt + 1, nextAt: now.getTime() + RETRY_MIN[attempt] * 60000 } : null });
+    const last = readState().lastSign;
+    const kept = attempt && last && hd.dateKey(new Date(last.at)) === hd.dateKey(now) ? last.results : {};
+    const all = { ...kept, ...results };
+    for (const g of waiting) all[g] = { ...all[g], message: `${results[g].message}，稍後自動再試` };
+    const settled = games.filter((g) => !waiting.includes(g));
+    writeState({ lastSign: { at: Date.now(), reason: 'schedule', results: all } });
+    // reason 'retry' 只讓畫面更新，不跳提示
+    ctx.emit('hoyo:signed', settled.length ? { reason: 'schedule', results: Object.fromEntries(settled.map((g) => [g, all[g]])) } : { reason: 'retry', results: all });
   }
   ipcMain.handle('hoyo:signStatus', async () => {
     const out = {};
@@ -117,16 +178,22 @@ function register(ipcMain, ctx) {
     const s = ctx.getSettings();
     return { games: out, last: readState().lastSign || null, schedule: { enabled: !!s.signScheduleEnabled, time: s.signScheduleTime || '09:00', lastDate: s.signLastDate || '' } };
   });
-  ipcMain.handle('hoyo:sign', (_e, gameId) => signAll(gameId && SIGN_GAMES.includes(gameId) ? [gameId] : SIGN_GAMES, 'manual'));
+  ipcMain.handle('hoyo:sign', (_e, gameId) => signNow(gameId && SIGN_GAMES.includes(gameId) ? [gameId] : SIGN_GAMES));
   ipcMain.handle('hoyo:openSignPage', (_e, gameId) => { if (hd.SIGN_PAGES[gameId]) ctx.shell.openExternal(hd.SIGN_PAGES[gameId]); });
 
   // 定時：每分鐘檢查一次；今天的時間到了而且今天還沒自動簽過就簽（晚開 ModHub 也會補簽）
   let signing = false;
   async function tick(now = new Date()) {
-    if (signing || !hd.signDue(now, ctx.getSettings())) return;
+    if (signing) return;
+    const s = ctx.getSettings();
+    const due = hd.signDue(now, s);
+    const retry = due || !s.signScheduleEnabled ? null : readState().retry;
+    const retrying = retry?.games?.length && retry.date === hd.dateKey(now) && now.getTime() >= retry.nextAt;
+    if (!due && !retrying) return;
     signing = true;
-    ctx.saveSettings({ signLastDate: hd.dateKey(now) }); // 先記下，失敗也不在今天一直重試
-    try { await signAll(SIGN_GAMES, 'schedule'); } catch (e) { console.warn('定時簽到失敗：', e); } finally { signing = false; }
+    // 先記下，其他失敗不在今天一直重試；只有連不上的才另外排重試
+    if (due) ctx.saveSettings({ signLastDate: hd.dateKey(now) });
+    try { await scheduled(due ? SIGN_GAMES : retry.games, due ? 0 : retry.attempt, now); } catch (e) { console.warn('定時簽到失敗：', e); } finally { signing = false; }
   }
   const first = setTimeout(() => tick(), 15000); // 開程式 15 秒後先看一次
   const timer = setInterval(() => tick(), CHECK_MS);
@@ -145,7 +212,7 @@ function register(ipcMain, ctx) {
     const codes = hd.parseCodes(text);
     if (!codes.length) throw new Error('沒有找到兌換碼（英數字 5～20 碼）');
     const role = await roleFor(gameId, uid);
-    if (!role) throw new Error('還沒登入 HoYoLAB：請先到抽卡紀錄或戰績登入');
+    if (!role) throw new Error(await offlineMessage(gameId) || '還沒登入 HoYoLAB：請先到抽卡紀錄或戰績登入');
     const key = `${gameId}|${role.uid}`;
     const fj = (url, init) => login().hoyoCookieFetchJson(url, init, hd.GAMES[gameId].biz);
     redeeming.busy = true;
@@ -173,7 +240,7 @@ function register(ipcMain, ctx) {
     return { uid: role.uid, results };
   });
 
-  return { stop: () => { clearTimeout(first); clearInterval(timer); }, tick, signAll };
+  return { stop: () => { clearTimeout(first); clearInterval(timer); }, tick, signAll: signNow };
 }
 
 module.exports = { register };

@@ -19,6 +19,8 @@ export default function CommandPalette({ commands, onClose, note }) {
 
   const run = (c) => { onClose(); c.run(); };
   const onKey = (e) => {
+    // 注音 / 拼音選字時的 Enter、方向鍵是給輸入法的，不能拿來執行指令
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') { e.preventDefault(); onClose(); }
     else if (e.key === 'ArrowDown') { e.preventDefault(); setSel((s) => Math.min(results.length - 1, s + 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }

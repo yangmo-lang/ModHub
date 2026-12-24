@@ -154,3 +154,51 @@ test('定時排隊：任務已跑完、只是視窗還開著的工具不用等',
   queue.setFinishedCheck('me', () => { throw new Error('讀不到'); });
   assert.deepEqual(queue.othersBusy('od', new Set(['maaend.exe'])), ['MaaEnd']);
 });
+
+/** 使用者在玩：遊戲開著、剛剛還有輸入 */
+function withPlayer(h, id = 'me') {
+  h.sys = { idleSeconds: 0, locked: false };
+  h.s = queue.createScheduler({
+    id, due: () => h.due, claim: () => { h.claims += 1; h.due = false; }, run: async () => { h.runs += 1; },
+    onError: (e) => h.errors.push(e.message), onWaiting: (p) => h.waiting.push(p), onResume: (p) => h.resumed.push(p),
+    state: () => h.sys, list: async () => h.procs, now: () => h.t, autoStart: false,
+  });
+  return h;
+}
+const HOUR = 3600000;
+
+test('其他工具跑超過 3 小時：照常開始，不會因為工具的模擬輸入被當成使用者在玩而放棄', async () => {
+  const h = withPlayer(harness({ procs: ['march7th assistant.exe', 'starrail.exe'] }));
+  await h.s.tick();
+  h.t = 3 * HOUR;
+  await h.s.tick();
+  assert.deepEqual([h.runs, h.errors], [1, []]);
+});
+
+test('等使用者玩完的 3 小時從開始玩算起，不含等其他工具的時間；連續玩滿才放棄', async () => {
+  const h = withPlayer(harness({ procs: ['march7th assistant.exe', 'starrail.exe'] }));
+  await h.s.tick();
+  h.t = 2.9 * HOUR;
+  await h.s.tick();
+  h.procs = new Set(['starrail.exe']);
+  h.t = 3.1 * HOUR;
+  await h.s.tick();
+  assert.deepEqual([h.runs, h.errors.length, h.waiting.at(-1).playing], [0, 0, true], '才剛開始玩，先等');
+  h.t = 6.2 * HOUR;
+  await h.s.tick();
+  assert.equal(h.errors.length, 1);
+  assert.equal(h.runs, 0);
+});
+
+test('其他工具剛跑完、遊戲還開著：不誤說「你正在玩遊戲」，閒置後就開始', async () => {
+  const h = withPlayer(harness({ procs: ['march7th assistant.exe', 'starrail.exe'] }));
+  await h.s.tick();
+  h.procs = new Set(['starrail.exe']);
+  h.t = 30000;
+  await h.s.tick();
+  assert.equal(h.waiting.filter((w) => w.playing).length, 0);
+  h.sys = { idleSeconds: 200, locked: false };
+  h.t = 230000;
+  await h.s.tick();
+  assert.equal(h.runs, 1);
+});

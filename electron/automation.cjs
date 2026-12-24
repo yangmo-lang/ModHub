@@ -146,6 +146,8 @@ function scheduleOf(o, prefix) {
   return { odScheduleEnabled: o[`${prefix}ScheduleEnabled`], odScheduleTime: o[`${prefix}ScheduleTime`], odLastScheduleKey: o[`${prefix}LastScheduleKey`] };
 }
 
+const SCHEDULE_NAME = { od: '絕區零一條龍', me: '終末地 MaaEnd', m7a: '三月七小助手' };
+
 /**
  * 定時：ModHub 開著時每 30 秒檢查一次；到時間（30 分鐘內，開了 dailyCatchUp 則當天都算）且這次還沒觸發過就啟動。
  * 定時有自己的紀錄（日期 + 時間），手動執行不影響；觸發時先記下，失敗也不重試（避免一直跳 UAC）。
@@ -159,7 +161,11 @@ function startSchedule({ ctx, id, options, run, createScheduler = queue.createSc
     due: () => od.dueNow(new Date(), sched(), od.windowFor(ctx.getSettings())),
     claim: () => ctx.saveSettings({ [`${id}LastScheduleKey`]: od.scheduleKey(new Date(), sched().odScheduleTime) }),
     run,
-    onError: (err) => ctx.emit(`${id}:error`, { message: err.message, reason: 'schedule' }),
+    // 啟動失敗、等太久放棄都會走到這裡；視窗縮在系統匣時看不到介面上的提示，所以同時發系統通知
+    onError: (err) => {
+      ctx.emit(`${id}:error`, { message: err.message, reason: 'schedule' });
+      ctx.notify?.({ title: `${SCHEDULE_NAME[id]}：定時沒有執行`, body: String(err?.message || err), level: 'error' });
+    },
     onWaiting: (p) => {
       ctx.emit('daily:waiting', p);
       if (p.playing) ctx.notify?.({ title: `${p.tool}：定時到了，先不打擾你`, body: '偵測到你正在玩遊戲，停止操作 3 分鐘後才開始' });

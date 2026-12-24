@@ -71,6 +71,8 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, on
   let pending = false;
   let pendingSince = 0;
   let notified = false;
+  let playingSince = null; // 開始等使用者玩完的時間（和等其他工具分開算）
+  let othersAt = -Infinity; // 最後一次看到其他工具在跑的時間
   let ticking = false;
 
   async function tick() {
@@ -84,10 +86,13 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, on
         pending = true;
         pendingSince = now();
         notified = false;
+        playingSince = null;
+        othersAt = -Infinity;
       }
       const names = await list();
       const others = othersBusy(id, names);
       const sys = state();
+      if (others.length) othersAt = now();
       const waited = now() - pendingSince;
       const timedOut = others.length > 0 && waited >= maxWaitMs;
       if (others.length && !timedOut) {
@@ -99,8 +104,12 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, on
       }
       // tasklist 查詢期間可能有別的工具搶先開始準備
       if (holder && holder !== id) return;
-      if (userPlaying(names, sys)) {
-        if (waited >= maxWaitMs) {
+      // 等太久、決定照常開始時不看「在玩」：其他工具還在模擬操作，閒置時間本來就會是 0
+      if (!others.length && userPlaying(names, sys)) {
+        // 其他工具剛跑完、遊戲還開著：那些操作是工具做的，不是使用者，安靜等到閒置就好
+        if (now() - othersAt < (PLAYING_IDLE_S + 60) * 1000) return;
+        playingSince ??= now();
+        if (now() - playingSince >= maxWaitMs) {
           pending = false;
           onError?.(new Error('定時到了之後你一直在玩遊戲，為了不搶走操作，這次沒有執行；有空時請按一次執行'));
         } else if (notified !== 'playing') {

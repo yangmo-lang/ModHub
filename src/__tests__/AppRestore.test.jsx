@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, waitFor, fireEvent, act } from '@testing-library/react';
 
 const state = {
   settings: { lastGame: 'SRMI', onboarded: true },
@@ -63,13 +63,57 @@ describe('主視窗重新建立後回到原處', () => {
   });
 });
 
-describe('重開時已經解壓好的下載', () => {
-  it('直接跳出安裝確認', async () => {
-    const job = { id: 'j1', gameId: 'ZZMI', status: 'ready', title: '測試造型', source: 'gamebanana', fileName: 'a.zip', suggest: {}, analysis: { files: [], variants: [], nestedArchives: [], executables: [], rootName: 'a' } };
-    fixed.listJobs = async () => [job];
+describe('安裝確認什麼時候自己跳出來', () => {
+  const job = (id, extra) => ({ id, gameId: 'ZZMI', status: 'ready', title: `造型${id}`, source: 'gamebanana', fileName: 'a.zip', suggest: null, analysis: { files: [], variants: [], nestedArchives: [], executables: [], rootName: 'a' }, ...extra });
+  let push;
+  const start = async (list = []) => {
+    fixed.listJobs = async () => list;
+    fixed.onJobUpdate = (cb) => { push = (j) => act(async () => { cb(j); await new Promise((r) => setTimeout(r, 5)); }); return () => {}; };
     render(<App />);
-    expect(await screen.findByRole('dialog')).toBeTruthy();
-    await waitFor(() => expect(activeGame()).toBe('ZZMI'));
-    fixed.listJobs = async () => [];
+    await screen.findByText('本機 MOD');
+    await waitFor(() => expect(activeGame()).toBeTruthy());
+  };
+  const dialog = () => screen.queryByRole('dialog', { name: '安裝 MOD' });
+  afterEach(() => { fixed.listJobs = async () => []; delete fixed.onJobUpdate; });
+
+  it('視窗重建：沒看過的直接跳；按過「稍後」就不再跳，也不切走遊戲', async () => {
+    window.location.hash = '#restore';
+    await start([job('j1')]);
+    await waitFor(() => expect(dialog()).toBeTruthy());
+    expect(activeGame()).toBe('ZZMI');
+    fireEvent.click(screen.getByText('稍後'));
+    cleanup();
+    save(JSON.stringify({ gameId: 'SRMI', view: 'planner' }));
+    await start([job('j1')]);
+    await screen.findByText(/還沒安裝，在右下角的清單/);
+    expect(dialog()).toBeNull();
+    expect(activeGame()).toBe('SRMI');
+  });
+
+  it('一般重開：上次留下的只提示', async () => {
+    await start([job('j1'), job('j2')]);
+    await screen.findByText(/有 2 個下載好的 MOD 還沒安裝/);
+    expect(dialog()).toBeNull();
+  });
+
+  it('剛解壓完會跳；開著別的對話框時只提示，不搶焦點', async () => {
+    await start();
+    await push(job('j1'));
+    await waitFor(() => expect(dialog()).toBeTruthy());
+    cleanup();
+    localStorage.clear(); // 剛才切到了另一個遊戲
+    await start();
+    fireEvent.click(screen.getByText(/⚙ 設定/));
+    await screen.findByRole('dialog', { name: '設定' });
+    await push(job('j2'));
+    expect(dialog()).toBeNull();
+    expect(screen.getByText(/「造型j2」可以安裝了/)).toBeTruthy();
+    expect(activeGame()).toBe('SRMI');
+  });
+
+  it('一次更新好幾個 MOD：不一個一個跳', async () => {
+    await start([job('j1', { status: 'downloading', replacePath: 'A', analysis: null })]);
+    await push(job('j2', { replacePath: 'B' }));
+    expect(dialog()).toBeNull();
   });
 });

@@ -32,6 +32,9 @@ function NumberBox({ value, min, max, onChange }) {
   );
 }
 
+// 目前開著的養成頁：同步很久，途中離開再回來時，結果要套用到新的這一頁，不能只寫檔（會被它的舊資料蓋回去）
+const live = { current: null };
+
 export default function Planner({ gameId, gameName, showToast }) {
   const [plan, setPlan] = useState({ entries: [], inventory: {} });
   const [loadedFor, setLoadedFor] = useState(null); // 目前的 plan 是哪個遊戲的；換遊戲的那一輪 render 還拿著舊資料，不能拿來存
@@ -123,26 +126,49 @@ export default function Planner({ gameId, gameName, showToast }) {
     return () => clearTimeout(t);
   }, [plan, loaded, gameId, showToast, reload, flushSave]);
 
+  useEffect(() => {
+    if (!loaded) return undefined;
+    const me = { gameId, apply: setPlan };
+    live.current = me;
+    return () => { if (live.current === me) live.current = null; };
+  }, [loaded, gameId]);
+
   const updateEntry = useCallback((key, fn) => {
     setPlan((p) => ({ ...p, entries: p.entries.map((e) => (e.key === key ? fn(e) : e)) }));
   }, []);
 
+  const adding = useRef(new Set()); // 連點兩下不要加成兩份
   const addEntity = async (ent) => {
     const g = gameId;
+    const k = `${ent.kind}:${ent.id}`;
+    if (adding.current.has(k)) return;
+    adding.current.add(k);
     try {
       const cfg = await api.plannerDefault(g, ent.kind, ent.id);
       if (g !== gameRef.current) return;
       setPlan((p) => ({ ...p, entries: [...p.entries, cfg] }));
-      setSelected(cfg.key);
-      setPicker(null);
+      setSelected(cfg.key); // 選角視窗不關：常常一次要加好幾個
+      return true;
     } catch (e) {
       showToast(`無法加入：${errText(e)}`, 'error');
+    } finally {
+      adding.current.delete(k);
     }
   };
   const removeEntry = (key) => {
     setPlan((p) => ({ ...p, entries: p.entries.filter((e) => e.key !== key) }));
     if (selected === key) setSelected(null);
   };
+  // 清單順序就是背包分配的優先順序
+  const moveEntry = (key, to) => setPlan((p) => {
+    const from = p.entries.findIndex((e) => e.key === key);
+    if (from < 0 || to < 0 || to >= p.entries.length || to === from) return p;
+    const entries = [...p.entries];
+    const [e] = entries.splice(from, 1);
+    entries.splice(to, 0, e);
+    return { ...p, entries };
+  });
+  const dragKey = useRef(null);
   // 清空欄位 = 沒填，不要變成 0 卡在欄位裡
   const setInventory = (id, n) => setPlan((p) => {
     const inventory = { ...p.inventory };
@@ -203,6 +229,7 @@ export default function Planner({ gameId, gameName, showToast }) {
       });
       // 同步很久，期間可能已經切到別的遊戲或分頁：只能寫回發起同步的那個遊戲
       if (mounted.current && g === gameRef.current) setPlan(apply);
+      else if (live.current?.gameId === g) live.current.apply(apply);
       else await api.plannerSave(g, apply(await api.plannerGet(g)));
       const notOwned = r.results.filter((x) => x.status === 'not-owned').length;
       const unknown = r.results.filter((x) => x.status === 'unknown').length;
@@ -226,6 +253,8 @@ export default function Planner({ gameId, gameName, showToast }) {
   const sel = plan.entries.find((e) => e.key === selected) || null;
   const selModel = sel ? models[`${sel.kind}:${sel.id}`] : null;
   const perEntry = result?.perEntry.find((p) => p.key === selected);
+  const resultByKey = new Map((result?.perEntry || []).map((p) => [p.key, p]));
+  const allOff = plan.entries.length > 0 && plan.entries.every((e) => e.off);
 
   return (
     <div className="planner">
@@ -263,17 +292,40 @@ export default function Planner({ gameId, gameName, showToast }) {
         {entErr && <div className="error-text pad">讀不到角色清單：{entErr} <button className="link" onClick={retry}>重試</button></div>}
         {!entities && !entErr && <div className="card-meta pad">{progress ? `下載遊戲資料 ${progress.done}/${progress.total}（${progress.table || ''}）…` : `讀取${gameName}資料中…`}</div>}
         {loaded && !plan.entries.length && <div className="card-meta pad">還沒有目標。按上面的按鈕加入角色或{WEAPON_LABEL[gameId]}，預設會算到全滿。</div>}
+        {plan.entries.length > 1 && (
+          <div className="card-meta pl-rule">背包依清單由上往下分配：排前面的先拿，不夠的算在後面。用 ▲▼ 或拖曳調整順序；取消勾選的目標不算進彙總，也不佔材料。</div>
+        )}
         <div className="pl-list">
-          {plan.entries.map((e) => {
+          {plan.entries.map((e, i) => {
+            const pe = resultByKey.get(e.key);
+            const shortCount = pe ? Object.keys(pe.short || {}).length : 0;
+            const shortExp = pe && Object.keys(pe.shortExp || {}).length > 0;
             const ent = entityMap.get(`${e.kind}:${e.id}`);
             const m = models[`${e.kind}:${e.id}`];
             return (
-              <div key={e.key} className={`pl-entry ${selected === e.key ? 'active' : ''}`} onClick={() => setSelected(e.key)} role="button">
+              <div key={e.key} className={`pl-entry ${selected === e.key ? 'active' : ''} ${e.off ? 'off' : ''}`} onClick={() => setSelected(e.key)} role="button"
+                draggable onDragStart={(ev) => { dragKey.current = e.key; ev.dataTransfer?.setData('text/plain', e.key); }}
+                onDragOver={(ev) => dragKey.current && ev.preventDefault()}
+                onDrop={(ev) => { ev.preventDefault(); if (dragKey.current) moveEntry(dragKey.current, i); dragKey.current = null; }}
+                onDragEnd={() => { dragKey.current = null; }}>
+                <input type="checkbox" checked={!e.off} title={e.off ? '目前暫不計入，打勾算進彙總' : '取消勾選＝暫不計入'} aria-label={`計入 ${ent?.name || m?.name || e.id}`}
+                  onClick={(ev) => ev.stopPropagation()} onChange={() => updateEntry(e.key, (x) => ({ ...x, off: !x.off }))} />
                 <Icon src={ent?.icon || m?.icon} name={ent?.name || m?.name} />
                 <div className="pl-entry-text">
                   <b>{ent?.name || m?.name || e.id}</b>
                   <small>{KIND[e.kind] === '武器' ? WEAPON_LABEL[gameId] : '角色'} · Lv.{e.cur.level}→{e.tgt.level}</small>
+                  {e.off ? <small>暫不計入</small> : pe?.short && (
+                    shortCount || shortExp
+                      ? <small className="bad">缺 {[shortCount ? `${shortCount} 種材料` : '', shortExp ? '經驗' : ''].filter(Boolean).join('、')}</small>
+                      : <small className="pl-ok">材料夠了 ✓</small>
+                  )}
                 </div>
+                {plan.entries.length > 1 && (
+                  <span className="pl-order">
+                    <button title="往上（優先分配材料）" disabled={i === 0} onClick={(ev) => { ev.stopPropagation(); moveEntry(e.key, i - 1); }}>▲</button>
+                    <button title="往下" disabled={i === plan.entries.length - 1} onClick={(ev) => { ev.stopPropagation(); moveEntry(e.key, i + 1); }}>▼</button>
+                  </span>
+                )}
                 <button className="x" title="移除" onClick={(ev) => { ev.stopPropagation(); removeEntry(e.key); }}>×</button>
               </div>
             );
@@ -310,12 +362,13 @@ export default function Planner({ gameId, gameName, showToast }) {
         )}
         {result && summaryTab === 'farm' && (
           <div className="pl-sum-body">
-            <FarmDays gameId={gameId} materials={result.materials.filter((m) => !result.expItemIds.includes(m.id))} farm={plan.farm || {}}
+            <FarmDays gameId={gameId} materials={result.materials.filter((m) => !result.expItemIds.includes(m.id))} exp={result.exp} farm={plan.farm || {}}
               onChange={(farm) => setPlan((p) => ({ ...p, farm }))} />
           </div>
         )}
         {result && summaryTab !== 'farm' && (
           <div className="pl-sum-body">
+            {allOff && <div className="card-meta pad">所有目標都暫不計入。在左邊打勾就會算進來。</div>}
             {result.exp.map((x) => (
               <div key={x.pool} className="exp-box">
                 <div className="exp-title"><b>{x.label}</b><span>{fmt(x.need)} EXP</span></div>
@@ -353,11 +406,14 @@ export default function Planner({ gameId, gameName, showToast }) {
                     </div>
                     {openMat === m.id && (
                       <div className="mat-used">
-                        {m.usedBy.map((u, i) => (
-                          <div key={i} className="used-row" onClick={() => u.key && !u.key.startsWith('exp:') && setSelected(u.key)} role="button">
-                            <span>{u.name}</span><span>{fmt(u.count)}</span>
-                          </div>
-                        ))}
+                        {m.usedBy.map((u, i) => {
+                          const short = resultByKey.get(u.key)?.short?.[m.id];
+                          return (
+                            <div key={i} className="used-row" onClick={() => u.key && !u.key.startsWith('exp:') && setSelected(u.key)} role="button">
+                              <span>{u.name}</span><span>{fmt(u.count)}{short ? <span className="bad">（缺 {fmt(short)}）</span> : null}</span>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -376,7 +432,7 @@ export default function Planner({ gameId, gameName, showToast }) {
           kind={picker}
           gameId={gameId}
           entities={(entities || []).filter((e) => e.kind === picker)}
-          taken={new Set(plan.entries.map((e) => `${e.kind}:${e.id}`))}
+          taken={plan.entries.reduce((m, e) => m.set(`${e.kind}:${e.id}`, (m.get(`${e.kind}:${e.id}`) || 0) + 1), new Map())}
           onPick={addEntity}
           onClose={() => setPicker(null)}
         />
@@ -479,10 +535,13 @@ function Editor({ gameId, model, cfg, onChange, perEntry }) {
       {perEntry && (
         <div className="ed-cost">
           <b>這個目標需要</b>
+          {perEntry.off && <span className="card-meta">（暫不計入彙總）</span>}
           <div className="ed-cost-list">
-            {Object.entries(perEntry.exp).map(([pool, n]) => <span key={pool} className="chip-s">{fmt(n)} EXP</span>)}
+            {Object.entries(perEntry.exp).map(([pool, n]) => (
+              <span key={pool} className="chip-s">{fmt(n)} EXP{perEntry.shortExp?.[pool] ? <span className="bad">（缺 {fmt(perEntry.shortExp[pool])}）</span> : null}</span>
+            ))}
             {perEntry.materials.map((m) => (
-              <span key={m.id} className="cost-chip" title={m.name}><Icon src={m.icon} name={m.name} size={22} />{m.name} ×{fmt(m.count)}</span>
+              <span key={m.id} className="cost-chip" title={m.name}><Icon src={m.icon} name={m.name} size={22} />{m.name} ×{fmt(m.count)}{perEntry.short?.[m.id] ? <span className="bad">（缺 {fmt(perEntry.short[m.id])}）</span> : null}</span>
             ))}
             {!perEntry.materials.length && !Object.keys(perEntry.exp).length && <span className="card-meta">已達成目標</span>}
           </div>
@@ -496,6 +555,7 @@ function EntityPicker({ kind, gameId, entities, taken, onPick, onClose }) {
   const dlg = useDialog({ onClose, label: kind === 'weapon' ? '選擇武器' : '選擇角色' });
   const [q, setQ] = useState('');
   const [rarity, setRarity] = useState('');
+  const [added, setAdded] = useState(0); // 這次開窗加了幾個，讓人知道有按到
   const rarities = [...new Set(entities.map((e) => e.rarityLabel || (e.rarity ? String(e.rarity) : '')).filter(Boolean))].sort().reverse();
   const list = entities.filter((e) => {
     const qq = q.trim().toLowerCase();
@@ -516,18 +576,22 @@ function EntityPicker({ kind, gameId, entities, taken, onPick, onClose }) {
         </div>
         <div className="pick-grid">
           {list.map((e) => {
-            const added = taken.has(`${e.kind}:${e.id}`);
+            const count = taken.get(`${e.kind}:${e.id}`) || 0;
             return (
-              <button key={e.id} className={`pick ${added ? 'current' : ''}`} onClick={() => onPick(e)} title={added ? '已在清單中（可再加一份不同目標）' : e.en || ''}>
+              <button key={e.id} className={`pick ${count ? 'current' : ''}`} onClick={async () => { if (await onPick(e)) setAdded((n) => n + 1); }} title={count ? '已在清單中（可再加一份不同目標）' : e.en || ''}>
                 <Icon src={e.icon} name={e.name} size={56} className="pick-img" />
                 <span>{e.name}</span>
+                {count > 0 && <span className="badge pl-added">已加入{count > 1 ? ` ×${count}` : ''}</span>}
                 {e.preview && <span className="badge preview">前瞻</span>}
               </button>
             );
           })}
           {!list.length && <div className="card-meta">沒有符合的項目</div>}
         </div>
-        <div className="row end"><button className="btn ghost" onClick={onClose}>關閉</button></div>
+        <div className="row end">
+          <span className="card-meta" role="status">{added > 0 ? `已加入 ${added} 個，可以繼續選` : ''}</span>
+          <button className="btn ghost" onClick={onClose}>完成</button>
+        </div>
       </div>
     </div>
   );

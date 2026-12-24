@@ -7,6 +7,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const dirCache = require('./dir-cache.cjs');
 
 const DISABLED_RE = /^disabled_?/i;
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
@@ -42,13 +43,8 @@ function renameDir(from, to) {
 // 排序時忽略 DISABLED_：不然停用一個 MOD，它的卡片就會跳到清單的別處
 const byModName = (a, b) => cleanName(a.name).localeCompare(cleanName(b.name), 'zh-Hant', { numeric: true });
 
-function safeReaddir(dir) {
-  try {
-    return fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-}
+// 只拿得到子資料夾、ini、圖片與 _cover.*；沒變動的資料夾不重新列舉（electron/dir-cache.cjs）
+const safeReaddir = dirCache.list;
 
 function hasIniDirect(entries) {
   return entries.some((e) => e.isFile() && e.name.toLowerCase().endsWith('.ini'));
@@ -160,7 +156,11 @@ function charInfo(c) {
  * 掃描一個 Mods 目錄
  * @returns {{categories: Array, mods: Array}}
  */
-function scanMods(modsDir, { knownCategories, matchCharacter, guessCharacter, characters, light = false } = {}) {
+function scanMods(modsDir, opts = {}) {
+  return dirCache.batch(() => scanAll(modsDir, opts));
+}
+
+function scanAll(modsDir, { knownCategories, matchCharacter, guessCharacter, characters, light = false }) {
   const categories = [];
   const mods = [];
   const UNCATEGORIZED = '未分類';

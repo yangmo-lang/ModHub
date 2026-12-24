@@ -7,24 +7,35 @@ const h = require('../electron/mod-health.cjs');
 
 const w = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); };
 
-test('checkIniText：區段缺右括號、if/endif 對不起來、收集 filename', () => {
+test('checkIniText：if / endif 對不起來、收集 filename 與用到的資源', () => {
   const r = h.checkIniText([
     '[TextureOverrideA]', 'hash = 1234abcd', 'if $x == 1', '  ib = ResourceIB', 'else if $x == 2', 'endif',
-    '[ResourceIB]', 'filename = Body.ib', '[CommandListB', 'if $y', '[KeyC]', 'endif', '; filename = nope.dds',
+    '[ResourceIB]', 'filename = Body.ib', '[CommandListB]', 'if $y', '[KeyC]', 'endif', '; filename = nope.dds',
+    'ResourceOut = copy ResourceIn', '; ps-t0 = ResourceCommented',
   ].join('\n'));
-  const texts = r.issues.map((i) => i.text);
-  assert.ok(texts.some((t) => /缺少「]」/.test(t)));
-  assert.ok(texts.some((t) => /1 個 if 沒有 endif/.test(t)));
-  assert.ok(texts.some((t) => /多出來的 endif/.test(t)));
-  assert.deepStrictEqual(r.refs.map((x) => x.file), ['Body.ib']);
+  assert.deepStrictEqual(r.issues.map((x) => [x.level, x.text]), [
+    ['warn', '[CommandListB] 有 1 個 if 沒有 endif，這段後面的內容可能沒作用'],
+    ['info', '[KeyC] 多出來的 endif'],
+  ]);
+  assert.deepStrictEqual(r.refs.map((x) => [x.file, x.section]), [['Body.ib', 'resourceib']]);
+  assert.deepStrictEqual([...r.uses].sort(), ['resourcein', 'resourceib'].sort(), '被指定值的那一邊與註解不算用到');
+});
+
+test('不報 3DMigoto 其實能接受的寫法：標題沒有「]」、ShaderRegex 裡的組語', () => {
+  const r = h.checkIniText([
+    '[ResourceFrame000', 'filename = 000.jpg', '[TextureOverrideCard]', 'ps-t0 = ResourceFrame000',
+    '[ShaderRegexGlow.Pattern]', 'mul r0.xyz', '[ShaderRegexGlow.Pattern.Replace]', 'else\\n', 'endif\\n', 'endif\\n',
+  ].join('\n'));
+  assert.deepStrictEqual(r.issues, []);
+  assert.ok(r.uses.has(r.refs[0].section), '沒有「]」的標題整行就是名稱');
 });
 
 test('checkAll：缺檔、空資料夾、沒有 ini、重複、大小', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'health-'));
   const a = path.join(root, 'A'); const b = path.join(root, 'B'); const c = path.join(root, 'C'); const d = path.join(root, 'D');
-  w(path.join(a, 'mod.ini'), '[ResourceX]\nfilename = tex\\Body.dds\n[ResourceY]\nfilename = ok.buf\n');
+  w(path.join(a, 'mod.ini'), '[TextureOverrideA]\nhash = 1234abcd\nps-t0 = ResourceX\nvb0 = ResourceY\n[ResourceX]\nfilename = tex\\Body.dds\n[ResourceY]\nfilename = ok.buf\n');
   w(path.join(a, 'ok.buf'), '12345');
-  w(path.join(b, 'mod.ini'), '[ResourceX]\nfilename = tex\\Body.dds\n[ResourceY]\nfilename = ok.buf\n');
+  w(path.join(b, 'mod.ini'), '[TextureOverrideA]\nhash = 1234abcd\nps-t0 = ResourceX\nvb0 = ResourceY\n[ResourceX]\nfilename = tex\\Body.dds\n[ResourceY]\nfilename = ok.buf\n');
   w(path.join(b, 'ok.buf'), '12345');
   w(path.join(b, 'tex', 'Body.dds'), 'x');
   fs.mkdirSync(c);
@@ -43,15 +54,17 @@ test('checkAll：缺檔、空資料夾、沒有 ini、重複、大小', async ()
   assert.strictEqual(r.categories[0].category, 'Y');
 });
 
-test('findDuplicates：同一個線上來源；兩種理由都成立只列一次', () => {
+test('findDuplicates：完全相同才說留一份；不同配色、同網頁的不同造型分開看', () => {
   const o = { source: 'gamebanana', modId: '42' };
+  const m = (p, fingerprint, content, keys = [], origin = null) => ({ path: p, fingerprint, content, keys: new Set(keys), origin });
   const r = h.findDuplicates([
-    { path: 'a', origin: o, fingerprint: 'f' },
-    { path: 'b', origin: o, fingerprint: 'f' },
-    { path: 'c', origin: null, fingerprint: 'g' },
+    m('a', 'f', 'same', ['1', '2'], o), m('b', 'f', 'same', ['1', '2'], o), // 一模一樣
+    m('red', 'g', 'r', ['9']), m('blue', 'g', 'b', ['9']), // ini 相同、貼圖不同
+    m('v1', 'x1', 'x1', ['5', '6'], { source: 'nexus', modId: '7' }), m('v2', 'x2', 'x2', ['5', '6', '7'], { source: 'nexus', modId: '7' }), // 同一個 MOD 的新舊版
+    m('Lindverne', 'l', 'l', ['100'], { source: 'gamebanana', modId: '749610' }), m('Dracaene', 'd', 'd', ['200'], { source: 'gamebanana', modId: '749610' }), // 同網頁、不同造型
   ]);
-  assert.strictEqual(r.length, 1);
-  assert.match(r[0].reason, /gamebanana #42/);
+  assert.deepStrictEqual(r.map((g) => [g.kind, g.paths]), [['same', ['a', 'b']], ['variant', ['red', 'blue']], ['variant', ['v1', 'v2']]]);
+  assert.match(r[2].reason, /nexus #7/);
 });
 
 test('checkMod：用資料夾索引查引用的檔案（子資料夾、大小寫不同、資料夾外的共用檔都正確）', () => {
@@ -59,6 +72,7 @@ test('checkMod：用資料夾索引查引用的檔案（子資料夾、大小寫
   try {
     const mod = path.join(root, 'Mods', 'A', 'Skin');
     w(path.join(mod, 'Skin.ini'), [
+      '[TextureOverrideBody]', 'hash = 1234abcd', 'ps-t0 = ResourceA', 'ps-t1 = ResourceB', 'ps-t2 = ResourceC', 'ps-t3 = ResourceD', 'ps-t4 = ResourceE',
       '[ResourceA]', String.raw`filename = Tex\Body.dds`,
       '[ResourceB]', String.raw`filename = tex\FACE.DDS`,
       '[ResourceC]', String.raw`filename = ..\Shared\common.dds`,
@@ -74,4 +88,60 @@ test('checkMod：用資料夾索引查引用的檔案（子資料夾、大小寫
     assert.deepStrictEqual(missing, [String.raw`缺少檔案：..\Shared\gone.dds`, String.raw`缺少檔案：Tex\Missing.dds`].sort());
     assert.ok(h.fileIndex(mod).has(path.join(path.resolve(mod), 'Tex', 'Body.dds').toLowerCase()));
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+const ini = (...l) => l.join('\n');
+function folder(files) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-hc-'));
+  for (const [f, c] of Object.entries(files)) w(path.join(root, f), c);
+  return root;
+}
+const modOf = (root, name, enabled = true) => ({ path: path.join(root, 'Mods', name), name, category: 'c', enabled, origin: null });
+
+test('缺檔分輕重：模型缺了會破圖、貼圖缺了看起來不對、沒用到的不影響', () => {
+  const root = folder({
+    'main.ini': ini('[TextureOverrideBody]', 'hash = 1234abcd', 'ib = ResourceIB', 'ps-t0 = ResourceTex', 'ps-t1 = ResourceShared'),
+    'res.ini': ini('[ResourceIB]', 'filename = Body.ib', '[ResourceTex]', 'filename = Body.dds', '[ResourceShared]', 'filename = common\\x.dds', '[ResourceUnused]', 'filename = Old.buf'),
+  });
+  const importer = folder({ 'common/x.dds': 'x' });
+  const lv = (o) => Object.fromEntries(h.checkMod(root, o).issues.map((x) => [x.text, x.level]));
+  assert.deepStrictEqual(lv({ importerDir: importer }), { '缺少模型檔案：Body.ib': 'bad', '缺少檔案：Body.dds': 'warn', '缺少模型檔案：Old.buf（沒有用到）': 'info' }, 'ini 旁邊找不到時，3DMigoto 會再從匯入器資料夾找');
+  assert.equal(lv({})['缺少檔案：common\\x.dds'], 'warn');
+});
+
+test('0 位元組的檔案不報：作者常用空檔隱藏部位', () => {
+  const root = folder({ 'mod.ini': ini('[TextureOverrideHair]', 'hash = 1234abcd', 'vb0 = ResourceEmpty', '[ResourceEmpty]', 'filename = empty.buf'), 'empty.buf': '' });
+  assert.deepStrictEqual(h.checkMod(root).issues, []);
+});
+
+test('缺少前置函式庫：沒裝、裝了但停用、匯入器內建；影響同一批 MOD 時集中列出', async () => {
+  const use = (ns) => ini('[TextureOverrideA]', 'hash = 1234abcd', `run = CommandList\\${ns}\\SetTextures`, `; run = CommandList\\Commented\\X`);
+  const root = folder({
+    'd3dx.ini': '', 'Core/EFMI/API.ini': ini('namespace = EFMIv1', '[CommandListDraw]'),
+    'Mods/Fx/RabbitFX.ini': ini('namespace = RabbitFX', '[CommandListSetTextures]'),
+    'Mods/A/a.ini': use('RabbitFx'), 'Mods/B/b.ini': use('RabbitFX'), 'Mods/C/c.ini': use('EFMITTL'), 'Mods/D/d.ini': use('EFMIv1'), 'Mods/Off/o.ini': use('EFMITTL'),
+  });
+  const run = async (fxOn) => h.checkAll([modOf(root, 'Fx', fxOn), modOf(root, 'A'), modOf(root, 'B'), modOf(root, 'C'), modOf(root, 'D'), modOf(root, 'Off', false)], { importerDir: root });
+  const off = await run(false);
+  assert.deepStrictEqual(off.libraries.map((l) => [l.name, l.provider?.name || null, l.users.map((p) => path.basename(p))]), [['RabbitFx', 'Fx', ['A', 'B']], ['EFMITTL', null, ['C']]]);
+  assert.match(off.mods.find((m) => m.name === 'A').issues[0].text, /在「Fx」裡，但那個 MOD 停用中/);
+  assert.deepStrictEqual(off.mods.find((m) => m.name === 'D').issues, [], '匯入器內建的不算缺');
+  assert.deepStrictEqual((await run(true)).libraries.map((l) => l.name), ['EFMITTL']);
+  // 找不到匯入器資料夾時不能判斷，就不要亂報
+  assert.deepStrictEqual((await h.checkAll([modOf(root, 'C')], { importerDir: path.join(root, 'nope') })).libraries, []);
+});
+
+test('沒有 ini：說清楚是著色器修正、還沒解壓、全部停用，還是真的沒有', async () => {
+  const root = folder({
+    'd3dx.ini': '', 'ShaderFixes/aaaa-ps_replace.txt': 'x',
+    'Mods/Fix/ShaderFixes/7464-vs_replace.txt': 'x', 'Mods/Done/ShaderFixes/aaaa-ps_replace.txt': 'x',
+    'Mods/Zip/skin.zip': 'x', 'Mods/Off/DISABLED_mod.ini': 'x', 'Mods/Pic/a.png': 'x',
+  });
+  const r = await h.checkAll(['Fix', 'Done', 'Zip', 'Off', 'Pic'].map((n) => modOf(root, n)), { importerDir: root });
+  const by = Object.fromEntries(r.mods.map((m) => [m.name, m]));
+  assert.match(by.Fix.issues[0].text, /放在 Mods 裡不會生效.*ShaderFixes/);
+  assert.deepStrictEqual([by.Fix.level, by.Done.level], ['bad', 'info']);
+  assert.match(by.Zip.issues[0].text, /還沒解開：skin\.zip/);
+  assert.match(by.Off.issues[0].text, /都被停用/);
+  assert.match(by.Pic.issues[0].text, /找不到 \.ini/);
 });

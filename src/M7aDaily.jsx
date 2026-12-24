@@ -2,6 +2,7 @@ import React from 'react';
 import { api, errText } from './common.jsx';
 import useAutomationTool from './useAutomationTool.js';
 import ScheduleNote from './ScheduleNote.jsx';
+import OverlayHint from './OverlayHint.jsx';
 import ElevatedSettings from './Elevated.jsx';
 import M7aTasks from './M7aTasks.jsx';
 import DailyResult from './DailyResult.jsx';
@@ -44,7 +45,7 @@ export default function M7aDaily({ showToast }) {
           <span className="card-meta">
             由第三方工具 <button className="link" onClick={() => api.openExternal(st.pages.github)}>March7thAssistant</button>（GPL-3.0）執行；
             ModHub 只負責啟動（<code>March7th Assistant.exe {st.m7aTask || 'main'}</code>）並讀寫它的 <code>userdata\config.yaml</code>。它會模擬操作遊戲，可能違反遊戲條款，風險自負。
-            在遊戲內面板（Alt+N）選星鐵就有「▶ 三月七」按鈕。
+            <OverlayHint game="星鐵" button="▶ 三月七" />
           </span>
 
           <div className="row">

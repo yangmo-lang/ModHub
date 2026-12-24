@@ -86,7 +86,7 @@ test('從系統匣啟動失敗時用氣球提示', async () => {
   const t = createTray({
     Tray, Menu, icon: 'x.png', getWindow: () => win, getSettings: () => ({}), getHotkey: () => '',
     games: [{ id: 'ZZMI', name: '絕區零' }],
-    onLaunch: () => Promise.reject(new Error('找不到 XXMI Launcher')),
+    onLaunch: () => Promise.reject(new Error('找不到 XXMI Launcher')), isRunning: () => false,
     onOverlay() {}, onQuit() {},
   });
   assert.equal(trays[0].menu[1].label, '啟動遊戲');
@@ -144,4 +144,33 @@ test('主視窗已釋放：點圖示、選單、氣球提示都交給 showWindow
   assert.equal(shown, 4);
   t.balloon('標題', '內容', 'error');
   assert.deepEqual(trays[0].balloons.at(-1), { iconType: 'error', title: '標題', content: '內容' });
+});
+
+test('從系統匣啟動：成功有回饋；遊戲已在執行先講，30 秒內再點才照樣啟動', async () => {
+  const { trays, Tray, Menu, Win } = fakes();
+  let running = false;
+  let clock = 1000000;
+  const calls = [];
+  const win = new Win();
+  const t = createTray({
+    Tray, Menu, icon: 'x.png', getWindow: () => win, getSettings: () => ({}), getHotkey: () => '',
+    games: [{ id: 'ZZMI', name: '絕區零' }],
+    onLaunch: async (id, o) => calls.push([id, o.gui]),
+    isRunning: async () => running, now: () => clock,
+    onOverlay() {}, onQuit() {},
+  });
+  await t.launch('ZZMI', { gui: false });
+  assert.match(trays[0].balloons.at(-1).title, /啟動絕區零/);
+  running = true;
+  await t.launch('ZZMI', { gui: false });
+  assert.equal(calls.length, 1);
+  assert.match(trays[0].balloons.at(-1).title, /已經在執行/);
+  clock += 5000;
+  await t.launch('ZZMI', { gui: false });
+  assert.equal(calls.length, 2);
+  clock += 60000;
+  await t.launch('ZZMI', { gui: false });
+  assert.equal(calls.length, 2, '過了時間要重新提醒');
+  await t.launch('ZZMI', { gui: true });
+  assert.equal(calls.length, 3, '只開 XXMI 視窗不用檢查');
 });

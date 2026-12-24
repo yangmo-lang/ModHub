@@ -108,3 +108,76 @@ test('登入過期：以前讀得到帳號、現在讀不到，定時簽到要�
   assert.match(status.games.SRMI.error, /重新登入/);
   assert.equal(status.games.ZZMI.loggedIn, false, '從沒登入過的遊戲維持原樣');
 });
+
+test('定時簽到：連不上只重試連線失敗的遊戲，間隔拉長，恢復後只回報一次', async (t) => {
+  fakeLogin.roles = [{ uid: '1', region: 'r' }];
+  const h = setup({ signScheduleEnabled: true, signScheduleTime: '00:00' });
+  const orig = fakeLogin.hoyoFetchJson;
+  t.after(() => { h.api.stop(); fakeLogin.hoyoFetchJson = orig; delete fakeLogin.status; });
+  await h.api.signAll(['SRMI', 'ZZMI', 'GIMI'], 'manual');
+  h.events.length = 0;
+  let online = false;
+  fakeLogin.roles = [];
+  fakeLogin.status = async () => (online ? { loggedIn: true } : { loggedIn: false, error: 'net::ERR_NAME_NOT_RESOLVED' });
+  const at = (m) => new Date(2026, 11, 15, 9, m);
+  await h.api.tick(at(0));
+  assert.equal(h.events.at(-1)[1].reason, 'retry', '還會再試的不回報失敗');
+  const state = () => JSON.parse(fs.readFileSync(path.join(h.ud, 'hoyo-daily.json'), 'utf8'));
+  assert.equal(state().retry.attempt, 1);
+  assert.equal(state().login.SRMI, 'ok', '網路問題不當成登入過期');
+  assert.match(state().lastSign.results.SRMI.message, /稍後自動再試/);
+  await h.api.tick(at(1));
+  assert.equal(h.events.length, 1, '還沒到重試時間');
+  await h.api.tick(at(2));
+  assert.equal(state().retry.attempt, 2);
+  assert.equal(state().retry.nextAt, at(7).getTime(), '第二次隔 5 分鐘');
+  online = true;
+  fakeLogin.roles = [{ uid: '1', region: 'r' }];
+  await h.api.tick(at(7));
+  const [, p] = h.events.at(-1);
+  assert.equal(p.reason, 'schedule');
+  assert.ok(p.results.SRMI.ok);
+  assert.equal(state().retry, null);
+  const n = h.events.length;
+  await h.api.tick(at(40));
+  assert.equal(h.events.length, n);
+});
+
+test('定時簽到：重試用完就回報一次；登入過期不重試', async (t) => {
+  fakeLogin.roles = [{ uid: '1', region: 'r' }];
+  const h = setup({ signScheduleEnabled: true, signScheduleTime: '00:00' });
+  t.after(() => { h.api.stop(); delete fakeLogin.status; });
+  await h.api.signAll(['SRMI'], 'manual');
+  fakeLogin.roles = [];
+  fakeLogin.status = async () => ({ loggedIn: false, error: 'fetch failed' });
+  h.events.length = 0;
+  const day = (min) => new Date(2026, 11, 15, 9, min);
+  for (let m = 0; m <= 180; m++) await h.api.tick(day(m));
+  const told = h.events.filter(([, p]) => p.reason === 'schedule' && p.results.SRMI);
+  assert.equal(told.length, 1);
+  assert.equal(h.events.length, 6, '第一次加上 5 次重試');
+  assert.match(told[0][1].results.SRMI.message, /請檢查網路/);
+
+  fakeLogin.status = async () => ({ loggedIn: false });
+  h.events.length = 0;
+  for (let m = 0; m <= 60; m += 5) await h.api.tick(new Date(2026, 11, 16, 9, m));
+  assert.equal(h.events.length, 1, '沒登入 / 過期不重試');
+});
+
+test('使用者自己登出後不當成登入過期；其他帳號的紀錄不動', async (t) => {
+  const listeners = [];
+  fakeLogin.onLogout = (fn) => listeners.push(fn);
+  fakeLogin.hoyoProviderFor = (biz) => (/^nap/.test(biz) ? 'hoyolab' : 'hoyolab-other');
+  t.after(() => { delete fakeLogin.onLogout; delete fakeLogin.hoyoProviderFor; fakeLogin.roles = []; });
+  const h = setup();
+  t.after(() => h.api.stop());
+  const file = path.join(h.ud, 'hoyo-daily.json');
+  fs.writeFileSync(file, JSON.stringify({ login: { ZZMI: 'ok', SRMI: 'ok', EFMI: 'ok' } }));
+  listeners.at(-1)('hoyolab');
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).login, { SRMI: 'ok', EFMI: 'ok' });
+  fakeLogin.roles = null;
+  const r = await h.api.signAll(['ZZMI'], 'manual');
+  assert.equal(r.ZZMI.loggedIn, false, '回到「還沒登入」，不報失敗');
+  listeners.at(-1)('gryphline');
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).login.EFMI, undefined);
+});

@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { api } from './common.jsx';
 
 /** 自動每日工具（一條龍、MaaEnd、三月七小助手）的啟動、失敗與定時排隊提示 */
-export default function useDailyToasts(showToast) {
+export default function useDailyToasts(toast) {
   // 視窗隱藏時累積的系統通知：打開（含從縮小、系統匣叫回）後依序顯示，一次只有一則提示，所以錯開時間
   useEffect(() => {
     const timers = new Set();
@@ -11,7 +11,7 @@ export default function useDailyToasts(showToast) {
       api.noticesTake?.()
         .then((list) => {
           (Array.isArray(list) ? list : []).forEach((n, i) => {
-            const t = setTimeout(() => { timers.delete(t); showToast(`${n.title}：${n.body}`, n.level === 'error' ? 'error' : undefined); }, i * 3600);
+            const t = setTimeout(() => { timers.delete(t); toast(`${n.at ? `${new Date(n.at).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })} ` : ''}${n.title}：${n.body}`, n.level === 'error' ? 'error' : undefined); }, i * 3600);
             timers.add(t);
           });
         })
@@ -20,10 +20,12 @@ export default function useDailyToasts(showToast) {
     take();
     window.addEventListener('focus', take);
     return () => { window.removeEventListener('focus', take); for (const t of timers) clearTimeout(t); };
-  }, [showToast]);
+  }, [toast]);
 
   // 絕區零一條龍（定時或疊加介面啟動）的結果
   useEffect(() => {
+    // 視窗看不到時不跳：重要的會走系統通知，打開後由上面補看，不然同一件事會出現兩則
+    const showToast = (...a) => { if (!document.hidden) toast(...a); };
     const offS = api.onOdStarted(({ reason }) => showToast(reason === 'schedule' ? '已依排程啟動 OneDragon 一條龍' : '已啟動 OneDragon 一條龍'));
     const offE = api.onOdError(({ message, reason }) => showToast(reason === 'early' ? `一條龍${message}` : `${reason === 'schedule' ? '一條龍定時執行' : '一條龍'}失敗：${message}`, 'error'));
     const offGP = api.onOdGamePathFilled(({ instances, path, region }) => showToast(`已幫 OneDragon 填入${[path && '遊戲路徑', region && '遊戲區服'].filter(Boolean).join('與') || '設定'}（實例 ${instances.join('、')}）`));
@@ -55,5 +57,5 @@ export default function useDailyToasts(showToast) {
       showToast(`${tool}：${parts.join('、')}`, 'error');
     });
     return () => { offS(); offE(); offGP(); offMS(); offME(); offM7S(); offM7E(); offDW(); offDR(); offHS?.(); offRes?.(); };
-  }, [showToast]);
+  }, [toast]);
 }

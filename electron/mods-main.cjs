@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const { app, BrowserWindow, dialog, shell } = require('electron');
 const OpenCC = require('opencc-js');
 const scanner = require('./scanner.cjs');
+const dirCache = require('./dir-cache.cjs');
 const config = require('./config.cjs');
 const chars = require('./characters.cjs');
 const skland = require('./skland.cjs');
@@ -118,7 +119,8 @@ function register(ipcMain, ctx) {
     return { ...base, ...result };
   }
 
-  ipcMain.handle('mods:scan', (_e, gameId) => {
+  // 整個掃描是同步的：掃描與讀按鍵共用同一次資料夾確認
+  ipcMain.handle('mods:scan', (_e, gameId) => dirCache.batch(() => {
     if (gameId === eff.EFF_ID) return scanEffMods();
     gameById(gameId);
     const modsDir = config.modsDirFor(S(), gameId);
@@ -151,7 +153,7 @@ function register(ipcMain, ctx) {
       charDb: c ? { version: c.data.version, source: c.data.source, roleLabel: c.data.roleLabel, syncedAt: c.data.syncedAt, count: c.data.characters.length } : null,
       charDbSupported: Boolean(chars.SOURCES[gameId]),
     };
-  });
+  }));
 
   ipcMain.handle('chars:sync', async (e, gameId) => {
     gameById(gameId);
@@ -523,8 +525,10 @@ ${modPath}`,
     const root = config.modsDirFor(S(), gameById(gameId).id);
     if (!fs.existsSync(root)) return { pairs: [], byMod: {} };
     // 要帶 scanOptions：沒有 _cover 的角色資料夾才會被當成分類，不然整個資料夾被當成一個 MOD、漏掉裡面的衝突
-    const { mods } = scanner.scanMods(root, scanOptions(gameId, LIGHT));
-    return conflicts.findConflicts(mods, (p) => conflicts.modHashes(p, hashCache));
+    return dirCache.batch(() => {
+      const { mods } = scanner.scanMods(root, scanOptions(gameId, LIGHT));
+      return conflicts.findConflicts(mods, (p) => conflicts.modHashes(p, hashCache));
+    });
   });
 
   // ---------- MOD 選項的預設值（ini [Constants]，persist 的話連 d3dx_user.ini 一起改） ----------
@@ -576,7 +580,7 @@ ${modPath}`,
     if (!fs.existsSync(root)) return { conflicts: [], issues: [], updates: [], total: 0 };
     const mods = scanner.scanMods(root, scanOptions(id, LIGHT)).mods;
     const updates = modUpdates.currentResult(app.getPath('userData'), id, mods).results;
-    return prelaunch.check(mods, { hashesOf: (p) => conflicts.modHashes(p, hashCache), updates });
+    return prelaunch.check(mods, { hashesOf: (p) => conflicts.modHashes(p, hashCache), updates, importerDir: path.join(S().xxmiRoot, id) });
   });
 
   // ---------- 健康檢查與占用空間 ----------
@@ -588,7 +592,8 @@ ${modPath}`,
       if (!fs.existsSync(root)) return { mods: [], duplicates: [], totalSize: 0, categories: [] };
       mods = scanner.scanMods(root, scanOptions(gameId, LIGHT)).mods;
     }
-    const r = await health.checkAll(mods, { onProgress: (p) => { if (!e.sender.isDestroyed()) e.sender.send('mods:healthProgress', p); } });
+    const importerDir = gameId === eff.EFF_ID ? '' : path.join(S().xxmiRoot, gameById(gameId).id);
+    const r = await health.checkAll(mods, { importerDir, onProgress: (p) => { if (!e.sender.isDestroyed()) e.sender.send('mods:healthProgress', p); } });
     for (const m of r.mods) m.categoryTw = chars.toTw(m.category);
     for (const c of r.categories) c.categoryTw = chars.toTw(c.category);
     return r;

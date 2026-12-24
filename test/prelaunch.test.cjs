@@ -11,12 +11,25 @@ test('只看啟用中的 MOD：衝突、缺檔、有新版', () => {
   const r = check(mods, {
     hashesOf: (p) => new Set(p === 'off' ? ['h'] : ['h']),
     updates: { a: { hasUpdate: true, remoteVersion: '2.0' }, off: { hasUpdate: true } },
-    checkMod: (p) => (p === 'b' ? { iniCount: 1, issues: [{ kind: 'missing', text: '缺少檔案：x.dds' }, { kind: 'empty', text: 'x' }] } : { iniCount: 1, issues: [] }),
+    checkMod: (p) => (p === 'b' ? { iniCount: 1, issues: [{ kind: 'missing', level: 'warn', text: '缺少檔案：x.dds' }, { kind: 'syntax', level: 'info', text: 'x' }] } : { iniCount: 1, issues: [] }),
   });
   assert.strictEqual(r.conflicts.length, 1);
   assert.deepStrictEqual(r.issues.map((m) => [m.name, m.issues.map((i) => i.kind)]), [['B', ['missing']]]);
   assert.deepStrictEqual(r.updates.map((m) => [m.name, m.remoteVersion]), [['A', '2.0']]);
   assert.strictEqual(r.total, 3);
+});
+
+test('只重疊一小部分的衝突不打斷啟動；停用中的 MOD 提供的函式庫要講出來', () => {
+  const mods = [{ path: 'a', name: 'A', enabled: true }, { path: 'b', name: 'B', enabled: true }, { path: 'fx', name: 'Fx', enabled: false }];
+  const many = (p) => new Set(['x', ...Array.from({ length: 20 }, (_, i) => `${p}${i}`)]);
+  const none = { iniCount: 1, issues: [], namespaces: new Set(), needs: new Map() };
+  const r = check(mods, {
+    hashesOf: many, core: new Set(['efmiv1']),
+    checkMod: (p) => ({ ...none, issues: [], ...(p === 'a' && { needs: new Map([['rabbitfx', 'RabbitFX'], ['efmiv1', 'EFMIv1']]) }), ...(p === 'fx' && { namespaces: new Set(['rabbitfx']) }) }),
+  });
+  assert.strictEqual(r.conflicts.length, 0);
+  assert.deepStrictEqual(r.issues.map((m) => m.name), ['A']);
+  assert.match(r.issues[0].issues[0].text, /「Fx」裡，但那個 MOD 停用中/);
 });
 
 test('沒有問題時 total = 0', () => {

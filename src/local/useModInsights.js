@@ -56,7 +56,9 @@ export default function useModInsights({ gameId, scanId, data, showToast }) {
   }, [scanId, gameId, data]);
 
   const updateMap = useMemo(() => new Map(Object.entries(updates.results || {})), [updates]);
-  const conflictMap = useMemo(() => new Map(Object.entries(conflicts.byMod || {})), [conflicts]);
+  // 卡片、分類上的「!」與「只看有衝突」只算嚴重的；只重疊一兩個部位的在衝突清單裡另外列
+  const conflictMap = useMemo(() => new Map(Object.entries(conflicts.byMod || {})
+    .map(([p, list]) => [p, list.filter((c) => c.major !== false)]).filter(([, list]) => list.length)), [conflicts]);
   // 分類 → 有衝突的 MOD 數（左側分類的「!」）
   const conflictsByCat = useMemo(() => {
     const m = new Map();

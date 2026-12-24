@@ -8,9 +8,13 @@ const TOUR = [
   ['⬇', '線上下載', '在 GameBanana 找 MOD，一鍵下載、自動放進角色資料夾；也可以把 zip / 7z / rar 直接拖進視窗'],
   ['🗂', '預設組合與 🎲 隨機', '把一整套 MOD 存起來隨時切換，或讓每個角色隨機換一套'],
   ['⌨', 'Ctrl+K', '任何畫面按 Ctrl+K 搜尋：切遊戲、找角色或 MOD、執行常用動作'],
-  ['🎮', '遊戲內面板', '遊戲中按 Alt+N 叫出小面板開關 MOD，回遊戲按 F10 重新載入'],
+  ['🎮', '遊戲內面板', null], // 說明文字依目前的快捷鍵產生
   ['📊', '抽卡與養成', '抽卡紀錄、保底與花費統計，養成材料計算與要刷幾天'],
 ];
+const XXMI_DOWNLOAD = 'https://github.com/SpectrumQT/XXMI-Launcher/releases';
+const overlayText = (hotkey) => (hotkey
+  ? `遊戲中按 ${hotkey} 叫出小面板開關 MOD，回遊戲按 F10 重新載入`
+  : '目前沒有可用的快捷鍵，到「設定 → 遊戲內疊加介面」設定一組，就能在遊戲中叫出小面板開關 MOD');
 
 /**
  * 第一次使用的導引：先確認 XXMI 的位置（自動找常見位置），再帶一遍主要功能
@@ -22,16 +26,32 @@ export default function Welcome({ onDone, onClose }) {
   const [det, setDet] = useState(null);
   const [root, setRoot] = useState('');
   const [err, setErr] = useState('');
-  useEffect(() => {
+  const [hotkey, setHotkey] = useState('Alt+N');
+  const detect = () => {
+    setDet(null);
+    setErr('');
     api.xxmiDetect().then((d) => {
       setDet(d);
       const ok = d.currentInfo && (d.currentInfo.exe || d.currentInfo.games.length);
-      setRoot(ok ? d.current : d.found[0]?.root || d.current);
+      // 什麼都沒找到時不要把不存在的預設路徑當成「選好了」
+      setRoot(ok ? d.current : d.found[0]?.root || '');
     }).catch((e) => setErr(errText(e)));
+  };
+  useEffect(() => {
+    detect();
+    api.overlayGetHotkey?.().then((h) => setHotkey(h.hotkey || '')).catch(() => {});
   }, []);
-  const pick = async () => { const p = await api.pickFolder(); if (p) setRoot(p); };
+  const [picked, setPicked] = useState(null); // 自己選的資料夾：{ root, ok }
+  const pick = async () => {
+    const p = await api.pickFolder();
+    if (!p) return;
+    setRoot(p);
+    const info = await Promise.resolve(api.xxmiInspect?.(p)).catch(() => null);
+    setPicked({ root: p, ok: Boolean(info && (info.exe || info.games.length)) });
+  };
   const finish = () => onDone({ onboarded: true, ...(det && root && root !== det.current ? { xxmiRoot: root } : {}) });
   const options = det ? [...(det.currentInfo ? [det.currentInfo] : []), ...det.found.filter((f) => f.root.toLowerCase() !== det.current.toLowerCase())] : [];
+  const chosen = options.find((o) => o.root === root);
 
   return (
     <div className="modal-bg">
@@ -55,18 +75,25 @@ export default function Welcome({ onDone, onClose }) {
                 ))}
                 {options.length === 0 && (
                   <div className="info-box">
-                    在常見位置找不到 XXMI Launcher。還沒裝的話，先到 XXMI 的官方 GitHub 下載安裝，打開一次遊戲讓它建立 Mods 資料夾；裝在別的地方的話按「選擇資料夾…」。
+                    在常見位置找不到 XXMI Launcher。還沒裝的話：①<button className="link" onClick={() => api.openExternal(XXMI_DOWNLOAD)}>到官方 GitHub 下載</button>安裝 ②在 XXMI 裡選遊戲，啟動一次 ③回來按「重新尋找」。裝在別的地方的話按「選擇資料夾…」。
                   </div>
                 )}
                 {root && !options.some((o) => o.root === root) && (
-                  <div className="wl-root on"><span><b>{root}</b><small>自己選的資料夾</small></span></div>
+                  <div className="wl-root on"><span><b>{root}</b><small>自己選的資料夾（要選裡面有 Resources 和 SRMI、WWMI 等子資料夾的那一層）</small></span></div>
+                )}
+                {picked?.root === root && !picked.ok && (
+                  <div className="warn-box" role="alert">這個資料夾裡沒有 XXMI Launcher，選錯的話 ModHub 會找不到 MOD。請選裡面有 Resources 和 SRMI、WWMI 等子資料夾的那一層。</div>
+                )}
+                {chosen && !chosen.games.length && (
+                  <div className="info-box">還沒有任何遊戲的 Mods 資料夾：打開 XXMI Launcher，選你要玩的遊戲啟動一次（沒裝遊戲的話先裝遊戲），再回來按「重新尋找」。</div>
                 )}
               </div>
             )}
             <div className="row end">
               <button className="btn ghost" onClick={onClose}>之後再說</button>
+              <button className="btn" disabled={!det && !err} onClick={detect}>重新尋找</button>
               <button className="btn" onClick={pick}>選擇資料夾…</button>
-              <button className="btn primary" disabled={!root} onClick={() => setStep(1)}>下一步</button>
+              <button className="btn primary" disabled={!det && !err} onClick={() => setStep(1)}>{root ? '下一步' : '先跳過'}</button>
             </div>
           </>
         ) : (
@@ -74,7 +101,7 @@ export default function Welcome({ onDone, onClose }) {
             <h3>主要功能</h3>
             <div className="wl-tour">
               {TOUR.map(([ico, title, text]) => (
-                <div key={title} className="wl-item"><span className="wl-ico">{ico}</span><div><b>{title}</b><small>{text}</small></div></div>
+                <div key={title} className="wl-item"><span className="wl-ico">{ico}</span><div><b>{title}</b><small>{text || overlayText(hotkey)}</small></div></div>
               ))}
             </div>
             <span className="card-meta">之後可以在「設定 → 外觀」重新看這份導引。</span>

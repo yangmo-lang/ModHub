@@ -55,6 +55,13 @@ function restoredView() {
     return { gameId: v.gameId, view: known && (rebuilt || (v.view !== 'online' && v.view !== 'map')) ? v.view : null };
   } catch { return null; }
 }
+const LATER_KEY = 'modhub.installLater'; // 安裝確認按過「稍後」的工作 id：重建視窗時不再自動跳
+function laterIds() {
+  try { const l = JSON.parse(localStorage.getItem(LATER_KEY)); return Array.isArray(l) ? l : []; } catch { return []; }
+}
+function rememberLater(id) {
+  localStorage.setItem(LATER_KEY, JSON.stringify([...laterIds().filter((x) => x !== id), id].slice(-50)));
+}
 const DAILY_GAMES = new Set(['SRMI', 'ZZMI', 'EFMI']);
 const RECORD_GAMES = new Set(['SRMI', 'ZZMI', 'EFMI', 'GIMI']); // 戰績（角色狀況與深淵類挑戰）
 const GACHA_PLAN_GAMES = new Set(['SRMI', 'ZZMI', 'EFMI', 'GIMI']); // Ctrl+K「抽卡規劃」
@@ -101,21 +108,39 @@ export default function App() {
     if (j.gameId !== gameRef.current) setGameId(j.gameId);
     setInstalling(j);
   };
+  const jobsRef = useRef([]);
+  jobsRef.current = jobs;
+  /**
+   * 解壓完自動跳出安裝確認；下面的情況只提示，讓使用者自己按右下角的「安裝…」：
+   * - 正開著別的對話框（例如在設定裡打字）：安裝視窗會搶走焦點，還會把背後的遊戲切走
+   * - 一次更新好幾個 MOD：一個一個跳很煩，清單上有「全部安裝更新」
+   */
+  const autoInstall = (j) => {
+    if (installingRef.current) return;
+    const batch = j.replacePath && jobsRef.current.some((x) => x.id !== j.id && x.replacePath && ['queued', 'downloading', 'verifying', 'extracting', 'ready'].includes(x.status));
+    if (batch) return;
+    if (document.querySelector('.modal-bg')) { showToast(`「${j.title}」可以安裝了：按右下角清單的「安裝…」`); return; }
+    openInstall(j);
+  };
   const installingRef = useRef(null);
   installingRef.current = installing;
   useEffect(() => {
     api.listJobs().then((list) => {
       setJobs(list);
-      // 視窗被釋放（或重新載入）期間解壓好的：照平常一樣跳出安裝確認，不然只剩右下角一行很容易漏掉
-      const ready = list.find((j) => j.status === 'ready' && !j.error);
-      if (ready && !installingRef.current) openInstall(ready);
+      // 視窗被釋放期間解壓好、還沒看過的：照平常一樣跳出安裝確認。按過「稍後」的、上次留到現在的只提示，
+      // 不然每次打開都跳一次，還會把還原好的遊戲與分頁切走
+      const ready = list.filter((j) => j.status === 'ready' && !j.error);
+      const later = laterIds();
+      const fresh = window.location.hash === '#restore' ? ready.find((j) => !later.includes(j.id)) : null;
+      if (fresh) autoInstall(fresh);
+      else if (ready.length) showToast(`有 ${ready.length} 個下載好的 MOD 還沒安裝，在右下角的清單`);
     });
     const offU = api.onJobUpdate((j) => {
       setJobs((prev) => {
         const i = prev.findIndex((x) => x.id === j.id);
         const was = i >= 0 ? prev[i].status : null;
         // 剛解壓完 → 自動跳出安裝確認
-        if (j.status === 'ready' && was !== 'ready' && !installingRef.current && !j.error) setTimeout(() => openInstall(j), 0);
+        if (j.status === 'ready' && was !== 'ready' && !j.error) setTimeout(() => autoInstall(j), 0);
         if (j.status === 'error' && was !== 'error') showToast(`${j.title}：${j.error}`, 'error');
         return i >= 0 ? prev.map((x) => (x.id === j.id ? j : x)) : [j, ...prev];
       });
@@ -366,6 +391,9 @@ export default function App() {
   // 開遊戲前先檢查（設定 prelaunchCheck 可以關掉）；XXMI 視窗（gui）不檢查
   const [prelaunch, setPrelaunch] = useState(null);
   const launchGame = async (gui, { skipCheck = false, randomDone = false } = {}) => {
+    // 已經在執行就先問，不要默默再開一次（開遊戲前檢查的對話框接著按的，前面已經問過）
+    if (!gui && !skipCheck && await Promise.resolve(api.gameRunning?.(gameId)).catch(() => false)
+      && !window.confirm(`「${game?.name}」已經在執行，還要再啟動一次嗎？`)) return;
     let rnd = randomDone;
     if (!gui && !skipCheck && state?.settings?.prelaunchCheck !== false && !isEff) {
       setLaunching(gameId);
@@ -625,7 +653,7 @@ export default function App() {
           job={installing}
           characters={installing.gameId === data.gameId ? data.allCharacters || [] : []}
           categories={installing.gameId === data.gameId ? data.categories : []}
-          onClose={() => setInstalling(null)}
+          onClose={() => { rememberLater(installing.id); setInstalling(null); }}
           onDone={(p) => {
             setInstalling(null);
             showToast(`已安裝到 ${p}（遊戲內按 F10 重新載入）`);

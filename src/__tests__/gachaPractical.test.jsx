@@ -1,6 +1,15 @@
-import { describe, expect, it } from 'vitest';
-import { staleNotice } from '../Gacha.jsx';
-import { startFromGroup } from '../GachaPlanner.jsx';
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+const api = new Proxy({
+  gachaSupported: async () => ['SRMI', 'ZZMI'],
+  gachaAccounts: vi.fn(async () => []),
+  gachaLoginStatus: async () => [],
+}, { get: (t, k) => t[k] ?? (/^on[A-Z]/.test(String(k)) ? () => () => {} : async () => null), set: (t, k, v) => { t[k] = v; return true; } });
+window.modhub = api;
+const { default: Gacha, staleNotice } = await import('../Gacha.jsx');
+const { startFromGroup } = await import('../GachaPlanner.jsx');
 
 const DAY = 86400000;
 
@@ -17,5 +26,32 @@ describe('抽卡規劃的大保底', () => {
   it('出貨清單比紀錄舊時以 lastUp 為準', () => {
     expect(startFromGroup({ lastUp: false }).guaranteed).toBe(true);
     expect(startFromGroup({ lastUp: true, banners: [{ entries: [{ type: 'top', isUp: false, time: 1 }] }] }).guaranteed).toBe(false);
+  });
+});
+
+describe('抽卡頁切來切去', () => {
+  afterEach(cleanup);
+  const page = (gameId, extra) => <Gacha gameId={gameId} gameName={gameId} showToast={() => {}} {...extra} />;
+
+  it('關掉抽卡規劃後切遊戲，不會又自己打開', async () => {
+    const view = render(page('SRMI', { planReq: 111 }));
+    fireEvent.click(await screen.findByText(/回抽卡紀錄/));
+    view.rerender(page('ZZMI', { planReq: 111 }));
+    await act(async () => {});
+    expect(screen.queryByText(/回抽卡紀錄/)).toBeNull();
+  });
+
+  it('更新途中切走再回來：按鈕仍鎖著，完成後重讀', async () => {
+    let done;
+    api.gachaUpdate = vi.fn(() => new Promise((r) => { done = r; }));
+    const first = render(page('SRMI'));
+    fireEvent.click(await screen.findByRole('button', { name: /從遊戲更新/ }));
+    first.unmount();
+    render(page('SRMI'));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /從遊戲更新/ })?.disabled ?? true).toBe(true));
+    const before = api.gachaAccounts.mock.calls.length;
+    await act(async () => { done({ account: { id: '1' }, added: 9 }); });
+    await waitFor(() => expect(api.gachaAccounts.mock.calls.length).toBeGreaterThan(before));
+    await waitFor(() => expect(screen.getByRole('button', { name: /從遊戲更新/ }).disabled).toBe(false));
   });
 });

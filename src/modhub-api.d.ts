@@ -234,6 +234,10 @@ interface ModhubApi {
   archiveRemove(id?: any): Promise<any>;
   /** onboard:detect */
   xxmiDetect(): Promise<any>;
+  /** onboard:inspect */
+  xxmiInspect(dir?: any): Promise<any>;
+  /** game:running */
+  gameRunning(gameId?: any): Promise<any>;
   /** shots:list */
   listScreenshots(gameId?: any): Promise<any>;
   setZoom(f?: any): any;

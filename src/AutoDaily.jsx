@@ -6,6 +6,7 @@ import ElevatedSettings from './Elevated.jsx';
 import OneDragonSettingsForm from './OneDragonSettingsForm.jsx';
 import DailyResult from './DailyResult.jsx';
 import ScheduleNote from './ScheduleNote.jsx';
+import OverlayHint from './OverlayHint.jsx';
 
 /** 絕區零一條龍（第三方工具 OneDragon）：資料夾、跑完動作、帳號實例、定時；改了就直接存 */
 const OD_AFTER = [['close', '關閉遊戲'], ['none', '不動作'], ['shutdown', '關閉遊戲並關機（60 秒後）'], ['sleep', '關閉遊戲並睡眠'], ['hibernate', '關閉遊戲並休眠']];
@@ -35,7 +36,7 @@ export function OneDragonSettings({ onRun, starting = false }) {
       <b>絕區零一條龍（OneDragon）</b>
       <span className="card-meta">
         由第三方工具 <button className="link" onClick={() => api.openExternal(st.pages.github)}>ZenlessZoneZero-OneDragon</button>（GPL-3.0）執行每日任務；
-        ModHub 只負責啟動。它會模擬操作遊戲，可能違反遊戲條款，風險自負。在遊戲內面板（Alt+N）選絕區零就有「一條龍」按鈕。
+        ModHub 只負責啟動。它會模擬操作遊戲，可能違反遊戲條款，風險自負。<OverlayHint game="絕區零" button="一條龍" />
       </span>
       <div className="row">
         <input value={st.odRoot} placeholder={st.found ? `自動找到：${st.found}` : 'OneDragon 資料夾（含 OneDragon-Launcher.exe 或 OneDragon-RuntimeLauncher.exe）'} onChange={(e) => setSt({ ...st, odRoot: e.target.value })} onBlur={() => save({ odRoot: st.odRoot.trim() })} />

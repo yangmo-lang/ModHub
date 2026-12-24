@@ -315,6 +315,9 @@ app.whenReady().then(() => {
     return { current: settings.xxmiRoot, currentInfo: onboarding.inspect(settings.xxmiRoot), found: onboarding.detect() };
   });
 
+  // 自己選的資料夾對不對（不是 XXMI 就回 null）
+  ipcMain.handle('onboard:inspect', (_e, dir) => require('./onboarding.cjs').inspect(String(dir || '')));
+
   ipcMain.handle('state:get', () => ({
     settings: publicSettings(),
     games: config.GAMES.map((g) => ({
@@ -326,7 +329,8 @@ app.whenReady().then(() => {
   }));
 
   // 介面只能改這些設定；金鑰等由專用 IPC 處理
-  const RENDERER_KEYS = new Set(['xxmiRoot', 'qaqRoot', 'lastGame', 'showAdult', 'trayOnMinimize', 'trayOnClose', 'effGameDir', 'odRoot', 'odAfter', 'odInstance', 'odLaunchVia', 'odScheduleEnabled', 'odScheduleTime', 'meRoot', 'meInstance', 'meQuit', 'meLaunchVia', 'meScheduleEnabled', 'meScheduleTime', 'meBypassModCheck', 'meRegion', 'backupKeep', 'prelaunchCheck', 'randomOnLaunch', 'theme', 'fontSize', 'screenshotDir', 'onboarded', 'signScheduleEnabled', 'signScheduleTime', 'openAtLogin', 'dailyCatchUp']);
+  const RENDERER_KEYS = new Set(['xxmiRoot', 'qaqRoot', 'lastGame', 'showAdult', 'trayOnMinimize', 'trayOnClose', 'effGameDir', 'odRoot', 'odAfter', 'odInstance', 'odLaunchVia', 'odScheduleEnabled', 'odScheduleTime', 'meRoot', 'meInstance', 'meQuit', 'meLaunchVia', 'meScheduleEnabled', 'meScheduleTime', 'meBypassModCheck', 'meRegion', 'backupKeep', 'prelaunchCheck', 'randomOnLaunch', 'theme', 'fontSize', 'screenshotDir', 'onboarded', 'signScheduleEnabled', 'signScheduleTime', 'openAtLogin', 'dailyCatchUp',
+    'm7aRoot', 'm7aTask', 'm7aLaunchVia', 'm7aScheduleEnabled', 'm7aScheduleTime']);
   ipcMain.handle('settings:save', (_e, patch) => {
     const clean = Object.fromEntries(Object.entries(patch || {}).filter(([k]) => RENDERER_KEYS.has(k)));
     settings = { ...settings, ...clean };
@@ -366,7 +370,7 @@ app.whenReady().then(() => {
   // 設定與資料的匯出 / 匯入（換電腦、重灌用）
   // 介面可改的設定 + 背景樣式 + 三月七小助手設定；不帶「上次執行」這類每台電腦自己的狀態
   const TRANSFER_KEYS = [...RENDERER_KEYS, 'bgDim', 'bgBlur', ...Object.keys(require('./m7a.cjs').DEFAULTS)]
-    .filter((k) => !/Last(RunDate|ScheduleKey)$/.test(k));
+    .filter((k) => !/Last(RunDate|RunAt|ScheduleKey)$/.test(k));
   let pendingImport = null;
   ipcMain.handle('data:export', async () => {
     const d = new Date();
@@ -607,11 +611,7 @@ app.whenReady().then(() => {
     xxmiRoot: () => settings.xxmiRoot,
     launchGame: () => launchXxmi('SRMI'),
     startElevated,
-    // 定時執行失敗而主視窗看不到時，改用系統匣氣球
-    emit: (channel, payload) => {
-      emitAll(channel, payload);
-      if (channel === 'm7a:error' && payload?.reason === 'schedule') notify({ title: '三月七小助手定時執行失敗', body: payload.message, level: 'error' });
-    },
+    emit: emitAll,
     notify,
   });
 
@@ -650,6 +650,7 @@ app.whenReady().then(() => {
   const savedHotkey = settings.overlayHotkey ?? overlayMod.DEFAULT_HOTKEY;
   let hotkeyError = '';
   try { overlay.setHotkey(savedHotkey); } catch (e) { hotkeyError = e.message; }
+  ipcMain.handle('game:running', (_e, gameId) => overlayMod.isGameRunning(gameById(gameId).id));
   ipcMain.handle('overlay:getHotkey', () => ({ hotkey: overlay.hotkey, saved: savedHotkey, default: overlayMod.DEFAULT_HOTKEY, error: hotkeyError }));
   ipcMain.handle('overlay:setHotkey', (_e, key) => {
     const hotkey = overlay.setHotkey(String(key ?? ''));

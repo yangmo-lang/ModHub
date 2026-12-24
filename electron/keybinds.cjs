@@ -11,6 +11,7 @@
 // 3DMigoto 不會讀取檔名以 DISABLED 開頭的 ini，這些也略過。只讀不寫。
 const fs = require('node:fs');
 const path = require('node:path');
+const dirCache = require('./dir-cache.cjs');
 
 const MAX_FILES = 60;
 const MAX_SIZE = 2 * 1024 * 1024;
@@ -129,14 +130,11 @@ function prettySection(name) {
 
 function listInis(dir, depth = 0, out = []) {
   if (out.length >= MAX_FILES) return out;
-  let entries;
-  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
-  for (const e of entries) {
+  for (const e of dirCache.list(dir)) {
     if (out.length >= MAX_FILES) break;
     if (DISABLED_RE.test(e.name)) continue; // 3DMigoto 會略過 DISABLED 開頭的檔案與資料夾
-    const full = path.join(dir, e.name);
-    if (e.isFile() && e.name.toLowerCase().endsWith('.ini')) out.push(full);
-    else if (e.isDirectory() && depth < 6) listInis(full, depth + 1, out);
+    if (e.isFile() && e.name.toLowerCase().endsWith('.ini')) out.push(path.join(dir, e.name));
+    else if (e.isDirectory() && depth < 6) listInis(path.join(dir, e.name), depth + 1, out);
   }
   return out;
 }

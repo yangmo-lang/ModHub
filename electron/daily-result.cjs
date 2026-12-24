@@ -4,11 +4,12 @@
 //   三月七：<root>\userdata\logs\runs\<執行編號>.json（格式見它隨附的 march7th-assistant/references/troubleshooting.md：
 //           status = success / failed / blocked / stopped / interrupted / running，另有 task、error、started_at、ended_at）
 // 共同格式：{ tool: 'od' | 'me' | 'm7a', startedAt, finished, tasks: [{ id, name, status, at }], ok, fail, failed: [名稱], none? }
-//   status：'ok' 成功、'fail' 失敗、'running' 執行中、'already' 之前就完成（例如週常）、'notrun' 沒執行（interrupted = 開始了沒結束）
+//   status：'ok' 成功、'fail' 失敗、'running' 執行中、'already' 之前就完成（例如週常）、'notrun' 沒執行（interrupted = 開始了沒結束）、'skip' 依設定今天不用跑
 const fs = require('node:fs');
 const path = require('node:path');
 const yaml = require('js-yaml');
 const odTasks = require('./onedragon-tasks.cjs');
+const odApps = require('./onedragon-apps.cjs');
 const m7a = require('./m7a.cjs');
 const { toTw } = require('./characters.cjs');
 
@@ -54,6 +55,13 @@ function odInstances(root, odInstance) {
 
 // OneDragon 每天（遊戲日，凌晨 4 點換日）重置任務紀錄，這幾個是每週（週一）重置。
 // 舊的「成功」只有還在同一個週期內才算已完成；昨天成功、今天沒輪到的每日任務是沒執行
+// 惡名狩獵可以設「開始日」（週一 = 1），遊戲日還沒到那天時 OneDragon 會直接跳過、不留紀錄
+function huntNotStarted(root, idx, ref) {
+  let start = 1;
+  try { start = Number(yaml.load(fs.readFileSync(odApps.appFile(root, idx, 'notorious_hunt'), 'utf8'))?.weekly_challenge_start_weekday) || 1; } catch { /* 沒設定過 = 週一 */ }
+  return (new Date(periodOf(ref, false)).getDay() || 7) < start;
+}
+
 const WEEKLY = new Set(['intel_board', 'notorious_hunt', 'lost_void', 'withered_domain']);
 const RESET_HOUR = 4;
 function periodOf(ms, weekly) {
@@ -91,6 +99,7 @@ function summarizeOd(root, { since = 0, odInstance = '' } = {}) {
     for (const t of list.filter((x) => x.enabled)) {
       items.push({
         appId: t.id,
+        idx: inst.idx,
         id: instances.length > 1 ? `${inst.idx}/${t.id}` : t.id,
         name: instances.length > 1 ? `${inst.name}：${t.name}` : t.name,
         rec: readOdRecord(root, inst.idx, t.id),
@@ -103,9 +112,14 @@ function summarizeOd(root, { since = 0, odInstance = '' } = {}) {
     if (!newest) return null;
     from = new Date(newest).setHours(0, 0, 0, 0);
   }
-  const tasks = items.map((i) => ({ id: i.id, name: i.name, status: odStatusOf(i.appId, i.rec, from, since || newest), at: i.rec?.at || 0 }));
+  const ref = since || newest;
+  const tasks = items.map((i) => {
+    let status = odStatusOf(i.appId, i.rec, from, ref);
+    if (status === 'notrun' && i.appId === 'notorious_hunt' && huntNotStarted(root, i.idx, ref)) status = 'skip';
+    return { id: i.id, name: i.name, status, at: i.rec?.at || 0 };
+  });
   // 這次之後沒有任何紀錄：全部早就完成（同一天再跑一次會全部跳過）不是問題，否則就是根本沒跑起來
-  if (newest < from && !(tasks.length && tasks.every((t) => t.status === 'already'))) return noRecord('od', since);
+  if (newest < from && !(tasks.length && tasks.every((t) => t.status === 'already' || t.status === 'skip'))) return noRecord('od', since);
   // 沒有記下開始時間（舊版 ModHub 或直接從 OneDragon 執行）：用第一筆紀錄的時間
   const startedAt = since || Math.min(...tasks.filter((t) => t.at >= from).map((t) => t.at));
   return count('od', startedAt, tasks, !tasks.some((t) => t.status === 'running' || t.status === 'notrun'));
@@ -234,16 +248,6 @@ function noticeOf(summary) {
   return { title: `${tool}：${parts.join('、')}`, body: `${listNames([...summary.failed, ...notrun])}${summary.error ? `（${summary.error}）` : ''}`, level: 'error' };
 }
 
-/** 定時執行本身失敗時也發系統通知（視窗縮在系統匣時看不到介面上的提示） */
-function notifyOnError(ctx, tool, run) {
-  return async () => {
-    try { return await run(); } catch (err) {
-      ctx.notify?.({ title: `${TOOL_NAME[tool]}：定時執行失敗`, body: String(err?.message || err), level: 'error' });
-      throw err;
-    }
-  };
-}
-
 /** 工具的程序是否在執行：true / false；查不到回傳 null（不能當成已經結束） */
 const processCheck = (match, runningSet) => async () => {
   const set = await runningSet();
@@ -310,5 +314,5 @@ function reporter(ctx, tool, since) {
 
 module.exports = {
   POLL_MS, MAX_MS, readOdRecord, summarizeOd, odComplete, odStuck, parseMeRun, summarizeMe, meComplete, summarizeM7a,
-  noticeOf, notifyOnError, processCheck, createWatcher, reporter,
+  noticeOf, processCheck, createWatcher, reporter,
 };

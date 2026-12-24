@@ -5,14 +5,24 @@ const { readJson, writeJson, isObject } = require('../json-store.cjs');
 const calc = require('./calc.cjs');
 const nanoka = require('./nanoka.cjs');
 const endfield = require('./endfield.cjs');
+const { createCache } = require('./cache.cjs');
 const { normalizeName, toTw } = require('../characters.cjs');
 
 function register(ipcMain, ctx) {
   // ctx: { userData(), getCodex(gameId), loadWiki() }
   const plansFile = () => path.join(ctx.userData(), 'planner', 'plans.json');
   const iconsFile = () => path.join(ctx.userData(), 'planner', 'endfield-icons.json');
-  const models = new Map(); // `${game}:${kind}:${id}` → model
-  const catalogs = new Map(); // game → { at, items }
+  const models = new Map(); // `${game}:${kind}:${id}` → { until, value }
+  const catalogs = new Map(); // game → { until, value, note }
+  // 星鐵 / 鳴潮 / 絕區零 / 原神的角色資料與材料目錄存一份在磁碟：離線也算得出來
+  const disk = createCache(() => path.join(ctx.userData(), 'planner', 'model-cache'));
+  const MEMO_MS = 6 * 3600 * 1000;
+  const STALE_MEMO_MS = 10 * 60 * 1000; // 離線時每次重算都重試網路會卡很久
+  const day = (at) => new Date(at).toLocaleDateString('zh-TW');
+  /** 取目前的資料版本；讀不到圖鑑時仍可能有磁碟快取可用 */
+  async function codexOrNull(gameId) {
+    try { return await ctx.getCodex(gameId); } catch { return null; }
+  }
   let efData = null;
   let efLoading = null;
 
@@ -77,8 +87,10 @@ function register(ipcMain, ctx) {
 
   async function model(gameId, kind, id) {
     const key = `${gameId}:${kind}:${id}`;
-    if (models.has(key)) return models.get(key);
+    const memo = models.get(key);
+    if (memo && Date.now() < memo.until) return memo.value;
     let m;
+    let ttl = MEMO_MS;
     if (gameId === 'EFMI') {
       const d = await ef();
       const icons = await efIcons();
@@ -86,29 +98,53 @@ function register(ipcMain, ctx) {
       if (!m) throw new Error('找不到這個養成目標');
       m = { ...m, icon: iconFor(icons, m.name) };
     } else {
-      const c = await ctx.getCodex(gameId);
-      const section = c.sections.find((s) => (kind === 'character' ? s.kind === 'character' : ['lightcone', 'weapon'].includes(s.kind)));
+      const c = await codexOrNull(gameId);
+      const section = c?.sections.find((s) => (kind === 'character' ? s.kind === 'character' : ['lightcone', 'weapon'].includes(s.kind)));
       const meta = section?.items.find((x) => x.id === String(id)) || {};
-      m = await nanoka.buildModel(gameId, kind, id, c.versions.latest, { name: meta.name, icon: meta.icon, rarity: meta.rarity });
+      const version = c?.versions?.latest;
+      const hit = await disk.get(gameId, `${kind}:${id}`, version, () => {
+        if (!version) throw new Error('讀不到遊戲資料版本（沒有連上網路？）');
+        return nanoka.buildModel(gameId, kind, id, version, { name: meta.name, icon: meta.icon, rarity: meta.rarity });
+      });
+      m = hit.data;
+      if (hit.staleAt) {
+        ttl = STALE_MEMO_MS;
+        m = { ...m, notes: [...(m.notes || []), `讀不到最新資料，${m.name}用的是 ${day(hit.staleAt)} 下載的養成資料`] };
+      }
     }
-    models.set(key, m);
+    models.set(key, { until: Date.now() + ttl, value: m });
     return m;
   }
 
   async function catalog(gameId) {
-    const hit = catalogs.get(gameId);
-    if (hit && Date.now() - hit.at < 6 * 3600 * 1000) return hit.items;
+    const memo = catalogs.get(gameId);
+    if (memo && Date.now() < memo.until) return memo;
     let items;
+    let note = null;
+    let ttl = MEMO_MS;
     if (gameId === 'EFMI') {
       const d = await ef();
       const icons = await efIcons();
       items = Object.fromEntries(Object.entries(d.items).map(([id, it]) => [id, { name: it.name, rarity: it.rarity, icon: iconFor(icons, it.name) }]));
     } else {
-      const c = await ctx.getCodex(gameId);
-      items = await nanoka.itemCatalog(gameId, c.versions.latest);
+      const version = (await codexOrNull(gameId))?.versions?.latest;
+      try {
+        const hit = await disk.get(gameId, 'items', version, () => {
+          if (!version) throw new Error('讀不到遊戲資料版本');
+          return nanoka.itemCatalog(gameId, version);
+        });
+        items = hit.data;
+        if (hit.staleAt) ttl = STALE_MEMO_MS;
+      } catch {
+        // 名稱清單抓不到不該讓整個計算失敗：數量照算，名稱先顯示代號
+        items = {};
+        ttl = 0;
+        note = '讀不到材料名稱清單，材料先用代號顯示；連上網路後改一下任何設定就會重讀';
+      }
     }
-    catalogs.set(gameId, { at: Date.now(), items });
-    return items;
+    const entry = { until: Date.now() + ttl, value: items, note };
+    catalogs.set(gameId, entry);
+    return entry;
   }
 
   async function pools(gameId) {
@@ -135,11 +171,11 @@ function register(ipcMain, ctx) {
     const list = [];
     const failed = []; // 讀不到的目標要告訴介面，否則總量少算了也看不出來
     for (const cfg of plan.entries || []) {
-      try { list.push({ model: await model(gameId, cfg.kind, cfg.id), cfg }); } catch (e) { failed.push({ key: cfg.key, kind: cfg.kind, id: cfg.id, error: e.message }); }
+      try { list.push({ model: await model(gameId, cfg.kind, cfg.id), cfg }); } catch (e) { if (!cfg.off) failed.push({ key: cfg.key, kind: cfg.kind, id: cfg.id, error: e.message }); }
     }
     const p = await pools(gameId);
     const result = calc.summarize(list, p, plan.inventory || {});
-    const items = await catalog(gameId);
+    const { value: items, note } = await catalog(gameId);
     const expItemIds = new Set(Object.values(p).flatMap((x) => x.items.map((i) => i.id)));
     const info = (id) => items[id] || { name: id, icon: null, rarity: 1 };
     return {
@@ -151,10 +187,13 @@ function register(ipcMain, ctx) {
         items: x.items.map((i) => ({ ...i, ...info(i.id), have: Number(plan.inventory?.[i.id]) || 0 })),
         buy: x.buy.map((b) => ({ ...b, ...info(b.id) })),
       })),
-      perEntry: result.perEntry.map((e) => ({ key: e.key, cfg: e.cfg, exp: e.exp, materials: Object.entries(e.materials).map(([id, count]) => ({ id, count, ...info(id) })) })),
+      perEntry: result.perEntry.map((e) => ({
+        key: e.key, cfg: e.cfg, exp: e.exp, off: e.off, short: e.short, shortExp: e.shortExp,
+        materials: Object.entries(e.materials).map(([id, count]) => ({ id, count, ...info(id) })),
+      })),
       expItemIds: [...expItemIds],
       failed,
-      notes: [...new Set(list.flatMap((x) => x.model.notes || []))],
+      notes: [...new Set([...list.flatMap((x) => x.model.notes || []), ...(note ? [note] : [])])],
     };
   });
   // 從 HoYoLAB 同步目前進度與背包（星鐵、絕區零、原神）；不修改存檔，回傳結果讓介面套用
@@ -230,6 +269,7 @@ function register(ipcMain, ctx) {
   ipcMain.handle('planner:refresh', async (_e, gameId) => {
     models.clear();
     catalogs.delete(gameId);
+    disk.expire(gameId);
     if (gameId === 'EFMI') { await ef(true); await efIcons({ refresh: true }); }
     return true;
   });

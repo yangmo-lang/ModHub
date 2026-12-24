@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import { api, errText, img } from './common.jsx';
 import KeysDialog from './KeysDialog.jsx';
 import { useAppearance } from './theme.js';
+import { UNCAT, soloPlan } from './lib/localMods.js';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 
@@ -32,7 +33,9 @@ export default function Overlay() {
   const [keysFor, setKeysFor] = useState(null); // 顯示按鍵設定的 MOD
   const keysRef = useRef(null);
   keysRef.current = keysFor;
-  const [msg, setMsg] = useState(null); // { text, kind, undo? }
+  const [msg, setMsg] = useState(null); // { text, kind, undo?, solo? }
+  const [sel, setSel] = useState(-1); // 鍵盤選取的 MOD（清單裡第幾個）；-1 = 沒用鍵盤選
+  const listRef = useRef(null);
   const [randomTag, setRandomTag] = useState(''); // 主畫面「🎲 隨機」存的標籤（每個遊戲分開）
   const [hotkey, setHotkey] = useState('');
   const searchRef = useRef(null);
@@ -68,6 +71,7 @@ export default function Overlay() {
       setRunning(det ? g : null);
       setMsg(null);
       setQuery('');
+      setSel(-1);
       setKeysFor(null);
       // 換了遊戲就先清掉上一款的清單，免得載入完之前點到別款的 MOD
       if (g !== gameRef.current) { setData(null); setPresetList([]); setPresetId(''); }
@@ -80,9 +84,14 @@ export default function Overlay() {
     });
     const offChanged = api.onModsChanged(({ gameId: g }) => { if (g === gameRef.current) load(g); });
     // Esc：先關按鍵視窗，再按一次才收起面板
-    const onKey = (e) => { if (e.key !== 'Escape') return; if (keysRef.current) setKeysFor(null); else api.overlayHide(); };
+    const onKey = (e) => {
+      // 注音選字中的 Esc 是取消組字，不能把面板收掉
+      if (e.key !== 'Escape' || e.isComposing) return;
+      if (keysRef.current) setKeysFor(null); else api.overlayHide();
+    };
     window.addEventListener('keydown', onKey);
-    return () => { off(); offChanged(); window.removeEventListener('keydown', onKey); };
+    window.__ovReady = true; // 主程序第一次叫出面板時等這個旗標，太早送的 overlay:show 會收不到
+    return () => { window.__ovReady = false; off(); offChanged(); window.removeEventListener('keydown', onKey); };
   }, [load]);
 
   const switchGame = (g) => {
@@ -90,6 +99,7 @@ export default function Overlay() {
     setGameId(g);
     setData(null);
     setPresetId('');
+    setSel(-1);
     load(g);
   };
 
@@ -98,9 +108,35 @@ export default function Overlay() {
     try { await fn(); } catch (e) { setMsg({ text: errText(e), kind: 'error' }); } finally { setBusy(false); load(gameRef.current); }
   };
 
-  const toggle = (m) => run(async () => {
-    await api.setEnabled(gameId, m.path, !m.enabled);
-    setMsg({ text: `已${m.enabled ? '停用' : '啟用'}「${m.name}」，回遊戲按 F10 重新載入`, kind: 'info' });
+  const toggle = (m) => {
+    if (busy) return;
+    searchRef.current?.focus(); // 用滑鼠點過卡片後，鍵盤操作還能接著用
+    run(async () => {
+      await api.setEnabled(gameId, m.path, !m.enabled);
+      let text = `已${m.enabled ? '停用' : '啟用'}「${m.name}」，回遊戲按 F10 重新載入才會生效`;
+      // 同角色同時啟用兩個以上通常會衝突：講出來，並給一鍵「只啟用這個」
+      const others = !m.enabled && m.category !== UNCAT ? soloPlan(data.mods, m).disable : [];
+      if (others.length) {
+        const names = data.mods.filter((x) => others.includes(x.path)).map((x) => x.name);
+        text += `。「${m.categoryTw || m.category}」還有 ${others.length} 個啟用中（${names.slice(0, 2).join('、')}${names.length > 2 ? '…' : ''}）`;
+      }
+      setMsg({ text, kind: 'info', solo: others.length ? { paths: others, name: m.name } : null });
+    });
+  };
+  const disableOthers = ({ paths, name }) => run(async () => {
+    const r = await api.setEnabledMany(gameId, paths, false, { group: `solo-${Date.now()}`, label: `只啟用「${name}」` });
+    if (r?.errors?.length) setMsg({ text: `${r.errors.length} 個停用失敗：${r.errors[0]}`, kind: 'error' });
+    else setMsg({ text: `現在只啟用「${name}」，回遊戲按 F10 重新載入才會生效`, kind: 'info', undo: true });
+  });
+  // Shift+Enter：直接「只啟用這個」
+  const solo = (m) => run(async () => {
+    const plan = soloPlan(data.mods, m);
+    const opts = { group: `solo-${Date.now()}`, label: `只啟用「${m.name}」` };
+    const off = plan.disable.length ? await api.setEnabledMany(gameId, plan.disable, false, opts) : null;
+    const on = plan.enable.length ? await api.setEnabledMany(gameId, plan.enable, true, opts) : null;
+    const errors = [...(off?.errors || []), ...(on?.errors || [])];
+    if (errors.length) setMsg({ text: `沒有完全切換成功，${errors.length} 個失敗：${errors[0]}`, kind: 'error' });
+    else setMsg({ text: `現在只啟用「${m.name}」，回遊戲按 F10 重新載入才會生效`, kind: 'info', undo: true });
   });
 
   const applyPreset = () => run(async () => {
@@ -143,6 +179,40 @@ export default function Overlay() {
     return [...byCat.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
   }, [data, query, onlyOn]);
 
+  // 鍵盤操作：有輸入搜尋字時直接預選第一個結果，Enter 就能切換
+  const flat = useMemo(() => groups.flatMap((g) => g.mods), [groups]);
+  const current = sel >= 0 ? flat[Math.min(sel, flat.length - 1)] : query.trim() ? flat[0] : undefined;
+  useEffect(() => {
+    listRef.current?.querySelector('.ov-sel')?.scrollIntoView?.({ block: 'nearest' });
+  }, [current?.id]);
+  /** 圖片模式的上下鍵：跳到畫面上正上 / 正下方那張 */
+  const rowStep = (from, dir) => {
+    const els = [...(listRef.current?.querySelectorAll('[data-nav]') || [])];
+    const a = els[from]?.getBoundingClientRect();
+    if (!a) return from + dir;
+    const rest = els.map((el, i) => ({ i, r: el.getBoundingClientRect() })).filter((x) => (x.r.top - a.top) * dir > 1);
+    if (!rest.length) return from + dir;
+    rest.sort((x, y) => Math.abs(x.r.top - a.top) - Math.abs(y.r.top - a.top) || Math.abs(x.r.left - a.left) - Math.abs(y.r.left - a.left));
+    return rest[0].i;
+  };
+  const onListKey = (e) => {
+    if (keysRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
+    const vertical = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+    // 左右鍵在搜尋框有字時留給游標
+    const horizontal = view !== 'grid' || query ? 0 : e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (vertical || horizontal) {
+      if (!flat.length) return;
+      e.preventDefault();
+      const from = current ? flat.indexOf(current) : -1;
+      const to = from < 0 ? 0 : horizontal ? from + horizontal : view === 'grid' ? rowStep(from, vertical) : from + vertical;
+      setSel(Math.max(0, Math.min(flat.length - 1, to)));
+    } else if (e.key === 'Enter' && e.target === searchRef.current && current) {
+      e.preventDefault();
+      if (busy) return;
+      if (e.shiftKey && current.category !== UNCAT) solo(current); else toggle(current);
+    }
+  };
+
   // 絕區零一條龍：啟動第三方工具 OneDragon（設定裡選資料夾與跑完動作）
   const runOneDragon = () => {
     // 遊戲沒開時 ModHub 會先透過 XXMI 開遊戲，要等一陣子；先收起面板，結果顯示在主視窗
@@ -173,7 +243,7 @@ export default function Overlay() {
   const enabled = data?.mods?.filter((m) => m.enabled).length || 0;
 
   return (
-    <div className="ov">
+    <div className="ov" onKeyDown={onListKey}>
       <header className="ov-head">
         {/* 不用原生下拉選單：它的彈出視窗會讓面板失去焦點而收起 */}
         <div className="ov-games">
@@ -210,8 +280,8 @@ export default function Overlay() {
         <footer className="ov-foot">地圖模式點回遊戲不會收起 · 按 {hotkey ? <kbd>{hotkey}</kbd> : null}{hotkey ? ' 或 ' : ''}右上角 ✕ 收起</footer>
       </> : <>
       <div className="ov-tools">
-        <input ref={searchRef} className="search" placeholder="搜尋角色或 MOD…" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <label className="check"><input type="checkbox" checked={onlyOn} onChange={(e) => setOnlyOn(e.target.checked)} />只看啟用</label>
+        <input ref={searchRef} className="search" placeholder="搜尋角色或 MOD…" value={query} onChange={(e) => { setQuery(e.target.value); setSel(-1); }} />
+        <label className="check"><input type="checkbox" checked={onlyOn} onChange={(e) => { setOnlyOn(e.target.checked); setSel(-1); }} />只看啟用</label>
         <div className="ov-view">
           <button className={view === 'grid' ? 'active' : ''} onClick={() => setView('grid')} title="圖片">▦</button>
           <button className={view === 'list' ? 'active' : ''} onClick={() => setView('list')} title="清單">☰</button>
@@ -237,11 +307,12 @@ export default function Overlay() {
       {msg && (
         <div className={`ov-msg ${msg.kind}`}>
           {msg.text}
+          {msg.solo && <button className="link" disabled={busy} onClick={() => disableOthers(msg.solo)}>只啟用這個</button>}
           {msg.undo && <button className="link" disabled={busy} onClick={undoLast}>復原</button>}
         </div>
       )}
 
-      <div className="ov-list">
+      <div className="ov-list" ref={listRef}>
         {!data && <div className="empty">讀取中…</div>}
         {data?.missing && <div className="empty">找不到 Mods 資料夾</div>}
         {data && !data.missing && groups.length === 0 && <div className="empty">沒有符合條件的 MOD</div>}
@@ -258,7 +329,7 @@ export default function Overlay() {
             {view === 'grid' ? (
               <div className="ov-grid">
                 {g.mods.map((m) => (
-                  <button key={m.id} className={`ov-card ${m.enabled ? 'on' : 'off'}`} disabled={busy} onClick={() => toggle(m)}
+                  <button key={m.id} data-nav className={`ov-card ${m.enabled ? 'on' : 'off'} ${m === current ? 'ov-sel' : ''}`} disabled={busy} onClick={() => toggle(m)}
                     title={`${m.folderName}（點一下${m.enabled ? '停用' : '啟用'}）`}>
                     {m.preview ? <img src={img(m.preview)} alt="" loading="lazy" /> : <div className="ov-noimg">無預覽圖</div>}
                     <span className="ov-state">{m.enabled ? '啟用' : '停用'}</span>
@@ -268,7 +339,7 @@ export default function Overlay() {
                 ))}
               </div>
             ) : g.mods.map((m) => (
-              <label key={m.id} className={`ov-mod ${m.enabled ? 'on' : 'off'}`} title={m.folderName}>
+              <label key={m.id} data-nav className={`ov-mod ${m.enabled ? 'on' : 'off'} ${m === current ? 'ov-sel' : ''}`} title={m.folderName}>
                 {m.preview ? <img className="ov-thumb" src={img(m.preview)} alt="" loading="lazy" /> : <span className="ov-thumb" />}
                 <span className="ov-name">{m.name}</span>
                 {m.keyCount > 0 && <KeysBadge m={m} onOpen={setKeysFor} />}
@@ -285,7 +356,7 @@ export default function Overlay() {
       {keysFor && <KeysDialog gameId={gameId} mod={keysFor} compact onClose={() => setKeysFor(null)} />}
 
       <footer className="ov-foot">
-        改完回遊戲按 <kbd>F10</kbd> 重新載入 · <kbd>Esc</kbd>{hotkey ? <> 或 <kbd>{hotkey}</kbd></> : null} 收起
+        <kbd>↑</kbd><kbd>↓</kbd> 選 · <kbd>Enter</kbd> 切換（<kbd>Shift</kbd>+<kbd>Enter</kbd> 只啟用這個） · 改完回遊戲按 <kbd>F10</kbd> 重新載入 · <kbd>Esc</kbd>{hotkey ? <> 或 <kbd>{hotkey}</kbd></> : null} 收起
         {game && !running && <span className="ov-hint">　沒偵測到執行中的遊戲，顯示 {game.short || game.name}</span>}
       </footer>
       </>}

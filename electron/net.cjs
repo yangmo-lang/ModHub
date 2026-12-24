@@ -16,7 +16,7 @@ function isTransient(e) {
   const status = e.status ?? (/^HTTP (\d{3})/.exec(String(e.message || ''))?.[1] | 0);
   if (status) return status === 408 || status === 429 || status >= 500;
   const text = `${e.message || ''} ${e.code || ''} ${e.cause?.code || ''} ${e.cause?.message || ''}`;
-  return /fetch failed|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|ENETUNREACH|EPIPE|UND_ERR|socket hang up|network|TimeoutError|timed? ?out|逾時|terminated|ERR_CONNECTION|ERR_TIMED_OUT|ERR_NETWORK|ERR_INTERNET_DISCONNECTED/i.test(text);
+  return /fetch failed|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|ENETUNREACH|EPIPE|UND_ERR|socket hang up|network|TimeoutError|timed? ?out|逾時|terminated|ERR_CONNECTION|ERR_TIMED_OUT|ERR_NETWORK|ERR_INTERNET_DISCONNECTED|ENOTFOUND|ERR_NAME_NOT_RESOLVED|ERR_ADDRESS_UNREACHABLE/i.test(text);
 }
 
 /** 暫時性錯誤自動重試：等 0.7 秒、1.4 秒…再試，最多 tries 次 */

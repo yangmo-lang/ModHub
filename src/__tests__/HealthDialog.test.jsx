@@ -7,10 +7,11 @@ const api = {
   onModHealthProgress: vi.fn(() => () => {}),
   modHealth: vi.fn(async () => ({
     mods: [
-      mod('A', { issues: [{ kind: 'missing', text: '缺少檔案：Body.dds', file: 'mod.ini', line: 3 }], size: 5 * 1024 * 1024 }),
-      mod('B'), mod('C', { enabled: false }),
+      mod('A', { level: 'warn', issues: [{ kind: 'missing', level: 'warn', text: '缺少檔案：Body.dds', file: 'mod.ini', line: 3 }, { kind: 'library', level: 'warn', library: 'rabbitfx', text: '需要「rabbitfx」（單項）' }, { kind: 'missing', level: 'info', text: '缺少檔案：Old.dds（沒有用到）' }], size: 5 * 1024 * 1024 }),
+      mod('B', { level: 'info', issues: [{ kind: 'syntax', level: 'info', text: '多出來的 endif' }] }), mod('C', { enabled: false }),
     ],
-    duplicates: [{ reason: 'ini 內容完全相同', paths: ['B', 'C'] }],
+    libraries: [{ name: 'rabbitfx', provider: { path: 'C', name: 'C' }, users: ['A', 'B'] }, { name: 'efmittl', provider: null, users: ['A'] }],
+    duplicates: [{ kind: 'variant', reason: '不同配色', paths: ['B', 'C'] }],
     totalSize: 5 * 1024 * 1024 + 2048,
     categories: [{ category: 'cat', categoryTw: '分類', size: 5 * 1024 * 1024 + 2048, count: 3 }],
   })),
@@ -35,14 +36,30 @@ describe('HealthDialog', () => {
     render(<HealthDialog {...p} />);
     expect(await screen.findByText(/缺少檔案：Body\.dds/)).toBeTruthy();
     expect(screen.getByRole('tab', { name: '問題 1' })).toBeTruthy();
-    fireEvent.click(screen.getByText('停用'));
+    // 不影響使用的收起來，不算進問題數
+    expect(screen.queryByText(/Old\.dds/)).toBeNull();
+    expect(screen.queryByText('多出來的 endif')).toBeNull();
+    fireEvent.click(screen.getByText(/不影響使用的小問題（1 個 MOD）/));
+    expect(screen.getByText('多出來的 endif')).toBeTruthy();
+    fireEvent.click(screen.getAllByText('停用')[0]);
     expect(p.onDisable).toHaveBeenCalledWith(expect.objectContaining({ path: 'A' }));
+  });
+
+  it('缺少前置 MOD：集中列出，停用中的可以直接啟用', async () => {
+    const p = { ...props(), onEnable: vi.fn() };
+    render(<HealthDialog {...p} />);
+    expect(await screen.findByText(/2 個啟用中的 MOD 需要「rabbitfx」.*停用中/)).toBeTruthy();
+    expect(screen.getByText(/需要「efmittl」.*沒有安裝/)).toBeTruthy();
+    expect(screen.queryByText(/（單項）/)).toBeNull(); // 上面列過就不在 MOD 底下重複
+    fireEvent.click(screen.getByText('啟用「C」'));
+    expect(p.onEnable).toHaveBeenCalledWith(expect.objectContaining({ path: 'C' }));
   });
 
   it('重複與空間分頁', async () => {
     render(<HealthDialog {...props()} />);
     fireEvent.click(await screen.findByRole('tab', { name: '重複 1' }));
-    expect(screen.getByText('ini 內容完全相同')).toBeTruthy();
+    expect(screen.getByText('不同配色')).toBeTruthy();
+    expect(screen.getByText(/目前沒有同時啟用/)).toBeTruthy();
     expect(screen.getAllByText('停用')).toHaveLength(1); // C 已停用，不出現停用按鈕
     fireEvent.click(screen.getByRole('tab', { name: /^空間/ }));
     expect(screen.getByText(/共 3 個 MOD/)).toBeTruthy();

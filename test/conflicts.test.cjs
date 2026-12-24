@@ -82,3 +82,12 @@ test('modHashes：同一個 hash 的不同部位（match_first_index 不同）�
   assert.equal(findConflicts([{ path: a, name: 'A', enabled: true }, { path: b, name: 'B', enabled: true }], (p) => modHashes(p)).pairs.length, 1);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('findConflicts：分輕重，同角色兩套是嚴重、只共用一個小零件是輕微', () => {
+  const { findConflicts } = require('../electron/conflicts.cjs');
+  const set = (p, n, extra = []) => new Set([...Array.from({ length: n }, (_, i) => `${p}${i}`), ...extra]);
+  const h = { a: set('s', 23), b: set('s', 23), c: set('c', 25, ['z']), d: set('d', 32, ['z']) };
+  const r = findConflicts(Object.keys(h).map((p) => ({ path: p, name: p, category: 'x', enabled: true })), (p) => h[p]);
+  assert.deepStrictEqual(r.pairs.map((p) => [p.a.path + p.b.path, p.shared, p.major]), [['ab', 23, true], ['cd', 1, false]]);
+  assert.strictEqual(r.byMod.c[0].major, false);
+});

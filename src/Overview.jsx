@@ -23,7 +23,7 @@ export function dailyResultText(r) {
   if (!r || !sameDay(r.startedAt)) return null;
   if (r.running) return { text: '執行中' };
   if (r.none) return { text: '今天啟動過，但沒有執行紀錄', bad: true };
-  if (!r.fail && !r.notrun) return { text: `今天完成 ${r.ok} 項` };
+  if (!r.fail && !r.notrun) return { text: r.ok ? `今天完成 ${r.ok} 項` : '今天的項目先前都已完成' };
   return { text: `今天成功 ${r.ok}${r.fail ? `、失敗 ${r.fail}` : ''}${r.notrun ? `、沒執行 ${r.notrun}` : ''}`, bad: true };
 }
 
@@ -68,7 +68,7 @@ export function todayTodos(games, { sign, notes } = {}, now = new Date()) {
       const r = d.result && new Date(d.result.startedAt).toDateString() === now.toDateString() ? d.result : null;
       if (d.scheduled || r) known = true;
       if (r && !r.running && (r.none || r.fail || r.notrun)) add('daily', `${d.tool}有沒完成的項目`, 'daily');
-      else if (!r && d.scheduled && !d.lastKey?.startsWith(today)) add('daily', `${d.tool}還沒跑（定時 ${d.time}）`, 'daily');
+      else if (!r && d.scheduled && !d.lastKey?.startsWith(today) && d.lastRunDate !== today) add('daily', `${d.tool}還沒跑（定時 ${d.time}）`, 'daily');
     }
   }
   return { todos, known };
@@ -179,7 +179,7 @@ export default function Overview({ onOpen, showToast }) {
                     <div className="ov-label">抽卡保底<button className="link" onClick={() => onOpen(g.id, 'gacha')}>{gc ? '看紀錄' : '匯入紀錄'}</button></div>
                     {pools.length ? pools.slice(0, 3).map((p) => <Pity key={p.pool || p.label} p={p} />)
                       : <span className="card-meta">{gc ? '沒有可以顯示的卡池' : '還沒有抽卡紀錄'}</span>}
-                    {staleNotice(gc?.updatedAt) && <span className="card-meta warn-text">{staleNotice(gc.updatedAt)}</span>}
+                    {g.id !== 'EFMI' && staleNotice(gc?.updatedAt) && <span className="card-meta warn-text">{staleNotice(gc.updatedAt)}</span>}
                     {gc?.updatedAt && <span className="card-meta">{gc.account?.name || gc.account?.uid || ''} · 更新於 {ago(gc.updatedAt)}</span>}
                   </div>
                 )}

@@ -50,6 +50,9 @@ export default function Gacha(props) {
   return <GachaView key={props.gameId} {...props} />;
 }
 
+let handledPlanReq = 0; // 已經打開過的「抽卡規劃」請求：切遊戲會重建整頁，不要又自己打開
+const updating = new Map(); // 遊戲 → 進行中的更新：切走再回來時接上，不用重按也不會重複按
+
 function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
   const [supported, setSupported] = useState(null);
   const [accounts, setAccounts] = useState([]);
@@ -66,8 +69,13 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
   const [logins, setLogins] = useState(null);
   const [loginBusy, setLoginBusy] = useState('');
   const [lcx, setLcx] = useState(null); // 離愁軒視窗：null | 'open' | 'reading'
-  const [planning, setPlanning] = useState(Boolean(planReq)); // 「🎯 抽卡規劃」：不用先有紀錄也能算
-  useEffect(() => { if (planReq) { setPlanning(true); setDetail(null); } }, [planReq]);
+  const [planning, setPlanning] = useState(Boolean(planReq) && planReq !== handledPlanReq); // 「🎯 抽卡規劃」：不用先有紀錄也能算
+  useEffect(() => {
+    if (!planReq || planReq === handledPlanReq) return;
+    handledPlanReq = planReq;
+    setPlanning(true);
+    setDetail(null);
+  }, [planReq]);
   const T = GAME_TEXT[gameId];
   const loggedIn = (logins || []).some((l) => l.loggedIn);
 
@@ -104,6 +112,13 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
 
   useEffect(() => {
     if (GAME_TEXT[gameId]) { loadAccounts(); refreshLogins(); }
+    const job = updating.get(gameId);
+    if (!job) return undefined;
+    let alive = true;
+    setBusy(true);
+    job.then((r) => alive && loadAccounts(r.account.id)).catch((e) => alive && setError(errText(e)))
+      .finally(() => { if (alive) { setBusy(false); setProgress(null); } });
+    return () => { alive = false; };
   }, [gameId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const update = async (url, mode) => {
@@ -111,7 +126,9 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
     setError('');
     setProgress({ stage: mode === 'account' ? '登入帳號' : '讀取連結' });
     try {
-      const r = await api.gachaUpdate(gameId, mode ? { mode } : url ? { url } : {});
+      const job = api.gachaUpdate(gameId, mode ? { mode } : url ? { url } : {});
+      updating.set(gameId, job);
+      const r = await job.finally(() => updating.delete(gameId));
       showToast(`${r.accounts > 1 ? `已更新 ${r.accounts} 個角色，` : ''}${r.added ? `新增 ${r.added} 筆紀錄` : '已是最新，沒有新紀錄'}${r.warning ? `。${r.warning}` : ''}`, r.warning ? 'error' : 'info');
       await loadAccounts(r.account.id);
       setPasting(false);

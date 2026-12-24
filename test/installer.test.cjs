@@ -147,3 +147,56 @@ test('更新：新版搬不進去時舊版放回原位', () => {
   assert.equal(fs.readFileSync(path.join(old, 'mod.ini'), 'utf8'), 'v1');
   assert.deepEqual(fs.readdirSync(path.join(dir, 'bak')), []);
 });
+
+/** 讓跨資料夾的改名像跨磁碟一樣丟 EXDEV（同一層的改名照常） */
+function crossDrive(t) {
+  const real = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (a, b) => {
+    if (path.dirname(a) !== path.dirname(b)) throw Object.assign(new Error('EXDEV'), { code: 'EXDEV' });
+    return real(a, b);
+  });
+}
+
+test('跨磁碟搬移：刪到一半失敗時補回原本的檔案，不留下殘缺的 MOD', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-move-'));
+  const src = path.join(dir, 'a', 'mod');
+  const dest = path.join(dir, 'b', 'mod');
+  fs.mkdirSync(path.join(src, 'sub'), { recursive: true });
+  fs.mkdirSync(path.dirname(dest));
+  for (const f of ['a.ini', 'm.dds', 'sub/z.buf']) fs.writeFileSync(path.join(src, f), f);
+  crossDrive(t);
+  const realRm = fs.rmSync;
+  t.mock.method(fs, 'rmSync', (p, o) => {
+    if (p === src) { realRm(path.join(src, 'a.ini')); throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); }
+    return realRm(p, o);
+  });
+  assert.throws(() => inst.moveDir(src, dest), /EPERM/);
+  assert.deepEqual(fs.readdirSync(src).sort(), ['a.ini', 'm.dds', 'sub']);
+  assert.equal(fs.readFileSync(path.join(src, 'a.ini'), 'utf8'), 'a.ini');
+  assert.equal(fs.existsSync(dest), false);
+});
+
+test('跨磁碟搬移：檔案被別的程式開著時一開始就失敗，什麼都不動', { skip: process.platform !== 'win32' }, async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-lock-'));
+  const src = path.join(dir, 'a', 'mod');
+  fs.mkdirSync(src, { recursive: true });
+  fs.mkdirSync(path.join(dir, 'b'));
+  for (const f of ['a.ini', 'm.dds', 'z.buf']) fs.writeFileSync(path.join(src, f), f);
+  // 用不允許刪除共享的方式開檔，和遊戲讀取 MOD 時一樣
+  const { spawn } = require('node:child_process');
+  const ps = spawn('powershell', ['-NoProfile', '-Command', `$f=[IO.File]::Open('${path.join(src, 'm.dds')}','Open','Read','Read'); [Console]::Out.WriteLine('ok'); Start-Sleep 30`]);
+  t.after(() => ps.kill());
+  await new Promise((r) => ps.stdout.once('data', r));
+  crossDrive(t);
+  assert.throws(() => inst.moveDir(src, path.join(dir, 'b', 'mod')));
+  assert.deepEqual(fs.readdirSync(src).sort(), ['a.ini', 'm.dds', 'z.buf']);
+  assert.equal(fs.existsSync(path.join(dir, 'b', 'mod')), false);
+});
+
+test('7z 的繁中系統錯誤（Big5）讀得懂，也認得出磁碟滿', () => {
+  const big5 = Buffer.from([0xba, 0xcf, 0xba, 0xd0, 0xaa, 0xba, 0xaa, 0xc5, 0xb6, 0xa1, 0xa4, 0xa3, 0xa8, 0xac, 0xa1, 0x43]);
+  assert.equal(inst.decodeOutput(big5), '磁碟的空間不足。');
+  assert.equal(inst.decodeOutput(Buffer.from('空間不足')), '空間不足');
+  assert.equal(inst.isDiskFull({ output: '磁碟的空間不足。' }, os.tmpdir()), true);
+  assert.equal(inst.isDiskFull({ message: 'Data Error' }, os.tmpdir()), false);
+});

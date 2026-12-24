@@ -450,6 +450,10 @@ async function addSchedule(data, gameId, fetchSchedule = schedule.getSchedule) {
 }
 
 // ---- 快取 ----
+// 過期不久的快取先直接給（畫面秒開），背景更新完下次就是新的；太舊的才讓使用者等
+const MAX_STALE = 7 * 24 * 60 * 60 * 1000;
+const refreshing = new Map(); // 快取檔 → 進行中的更新（同一份不重複抓）
+
 function cacheFile(userDataDir, gameId) {
   return path.join(userDataDir, 'codex', `${gameId}.json`);
 }
@@ -461,12 +465,26 @@ async function getCodex(userDataDir, gameId, opts = {}) {
   try { old = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
   if (!force && old && Date.now() - old.fetchedAt < TTL) return { ...old, cached: true };
   if (!NANOKA_GAME[gameId] && gameId !== 'EFMI') throw new Error('這個遊戲沒有圖鑑來源');
+  let job = refreshing.get(file);
+  if (!job) {
+    job = refresh(file, gameId, old, { loadWiki, DETAIL, fetchSchedule: opts.fetchSchedule }).finally(() => refreshing.delete(file));
+    refreshing.set(file, job);
+  }
+  // revalidating：介面看到後用 force 再要一次，會接上同一個背景更新
+  if (!force && old?.sections && Date.now() - old.fetchedAt < MAX_STALE) {
+    job.catch(() => {});
+    return { ...old, cached: true, revalidating: true };
+  }
+  return job;
+}
+
+async function refresh(file, gameId, old, { loadWiki, DETAIL, fetchSchedule }) {
   let data;
   try {
     if (gameId === 'EFMI') data = sklandCodex(await loadWiki(), DETAIL);
     else {
       data = await nanokaCodex(gameId);
-      await addSchedule(data, gameId, opts.fetchSchedule);
+      await addSchedule(data, gameId, fetchSchedule);
     }
   } catch (e) {
     // 離線或來源掛掉：有上次的資料就先給（養成計算的角色清單也靠它），畫面上標明是舊的

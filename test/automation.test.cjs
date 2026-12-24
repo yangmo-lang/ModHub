@@ -111,3 +111,12 @@ test('processRunning 可以用函式比對', async () => {
   assert.equal(await auto.processRunning((n) => n.startsWith('onedragon'), fake), true);
   assert.equal(await auto.processRunning('maaend.exe', fake), false);
 });
+
+test('startSchedule：啟動失敗或等太久放棄都會發系統通知（視窗縮在系統匣時看得到）', () => {
+  let params;
+  const notices = [];
+  const ctx = fakeCtx({ getSettings: () => ({}), notify: (n) => notices.push(n) });
+  auto.startSchedule({ ctx, id: 'od', options: (s) => s, run: async () => {}, createScheduler: (p) => { params = p; return { stop() {} }; } });
+  params.onError(new Error('找不到'));
+  assert.deepEqual(notices, [{ title: '絕區零一條龍：定時沒有執行', body: '找不到', level: 'error' }]);
+});

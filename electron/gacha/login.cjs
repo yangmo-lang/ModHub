@@ -344,9 +344,14 @@ async function openLogin(provider, parent) {
   });
 }
 
+const logoutListeners = [];
+/** 使用者自己登出時通知其他模組（簽到要分得出「登出」和「登入過期」） */
+const onLogout = (fn) => logoutListeners.push(fn);
+
 async function logout(provider) {
   await ses(provider).clearStorageData();
   await ses(provider).cookies.flushStore().catch(() => {});
+  for (const fn of logoutListeners) { try { fn(provider); } catch (e) { console.warn('登出後的處理失敗：', e); } }
   return true;
 }
 
@@ -415,4 +420,4 @@ async function withHoyoPage(gameBiz, pageUrl, fn) {
   }
 }
 
-module.exports = { PROVIDERS, isHoyo, hoyoProviderFor, flushAll, status, openLogin, logout, hgAccountToken, hgRoles, hgU8Token, hoyoRoles, hoyoAuthKey, hoyoOfficial, hoyoFetchJson, hoyoCookieFetchJson, withHoyoPage };
+module.exports = { PROVIDERS, isHoyo, hoyoProviderFor, flushAll, status, openLogin, logout, onLogout, hgAccountToken, hgRoles, hgU8Token, hoyoRoles, hoyoAuthKey, hoyoOfficial, hoyoFetchJson, hoyoCookieFetchJson, withHoyoPage };

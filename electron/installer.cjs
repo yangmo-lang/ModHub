@@ -32,9 +32,23 @@ function isInside(root, target) {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
+/** 7z 的系統錯誤訊息是系統語言、用主控台字碼頁輸出（繁中是 Big5），直接當 UTF-8 會變亂碼、也比對不到「空間不足」 */
+function decodeOutput(buf) {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { return new TextDecoder('big5').decode(buf); }
+}
+
+const DISK_FULL = /ENOSPC|空間不足|空间不足|not enough space|no space left|disk (is )?full/i;
+/** 解壓失敗是不是因為磁碟滿了；訊息可能是任何語言，所以也看實際剩餘空間 */
+function isDiskFull(e, dir) {
+  if (e.code === 'ENOSPC' || DISK_FULL.test(`${e.message || ''} ${e.output || ''}`)) return true;
+  try { const s = fs.statfsSync(dir); return s.bavail * s.bsize < 16 * 1024 * 1024; } catch { return false; }
+}
+
 function run7z(args) {
   return new Promise((resolve, reject) => {
-    const child = execFile(sevenZipPath(), args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const child = execFile(sevenZipPath(), args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024, encoding: 'buffer' }, (err, out, errOut) => {
+      const stdout = decodeOutput(out);
+      const stderr = decodeOutput(errOut);
       if (err) {
         const e = new Error(`解壓失敗：${(stderr || stdout || err.message).toString().trim().split('\n').slice(-2).join(' ')}`);
         e.output = `${stdout}\n${stderr}`; // 完整輸出：「需要密碼」不一定在最後兩行
@@ -74,6 +88,7 @@ async function extractArchive(archive, dest, password = '') {
     }
   } catch (e) {
     if (/password|encrypted/i.test(`${e.reason || ''} ${e.message || ''} ${e.output || ''}`)) throw passwordError(password);
+    if (isDiskFull(e, dest)) e.code = 'ENOSPC';
     throw e;
   }
   hardenTree(dest);
@@ -166,13 +181,39 @@ function uniqueTarget(dir, name) {
   return target;
 }
 
+/** 跨磁碟只能複製再刪除：任何一步失敗都要讓 src 維持完整，不能留下刪到一半的 MOD */
+function moveAcrossDrives(src, dest) {
+  // 裡面有檔案被別的程式開著時，改名會直接失敗：先試，不要等複製完才發現刪不掉
+  const probe = `${src}.modhub-move`;
+  fs.renameSync(src, probe);
+  for (let i = 0; ; i++) {
+    try { fs.renameSync(probe, src); break; } catch (e) {
+      if (i >= 20) throw new Error(`「${path.basename(src)}」暫時改不回原本的名稱，沒有搬移。請關掉使用中的程式，把 ${probe} 改名回 ${path.basename(src)}（${e.message}）`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); // 剛好被防毒掃到：等一下再改回來
+    }
+  }
+  try {
+    fs.cpSync(src, dest, { recursive: true });
+  } catch (e) {
+    fs.rmSync(dest, { recursive: true, force: true });
+    throw e;
+  }
+  try {
+    fs.rmSync(src, { recursive: true, force: true });
+  } catch (e) {
+    // 刪到一半：從剛複製好的那份補回缺的檔案；補不回來就留著那份，不要兩邊都沒有
+    fs.cpSync(dest, src, { recursive: true, force: false });
+    fs.rmSync(dest, { recursive: true, force: true });
+    throw e;
+  }
+}
+
 function moveDir(src, dest) {
   try {
     fs.renameSync(src, dest);
   } catch (e) {
     if (e.code !== 'EXDEV') throw e;
-    fs.cpSync(src, dest, { recursive: true });
-    fs.rmSync(src, { recursive: true, force: true });
+    moveAcrossDrives(src, dest);
   }
 }
 
@@ -180,7 +221,8 @@ function moveDir(src, dest) {
  * 安裝：把 staging 裡的 MOD 根目錄搬進分類資料夾
  * @param {object} o
  *  modsRoot, categoryDir（已建立好的分類資料夾）, analysis, folderName,
- *  excludeExecutables, replacePath（更新時要取代的舊 MOD）, backupDir, backupNote（寫進備份說明檔）, meta（寫入 .modhub.json）
+ *  excludeExecutables, replacePath（更新時要取代的舊 MOD）, backupDir, backupNote（寫進備份說明檔）, meta（寫入 .modhub.json）,
+ *  onPlan（動手搬之前告知 { target, backupPath }，讓呼叫端先記下來，搬到一半關掉才接得回來）
  */
 function install(o) {
   const { analysis, categoryDir, modsRoot } = o;
@@ -196,11 +238,17 @@ function install(o) {
     // 舊版本先備份
     fs.mkdirSync(o.backupDir, { recursive: true });
     const backupPath = path.join(o.backupDir, `${path.basename(o.replacePath)}-${Date.now()}`);
-    moveDir(o.replacePath, backupPath);
+    o.onPlan?.({ target: o.replacePath, backupPath });
     // 旁邊放一個說明檔：原本在哪個分類，「設定 → 備份」還原時放回去（electron/backups.cjs）
     try {
       fs.writeFileSync(`${backupPath}.json`, JSON.stringify({ ...(o.backupNote || {}), originalRel: path.relative(modsRoot, o.replacePath), backedUpAt: new Date().toISOString() }, null, 2), 'utf8');
     } catch (e) { console.warn('寫入備份說明檔失敗（還原時會放回根目錄）：', e); }
+    try {
+      moveDir(o.replacePath, backupPath);
+    } catch (e) {
+      fs.rmSync(`${backupPath}.json`, { force: true });
+      throw require('./scanner.cjs').fsError(e, o.replacePath);
+    }
     target = o.replacePath;
     try {
       moveDir(analysis.root, target);
@@ -214,6 +262,7 @@ function install(o) {
     keepCustomCover(backupPath, target);
   } else {
     target = uniqueTarget(categoryDir, folderName);
+    o.onPlan?.({ target });
     moveDir(analysis.root, target);
   }
   if (o.meta) fs.writeFileSync(path.join(target, '.modhub.json'), JSON.stringify({ ...o.meta, installedAt: new Date().toISOString() }, null, 2), 'utf8');
@@ -246,4 +295,4 @@ function md5File(file) {
   });
 }
 
-module.exports = { extractArchive, analyze, install, sanitizeEntryPath, newStagingDir, md5File, isInside, hardenTree, moveDir, uniqueTarget, ARCHIVE_EXT, run7z };
+module.exports = { extractArchive, analyze, install, sanitizeEntryPath, newStagingDir, md5File, isInside, hardenTree, moveDir, uniqueTarget, ARCHIVE_EXT, run7z, decodeOutput, isDiskFull };

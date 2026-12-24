@@ -62,6 +62,17 @@ export function guessSource(gameId, m) {
   return 'none';
 }
 
+/** 經驗本自訂時預帶的每次體力（遊戲內固定值）；每次拿多少經驗沒有可靠資料，留給使用者填 */
+export const EXP_RUN_COST = { GIMI: 20, SRMI: 10, ZZMI: 20 };
+
+/**
+ * 還缺的經驗值當成一種「材料」併進天數計算：id 是 exp:<經驗池>，缺的量是經驗值。
+ * 沒有內建掉落資料，預設不算；使用者選「自訂」填每次體力與每次拿到的經驗才算
+ */
+export function expMaterials(exp) {
+  return (exp || []).filter((x) => x.shortExp > 0).map((x) => ({ id: `exp:${x.pool}`, name: `${x.label}（經驗道具）`, short: x.shortExp, rarity: 1, uses: [], isExp: true }));
+}
+
 /** 一個材料一次平均掉幾個 */
 export function dropOf(src, rarity) {
   if (!src) return 0;
@@ -99,10 +110,10 @@ export function estimate(gameId, materials, farm = {}) {
       const runs = m.short / drop;
       const stamina = Math.ceil(runs) * cost;
       total += runs * cost;
-      rows.push({ id: m.id, name: m.name, icon: m.icon, rarity: m.rarity, short: m.short, source: pick, label, runs, stamina, guessed: farm.sources?.[m.id] == null });
+      rows.push({ id: m.id, name: m.name, icon: m.icon, rarity: m.rarity, isExp: m.isExp, short: m.short, source: pick, label, runs, stamina, guessed: farm.sources?.[m.id] == null });
     } else {
       if (pick === 'none' || pick == null) unknown++;
-      rows.push({ id: m.id, name: m.name, icon: m.icon, rarity: m.rarity, short: m.short, source: pick || 'none', label, runs: 0, stamina: 0, guessed: farm.sources?.[m.id] == null });
+      rows.push({ id: m.id, name: m.name, icon: m.icon, rarity: m.rarity, isExp: m.isExp, short: m.short, source: pick || 'none', label, runs: 0, stamina: 0, guessed: farm.sources?.[m.id] == null });
     }
   }
   const stamina = Math.ceil(total);

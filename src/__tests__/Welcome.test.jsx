@@ -9,6 +9,8 @@ const api = {
     found: [{ root: 'D:\\Games\\XXMI Launcher', exe: true, games: ['SRMI', 'GIMI'] }],
   })),
   pickFolder: vi.fn(async () => 'E:\\XXMI'),
+  overlayGetHotkey: vi.fn(async () => ({ hotkey: 'Ctrl+M' })),
+  openExternal: vi.fn(),
 };
 let Welcome;
 beforeAll(async () => {
@@ -25,6 +27,7 @@ describe('Welcome', () => {
     expect(screen.getByText(/有 MOD：星鐵、原神/)).toBeTruthy();
     fireEvent.click(screen.getByText('下一步'));
     expect(screen.getByText('Ctrl+K')).toBeTruthy();
+    expect(screen.getByText(/遊戲中按 Ctrl\+M 叫出/)).toBeTruthy();
     fireEvent.click(screen.getByText('開始使用'));
     expect(onDone).toHaveBeenCalledWith({ onboarded: true, xxmiRoot: 'D:\\Games\\XXMI Launcher' });
   });
@@ -47,5 +50,16 @@ describe('Welcome', () => {
     fireEvent.click(screen.getByText('下一步'));
     fireEvent.click(screen.getByText('開始使用'));
     expect(onDone).toHaveBeenCalledWith({ onboarded: true });
+  });
+  it('沒裝 XXMI：不假裝選好了，給下載步驟，裝完可重新尋找', async () => {
+    api.xxmiDetect.mockResolvedValueOnce({ current: 'C:\\X', currentInfo: null, found: [] });
+    render(<Welcome onDone={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByText('到官方 GitHub 下載'));
+    expect(api.openExternal).toHaveBeenCalledWith('https://github.com/SpectrumQT/XXMI-Launcher/releases');
+    expect(screen.queryByText('自己選的資料夾', { exact: false })).toBeNull();
+    expect(screen.getByText('先跳過')).toBeTruthy();
+    fireEvent.click(screen.getByText('重新尋找'));
+    expect(await screen.findByText('D:\\Games\\XXMI Launcher')).toBeTruthy();
+    expect(screen.getByText('下一步')).toBeTruthy();
   });
 });

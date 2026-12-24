@@ -56,8 +56,14 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
     setLoading(true);
     setError('');
     try {
-      const d = await api.codexGet(g, force);
-      if (g === gameRef.current) setCodex(d);
+      let d = await api.codexGet(g, force);
+      if (g !== gameRef.current) return;
+      setCodex(d);
+      // 先顯示手上的舊資料，背景更新完再換上
+      if (d.revalidating) {
+        d = await api.codexGet(g, true);
+        if (g === gameRef.current) setCodex(d);
+      }
     } catch (e) {
       if (g === gameRef.current) setError(errText(e));
     } finally {

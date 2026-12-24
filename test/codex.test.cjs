@@ -68,3 +68,28 @@ test('抓不到最新資料時先給上次的圖鑑，沒有快取才丟錯', as
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('快取剛過期時先給舊的並在背景更新，force 接上同一次更新', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { getCodex } = require('../electron/codex.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-codex-'));
+  let calls = 0;
+  let release;
+  const loadWiki = () => { calls++; return new Promise((r) => { release = () => r({ catalogs: [], tagTrees: {} }); }); };
+  try {
+    fs.mkdirSync(path.join(dir, 'codex'));
+    fs.writeFileSync(path.join(dir, 'codex', 'EFMI.json'), JSON.stringify({ fetchedAt: Date.now() - 7 * 3600 * 1000, sections: [] }));
+    const first = await getCodex(dir, 'EFMI', { loadWiki });
+    assert.equal(first.revalidating, true);
+    const second = getCodex(dir, 'EFMI', { loadWiki, force: true });
+    release();
+    const fresh = await second;
+    assert.equal(calls, 1);
+    assert.ok(!fresh.revalidating && !fresh.stale);
+    assert.equal((await getCodex(dir, 'EFMI', { loadWiki })).fetchedAt, fresh.fetchedAt);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

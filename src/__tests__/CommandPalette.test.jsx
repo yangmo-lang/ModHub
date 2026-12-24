@@ -28,6 +28,14 @@ describe('palette search', () => {
 });
 
 describe('CommandPalette', () => {
+  it('輸入法選字中的 Enter 不執行指令', () => {
+    const local = vi.fn();
+    render(<CommandPalette commands={cmds({ local })} onClose={() => {}} />);
+    const input = screen.getByLabelText('搜尋指令');
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+    expect(local).not.toHaveBeenCalled();
+  });
   it('打字篩選、方向鍵選擇、Enter 執行並關閉', () => {
     const kafka = vi.fn();
     const onClose = vi.fn();

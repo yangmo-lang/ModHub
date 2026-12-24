@@ -43,29 +43,34 @@ function BulkBar({ count, hidden, total, busy, isEff, onAll, onClear, onEnable, 
 /** 衝突清單：兩兩列出改到同一個模型的 MOD，各自可以停用 */
 function ConflictsDialog({ pairs, busy, catLabel = (x) => x, onDisable, onShow, onClose }) {
   const dlg = useDialog({ onClose, label: 'MOD 衝突' });
+  const major = pairs.filter((p) => p.major !== false);
+  const minor = pairs.filter((p) => p.major === false);
+  const row = (p) => (
+    <div className="cf-row" key={`${p.a.path}|${p.b.path}`}>
+      {[p.a, p.b].map((m, i) => (
+        <React.Fragment key={m.path}>
+          {i === 1 && <span className="cf-vs" title={`有 ${p.shared} 個部位重疊`}>⇄ {p.shared}</span>}
+          <div className="cf-mod">
+            <button className="link" onClick={() => onShow(m)} title={m.path}>{m.name}</button>
+            <small>{catLabel(m.category)}</small>
+            <button className="btn small" disabled={busy} onClick={() => onDisable(m)}>停用</button>
+          </div>
+        </React.Fragment>
+      ))}
+    </div>
+  );
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal conflicts" onClick={(e) => e.stopPropagation()} {...dlg}>
-        <h3>MOD 衝突（{pairs.length} 組）</h3>
-        <span className="card-meta">下面每一組的兩個 MOD 都在 ini 裡改了同一個模型或貼圖（[TextureOverride…] 的 hash 相同），同時啟用時遊戲裡通常只會看到其中一個，或互相蓋掉。停用不要的那個即可；按名稱可以在清單裡找到它。</span>
-        {pairs.length === 0 ? <div className="empty small">目前沒有偵測到衝突</div> : (
-          <div className="cf-list">
-            {pairs.map((p) => (
-              <div className="cf-row" key={`${p.a.path}|${p.b.path}`}>
-                {[p.a, p.b].map((m, i) => (
-                  <React.Fragment key={m.path}>
-                    {i === 1 && <span className="cf-vs" title={`共用 ${p.shared} 個 hash`}>⇄ {p.shared}</span>}
-                    <div className="cf-mod">
-                      <button className="link" onClick={() => onShow(m)} title={m.path}>{m.name}</button>
-                      <small>{catLabel(m.category)}</small>
-                      <button className="btn small" disabled={busy} onClick={() => onDisable(m)}>停用</button>
-                    </div>
-                  </React.Fragment>
-                ))}
-              </div>
-            ))}
-          </div>
-        )}
+        <h3>MOD 衝突（{major.length} 組）</h3>
+        {pairs.length === 0 && <div className="empty small">目前沒有偵測到衝突</div>}
+        <div className="cf-list">
+          {major.length > 0 && <span className="card-meta">下面每一組的兩個 MOD 改到同一個模型的大部分，同時啟用時遊戲裡通常只會看到其中一個，或互相蓋掉。停用不要的那個即可；按名稱可以在清單裡找到它。</span>}
+          {major.map(row)}
+          {minor.length > 0 && <b>只有小部分重疊（{minor.length} 組）</b>}
+          {minor.length > 0 && <span className="card-meta">多半是兩個 MOD 剛好共用一個小零件或貼圖，通常看不出差別。遊戲裡那個部位不對時再處理。</span>}
+          {minor.map(row)}
+        </div>
         <div className="row end"><button className="btn" onClick={onClose}>關閉</button></div>
       </div>
     </div>
@@ -106,6 +111,7 @@ export default function LocalView({
   }, [limit, visibleMods.length]);
   const shown = visibleMods.length > limit ? visibleMods.slice(0, limit) : visibleMods;
   const { updates, updateCount, checking, checkUpdates, conflicts, conflictPairs, updatesCheckedAt } = insights;
+  const majorConflicts = conflictPairs.filter((p) => p.major !== false).length;
 
   // 切遊戲 / 載入方式時清空；重新掃描後拿掉已不存在的
   useEffect(() => { setSelected(new Set()); setAnchor(null); }, [scanId]);
@@ -204,6 +210,8 @@ export default function LocalView({
       if (r?.needsBrowser) {
         showToast('Nexus 免費會員要從網頁按「Mod Manager Download」，已開啟 MOD 頁面', 'error');
         if (r.pageUrl) api.openExternal(r.pageUrl);
+      } else if (r?.existing) {
+        showToast(r.status === 'ready' ? `「${m.name}」的新版已經下載好了：按右下角清單的「安裝…」` : `「${m.name}」的新版已經在右下角的下載清單裡`);
       } else showToast(`開始下載「${m.name}」的新版，下載完會請你確認安裝`);
       return r;
     } catch (e) {
@@ -216,12 +224,14 @@ export default function LocalView({
     if (list.length === 1) { await startUpdate(list[0]); return; }
     const manual = [];
     let started = 0;
+    let existing = 0;
     for (const m of list) {
       const r = await startUpdate(m, { quiet: true });
       if (r?.needsBrowser) manual.push({ m, url: r.pageUrl });
+      else if (r?.existing) existing++;
       else if (r) started++;
     }
-    if (started) showToast(`開始下載 ${started} 個 MOD 的新版，下載完會請你確認安裝`);
+    if (started || existing) showToast(`${started ? `開始下載 ${started} 個 MOD 的新版，全部好了可以在右下角一次安裝` : '選取的更新'}${existing ? `${started ? '；另外 ' : ''}${existing} 個已經在右下角的清單裡` : ''}`);
     if (!manual.length) return;
     const names = manual.slice(0, 8).map((x) => `・${x.m.name}`).join('\n') + (manual.length > 8 ? `\n…等 ${manual.length} 個` : '');
     if (window.confirm(`Nexus 免費會員要到網頁按「Mod Manager Download」，有 ${manual.length} 個：\n${names}\n\n要一次開啟 ${manual.length} 個網頁嗎？按「取消」的話，可以在各張卡片上按「更新」一個一個開。`)) {
@@ -304,8 +314,10 @@ export default function LocalView({
             <button key={k} className={density === k ? 'active' : ''} onClick={() => setDensity(k)} title={label} aria-label={label} aria-pressed={density === k}>{ico}</button>
           ))}
         </div>
-        {!data.missing && data.modsDir && <button className="btn" onClick={() => setShowHealth(true)} title="找出缺檔、ini 格式錯誤、重複安裝的 MOD，看每個 MOD 占多少空間">🩺 檢查</button>}
-        {conflictPairs.length > 0 && <button className="btn warn-btn" onClick={() => setShowConflicts(true)} title="啟用中的 MOD 改到同一個模型">⚠ {conflictPairs.length} 組衝突</button>}
+        {!data.missing && data.modsDir && <button className="btn" onClick={() => setShowHealth(true)} title="找出缺檔、缺少前置 MOD、不會載入或重複安裝的 MOD，看每個 MOD 占多少空間">🩺 檢查</button>}
+        {conflictPairs.length > 0 && (majorConflicts > 0
+          ? <button className="btn warn-btn" onClick={() => setShowConflicts(true)} title="啟用中的 MOD 改到同一個模型">⚠ {majorConflicts} 組衝突</button>
+          : <button className="btn" onClick={() => setShowConflicts(true)} title="啟用中的 MOD 有一小部分重疊，通常看不出差別">{conflictPairs.length} 組小重疊</button>)}
         {!isEff && !data.missing && data.modsDir && <button className="btn" onClick={() => setShowRandom(true)} disabled={busy} title="每個角色隨機挑一個 MOD 啟用">🎲 隨機</button>}
         {!isEff && !data.missing && data.modsDir && <button className="btn" onClick={() => setShowPresets(true)} disabled={busy} title="儲存或切換一組 MOD 的啟用狀態">🗂 預設組合</button>}
         {data.modsDir && !data.missing && <button className="btn" onClick={() => api.openPath(scanId, data.modsDir)}>📂 Mods 資料夾</button>}
@@ -434,6 +446,7 @@ export default function LocalView({
           onShow={(m) => { setShowHealth(false); setCategory(m.category); setQuery(m.name); setFilter('all'); }}
           onOpen={(m) => api.openPath(scanId, m.path)}
           onDisable={async (m) => { await act(() => api.setEnabled(scanId, m.path, false), `已停用：${m.name}（遊戲內按 F10 重新載入）`); setHealthKey((k) => k + 1); }}
+          onEnable={async (m) => { await act(() => api.setEnabled(scanId, m.path, true), `已啟用：${m.name}（遊戲內按 F10 重新載入）`); setHealthKey((k) => k + 1); }}
           onTrash={async (m) => { await trash(m); setHealthKey((k) => k + 1); }}
           canArchive={!isEff} showToast={showToast} onArchived={() => { rescan({ silent: true }); setHealthKey((k) => k + 1); }} />
       )}

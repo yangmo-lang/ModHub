@@ -47,7 +47,8 @@
 /* ---------- 遊戲內疊加介面 ---------- */
 body.overlay-body { overflow: hidden; }
 .ov { display: flex; flex-direction: column; height: 100vh; border: 1px solid var(--accent); border-radius: 12px; overflow: hidden; background: var(--bg); }
-.ov-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--panel); border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
+/* 首頁總覽也用 ov-head / ov-grid / ov-card（local-enhancements.css，載入順序在後）：面板的規則要加 .overlay-body 才不會被蓋掉 */
+.overlay-body .ov-head { display: flex; align-items: center; justify-content: flex-start; gap: 8px; margin-bottom: 0; padding: 10px 12px; background: var(--panel); border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
 .ov-head select, .ov-head button { -webkit-app-region: no-drag; }
 .ov-head select { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
 .ov-head .spacer { flex: 1; }
@@ -87,16 +88,17 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .ov-group h4 { align-items: center; gap: 8px; justify-content: flex-start; }
 .ov-group h4 b { flex: 1; font-weight: 600; }
 .ov-avatar { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; flex: none; background: var(--panel-2); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); }
-.ov-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 4px; }
-.ov-card { position: relative; display: flex; flex-direction: column; padding: 0; border: 2px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); cursor: pointer; color: var(--text); text-align: left; }
+.overlay-body .ov-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 4px; }
+.overlay-body .ov-card { position: relative; display: flex; flex-direction: column; padding: 0; border: 2px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); cursor: pointer; color: var(--text); text-align: left; }
 .ov-card img, .ov-noimg { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; display: block; background: var(--panel-2); }
 .ov-noimg { display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--muted); }
-.ov-card.on { border-color: var(--on); }
+.overlay-body .ov-card.on { border-color: var(--on); }
 .ov-card.off img { filter: grayscale(0.85) brightness(0.6); }
-.ov-card:hover { border-color: var(--accent); }
+.overlay-body .ov-card:hover { border-color: var(--accent); }
+.ov-card.ov-sel, .ov-mod.ov-sel { outline: 2px solid var(--accent-2); outline-offset: 1px; }
 .ov-card:disabled { cursor: wait; }
-.ov-state { position: absolute; top: 5px; right: 5px; font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(0, 0, 0, 0.65); color: var(--muted); }
-.ov-card.on .ov-state { color: var(--on); }
+.ov-state { position: absolute; top: 5px; right: 5px; font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(0, 0, 0, 0.72); color: #d5d8e2; } /* 底固定是深色，字不能跟著淺色主題變深 */
+.ov-card.on .ov-state { color: #4ade80; }
 .ov-card-name { padding: 4px 6px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-thumb { width: 34px; height: 34px; border-radius: 6px; object-fit: cover; flex: none; background: var(--panel-2); }
 
@@ -141,7 +143,7 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .keys-table .nowrap { white-space: nowrap; }
 
 /* 疊加介面：按鍵 */
-.ov-keys { font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.55); color: var(--accent-2); cursor: pointer; flex: none; }
+.ov-keys { font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.72); color: #c7ccff; cursor: pointer; flex: none; }
 .ov-keys:hover { border-color: var(--accent); }
 .ov-card .ov-keys { position: absolute; top: 5px; left: 5px; }
 .keys-modal.compact { width: 94vw; max-height: 92vh; padding: 14px; }

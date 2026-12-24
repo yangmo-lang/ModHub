@@ -10,6 +10,8 @@ const trayOptions = (settings) => ({
   trayOnClose: settings?.trayOnClose ?? DEFAULTS.trayOnClose,
 });
 
+const RELAUNCH_MS = 30000; // 提醒過「已經在執行」後，這段時間內再點一次就照樣啟動
+
 /** 系統匣選單內容（純資料，方便測試）；games = [{ id, name }]，onLaunch(gameId, { gui }) */
 function menuTemplate({ hotkey, games = [], presets = [], onShow, onOverlay, onLaunch, onApplyPreset, onQuit }) {
   const launchItems = games.length && onLaunch ? [{
@@ -41,6 +43,7 @@ function menuTemplate({ hotkey, games = [], presets = [], onShow, onOverlay, onL
 
 /**
  * @param ctx { Tray, Menu, icon, getWindow(), showWindow?(), getSettings(), getHotkey(), games?, onLaunch?(gameId, { gui }) → Promise,
+ *   isRunning?(gameId) → Promise<boolean>, now?(),
  *   getPresets?() → [{ gameId, name, items }], onApplyPreset?(gameId, id) → Promise<{ enabled, disabled, missing }>, onOverlay(), onQuit() }
  */
 function createTray(ctx) {
@@ -62,11 +65,32 @@ function createTray(ctx) {
     try { tray.displayBalloon({ iconType, title, content }); } catch { /* 部分系統不支援氣球提示 */ }
   }
 
-  /** 透過 XXMI 啟動；失敗（找不到 XXMI、UAC 按了否）用氣球提示，主視窗可能是隱藏的 */
-  function launch(gameId, opts) {
-    return Promise.resolve()
-      .then(() => ctx.onLaunch(gameId, opts))
-      .catch((e) => balloon('無法啟動遊戲', String(e?.message || e), 'error'));
+  const now = ctx.now || Date.now;
+  const isRunning = ctx.isRunning || ((id) => require('./overlay.cjs').isGameRunning(id));
+  const launching = new Set();
+  const warned = new Map(); // 遊戲 → 提醒「已經在執行」的時間
+
+  /** 透過 XXMI 啟動；主視窗可能是隱藏的，成功、失敗、已經在執行都用氣球提示 */
+  async function launch(gameId, opts) {
+    if (launching.has(gameId)) return;
+    launching.add(gameId);
+    const g = (ctx.games || []).find((x) => x.id === gameId);
+    const name = g?.short || g?.name || '遊戲';
+    try {
+      // 只開 XXMI 視窗不會多開一個遊戲，不用檢查
+      if (!opts?.gui && now() - (warned.get(gameId) || 0) > RELAUNCH_MS && await Promise.resolve(isRunning(gameId)).catch(() => false)) {
+        warned.set(gameId, now());
+        balloon(`${name}已經在執行`, '沒有再啟動一次。要照樣啟動的話，30 秒內再點一次。', 'warning');
+        return;
+      }
+      warned.delete(gameId);
+      await ctx.onLaunch(gameId, opts);
+      balloon(opts?.gui ? `已開啟 XXMI Launcher（${name}）` : `已交給 XXMI 啟動${name}`, opts?.gui ? '請在 XXMI 視窗裡按開始。' : '遊戲視窗出現前要等一下。');
+    } catch (e) {
+      balloon('無法啟動遊戲', String(e?.message || e), 'error');
+    } finally {
+      launching.delete(gameId);
+    }
   }
 
   /** 從系統匣套用組合；結果用氣球提示（主視窗可能是隱藏的） */

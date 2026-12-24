@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { createOverlay, normalizeHotkey, parseTasklist, detectGame, DEFAULT_HOTKEY } = require('../electron/overlay.cjs');
+const { createOverlay, normalizeHotkey, parseTasklist, detectGame, DEFAULT_HOTKEY, isGameRunning } = require('../electron/overlay.cjs');
 
 test('快捷鍵格式：正規化、需要修飾鍵（F 鍵除外）、拒絕不認得的按鍵', () => {
   assert.equal(DEFAULT_HOTKEY, 'Alt+N');
@@ -58,4 +58,38 @@ test('換快捷鍵：成功才換；被佔用時保留原本的；空字串 = �
   assert.equal(ov.setHotkey(''), '');
   assert.equal(gs.reg.size, 0);
   ov.destroy();
+});
+
+test('第一次叫出：等介面掛好才送 overlay:show；叫出中再按不會重複送', async () => {
+  const sent = [];
+  let asked = 0;
+  class Win {
+    constructor() {
+      this.webContents = {
+        send: (ch, p) => sent.push([ch, p, asked]),
+        executeJavaScript: async () => { asked += 1; return asked >= 3; },
+      };
+    }
+    setAlwaysOnTop() {} on() {} setBounds() {} show() {} focus() {} moveTop() {}
+    isDestroyed() { return false; }
+    isVisible() { return false; }
+  }
+  const ov = createOverlay({
+    BrowserWindow: Win, load: () => {}, currentGame: () => 'SRMI', sleep: async () => {},
+    listProcesses: async () => new Set(['endfield.exe']),
+    screen: { getCursorScreenPoint: () => ({}), getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }) },
+  });
+  await Promise.all([ov.show(), ov.show()]);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].slice(0, 2), ['overlay:show', { gameId: 'EFMI', detected: true }]);
+  assert.equal(sent[0][2], 3, '第三次詢問才就緒，就緒後才送');
+  await ov.show();
+  assert.equal(asked, 3, '之後不再等');
+});
+
+test('判斷單一遊戲是否在執行', async () => {
+  const list = async () => new Set(['starrail.exe']);
+  assert.equal(await isGameRunning('SRMI', list), true);
+  assert.equal(await isGameRunning('ZZMI', list), false);
+  assert.equal(await isGameRunning('NOPE', list), false);
 });

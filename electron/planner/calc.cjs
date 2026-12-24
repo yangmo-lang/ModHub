@@ -130,8 +130,46 @@ function convertExp(need, pool, inventory = {}) {
 }
 
 /**
+ * 背包依清單順序分給各個目標：排前面的先拿，不夠的部分算在後面的目標身上。
+ * 這樣才看得出「先養完第一個還缺什麼」，而各目標的缺口加起來仍等於總缺口。
+ * 直接在 perEntry（只含有計入的）上寫入 short（材料）與 shortExp（經驗值）。
+ */
+function allocate(active, pools, inventory) {
+  const left = new Map();
+  const take = (key, stock, need) => {
+    if (!left.has(key)) left.set(key, stock());
+    const used = Math.min(need, left.get(key));
+    left.set(key, left.get(key) - used);
+    return need - used;
+  };
+  const expSoFar = {};
+  for (const e of active) {
+    const need = { ...e.materials };
+    for (const [pool, n] of Object.entries(e.exp)) {
+      const p = pools[pool] || { items: [] };
+      const owned = () => p.items.reduce((s, it) => s + (Number(inventory[it.id]) || 0) * it.exp, 0);
+      const short = take(`exp:${pool}`, owned, n);
+      if (short) e.shortExp[pool] = short;
+      // 使用經驗道具要花的貨幣按累計值拆開，各目標加總才會剛好等於總額（不會因各自進位多 1）
+      const top = [...p.items].sort((a, b) => b.exp - a.exp)[0];
+      const before = expSoFar[pool] || 0;
+      expSoFar[pool] = before + n;
+      if (top?.cost && p.currencyId) {
+        const ratio = top.cost / top.exp;
+        const share = Math.ceil(expSoFar[pool] * ratio) - Math.ceil(before * ratio);
+        need[p.currencyId] = (need[p.currencyId] || 0) + share;
+      }
+    }
+    for (const [id, n] of Object.entries(need)) {
+      const short = take(id, () => Math.max(0, Number(inventory[id]) || 0), n);
+      if (short) e.short[id] = short;
+    }
+  }
+}
+
+/**
  * 彙總多個目標
- * @param entries   [{ model, cfg }]
+ * @param entries   [{ model, cfg }]（順序就是優先順序；cfg.off 的目標不算進彙總、也不佔背包）
  * @param pools     { poolId: { label, items, currencyId } }
  * @param inventory { itemId: count }
  */
@@ -143,6 +181,9 @@ function summarize(entries, pools, inventory = {}) {
   const perEntry = [];
   for (const { model, cfg } of entries) {
     const r = calcEntry(model, cfg);
+    const one = { key: cfg.key, materials: Object.fromEntries(r.materials), exp: r.exp, cfg: r.cfg, short: {}, shortExp: {}, off: Boolean(cfg.off) };
+    perEntry.push(one); // 暫不計入的目標仍回傳自己的需求，編輯畫面要顯示
+    if (cfg.off) continue;
     for (const [id, n] of r.materials) {
       total.set(id, (total.get(id) || 0) + n);
       if (!usedBy.has(id)) usedBy.set(id, []);
@@ -153,8 +194,8 @@ function summarize(entries, pools, inventory = {}) {
       for (const u of set) usesAll.get(id).add(u);
     }
     for (const [pool, n] of Object.entries(r.exp)) expNeed[pool] = (expNeed[pool] || 0) + n;
-    perEntry.push({ key: cfg.key, materials: Object.fromEntries(r.materials), exp: r.exp, cfg: r.cfg });
   }
+  allocate(perEntry.filter((e) => !e.off), pools, inventory);
   const exp = Object.entries(expNeed).map(([pool, need]) => {
     const p = pools[pool] || { label: pool, items: [] };
     const conv = convertExp(need, p, inventory);

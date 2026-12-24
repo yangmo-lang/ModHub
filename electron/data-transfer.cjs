@@ -20,6 +20,7 @@ const NOT_TRANSFERRED = {
   'window-state.json': '這台電腦的視窗大小與位置',
   'record-signatures.json': '專武對照快取',
   'mod-updates.json': 'MOD 檢查更新的結果，重新檢查就有',
+  'download-jobs.json': '下載清單與暫存檔的對應，暫存檔只在這台電腦',
   'hoyo-notes-cache.json': '即時便籤快取',
   'characters.json': '角色資料快取',
   'en-names.json': '終末地英文名快取',

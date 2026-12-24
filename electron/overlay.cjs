@@ -33,6 +33,12 @@ function listProcesses() {
   });
 }
 
+/** 這個遊戲的程序是否正在執行 */
+async function isGameRunning(gameId, list = listProcesses) {
+  const exe = GAME_EXE[gameId];
+  return !!exe && (await list()).has(exe.toLowerCase());
+}
+
 const MODIFIERS = new Set(['Alt', 'Ctrl', 'Control', 'Shift', 'Super', 'Meta', 'CommandOrControl', 'CmdOrCtrl', 'AltGr', 'Option', 'Command', 'Cmd']);
 const KEY_RE = /^([A-Z0-9]|F([1-9]|1[0-9]|2[0-4])|Space|Tab|Backspace|Delete|Insert|Return|Enter|Up|Down|Left|Right|Home|End|PageUp|PageDown|Escape|Esc|Plus|[`\-=[\]\\;',./]|num[0-9]|numadd|numsub|nummult|numdiv|numdec)$/;
 
@@ -55,13 +61,26 @@ function normalizeHotkey(input) {
 }
 
 /**
- * @param ctx { BrowserWindow, globalShortcut, screen, preload, load(win, hash), currentGame(), onShow? }
+ * @param ctx { BrowserWindow, globalShortcut, screen, preload, load(win, hash), currentGame(), listProcesses?, sleep?, onShow? }
  */
 function createOverlay(ctx) {
   let win = null;
   let hotkey = null;
   let lastHide = 0;
   let wide = false;
+  let opening = false;
+  let readyWin = null; // 介面已經在聽 overlay:show 的那個視窗
+  const sleep = ctx.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
+
+  /** 剛建立的視窗要等介面掛好才收得到事件，否則第一次叫出會停在「讀取中」；最多等 3 秒 */
+  async function waitReady(w) {
+    if (readyWin === w) return;
+    for (let i = 0; i < 100 && !w.isDestroyed(); i++) {
+      if (await w.webContents.executeJavaScript('window.__ovReady === true').catch(() => false)) break;
+      await sleep(30);
+    }
+    readyWin = w;
+  }
 
   /** 面板位置：滑鼠所在螢幕的右側（遊戲通常在那個螢幕）；地圖模式加寬並佔滿高度 */
   function boundsFor(workArea) {
@@ -100,9 +119,17 @@ function createOverlay(ctx) {
   }
 
   async function show() {
+    if (opening) return;
+    opening = true;
+    try { await open(); } finally { opening = false; }
+  }
+
+  async function open() {
     const w = ensureWindow();
     const prefer = ctx.currentGame();
-    const running = detectGame(await listProcesses(), prefer);
+    const [names] = await Promise.all([(ctx.listProcesses || listProcesses)(), waitReady(w)]);
+    if (w.isDestroyed()) return;
+    const running = detectGame(names, prefer);
     const gameId = running || prefer;
     const { workArea } = ctx.screen.getDisplayNearestPoint(ctx.screen.getCursorScreenPoint());
     w.setBounds(boundsFor(workArea));
@@ -171,4 +198,4 @@ function createOverlay(ctx) {
   return { setHotkey, suspend, toggle, show, hide, destroy, setWide, get hotkey() { return hotkey; }, get window() { return win; } };
 }
 
-module.exports = { createOverlay, normalizeHotkey, parseTasklist, detectGame, DEFAULT_HOTKEY, GAME_EXE };
+module.exports = { createOverlay, normalizeHotkey, parseTasklist, detectGame, isGameRunning, DEFAULT_HOTKEY, GAME_EXE };

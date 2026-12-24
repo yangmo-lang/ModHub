@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { api } from './common.jsx';
 
-const LABEL = { ok: '成功', already: '先前已完成', running: '執行中', notrun: '沒執行' };
+const LABEL = { ok: '成功', already: '先前已完成', skip: '今天不用跑', running: '執行中', notrun: '沒執行' };
 const two = (n) => String(n).padStart(2, '0');
 const when = (ms) => {
   const d = new Date(ms);

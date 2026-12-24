@@ -5,6 +5,7 @@ import ElevatedSettings from './Elevated.jsx';
 import MaaEndTasks from './MaaEndTasks.jsx';
 import DailyResult from './DailyResult.jsx';
 import ScheduleNote from './ScheduleNote.jsx';
+import OverlayHint from './OverlayHint.jsx';
 
 // MaaEnd「啟動遊戲」前置任務的伺服器（名稱與 MaaEnd 的繁中介面相同）
 const REGION_LABEL = { CN: '國服（官方啟動器）', Global: '國際服（官方啟動器）', Bilibili: 'B服', TapTap: 'TapTap', Steam: 'Steam', Epic: 'Epic' };
@@ -35,7 +36,7 @@ export default function MaaEndDaily({ showToast }) {
           <span className="card-meta">
             由第三方工具 <button className="link" onClick={() => api.openExternal(st.pages.github)}>MaaEnd</button>（AGPL-3.0）執行；
             ModHub 只負責啟動（<code>MaaEnd.exe --autostart -i 實例</code>）並讀取它的設定。它會模擬操作遊戲，可能違反遊戲條款，風險自負。
-            在遊戲內面板（Alt+N）選終末地就有「MaaEnd」按鈕。
+            <OverlayHint game="終末地" button="MaaEnd" />
           </span>
           <div className="row">
             <input value={st.meRoot} placeholder={st.found ? `自動找到：${st.found}` : 'MaaEnd 資料夾（含 MaaEnd.exe）'} onChange={(e) => setSt({ ...st, meRoot: e.target.value })} onBlur={() => save({ meRoot: st.meRoot.trim() })} />

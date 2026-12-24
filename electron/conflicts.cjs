@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const { decodeIni, listInis } = require('./keybinds.cjs');
 
 const MAX_SIZE = 4 * 1024 * 1024;
+const MAJOR_RATIO = 0.25; // 比較小的那個 MOD 有這個比例以上被搶，才算嚴重
 
 // 不算「改到東西」的行：比對條件、變數、流程控制（其他像 this / ib / vb0 / ps-t0 / handling / run / draw… 才算）
 const PASSIVE_LINE = /^(?:(?:hash|match_\w+|filter_index|allow_duplicate_hash|checktextureoverride|if|elif|else|endif)\b|\$[\w.\\]+\s*=)/i;
@@ -75,14 +76,18 @@ function modHashes(modDir, cache = new Map()) {
  * 找衝突
  * @param mods [{ path, name, category, enabled }]
  * @param hashesOf (modPath) => Set<hash>
- * @returns { pairs: [{ a, b, shared }], byMod: { [path]: [{ path, name, category, shared }] } }
+ * @returns { pairs: [{ a, b, shared, major }], byMod: { [path]: [{ path, name, category, shared, major }] } }
  *   a / b 是 { path, name, category }；shared 是共用的 hash 數
+ *   major：其中一個 MOD 有相當一部分被蓋掉（同一個角色的兩套衣服）；否則只是少數部位重疊（例如兩個角色共用的小零件）
  */
 function findConflicts(mods, hashesOf) {
   const enabled = mods.filter((m) => m.enabled);
   const owners = new Map(); // hash → [mod index]
+  const sizes = [];
   enabled.forEach((m, i) => {
-    for (const h of hashesOf(m.path)) {
+    const hashes = hashesOf(m.path);
+    sizes[i] = hashes.size ?? hashes.length;
+    for (const h of hashes) {
       if (!owners.has(h)) owners.set(h, []);
       owners.get(h).push(i);
     }
@@ -104,11 +109,12 @@ function findConflicts(mods, hashesOf) {
     const [i, j] = k.split(':').map(Number);
     const a = enabled[i];
     const b = enabled[j];
-    pairs.push({ a: brief(a), b: brief(b), shared: n });
-    (byMod[a.path] ||= []).push({ ...brief(b), shared: n });
-    (byMod[b.path] ||= []).push({ ...brief(a), shared: n });
+    const major = n >= MAJOR_RATIO * Math.min(sizes[i], sizes[j]);
+    pairs.push({ a: brief(a), b: brief(b), shared: n, major });
+    (byMod[a.path] ||= []).push({ ...brief(b), shared: n, major });
+    (byMod[b.path] ||= []).push({ ...brief(a), shared: n, major });
   }
-  pairs.sort((p, q) => q.shared - p.shared || p.a.name.localeCompare(q.a.name));
+  pairs.sort((p, q) => q.major - p.major || q.shared - p.shared || p.a.name.localeCompare(q.a.name));
   return { pairs, byMod };
 }
 

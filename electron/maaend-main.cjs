@@ -185,7 +185,7 @@ function register(ipcMain, ctx) {
   }));
 
   // 定時（排隊、先記下不重試）見 automation.cjs startSchedule
-  const scheduler = auto.startSchedule({ ctx, id: 'me', options: me.options, run: daily.notifyOnError(ctx, 'me', () => run('schedule')) });
+  const scheduler = auto.startSchedule({ ctx, id: 'me', options: me.options, run: () => run('schedule') });
 
   const stop = () => { scheduler.stop?.(); watcher.stop(); };
   return { status, run, taskEntry, stop, lastResult: () => lastResult(root(), me.options(ctx.getSettings())) };

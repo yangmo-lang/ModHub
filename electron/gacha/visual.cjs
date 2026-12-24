@@ -429,12 +429,17 @@ function buildZzz(records, official, icons = {}, opts = {}) {
       newer += list.length;
       total += list.length;
       s += tops.length;
-      const g = groups.find((x) => x.pool === pool);
-      if (!g) continue;
-      g.pulls += list.length;
-      g.pityNow = tops.length ? list.length - 1 - list.lastIndexOf(tops[tops.length - 1]) : g.pityNow + list.length;
-      // 抽卡規劃的大保底要看最近一隻 S，新的這隻不在官方出貨清單裡
-      if (tops.length && (pool === 'zzz:2' || pool === 'zzz:3')) g.lastUp = !ZZZ_STANDARD_S.includes(tops[tops.length - 1].name);
+      const same = groups.filter((x) => x.pool === pool);
+      if (!same.length) continue;
+      same[0].pulls += list.length;
+      const before = same[0].pityNow;
+      for (const g of same) {
+        // 復刻頻段（獨家重映、音擎回響）只有官方給的已墊數本來就相同時才當作共用保底、一起更新
+        if (g !== same[0] && g.pityNow !== before) continue;
+        g.pityNow = tops.length ? list.length - 1 - list.lastIndexOf(tops[tops.length - 1]) : before + list.length;
+        // 抽卡規劃的大保底要看最近一隻 S，新的這隻不在官方出貨清單裡
+        if (tops.length && (pool === 'zzz:2' || pool === 'zzz:3')) g.lastUp = !ZZZ_STANDARD_S.includes(tops[tops.length - 1].name);
+      }
     }
   }
   return {

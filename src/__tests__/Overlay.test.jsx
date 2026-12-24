@@ -18,6 +18,8 @@ const api = {
   presetList: vi.fn(async () => []),
   randomOutfit: vi.fn(async () => ({ categories: 1, enabled: 1, disabled: 1, errors: [], picked: ['B'] })),
   undoMod: vi.fn(async () => ({ label: '隨機換裝「流螢」', done: 2, errors: [] })),
+  setEnabled: vi.fn(async () => 'M/流萤/B'),
+  setEnabledMany: vi.fn(async () => ({ errors: [] })),
 };
 let Overlay;
 beforeAll(async () => {
@@ -41,5 +43,38 @@ describe('Overlay 隨機換裝', () => {
     expect(await screen.findByText(/已復原：隨機換裝「流螢」/)).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByText('🎲 隨機換裝 #泳裝')); });
     expect(api.randomOutfit).toHaveBeenLastCalledWith('SRMI', { tag: '泳裝', category: '' });
+  });
+});
+
+describe('Overlay 鍵盤操作', () => {
+  const open = async () => {
+    render(<Overlay />);
+    await act(async () => { showCb({ gameId: 'SRMI', detected: true }); });
+    await screen.findByText('流螢');
+    return screen.getByPlaceholderText('搜尋角色或 MOD…');
+  };
+  const key = (el, k, more) => act(async () => { fireEvent.keyDown(el, { key: k, ...more }); });
+
+  it('搜尋後按 Enter 切換第一個結果，提醒同角色啟用中並可一鍵只啟用這個', async () => {
+    const input = await open();
+    await act(async () => { fireEvent.change(input, { target: { value: 'b' } }); });
+    await key(input, 'Enter', { isComposing: true });
+    expect(api.setEnabled).not.toHaveBeenCalled();
+    await key(input, 'Enter');
+    expect(api.setEnabled).toHaveBeenCalledWith('SRMI', 'M/流萤/B', true);
+    expect(screen.getByText(/F10 重新載入才會生效。「流螢」還有 1 個啟用中（A）/)).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByText('只啟用這個')); });
+    expect(api.setEnabledMany).toHaveBeenCalledWith('SRMI', ['M/流萤/A'], false, expect.objectContaining({ label: '只啟用「B」' }));
+  });
+
+  it('沒搜尋時用方向鍵選，Enter 切換；沒選就不動作', async () => {
+    const input = await open();
+    await key(input, 'Enter');
+    expect(api.setEnabled).not.toHaveBeenCalled();
+    await key(input, 'ArrowDown');
+    await key(input, 'ArrowDown');
+    await key(input, 'ArrowUp');
+    await key(input, 'Enter');
+    expect(api.setEnabled).toHaveBeenCalledWith('SRMI', 'M/流萤/A', false);
   });
 });

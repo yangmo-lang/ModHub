@@ -10,17 +10,62 @@ const STATUS = {
 };
 const SOURCE = { gamebanana: 'GameBanana', nexus: 'Nexus', local: '本機檔案' };
 
+const canResume = (j) => !j.needsLink && (j.status === 'paused' || (j.status === 'error' && j.resumable));
+
+/**
+ * 可以不逐一確認、一次裝完的更新：取代同一個 MOD、位置照舊，而且沒有任何需要使用者選或看過的東西
+ * （可執行檔、多個版本、裡面還有壓縮檔、看起來不像 MOD 的都要逐一確認）
+ */
+export function quickUpdates(jobs) {
+  const list = jobs.filter((j) => {
+    const a = j.analysis;
+    return j.status === 'ready' && !j.error && j.replacePath && a && !a.executables.length && !a.nestedArchives.length
+      && a.variants.length <= 1 && !a.effFramework && (a.iniCount > 0 || a.effMod) && (j.replaceLoader !== 'eff' || a.effMod);
+  });
+  // 同一個舊版有兩份新檔在等：要裝哪一份讓使用者自己挑
+  return list.filter((j) => jobs.filter((x) => x.status === 'ready' && x.replacePath === j.replacePath).length === 1);
+}
+
 /** 下載 / 安裝佇列（右下角） */
 export function JobsPanel({ jobs, onInstall, onDismiss, gameNames }) {
   const [open, setOpen] = useState(true);
   const [passwords, setPasswords] = useState({});
+  const [bulk, setBulk] = useState({ busy: false, msg: '' });
   if (!jobs.length) return null;
+  const downloading = jobs.filter((j) => j.status === 'downloading');
+  const resumable = jobs.filter(canResume);
+  const finished = jobs.filter((j) => ['done', 'cancelled'].includes(j.status));
+  const updates = quickUpdates(jobs);
+  const installUpdates = async () => {
+    const names = updates.slice(0, 10).map((j) => `・${j.title}`).join('\n') + (updates.length > 10 ? `\n…等 ${updates.length} 個` : '');
+    if (!window.confirm(`一次安裝 ${updates.length} 個更新？\n${names}\n\n沿用原本的資料夾，舊版會備份到「設定 → 備份」。`)) return;
+    setBulk({ busy: true, msg: '' });
+    const failed = [];
+    for (const j of updates) {
+      try {
+        await api.installJob(j.id, { replace: true, updateOnly: true, excludeExecutables: true, ...(j.replaceLoader === 'eff' ? { loader: 'eff' } : {}) });
+      } catch (e) {
+        failed.push(`${j.title}：${errText(e)}`);
+      }
+    }
+    setBulk({ busy: false, msg: `已更新 ${updates.length - failed.length} 個（遊戲內按 F10 重新載入）${failed.length ? `；${failed.length} 個沒裝成功：${failed[0]}` : ''}` });
+  };
   const active = jobs.filter((j) => !['done', 'cancelled'].includes(j.status)).length;
   return (
     <div className={`jobs ${open ? 'open' : ''}`}>
       <button className="jobs-head" onClick={() => setOpen((v) => !v)}>
         下載 / 安裝 {active ? `（${active}）` : ''} <span>{open ? '▾' : '▴'}</span>
       </button>
+      {open && (downloading.length > 1 || resumable.length > 1 || finished.length > 1 || updates.length > 1 || bulk.msg || bulk.busy) && (
+        <div className="jobs-bulk">
+          {updates.length > 1 && !bulk.busy && <button className="link" onClick={installUpdates}>全部安裝更新（{updates.length}）</button>}
+          {bulk.busy && <span>安裝中…</span>}
+          {downloading.length > 1 && <button className="link" onClick={() => downloading.forEach((j) => api.pauseJob(j.id))}>全部暫停</button>}
+          {resumable.length > 1 && <button className="link" onClick={() => resumable.forEach((j) => api.resumeJob(j.id))}>全部繼續（{resumable.length}）</button>}
+          {finished.length > 1 && <button className="link" onClick={() => finished.forEach((j) => onDismiss(j))}>清除已完成（{finished.length}）</button>}
+          {bulk.msg && <span role="status">{bulk.msg}</span>}
+        </div>
+      )}
       {open && (
         <div className="jobs-list">
           {jobs.map((j) => {
@@ -34,6 +79,7 @@ export function JobsPanel({ jobs, onInstall, onDismiss, gameNames }) {
                   {j.status === 'downloading' && j.retrying ? ` · 連線中斷，第 ${j.retrying} 次重新連線…` : ''}
                 </div>
                 {(['downloading', 'paused'].includes(j.status) || j.resumable) && <div className={`bar ${j.status !== 'downloading' ? 'paused' : ''}`}><span style={{ width: `${pct}%` }} /></div>}
+                {j.note && <div className="job-sub">{j.note}</div>}
                 {j.error && <div className="error-text">{j.error}</div>}
                 {j.needPassword && (
                   <form className="job-password" onSubmit={(e) => { e.preventDefault(); if (passwords[j.id]) api.unpackJob(j.id, { password: passwords[j.id] }); }}>
@@ -44,7 +90,8 @@ export function JobsPanel({ jobs, onInstall, onDismiss, gameNames }) {
                 <div className="job-actions">
                   {j.status === 'ready' && <button className="link" onClick={() => onInstall(j)}>安裝…</button>}
                   {j.status === 'downloading' && <button className="link" onClick={() => api.pauseJob(j.id)}>暫停</button>}
-                  {(j.status === 'paused' || (j.status === 'error' && j.resumable)) && <button className="link" onClick={() => api.resumeJob(j.id)}>{j.status === 'paused' ? '繼續' : '從中斷處繼續'}</button>}
+                  {j.needsLink && <button className="link" onClick={() => api.openExternal(j.pageUrl)}>開啟網頁</button>}
+                  {canResume(j) && <button className="link" onClick={() => api.resumeJob(j.id)}>{j.status === 'paused' ? '繼續' : '從中斷處繼續'}</button>}
                   {j.status === 'done' && <button className="link" onClick={() => api.openPath(j.installedLoader === 'eff' ? 'EFF' : j.gameId, j.installedPath)}>開啟資料夾</button>}
                   <button className="link" onClick={() => onDismiss(j)}>
                     {['downloading', 'verifying', 'queued'].includes(j.status) ? '取消' : '移除'}

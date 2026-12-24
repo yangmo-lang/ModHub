@@ -46,21 +46,23 @@ function gachaBrief(view) {
 
 // 自動每日：工具名稱、設定鍵（定時開關、時間、上次定時執行的日期鍵）
 const DAILY = {
-  SRMI: { tool: '三月七小助手', enabled: 'm7aScheduleEnabled', time: 'm7aScheduleTime', last: 'm7aLastScheduleKey', defTime: '05:30' },
-  ZZMI: { tool: '一條龍', enabled: 'odScheduleEnabled', time: 'odScheduleTime', last: 'odLastScheduleKey', defTime: '04:30' },
-  EFMI: { tool: 'MaaEnd', enabled: 'meScheduleEnabled', time: 'meScheduleTime', last: 'meLastScheduleKey', defTime: '05:00' },
+  SRMI: { tool: '三月七小助手', ran: 'm7aLastRunDate', enabled: 'm7aScheduleEnabled', time: 'm7aScheduleTime', last: 'm7aLastScheduleKey', defTime: '05:30' },
+  ZZMI: { tool: '一條龍', ran: 'odLastRunDate', enabled: 'odScheduleEnabled', time: 'odScheduleTime', last: 'odLastScheduleKey', defTime: '04:30' },
+  EFMI: { tool: 'MaaEnd', ran: 'meLastRunDate', enabled: 'meScheduleEnabled', time: 'meScheduleTime', last: 'meLastScheduleKey', defTime: '05:00' },
 };
 
 /** @param result daily-result.cjs 的上次執行結果（三套自動每日工具各自讀紀錄）；只留總覽要顯示的數字 */
 function dailyBrief(gameId, settings = {}, result = null) {
   const d = DAILY[gameId];
   if (!d) return null;
-  const notrun = (result?.tasks || []).filter((t) => t.status === 'notrun').length;
+  // 工具中途被關掉時紀錄會停在「執行中」：沒有在監看就是沒跑完
+  const notrun = (result?.tasks || []).filter((t) => t.status === 'notrun' || (t.status === 'running' && !result.watching)).length;
   return {
     ...(result && { result: { startedAt: result.startedAt, ok: result.ok, fail: result.fail, notrun, none: Boolean(result.none), running: Boolean(result.watching) } }),
     tool: d.tool,
     scheduled: Boolean(settings[d.enabled]),
     time: settings[d.time] || d.defTime,
+    lastRunDate: settings[d.ran] || '', // 最近一次由 ModHub 啟動的日期（含手動）
     lastKey: settings[d.last] || '', // 例如「2026-12-05 04:30」：上次依定時執行的日期與時間
   };
 }

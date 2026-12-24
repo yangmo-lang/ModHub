@@ -19,6 +19,9 @@
 :root[data-theme='light'] .ov-logo { background: #e3e6ee; }
 :root[data-theme='light'] .gallery-main { background: #e3e6ee; }
 :root[data-theme='light'] .switch span { background: #c5cad6; }
+:root[data-theme='light'] .switch input:checked + span { background: var(--on); }
+:root[data-theme='light'] .warn-text { color: #b45309; }
+:root[data-theme='light'] .bad:not(.top-chip) { color: #b91c1c !important; } /* 各處的淺粉紅在白底上看不清楚 */
 :root[data-theme='light'] .badge.manual,
 :root[data-theme='light'] .badge.up { background: #dbeafe; color: #1e40af; }
 :root[data-theme='light'] .warn-box,

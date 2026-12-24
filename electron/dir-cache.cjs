@@ -1,0 +1,80 @@
+// MOD 資料夾的目錄清單快取
+// 一個 MOD 常有上千個貼圖 / 緩衝檔（星鐵 48 個 MOD 實測 4 萬多個檔案），掃描時找預覽圖、數 ini、讀按鍵、衝突偵測
+// 會把同一批資料夾列舉好幾次，每次啟用 / 停用後又整份重來。這裡只記掃描用得到的項目（子資料夾、ini、圖片、_cover.*），
+// 之後只要問資料夾本身的時間有沒有變。
+//
+// 不能顯示舊資料，所以：
+//   - 只記「名稱清單」，檔案內容不記（ini 內容另外依大小 + 修改時間快取）
+//   - NTFS 上新增 / 刪除 / 改名都會更新資料夾的修改時間；修改時間可以被解壓縮工具設回舊值，
+//     所以連同 ChangeTime（工具改不了）與檔案 ID（整個資料夾被換掉）一起比對
+//   - FAT32 / exFAT / 網路磁碟不保證更新資料夾時間：不快取
+//   - 剛變動過的資料夾不信任（系統時鐘精度有限，同一瞬間的第二次變動時間可能相同）
+const fs = require('node:fs');
+
+const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
+const SETTLE_MS = 2000;
+const MAX_DIRS = 50000; // 改名 / 刪掉的舊路徑會留著，超過就整個清掉重來
+
+const cache = new Map(); // 資料夾路徑 → { sig, entries, trusted }
+let pass = null; // 一次同步操作裡已經確認過的資料夾，不重複 stat
+
+function relevant(e) {
+  if (e.isDirectory()) return true;
+  if (!e.isFile()) return false;
+  const name = e.name.toLowerCase();
+  const dot = name.lastIndexOf('.');
+  const ext = dot > 0 ? name.slice(dot) : '';
+  return ext === '.ini' || IMAGE_EXT.has(ext) || name.startsWith('_cover');
+}
+
+/** NTFS 才有 ::$INDEX_ALLOCATION 這個資料流名稱；網路路徑一律不算 */
+function timesReliable(dir) {
+  if (process.platform !== 'win32') return true;
+  if (dir.startsWith('\\\\') || dir.startsWith('//')) return false;
+  try { return fs.statSync(`${dir}::$INDEX_ALLOCATION`).isDirectory(); } catch { return false; }
+}
+
+/**
+ * fs.readdirSync(dir, { withFileTypes: true }) 的快取版，只回傳掃描用得到的項目；讀不到回傳 []
+ * 回傳的是複本，呼叫端可以就地排序
+ */
+function list(dir) {
+  let hit = cache.get(dir);
+  if (hit && pass?.has(dir)) return hit.entries.slice();
+  let sig;
+  let changedAt;
+  try {
+    const st = fs.statSync(dir); // 一定要在列舉之前：列舉途中的變動下次才比得出來
+    sig = `${st.mtimeMs}:${st.ctimeMs}:${st.ino}`;
+    changedAt = Math.max(st.mtimeMs, st.ctimeMs);
+  } catch {
+    cache.delete(dir);
+    return [];
+  }
+  if (!hit || !hit.trusted || hit.sig !== sig) {
+    const readAt = Date.now();
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true }).filter(relevant);
+    } catch {
+      cache.delete(dir);
+      return [];
+    }
+    if (cache.size >= MAX_DIRS) cache.clear();
+    hit = { sig, entries, trusted: readAt - changedAt > SETTLE_MS && timesReliable(dir) };
+    cache.set(dir, hit);
+  }
+  pass?.add(dir);
+  return hit.entries.slice();
+}
+
+/** 在一次「同步」操作裡，每個資料夾只確認一次 */
+function batch(fn) {
+  if (pass) return fn();
+  pass = new Set();
+  try { return fn(); } finally { pass = null; }
+}
+
+const clear = () => cache.clear();
+
+module.exports = { list, batch, clear, SETTLE_MS };

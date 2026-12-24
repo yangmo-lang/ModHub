@@ -4,13 +4,34 @@ import { formatSize } from '../hooks.js';
 import ArchivePanel from './ArchivePanel.jsx';
 import { useDialog } from '../lib/useDialog.js';
 
-const KIND_LABEL = { missing: '缺少檔案', syntax: 'ini 格式', empty: '空資料夾', noini: '沒有 ini' };
+const KIND_LABEL = { missing: '缺少檔案', syntax: 'ini 格式', empty: '空資料夾', noini: '不會載入', shaderfix: '放錯位置', library: '缺少前置' };
+const GROUPS = [
+  ['bad', '會出問題', '在遊戲裡沒有效果，或模型會消失、破圖'],
+  ['warn', '可能不正常', '少了部分貼圖或設定：多半還能用，但看起來可能不對'],
+];
+const SHOWN = 4;
+
+/** 一個 MOD 的問題清單；很多個時先列前幾個 */
+function IssueItem({ line, issues }) {
+  const [all, setAll] = useState(false);
+  return (
+    <div className="hc-item">
+      {line}
+      <ul>
+        {(all ? issues : issues.slice(0, SHOWN)).map((it, i) => (
+          <li key={i}><span className={`hc-kind k-${it.kind}`}>{KIND_LABEL[it.kind] || it.kind}</span> {it.text}{it.file ? <small> · {it.file}{it.line ? `:${it.line}` : ''}</small> : null}</li>
+        ))}
+        {issues.length > SHOWN && <li><button className="link" onClick={() => setAll((v) => !v)}>{all ? '收起' : `…另外 ${issues.length - SHOWN} 個`}</button></li>}
+      </ul>
+    </div>
+  );
+}
 
 /**
- * MOD 檢查：問題（缺檔、ini 格式、空資料夾、沒有 ini）、重複安裝、占用空間
+ * MOD 檢查：會影響遊戲的問題（分輕重）、缺少的前置 MOD、重複安裝、占用空間
  * 只讀；列表上的按鈕交給本機清單原本的動作（開啟資料夾、停用、刪除、在清單裡找）
  */
-export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, onDisable, onTrash, refreshKey, canArchive = true, onArchived, showToast }) {
+export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, onDisable, onEnable, onTrash, refreshKey, canArchive = true, onArchived, showToast }) {
   const dlg = useDialog({ onClose, label: 'MOD 檢查' });
   const [tab, setTab] = useState('issues');
   const [data, setData] = useState(null);
@@ -26,7 +47,10 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
   }, [scanId, refreshKey]);
 
 
-  const withIssues = useMemo(() => (data?.mods || []).filter((m) => m.issues.length), [data]);
+  const [showMinor, setShowMinor] = useState(false);
+  // 啟用中的排前面：停用的有問題也不影響現在的遊戲
+  const withIssues = useMemo(() => (data?.mods || []).filter((m) => m.level === 'bad' || m.level === 'warn').sort((a, b) => b.enabled - a.enabled), [data]);
+  const minor = useMemo(() => (data?.mods || []).filter((m) => m.level === 'info'), [data]);
   const byPath = useMemo(() => new Map((data?.mods || []).map((m) => [m.path, m])), [data]);
   const bySize = useMemo(() => [...(data?.mods || [])].sort((a, b) => b.size - a.size).slice(0, 50), [data]);
   const maxCat = data?.categories?.[0]?.size || 1;
@@ -57,30 +81,48 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
         {tab === 'archive' && <ArchivePanel scanId={scanId} busy={busy} onChanged={onArchived} showToast={showToast} />}
         {!data && !err && tab !== 'archive' && <div className="empty small">檢查中…{progress ? ` ${progress.done}/${progress.total}` : ''}</div>}
         {data && tab === 'issues' && (
-          withIssues.length === 0 ? <div className="empty small">沒有發現問題 👍</div> : (
-            <div className="hc-list">
-              <span className="card-meta">ini 用到的檔案不見、格式有錯，或資料夾裡根本沒有 ini。這些 MOD 在遊戲裡可能沒效果或出現破圖。</span>
-              {withIssues.map((m) => (
-                <div key={m.path} className="hc-item">
-                  <ModLine m={m} />
-                  <ul>
-                    {m.issues.slice(0, 6).map((it, i) => (
-                      <li key={i}><span className={`hc-kind k-${it.kind}`}>{KIND_LABEL[it.kind] || it.kind}</span> {it.text}{it.file ? <small> · {it.file}{it.line ? `:${it.line}` : ''}</small> : null}</li>
-                    ))}
-                    {m.issues.length > 6 && <li><small>…另外 {m.issues.length - 6} 個</small></li>}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          )
+          <div className="hc-list">
+            {withIssues.length === 0 && <div className="empty small">沒有發現會影響遊戲的問題 👍</div>}
+            {(data.libraries || []).map((l) => (
+              <div key={l.name} className="hc-item hc-lib">
+                <b>{l.users.length} 個啟用中的 MOD 需要「{l.name}」才能套用貼圖，{l.provider ? `它在「${l.provider.name}」裡，但停用中` : '但沒有安裝'}</b>
+                <small>{l.users.map((p) => byPath.get(p)?.name).filter(Boolean).join('、')}</small>
+                {l.provider
+                  ? onEnable && <div><button className="btn small primary" disabled={busy} onClick={() => onEnable(byPath.get(l.provider.path) || l.provider)}>啟用「{l.provider.name}」</button></div>
+                  : <small>到這些 MOD 的網頁看「前置需求」（Requirements），下載後裝進同一個遊戲。</small>}
+              </div>
+            ))}
+            {GROUPS.map(([level, title, effect]) => {
+              // 缺少前置的已經在上面集中列出，這裡不再每個 MOD 重複一次
+              const rest = (m) => m.issues.filter((i) => i.level !== 'info' && !(i.kind === 'library' && data.libraries?.some((l) => l.name === i.library && l.users.includes(m.path))));
+              const list = withIssues.filter((m) => m.level === level && rest(m).length);
+              if (!list.length) return null;
+              return (
+                <React.Fragment key={level}>
+                  <b className={`hc-level l-${level}`}>{title}（{list.length}）</b>
+                  <span className="card-meta">{effect}</span>
+                  {list.map((m) => <IssueItem key={m.path} m={m} line={<ModLine m={m} />} issues={rest(m)} />)}
+                </React.Fragment>
+              );
+            })}
+            {minor.length > 0 && (
+              <>
+                <button className="link" onClick={() => setShowMinor((v) => !v)}>{showMinor ? '▾' : '▸'} 不影響使用的小問題（{minor.length} 個 MOD）</button>
+                {showMinor && <span className="card-meta">例如作者留下、但沒有任何地方用到的檔案設定。不用處理。</span>}
+                {showMinor && minor.map((m) => <IssueItem key={m.path} m={m} line={<ModLine m={m} />} issues={m.issues} />)}
+              </>
+            )}
+          </div>
         )}
         {data && tab === 'dups' && (
           data.duplicates.length === 0 ? <div className="empty small">沒有重複安裝的 MOD</div> : (
             <div className="hc-list">
-              <span className="card-meta">同一個 MOD 裝了不只一份，通常留一份就好（刪除會移到資源回收筒）。</span>
               {data.duplicates.map((g) => (
                 <div key={g.paths.join('|')} className="hc-item">
                   <b className="hc-reason">{g.reason}</b>
+                  <span className="card-meta">{g.kind === 'same'
+                    ? '留一份就好（刪除會移到資源回收筒）。'
+                    : g.paths.filter((p) => byPath.get(p)?.enabled).length > 1 ? '同時啟用會互相搶，建議只開一個；不同配色想留著可以停用。' : '目前沒有同時啟用，不會互相影響；想留著換就不用處理。'}</span>
                   {g.paths.map((p) => byPath.get(p)).filter(Boolean).map((m) => <ModLine key={m.path} m={m} extra={formatSize(m.size)} />)}
                 </div>
               ))}
