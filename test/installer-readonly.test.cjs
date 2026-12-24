@@ -71,3 +71,20 @@ test('安裝途中關掉：暫存不見而舊版還沒動不算已安裝；備�
   assert.ok(fs.existsSync(path.join(target, 'mod.ini')));
   installer.removeTree(dir);
 });
+
+test('copyTree：中文與特殊字元檔名、空資料夾都複製；補檔時不蓋掉已經有的', () => {
+  const dir = tmp();
+  const src = path.join(dir, '來源♡');
+  const dest = path.join(dir, '目的');
+  put(path.join(src, '子', '檔.ini'), '新');
+  put(path.join(src, 'a.ini'), '新');
+  fs.mkdirSync(path.join(src, '空'));
+  put(path.join(dest, 'a.ini'), '舊');
+  installer.copyTree(src, dest, { overwrite: false });
+  assert.deepEqual(fs.readdirSync(dest).sort(), ['a.ini', '子', '空'].sort());
+  assert.equal(fs.readFileSync(path.join(dest, 'a.ini'), 'utf8'), '舊');
+  assert.equal(fs.readFileSync(path.join(dest, '子', '檔.ini'), 'utf8'), '新');
+  installer.copyTree(src, dest);
+  assert.equal(fs.readFileSync(path.join(dest, 'a.ini'), 'utf8'), '新');
+  installer.removeTree(dir);
+});

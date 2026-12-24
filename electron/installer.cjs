@@ -143,6 +143,21 @@ function removeTree(p) {
 }
 
 /**
+ * 複製整個資料夾。不用 fs.cpSync：它的原生實作在部分 Node 版本碰到中文路徑會讓整個程式當掉（接不到錯誤）
+ * @param overwrite false = 已經有的檔案不動（補回缺的檔案用）
+ */
+function copyTree(src, dest, { overwrite = true } = {}) {
+  const st = fs.lstatSync(src);
+  if (st.isDirectory()) {
+    fs.mkdirSync(dest, { recursive: true });
+    for (const n of fs.readdirSync(src)) copyTree(path.join(src, n), path.join(dest, n), { overwrite });
+  } else if (overwrite || !fs.existsSync(dest)) {
+    if (st.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(src), dest, fs.statSync(src, { throwIfNoEntry: false })?.isDirectory() ? 'junction' : 'file');
+    else fs.copyFileSync(src, dest);
+  }
+}
+
+/**
  * 跨磁碟複製時先用的暫名：複製到一半被關掉，正式名稱底下不能出現不完整的 MOD / 備份。
  * DISABLED 開頭讓 3DMigoto 不會載入它
  */
@@ -235,7 +250,7 @@ function moveAcrossDrives(src, dest) {
   const partial = partialPath(dest);
   try {
     removeTree(partial);
-    fs.cpSync(src, partial, { recursive: true });
+    copyTree(src, partial);
     fs.renameSync(partial, dest);
   } catch (e) {
     removeTree(partial);
@@ -245,7 +260,7 @@ function moveAcrossDrives(src, dest) {
     removeTree(src);
   } catch (e) {
     // 刪到一半：從剛複製好的那份補回缺的檔案；補不回來就留著那份，不要兩邊都沒有
-    fs.cpSync(dest, src, { recursive: true, force: false });
+    copyTree(dest, src, { overwrite: false });
     removeTree(dest);
     throw e;
   }
@@ -342,4 +357,4 @@ function md5File(file) {
   });
 }
 
-module.exports = { extractArchive, analyze, install, sanitizeEntryPath, newStagingDir, md5File, isInside, hardenTree, moveDir, removeTree, partialPath, uniqueTarget, ARCHIVE_EXT, run7z, decodeOutput, isDiskFull };
+module.exports = { extractArchive, analyze, install, sanitizeEntryPath, newStagingDir, md5File, isInside, hardenTree, moveDir, copyTree, removeTree, partialPath, uniqueTarget, ARCHIVE_EXT, run7z, decodeOutput, isDiskFull };
