@@ -327,14 +327,18 @@ export default function Records({ gameId, gameName, showToast }) {
     return () => off?.();
   }, [gameId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const loggedIn = (logins || []).some((l) => l.loggedIn);
+  // 連不上而無法確認時也讓查詢可以按：按了會說明是連線問題
+  const loggedIn = (logins || []).some((l) => l.loggedIn || l.error);
   const query = async (uid) => {
     setBusy(true); setError(''); setStage('');
     try {
       const r = await api.recordsRefresh(gameId, uid ? { uid } : {});
       setData(r);
       if (r.warnings?.length) showToast(`部分資料讀不到：${r.warnings[0]}`, 'error');
-    } catch (e) { setError(errText(e)); } finally { setBusy(false); setStage(''); }
+    } catch (e) {
+      setError(errText(e));
+      if (/登入/.test(errText(e))) refreshLogins(); // 登入過期時讓上方換成「登入」按鈕
+    } finally { setBusy(false); setStage(''); }
   };
   const doLogin = async (provider) => {
     setLoginBusy(provider);
@@ -384,7 +388,7 @@ export default function Records({ gameId, gameName, showToast }) {
             <span className="acct-name">{l.label}</span>
             {l.loggedIn
               ? <span className="card-meta">已登入{l.roles?.length ? `：${l.roles.map((r) => `${r.name || r.uid}${r.server ? `（${r.server}）` : ''}`).join('、')}` : ''}</span>
-              : <span className="card-meta">未登入</span>}
+              : <span className="card-meta" title={l.error || ''}>{l.error ? '無法確認登入狀態（連線失敗？）' : '未登入'}</span>}
             {l.loggedIn
               ? <button className="link" disabled={!!loginBusy} onClick={() => doLogout(l.provider)}>登出</button>
               : <button className="btn small" disabled={!!loginBusy} onClick={() => doLogin(l.provider)}>{loginBusy === l.provider ? '登入視窗已開啟…' : '登入'}</button>}

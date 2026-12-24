@@ -10,7 +10,7 @@
 // 這裡只依公開文件與檔案結構實作，不含 EFF（AGPL-3.0）的任何程式碼。
 const fs = require('node:fs');
 const path = require('node:path');
-const { findPreviewDeep } = require('./scanner.cjs');
+const { findPreviewDeep, fsError } = require('./scanner.cjs');
 
 const EFF_ID = 'EFF';
 const GAME_EXE = 'Endfield.exe';
@@ -218,7 +218,7 @@ function moveDir(src, dest) {
   try {
     fs.renameSync(src, dest);
   } catch (e) {
-    if (e.code !== 'EXDEV') throw e;
+    if (e.code !== 'EXDEV') throw fsError(e, src);
     fs.cpSync(src, dest, { recursive: true });
     fs.rmSync(src, { recursive: true, force: true });
   }

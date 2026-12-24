@@ -15,6 +15,43 @@ function activeCases(def, v) {
 
 const short = (s) => String(s || '').replace(/[#*_`>]/g, '').replace(/\s+/g, ' ').trim();
 
+/**
+ * 複選。MaaEnd 有些選項限制項數（例如基質刷取的地點剛好要 3 項）：想換一項必須先取消再勾選，
+ * 中途項數不符時先留在畫面上不存，項數對了才寫進 MaaEnd。
+ */
+export function MultiField({ def, value, busy, onSave, tip }) {
+  const [draft, setDraft] = useState(null);
+  const names = def.cases.map((c) => c.name);
+  const picked = draft || value;
+  const min = def.min_count || 0;
+  const max = def.max_count || 0;
+  const apply = (next) => {
+    if (next.length < min || (max && next.length > max)) { setDraft(next); return; }
+    setDraft(null);
+    onSave(next);
+  };
+  const limit = min && min === max ? `（選 ${min} 項）` : [min > 1 && `至少 ${min} 項`, max && `最多 ${max} 項`].filter(Boolean).join('、').replace(/^(.+)$/, '（$1）');
+  const off = picked.length < min ? `還要再選 ${min - picked.length} 項` : max && picked.length > max ? `要取消 ${picked.length - max} 項` : '';
+  return (
+    <div className="me-opt-multi" title={tip}>
+      <span className="me-opt-label">{def.label}{limit}</span>
+      <div className="me-opt-cases">
+        {def.cases.map((c) => (
+          <label key={c.name} className="check" title={short(c.description)}>
+            <input type="checkbox" checked={picked.includes(c.name)} disabled={busy} onChange={(e) => apply(names.filter((n) => (n === c.name ? e.target.checked : picked.includes(n))))} />{c.label}
+          </label>
+        ))}
+      </div>
+      <span className="me-opt-all">
+        {(!max || max >= names.length) && <button className="link" disabled={busy} onClick={() => apply(names)}>全選</button>}
+        {!min && <button className="link" disabled={busy} onClick={() => apply([])}>全不選</button>}
+        {draft && <button className="link" disabled={busy} onClick={() => setDraft(null)}>復原</button>}
+      </span>
+      {draft && <span className="error-text" role="status">還沒儲存：{off}</span>}
+    </div>
+  );
+}
+
 /** 一個選項（含子選項，遞迴） */
 function OptionField({ k, ctx, depth = 0 }) {
   const def = ctx.options[k];
@@ -37,23 +74,7 @@ function OptionField({ k, ctx, depth = 0 }) {
       </label>
     );
   } else if (def.type === 'checkbox') {
-    const toggle = (name, on) => set({ type: 'checkbox', caseNames: def.cases.map((c) => c.name).filter((n) => (n === name ? on : v.caseNames.includes(n))) });
-    field = (
-      <div className="me-opt-multi" title={tip}>
-        <span className="me-opt-label">{def.label}{def.max_count ? `（最多 ${def.max_count} 項）` : ''}</span>
-        <div className="me-opt-cases">
-          {def.cases.map((c) => (
-            <label key={c.name} className="check" title={short(c.description)}>
-              <input type="checkbox" checked={v.caseNames.includes(c.name)} disabled={ctx.busy} onChange={(e) => toggle(c.name, e.target.checked)} />{c.label}
-            </label>
-          ))}
-        </div>
-        <span className="me-opt-all">
-          <button className="link" disabled={ctx.busy} onClick={() => set({ type: 'checkbox', caseNames: def.cases.map((c) => c.name).slice(0, def.max_count || undefined) })}>全選</button>
-          <button className="link" disabled={ctx.busy} onClick={() => set({ type: 'checkbox', caseNames: [] })}>全不選</button>
-        </span>
-      </div>
-    );
+    field = <MultiField def={def} value={v.caseNames} busy={ctx.busy} tip={tip} onSave={(caseNames) => set({ type: 'checkbox', caseNames })} />;
   } else if (def.type === 'input') {
     const values = draft || v.values;
     const commit = () => { if (draft && JSON.stringify(draft) !== JSON.stringify(v.values)) set({ type: 'input', values: draft }); setDraft(null); };

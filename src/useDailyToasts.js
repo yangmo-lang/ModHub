@@ -3,20 +3,41 @@ import { api } from './common.jsx';
 
 /** 自動每日工具（一條龍、MaaEnd、三月七小助手）的啟動、失敗與定時排隊提示 */
 export default function useDailyToasts(showToast) {
+  // 視窗隱藏時累積的系統通知：打開（含從縮小、系統匣叫回）後依序顯示，一次只有一則提示，所以錯開時間
+  useEffect(() => {
+    const timers = new Set();
+    const take = () => {
+      if (document.hidden) return;
+      api.noticesTake?.()
+        .then((list) => {
+          (Array.isArray(list) ? list : []).forEach((n, i) => {
+            const t = setTimeout(() => { timers.delete(t); showToast(`${n.title}：${n.body}`, n.level === 'error' ? 'error' : undefined); }, i * 3600);
+            timers.add(t);
+          });
+        })
+        .catch(() => {});
+    };
+    take();
+    window.addEventListener('focus', take);
+    return () => { window.removeEventListener('focus', take); for (const t of timers) clearTimeout(t); };
+  }, [showToast]);
+
   // 絕區零一條龍（定時或疊加介面啟動）的結果
   useEffect(() => {
     const offS = api.onOdStarted(({ reason }) => showToast(reason === 'schedule' ? '已依排程啟動 OneDragon 一條龍' : '已啟動 OneDragon 一條龍'));
-    const offE = api.onOdError(({ message, reason }) => showToast(`${reason === 'schedule' ? '一條龍定時執行' : '一條龍'}失敗：${message}`, 'error'));
+    const offE = api.onOdError(({ message, reason }) => showToast(reason === 'early' ? `一條龍${message}` : `${reason === 'schedule' ? '一條龍定時執行' : '一條龍'}失敗：${message}`, 'error'));
     const offGP = api.onOdGamePathFilled(({ instances, path, region }) => showToast(`已幫 OneDragon 填入${[path && '遊戲路徑', region && '遊戲區服'].filter(Boolean).join('與') || '設定'}（實例 ${instances.join('、')}）`));
     const offMS = api.onMeStarted(({ reason, instance }) => showToast(`${reason === 'schedule' ? '已依排程啟動' : '已啟動'} MaaEnd（${instance}）`));
     const offME = api.onMeError(({ message, reason }) => showToast(`${reason === 'schedule' ? 'MaaEnd 定時執行' : 'MaaEnd'}失敗：${message}`, 'error'));
     const offM7S = api.onM7aStarted(({ reason, task }) => showToast(`${reason === 'schedule' ? '已依排程啟動' : '已啟動'}三月七小助手（${task}）`));
     const offM7E = api.onM7aError(({ message, reason }) => showToast(`${reason === 'schedule' ? '三月七小助手定時執行' : '三月七小助手'}失敗：${message}`, 'error'));
     // 定時排隊：其他自動每日工具還在跑時先等（electron/daily-queue.cjs）
-    const offDW = api.onDailyWaiting(({ tool, others }) => showToast(`${tool}的定時已到，等 ${others.join('、')} 結束後再開始（若它已跑完但視窗還開著，關掉就會開始）`));
+    const offDW = api.onDailyWaiting(({ tool, others, playing }) => showToast(playing
+      ? `${tool}的定時已到，但你正在玩遊戲；停止操作 3 分鐘後才開始`
+      : `${tool}的定時已到，等 ${others.join('、')} 結束後再開始（若它已跑完但視窗還開著，關掉就會開始）`));
     const offDR = api.onDailyResume(({ tool, waitedMs, timedOut, others }) => showToast(timedOut ? `${others.join('、')} 超過 ${Math.round(waitedMs / 3600000)} 小時還沒結束，照常開始${tool}的定時` : `${tool}的定時開始執行（等了 ${Math.max(1, Math.round(waitedMs / 60000))} 分鐘）`, timedOut ? 'error' : undefined));
     // HoYoLAB 每天固定時間自動簽到的結果（electron/hoyo-daily-main.cjs）
-    const NAMES = { SRMI: '星鐵', ZZMI: '絕區零', GIMI: '原神' };
+    const NAMES = { SRMI: '星鐵', ZZMI: '絕區零', GIMI: '原神', EFMI: '終末地' };
     const offHS = api.onHoyoSigned?.(({ reason, results }) => {
       if (reason !== 'schedule') return;
       const list = Object.values(results || {}).filter((r) => r.loggedIn);
@@ -24,6 +45,15 @@ export default function useDailyToasts(showToast) {
       const bad = list.filter((r) => !r.ok);
       showToast(`HoYoLAB 自動簽到：${list.map((r) => `${NAMES[r.gameId]}${r.ok ? (r.already ? '已簽過' : '成功') : `失敗（${r.message}）`}`).join('，')}`, bad.length ? 'error' : undefined);
     });
-    return () => { offS(); offE(); offGP(); offMS(); offME(); offM7S(); offM7E(); offDW(); offDR(); offHS?.(); };
+    // 一條龍 / MaaEnd / 三月七跑完（或停掉）時的結果（electron/daily-result.cjs）
+    const offRes = api.onDailyResult?.((r) => {
+      const tool = { od: '絕區零一條龍', m7a: '三月七小助手' }[r.tool] || 'MaaEnd';
+      if (r.none) { showToast(`${tool}：這次沒有留下執行紀錄`, 'error'); return; }
+      const notrun = (r.tasks || []).filter((t) => t.status === 'notrun' || t.status === 'running').length;
+      if (!r.fail && !notrun) { showToast(`${tool}完成：成功 ${r.ok} 項`); return; }
+      const parts = [r.fail && `${r.fail} 項失敗（${r.failed.slice(0, 3).join('、')}${r.failed.length > 3 ? '…' : ''}）`, notrun && `${notrun} 項沒有執行`].filter(Boolean);
+      showToast(`${tool}：${parts.join('、')}`, 'error');
+    });
+    return () => { offS(); offE(); offGP(); offMS(); offME(); offM7S(); offM7E(); offDW(); offDR(); offHS?.(); offRes?.(); };
   }, [showToast]);
 }

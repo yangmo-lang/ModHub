@@ -144,3 +144,12 @@ test('download：遲遲拿不到回應標頭時逾時', async () => {
     global.setTimeout = orig;
   }
 });
+
+test('寫入檔案失敗（磁碟滿、被鎖住）：回報錯誤，不會卡住或讓主程序當掉', { timeout: 10000 }, async () => {
+  const fs = require('node:fs');
+  const dir = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'modhub-wr-'));
+  const dest = require('node:path').join(dir, 'a.zip');
+  fs.mkdirSync(`${dest}.part`); // 讓寫入串流一開就失敗
+  const fetchImpl = async () => new Response(Buffer.alloc(256 * 1024), { headers: { 'content-length': String(256 * 1024) } });
+  await assert.rejects(require('../electron/net.cjs').download('https://example.invalid/a.zip', dest, { fetchImpl, keepPartial: true }), /EISDIR|EPERM|EACCES/);
+});

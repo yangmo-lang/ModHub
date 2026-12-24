@@ -6,6 +6,7 @@ import DataTransfer from './DataTransfer.jsx';
 import { THEMES, FONT_SIZES, BG_DEFAULTS } from './theme.js';
 import { useUpdate } from './UpdateBar.jsx';
 import { useDialog } from './lib/useDialog.js';
+import { SETTINGS_SECTIONS } from './lib/settingsSections.js';
 
 function NexusSettings() {
   const [st, setSt] = useState(null);
@@ -228,8 +229,24 @@ function BackgroundSettings({ settings, onChange }) {
   );
 }
 
-export default function Settings({ settings, onClose, onSave, onBgChange, onShowWelcome }) {
-  const dlg = useDialog({ onClose, label: '設定' });
+export default function Settings({ settings, onClose, onSave, onBgChange, onShowWelcome, section }) {
+  // 點到視窗外或按 Esc 很容易誤觸：有還沒儲存的欄位時先問一聲（「取消」是明確要放棄，不問）
+  const dirtyRef = useRef(false);
+  const mayDiscard = () => !dirtyRef.current || window.confirm('有變更還沒按「儲存」，要放棄嗎？');
+  const dismiss = () => { if (mayDiscard()) onClose(); };
+  const dlg = useDialog({ onClose: dismiss, label: '設定' });
+  const [saveErr, setSaveErr] = useState('');
+  const jump = (title) => {
+    const head = [...(dlg.ref.current?.querySelectorAll('.update-settings > b, .ns-title') || [])].find((el) => el.textContent === title);
+    head?.parentElement.scrollIntoView?.({ block: 'start' });
+  };
+  // 從 Ctrl+K 指定區段打開；上面的區段（免確認啟動、Nexus…）是讀到資料才長出來的，稍後再對一次位置
+  useEffect(() => {
+    if (!section) return undefined;
+    jump(section);
+    const t = setTimeout(() => jump(section), 400);
+    return () => clearTimeout(t);
+  }, [section]); // eslint-disable-line react-hooks/exhaustive-deps
   const [xxmiRoot, setXxmiRoot] = useState(settings.xxmiRoot);
   const [qaqRoot, setQaqRoot] = useState(settings.qaqRoot);
   const [trayOnMinimize, setTrayOnMinimize] = useState(settings.trayOnMinimize ?? true);
@@ -240,14 +257,44 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
   const [effGameDir, setEffGameDir] = useState(settings.effGameDir || '');
   const [effAuto, setEffAuto] = useState('');
   useEffect(() => { api.effStatus().then((s) => setEffAuto(settings.effGameDir ? '' : s.gameDir || '')).catch(() => {}); }, [settings.effGameDir]);
+  // 這兩項在「自動每日」分頁也能開：打開設定時讀最新的值，並只存使用者在這裡改過的，免得用舊值蓋回去
+  const base = useRef({ openAtLogin: Boolean(settings.openAtLogin), dailyCatchUp: Boolean(settings.dailyCatchUp) });
+  useEffect(() => {
+    let alive = true;
+    Promise.resolve(api.getState?.()).then((s) => {
+      if (!alive || !s?.settings) return;
+      const now = { openAtLogin: Boolean(s.settings.openAtLogin), dailyCatchUp: Boolean(s.settings.dailyCatchUp) };
+      const was = base.current;
+      setOpenAtLogin((v) => (v === was.openAtLogin ? now.openAtLogin : v));
+      setDailyCatchUp((v) => (v === was.dailyCatchUp ? now.dailyCatchUp : v));
+      base.current = now;
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
   const pick = async (set) => {
     const p = await api.pickFolder();
     if (p) set(p);
   };
+  const shared = () => ({
+    ...(openAtLogin !== base.current.openAtLogin && { openAtLogin }),
+    ...(dailyCatchUp !== base.current.dailyCatchUp && { dailyCatchUp }),
+  });
+  const dirty = xxmiRoot !== settings.xxmiRoot || qaqRoot !== settings.qaqRoot
+    || trayOnMinimize !== (settings.trayOnMinimize ?? true) || trayOnClose !== (settings.trayOnClose ?? true)
+    || prelaunchCheck !== (settings.prelaunchCheck ?? true) || effGameDir.trim() !== (settings.effGameDir || '')
+    || Object.keys(shared()).length > 0;
+  dirtyRef.current = dirty;
+  const save = async () => {
+    setSaveErr('');
+    try { await onSave({ xxmiRoot, qaqRoot, trayOnMinimize, trayOnClose, ...shared(), prelaunchCheck, effGameDir: effGameDir.trim() }); } catch (e) { setSaveErr(`儲存失敗：${errText(e)}`); }
+  };
   return (
-    <div className="modal-bg" onClick={onClose}>
+    <div className="modal-bg" onClick={dismiss}>
       <div className="modal" onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>設定</h3>
+        <nav className="set-jump" aria-label="跳到設定區段">
+          {SETTINGS_SECTIONS.map((x) => <button key={x.title} type="button" className="btn small" onClick={() => jump(x.title)}>{x.label}</button>)}
+        </nav>
         <label>XXMI Launcher 資料夾
           <div className="row"><input value={xxmiRoot} onChange={(e) => setXxmiRoot(e.target.value)} /><button className="btn" onClick={() => pick(setXxmiRoot)}>瀏覽</button></div>
         </label>
@@ -260,7 +307,7 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
             <button className="btn" onClick={() => pick(setEffGameDir)}>瀏覽</button>
           </div>
         </label>
-        {onBgChange && <AppearanceSettings settings={settings} onChange={onBgChange} onShowWelcome={onShowWelcome} />}
+        {onBgChange && <AppearanceSettings settings={settings} onChange={onBgChange} onShowWelcome={onShowWelcome && (() => { if (mayDiscard()) onShowWelcome(); })} />}
         {onBgChange && <BackgroundSettings settings={settings} onChange={onBgChange} />}
         <div className="update-settings">
           <b>啟動遊戲</b>
@@ -288,8 +335,11 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
         <DiagSettings />
         <UpdateSettings />
         <div className="row end">
+          <span className={`set-note ${saveErr ? 'error-text' : dirty ? 'warn-text' : 'card-meta'}`}>
+            {saveErr || (dirty ? '有變更還沒儲存' : '外觀、背景、快捷鍵、備份改了立即生效；其他項目按「儲存」')}
+          </span>
           <button className="btn ghost" onClick={onClose}>取消</button>
-          <button className="btn primary" onClick={() => onSave({ xxmiRoot, qaqRoot, trayOnMinimize, trayOnClose, openAtLogin, dailyCatchUp, prelaunchCheck, effGameDir: effGameDir.trim() })}>儲存</button>
+          <button className="btn primary" onClick={save}>儲存</button>
         </div>
       </div>
     </div>

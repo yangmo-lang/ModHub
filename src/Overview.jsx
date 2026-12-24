@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { api, errText, img } from './common.jsx';
 import { ago } from './hooks.js';
 import GiToday from './GiToday.jsx';
+import { staleNotice } from './lib/gachaStale.js';
 import { HoyoBar, HoyoSection, useHoyoDaily } from './HoyoDaily.jsx';
 
 /** 保底進度條 */
@@ -16,13 +17,79 @@ function Pity({ p }) {
   );
 }
 
+const sameDay = (ms) => new Date(ms).toDateString() === new Date().toDateString();
+/** 今天執行的結果；不是今天或沒有紀錄可讀的工具回傳 null */
+export function dailyResultText(r) {
+  if (!r || !sameDay(r.startedAt)) return null;
+  if (r.running) return { text: '執行中' };
+  if (r.none) return { text: '今天啟動過，但沒有執行紀錄', bad: true };
+  if (!r.fail && !r.notrun) return { text: `今天完成 ${r.ok} 項` };
+  return { text: `今天成功 ${r.ok}${r.fail ? `、失敗 ${r.fail}` : ''}${r.notrun ? `、沒執行 ${r.notrun}` : ''}`, bad: true };
+}
+
 function dailyText(d) {
   if (!d) return null;
   if (!d.scheduled) return `${d.tool}：沒有設定定時`;
   const today = new Date();
   const key = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   const ranToday = d.lastKey && d.lastKey.startsWith(key);
-  return `${d.tool}：每天 ${d.time}${ranToday ? ' · 今天已執行' : ''}`;
+  return `${d.tool}：每天 ${d.time}${ranToday && !dailyResultText(d.result) ? ' · 今天已執行' : ''}`;
+}
+
+// 這些是每週或累積型的進度，不算「今天沒做」
+const NOT_DAILY = /本週|每週|模擬宇宙|懸賞/;
+
+/**
+ * 今天還沒做的事：簽到、便籤上的每日項目、滿了的體力與派遣、自動每日沒跑或有失敗
+ * 只列讀得到而且確定的；沒登入、讀取失敗、昨天以前的舊便籤都不猜
+ * @returns { todos: [{ key, gameId, text, view? }], known: 有沒有任何可以判斷的來源 }
+ */
+export function todayTodos(games, { sign, notes } = {}, now = new Date()) {
+  const todos = [];
+  let known = false;
+  const pad = (n) => String(n).padStart(2, '0');
+  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  for (const g of games || []) {
+    const add = (id, text, view) => todos.push({ key: `${g.id}:${id}`, gameId: g.id, text, view });
+    const s = sign?.games?.[g.id];
+    if (s && s.loggedIn !== false && !s.error && typeof s.signed === 'boolean') {
+      known = true;
+      if (!s.signed) add('sign', '簽到');
+    }
+    const n = notes?.[g.id];
+    if (n?.loggedIn && !n.error && (!n.stale || new Date(n.stale.at).toDateString() === now.toDateString())) {
+      known = true;
+      for (const it of n.items || []) if (!it.done && !NOT_DAILY.test(it.label)) add(it.label, `${it.label} ${it.value}`);
+      if (n.stamina?.max > 0 && !n.stamina.fullAt) add('stamina', `${n.stamina.label}已滿`);
+      if (n.expeditions?.total > 0 && n.expeditions.done >= n.expeditions.total) add('expedition', '派遣可領取');
+    }
+    const d = g.daily;
+    if (d) {
+      const r = d.result && new Date(d.result.startedAt).toDateString() === now.toDateString() ? d.result : null;
+      if (d.scheduled || r) known = true;
+      if (r && !r.running && (r.none || r.fail || r.notrun)) add('daily', `${d.tool}有沒完成的項目`, 'daily');
+      else if (!r && d.scheduled && !d.lastKey?.startsWith(today)) add('daily', `${d.tool}還沒跑（定時 ${d.time}）`, 'daily');
+    }
+  }
+  return { todos, known };
+}
+
+function TodayBar({ games, hoyo, onOpen }) {
+  const { todos, known } = todayTodos(games, { sign: hoyo.sign, notes: hoyo.notes });
+  if (!known) return null;
+  const show = (t) => (t.view ? onOpen(t.gameId, t.view) : document.getElementById(`ov-${t.gameId}`)?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }));
+  return (
+    <div className="ov-todo" role="region" aria-label="今天還沒做">
+      <b>今天還沒做</b>
+      {todos.length === 0 && <span className="card-meta">讀得到的簽到、每日與派遣都處理好了</span>}
+      {games.filter((g) => todos.some((t) => t.gameId === g.id)).map((g) => (
+        <React.Fragment key={g.id}>
+          <span className="card-meta">{g.short || g.name}</span>
+          {todos.filter((t) => t.gameId === g.id).map((t) => <button key={t.key} type="button" className="hoyo-chip todo" onClick={() => show(t)}>{t.text}</button>)}
+        </React.Fragment>
+      ))}
+    </div>
+  );
 }
 
 /**
@@ -41,8 +108,19 @@ export default function Overview({ onOpen, showToast }) {
   };
   useEffect(load, []);
   const hoyo = useHoyoDaily();
+  // 總覽常常開著放很久（或縮在系統匣）：回到視窗時資料超過 5 分鐘就重讀，不然看到的是昨天的「今天」
+  const loadedAt = useRef(Date.now());
+  const reload = () => { loadedAt.current = Date.now(); load(); hoyo.reload(); };
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+  useEffect(() => {
+    const onFocus = () => { if (!document.hidden && Date.now() - loadedAt.current > 5 * 60000) reloadRef.current(); };
+    window.addEventListener('focus', onFocus);
+    const off = api.onDailyResult?.(() => reloadRef.current());
+    return () => { window.removeEventListener('focus', onFocus); off?.(); };
+  }, []);
 
-  if (err) return <div className="empty">讀取總覽失敗：{err}<br /><button className="btn" onClick={load}>重試</button></div>;
+  if (err && !games) return <div className="empty">讀取總覽失敗：{err}<br /><button className="btn" onClick={load}>重試</button></div>;
   if (!games) return <div className="empty">載入中…</div>;
   const totalUpdates = games.reduce((s, g) => s + g.updates, 0);
   const totalMods = games.reduce((s, g) => s + g.mods, 0);
@@ -54,8 +132,9 @@ export default function Overview({ onOpen, showToast }) {
           <h2>總覽</h2>
           <span className="card-meta">{totalMods} 個 MOD{totalUpdates ? ` · ${totalUpdates} 個可以更新` : ''} · 卡池與抽卡資料來自各分頁上次讀取的結果</span>
         </div>
-        <button className="btn" onClick={() => { load(); hoyo.reload(); }}>↻ 重新整理</button>
+        <button className="btn" onClick={reload}>↻ 重新整理</button>
       </header>
+      <TodayBar games={games} hoyo={hoyo} onOpen={onOpen} />
       <HoyoBar sign={hoyo.sign} onChanged={hoyo.reload} showToast={showToast} />
       <div className="ov-grid">
         {games.map((g) => {
@@ -63,7 +142,7 @@ export default function Overview({ onOpen, showToast }) {
           const pools = (gc?.summary?.pools || []).filter((p) => p.pityMax && p.total > 0);
           const can = (f) => !g.features || g.features.includes(f);
           return (
-            <section key={g.id} className={`ov-card ${g.available ? '' : 'missing'}`}>
+            <section key={g.id} id={`ov-${g.id}`} className={`ov-card ${g.available ? '' : 'missing'}`}>
               <button className="ov-logo" onClick={() => onOpen(g.id, 'local')} title={`切到${g.name}`}>
                 {g.logo ? <img src={img(g.logo)} alt="" draggable="false" /> : <span className={`game-badge badge-${g.id.toLowerCase()}`}>{g.short}</span>}
               </button>
@@ -100,6 +179,7 @@ export default function Overview({ onOpen, showToast }) {
                     <div className="ov-label">抽卡保底<button className="link" onClick={() => onOpen(g.id, 'gacha')}>{gc ? '看紀錄' : '匯入紀錄'}</button></div>
                     {pools.length ? pools.slice(0, 3).map((p) => <Pity key={p.pool || p.label} p={p} />)
                       : <span className="card-meta">{gc ? '沒有可以顯示的卡池' : '還沒有抽卡紀錄'}</span>}
+                    {staleNotice(gc?.updatedAt) && <span className="card-meta warn-text">{staleNotice(gc.updatedAt)}</span>}
                     {gc?.updatedAt && <span className="card-meta">{gc.account?.name || gc.account?.uid || ''} · 更新於 {ago(gc.updatedAt)}</span>}
                   </div>
                 )}
@@ -114,6 +194,7 @@ export default function Overview({ onOpen, showToast }) {
                   <div className="ov-section">
                     <div className="ov-label">自動每日<button className="link" onClick={() => onOpen(g.id, 'daily')}>設定</button></div>
                     <span className={`card-meta ${g.daily.scheduled ? 'ov-on' : ''}`}>{dailyText(g.daily)}</span>
+                    {dailyResultText(g.daily.result) && <span className={dailyResultText(g.daily.result).bad ? 'error-text' : 'card-meta'}>{dailyResultText(g.daily.result).text}</span>}
                   </div>
                 )}
               </div>

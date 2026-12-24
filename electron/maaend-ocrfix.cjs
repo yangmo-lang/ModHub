@@ -6,8 +6,11 @@
 // 每日獎勵（DailyRewards）反覆退出重進直到失敗。
 // 補丁：在含有某個比對字的 expected 陣列裡，緊接著加一行誤讀的寫法。只新增、不改其他內容，
 // 保留原本的縮排與換行，可精確移除。MaaEnd 更新資源會蓋掉這個檔案，所以 ModHub 每次執行 MaaEnd 前都會重新套用。
+// tasks\**\*.json 的 pipeline_override 會用自己的 "expected" 整個蓋掉 nodes.json 的清單，裡面有些只列簡體與英文
+// （例如協議空間的「员养成」），繁中遊戲每次都失敗，所以這些檔案另外用 TASK_FIXES 補繁體寫法（補在原本那行的前一行）。
 const fs = require('node:fs');
 const path = require('node:path');
+const { parseJsonc } = require('./maaend.cjs');
 
 /** [原本的比對字, 要補上的誤讀寫法] */
 const FIXES = [
@@ -25,6 +28,135 @@ function files(root) {
     .filter((d) => d.isDirectory() && /^resource/i.test(d.name))
     .map((d) => path.join(root, d.name, 'pipeline', 'nodes.json'))
     .filter((f) => fs.existsSync(f));
+}
+
+/** tasks 裡要補的繁體寫法：整個比對字等於 exact 才補；或比對字含有 part 就把它換掉（正規表示式字串） */
+const TASK_FIXES = [
+  { exact: '员养成', to: '員養成' },
+  { exact: '武器养成', to: '武器養成' },
+  { part: '小时', to: '小時' },
+];
+
+/** <root>\tasks 底下（含子資料夾）的 json */
+function taskFiles(root) {
+  const out = [];
+  const walk = (dir) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) walk(full);
+      else if (e.isFile() && /\.json$/i.test(e.name)) out.push(full);
+    }
+  };
+  if (root) walk(path.join(root, 'tasks'));
+  return out;
+}
+
+// JSONC 的記號：註解、字串、其他單一字元
+const TOKEN = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:[^"\\\n]|\\.)*"|\S/g;
+
+/** 每個 "expected": [ … ] 陣列裡的字串：[[{ raw, value, index }]] */
+function expectedArrays(text) {
+  const tokens = [...text.matchAll(TOKEN)].filter((m) => !m[0].startsWith('//') && !m[0].startsWith('/*'));
+  const arrays = [];
+  for (let i = 0; i + 2 < tokens.length; i++) {
+    if (tokens[i][0] !== '"expected"' || tokens[i + 1][0] !== ':' || tokens[i + 2][0] !== '[') continue;
+    const items = [];
+    let depth = 1;
+    for (let j = i + 3; j < tokens.length && depth; j++) {
+      const t = tokens[j][0];
+      if (t === '[' || t === '{') depth++;
+      else if (t === ']' || t === '}') depth--;
+      else if (depth === 1 && t.startsWith('"')) {
+        let value;
+        try { value = JSON.parse(t); } catch { continue; }
+        items.push({ raw: t, value, index: tokens[j].index });
+      }
+    }
+    arrays.push(items);
+  }
+  return arrays;
+}
+
+/** 比對字獨占一行時回傳 { start, indent, eol, end }（同一行寫好幾個的不處理） */
+function ownLine(text, item) {
+  const start = text.lastIndexOf('\n', item.index) + 1;
+  const indent = text.slice(start, item.index);
+  if (!/^[ \t]*$/.test(indent)) return null;
+  const rest = /^[ \t]*,?[ \t]*(\r?\n)/.exec(text.slice(item.index + item.raw.length, item.index + item.raw.length + 200));
+  return rest ? { start, indent, eol: rest[1], end: item.index + item.raw.length + rest[0].length } : null;
+}
+
+/** 某個比對字要補的寫法（原始字串與值）；不需要補回傳 null */
+function variantOf(item, fixes) {
+  for (const f of fixes) {
+    if (f.exact !== undefined ? item.value === f.exact : item.value.includes(f.part)) {
+      const from = f.exact ?? f.part;
+      return { raw: item.raw.split(from).join(f.to), value: item.value.split(from).join(f.to) };
+    }
+  }
+  return null;
+}
+
+/** tasks 檔補上繁體寫法；回傳 { text, added } */
+function patchTaskText(text, fixes = TASK_FIXES) {
+  const src = String(text);
+  const inserts = [];
+  for (const items of expectedArrays(src)) {
+    const have = new Set(items.map((x) => x.value));
+    for (const item of items) {
+      const v = variantOf(item, fixes);
+      if (!v || have.has(v.value)) continue;
+      const line = ownLine(src, item);
+      if (!line) continue;
+      have.add(v.value);
+      // 補在原本那行前面：原本那行是最後一個元素（沒有結尾逗號）時 JSON 也仍然合法
+      inserts.push({ at: line.start, text: `${line.indent}${v.raw},${line.eol}` });
+    }
+  }
+  let out = src;
+  for (const ins of inserts.reverse()) out = out.slice(0, ins.at) + ins.text + out.slice(ins.at);
+  return { text: out, added: inserts.length };
+}
+
+/** 移除補上的行（下一行就是原本寫法、縮排與換行都相同的那一行）；回傳 { text, removed } */
+function unpatchTaskText(text, fixes = TASK_FIXES) {
+  const src = String(text);
+  const cuts = [];
+  for (const items of expectedArrays(src)) {
+    for (let i = 1; i < items.length; i++) {
+      const v = variantOf(items[i], fixes);
+      if (!v || items[i - 1].raw !== v.raw) continue;
+      const added = ownLine(src, items[i - 1]);
+      if (!added) continue;
+      const original = `${added.indent}${items[i].raw}`;
+      if (!src.startsWith(original, added.end)) continue;
+      if (src.slice(added.start, added.end) !== `${added.indent}${v.raw},${added.eol}`) continue;
+      cuts.push(added);
+    }
+  }
+  let out = src;
+  for (const c of cuts.reverse()) out = out.slice(0, c.start) + out.slice(c.end);
+  return { text: out, removed: cuts.length };
+}
+
+/** 逐一改 tasks 檔；改完不是合法 JSONC（或讀寫失敗）的檔案跳過，繼續下一個。回傳改了幾行 */
+function rewriteTasks(root, transform) {
+  let n = 0;
+  for (const f of taskFiles(root)) {
+    try {
+      const r = transform(fs.readFileSync(f, 'utf8'));
+      const count = r.added ?? r.removed;
+      if (!count) continue;
+      parseJsonc(r.text);
+      writeAtomic(f, r.text);
+      n += count;
+    } catch (e) {
+      console.warn(`MaaEnd OCR 補丁跳過 ${path.basename(f)}：${e.message}`);
+    }
+  }
+  return n;
 }
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -59,15 +191,19 @@ function writeAtomic(file, text) {
 }
 
 /** { found, pending }：pending = 還沒補上的位置數（0 表示已全部套用或沒有需要補的節點） */
-function status(root, fixes = FIXES) {
+function status(root, fixes = FIXES, taskFixes = TASK_FIXES) {
   const list = files(root);
+  const tasks = taskFiles(root);
   let pending = 0;
   for (const f of list) pending += patchText(fs.readFileSync(f, 'utf8'), fixes).added;
-  return { found: list.length > 0, pending };
+  for (const f of tasks) {
+    try { pending += patchTaskText(fs.readFileSync(f, 'utf8'), taskFixes).added; } catch { /* 讀不到的檔案不算 */ }
+  }
+  return { found: list.length > 0 || tasks.length > 0, pending };
 }
 
 /** 套用：回傳新增的行數。改完的檔案必須還是合法 JSON，否則不寫入 */
-function apply(root, fixes = FIXES) {
+function apply(root, fixes = FIXES, taskFixes = TASK_FIXES) {
   let added = 0;
   for (const f of files(root)) {
     const r = patchText(fs.readFileSync(f, 'utf8'), fixes);
@@ -76,11 +212,11 @@ function apply(root, fixes = FIXES) {
     writeAtomic(f, r.text);
     added += r.added;
   }
-  return added;
+  return added + rewriteTasks(root, (t) => patchTaskText(t, taskFixes));
 }
 
 /** 移除：回傳刪掉的行數 */
-function remove(root, fixes = FIXES) {
+function remove(root, fixes = FIXES, taskFixes = TASK_FIXES) {
   let removed = 0;
   for (const f of files(root)) {
     const r = unpatchText(fs.readFileSync(f, 'utf8'), fixes);
@@ -89,7 +225,7 @@ function remove(root, fixes = FIXES) {
     writeAtomic(f, r.text);
     removed += r.removed;
   }
-  return removed;
+  return removed + rewriteTasks(root, (t) => unpatchTaskText(t, taskFixes));
 }
 
-module.exports = { FIXES, files, patchText, unpatchText, status, apply, remove };
+module.exports = { FIXES, TASK_FIXES, files, taskFiles, patchText, unpatchText, patchTaskText, unpatchTaskText, status, apply, remove };

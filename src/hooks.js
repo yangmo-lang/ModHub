@@ -1,17 +1,40 @@
 import { useCallback, useEffect, useState } from 'react';
 
-/** 畫面下方的提示訊息，3.5 秒後消失；帶 action（例如「復原」按鈕）時留 7 秒 */
+const MAX_TOASTS = 3;
+/** 停留時間：錯誤要來得及看完（依字數 10～20 秒，也可以按 ✕ 關掉），帶按鈕 7 秒，其他 3.5 秒 */
+export function toastTtl({ msg, kind, action }) {
+  if (kind === 'error') return Math.min(20000, Math.max(10000, String(msg).length * 150));
+  return action ? 7000 : 3500;
+}
+let toastSeq = 0;
+
+/** 畫面下方的提示訊息；最多同時三則，後來的訊息不會蓋掉還沒看完的錯誤 */
 export function useToast() {
-  const [toast, setToast] = useState(null);
-  const show = useCallback((msg, kind = 'info', action = null) => setToast({ msg, kind, action, id: Date.now() }), []);
+  const [toasts, setToasts] = useState([]);
+  const show = useCallback((msg, kind = 'info', action = null) => setToasts((list) => {
+    const t = { msg, kind, action, id: ++toastSeq };
+    t.until = Date.now() + toastTtl(t);
+    // 舊訊息的「復原」拿掉：按下去復原的是最新一次操作，不是那則訊息講的那次
+    const next = [...list.filter((x) => !(x.msg === msg && x.kind === kind)).map((x) => (x.action ? { ...x, action: null } : x)), t];
+    while (next.length > MAX_TOASTS) {
+      const i = next.findIndex((x) => x.kind !== 'error');
+      next.splice(i >= 0 && i < next.length - 1 ? i : 0, 1);
+    }
+    return next;
+  }), []);
+  const dismiss = useCallback((id) => setToasts((list) => list.filter((x) => x.id !== id)), []);
   useEffect(() => {
-    if (!toast) return undefined;
-    const t = setTimeout(() => setToast(null), toast.action ? 7000 : 3500);
+    if (!toasts.length) return undefined;
+    const t = setTimeout(() => setToasts((list) => list.filter((x) => x.until > Date.now())), Math.max(0, Math.min(...toasts.map((x) => x.until)) - Date.now()));
     return () => clearTimeout(t);
-  }, [toast]);
-  // 給目前這則訊息加上按鈕（例如操作完成後發現可以復原）
-  const attach = useCallback((action) => setToast((t) => (t ? { ...t, action, id: t.id } : t)), []);
-  return [toast, show, attach];
+  }, [toasts]);
+  // 給最新那則訊息加上按鈕（例如操作完成後發現可以復原）
+  const attach = useCallback((action) => setToasts((list) => list.map((x, i) => {
+    if (i !== list.length - 1) return x.action ? { ...x, action: null } : x;
+    const t = { ...x, action };
+    return { ...t, until: Date.now() + toastTtl(t) };
+  })), []);
+  return [toasts, show, attach, dismiss];
 }
 
 /** 位元組 → 好讀的大小 */

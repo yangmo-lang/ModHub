@@ -34,7 +34,9 @@ function NumberBox({ value, min, max, onChange }) {
 
 export default function Planner({ gameId, gameName, showToast }) {
   const [plan, setPlan] = useState({ entries: [], inventory: {} });
-  const [loaded, setLoaded] = useState(false);
+  const [loadedFor, setLoadedFor] = useState(null); // 目前的 plan 是哪個遊戲的；換遊戲的那一輪 render 還拿著舊資料，不能拿來存
+  const loaded = loadedFor === gameId;
+  const [reload, setReload] = useState(0); // 讀取失敗時按「重試」
   const [entities, setEntities] = useState(null);
   const [entErr, setEntErr] = useState('');
   const [progress, setProgress] = useState(null);
@@ -48,19 +50,37 @@ export default function Planner({ gameId, gameName, showToast }) {
   gameRef.current = gameId;
   const planRef = useRef(plan);
   planRef.current = plan;
+  const pendingSave = useRef(null); // 還沒寫進檔案的修改
+  const mounted = useRef(true);
+  const flushSave = useCallback(() => {
+    const p = pendingSave.current;
+    pendingSave.current = null;
+    if (p) api.plannerSave(p.g, p.plan);
+  }, []);
+  // 存檔有延遲合併：馬上切分頁或切遊戲時，離開前要先寫掉，否則最後一次修改會不見
+  useEffect(() => () => flushSave(), [gameId, flushSave]);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   // 換遊戲：讀存檔與清單
   useEffect(() => {
     let alive = true;
-    setLoaded(false); setPlan({ entries: [], inventory: {} }); setEntities(null); setEntErr(''); setModels({}); setSelected(null); setResult(null); setProgress(null);
-    api.plannerGet(gameId).then((p) => { if (alive) { setPlan(p); setSelected(p.entries[0]?.key || null); setLoaded(true); } });
-    api.plannerEntities(gameId).then((e) => alive && setEntities(e)).catch((e) => alive && setEntErr(errText(e)));
+    setLoadedFor(null); setPlan({ entries: [], inventory: {} }); setEntities(null); setEntErr(''); setModels({}); setSelected(null); setResult(null); setProgress(null);
+    api.plannerGet(gameId).then((p) => { if (alive) { setPlan(p); setSelected(p.entries[0]?.key || null); setLoadedFor(gameId); } });
     const off = api.onPlannerProgress((p) => p.gameId === gameRef.current && setProgress(p.done >= p.total ? null : p));
     return () => { alive = false; off(); };
   }, [gameId]);
 
+  // 清單單獨讀：失敗時可以只重試清單
+  useEffect(() => {
+    let alive = true;
+    setEntErr('');
+    api.plannerEntities(gameId).then((e) => alive && setEntities(e)).catch((e) => alive && setEntErr(errText(e)));
+    return () => { alive = false; };
+  }, [gameId, reload]);
+
   // 讀取目標的模型
   useEffect(() => {
+    if (!loaded) return;
     for (const e of plan.entries) {
       const k = `${e.kind}:${e.id}`;
       if (models[k]) continue;
@@ -69,14 +89,21 @@ export default function Planner({ gameId, gameName, showToast }) {
         .then((m) => setModels((s) => ({ ...s, [k]: m })))
         .catch((err) => setModels((s) => ({ ...s, [k]: { error: errText(err) } })));
     }
-  }, [plan.entries, gameId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [plan.entries, gameId, loaded, reload]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const retry = () => {
+    // 清掉失敗的模型，讓上面的 effect 再抓一次
+    setModels((m) => Object.fromEntries(Object.entries(m).filter(([, v]) => !v?.error)));
+    setReload((n) => n + 1);
+  };
 
   // 存檔 + 重新計算（延遲合併）
   useEffect(() => {
     if (!loaded) return;
     const g = gameId;
+    pendingSave.current = { g, plan };
     const t = setTimeout(async () => {
-      api.plannerSave(g, plan);
+      flushSave();
       try {
         const r = await api.plannerCalc(g, plan);
         if (g !== gameRef.current) return;
@@ -94,15 +121,17 @@ export default function Planner({ gameId, gameName, showToast }) {
       }
     }, 250);
     return () => clearTimeout(t);
-  }, [plan, loaded, gameId, showToast]);
+  }, [plan, loaded, gameId, showToast, reload, flushSave]);
 
   const updateEntry = useCallback((key, fn) => {
     setPlan((p) => ({ ...p, entries: p.entries.map((e) => (e.key === key ? fn(e) : e)) }));
   }, []);
 
   const addEntity = async (ent) => {
+    const g = gameId;
     try {
-      const cfg = await api.plannerDefault(gameId, ent.kind, ent.id);
+      const cfg = await api.plannerDefault(g, ent.kind, ent.id);
+      if (g !== gameRef.current) return;
       setPlan((p) => ({ ...p, entries: [...p.entries, cfg] }));
       setSelected(cfg.key);
       setPicker(null);
@@ -114,7 +143,13 @@ export default function Planner({ gameId, gameName, showToast }) {
     setPlan((p) => ({ ...p, entries: p.entries.filter((e) => e.key !== key) }));
     if (selected === key) setSelected(null);
   };
-  const setInventory = (id, n) => setPlan((p) => ({ ...p, inventory: { ...p.inventory, [id]: Math.max(0, Number(n) || 0) } }));
+  // 清空欄位 = 沒填，不要變成 0 卡在欄位裡
+  const setInventory = (id, n) => setPlan((p) => {
+    const inventory = { ...p.inventory };
+    if (n === '') delete inventory[id];
+    else inventory[id] = Math.max(0, Number(n) || 0);
+    return { ...p, inventory };
+  });
 
   // 從 HoYoLAB 同步目前進度與背包（星鐵 / 絕區零 / 原神）
   const canHoyo = gameId === 'SRMI' || gameId === 'ZZMI' || gameId === 'GIMI' || gameId === 'EFMI';
@@ -153,14 +188,22 @@ export default function Planner({ gameId, gameName, showToast }) {
   const hoyoSync = async () => {
     if (!plan.entries.length) { showToast('先加入要養成的角色或武器，再同步', 'error'); return; }
     setSyncing(true);
+    const g = gameId;
     try {
-      const r = await api.plannerHoyoSync(gameId, plan);
+      const r = await api.plannerHoyoSync(g, plan);
       const byKey = new Map(r.results.filter((x) => x.status === 'ok').map((x) => [x.key, x.cfg]));
-      setPlan((p) => ({
+      const atLeast = new Set(r.atLeast || []); // 官方只回「至少有這麼多」的材料：不要蓋掉手動填的較大數字
+      const apply = (p) => ({
         ...p,
         entries: p.entries.map((e) => (byKey.has(e.key) ? { ...e, cur: byKey.get(e.key).cur, tgt: byKey.get(e.key).tgt } : e)),
-        inventory: { ...p.inventory, ...r.inventory },
-      }));
+        inventory: {
+          ...p.inventory,
+          ...Object.fromEntries(Object.entries(r.inventory).map(([id, n]) => [id, atLeast.has(id) ? Math.max(n, Number(p.inventory[id]) || 0) : n])),
+        },
+      });
+      // 同步很久，期間可能已經切到別的遊戲或分頁：只能寫回發起同步的那個遊戲
+      if (mounted.current && g === gameRef.current) setPlan(apply);
+      else await api.plannerSave(g, apply(await api.plannerGet(g)));
       const notOwned = r.results.filter((x) => x.status === 'not-owned').length;
       const unknown = r.results.filter((x) => x.status === 'unknown').length;
       const inv = Object.keys(r.inventory).length;
@@ -217,7 +260,7 @@ export default function Planner({ gameId, gameName, showToast }) {
               : <button className="link" disabled={loggingIn} onClick={hoyoLogin}>{loggingIn ? '登入中…' : '登入'}</button>}
           </div>
         )}
-        {entErr && <div className="error-text pad">{entErr}</div>}
+        {entErr && <div className="error-text pad">讀不到角色清單：{entErr} <button className="link" onClick={retry}>重試</button></div>}
         {!entities && !entErr && <div className="card-meta pad">{progress ? `下載遊戲資料 ${progress.done}/${progress.total}（${progress.table || ''}）…` : `讀取${gameName}資料中…`}</div>}
         {loaded && !plan.entries.length && <div className="card-meta pad">還沒有目標。按上面的按鈕加入角色或{WEAPON_LABEL[gameId]}，預設會算到全滿。</div>}
         <div className="pl-list">
@@ -242,7 +285,7 @@ export default function Planner({ gameId, gameName, showToast }) {
       <section className="pl-editor">
         {!sel && <div className="empty">選一個養成目標來設定目前與目標進度</div>}
         {sel && selModel === 'loading' && <div className="empty">讀取養成資料…</div>}
-        {sel && selModel?.error && <div className="empty">讀取失敗：{selModel.error}</div>}
+        {sel && selModel?.error && <div className="empty">讀取失敗：{selModel.error} <button className="btn small" onClick={retry}>重試</button></div>}
         {sel && selModel && selModel !== 'loading' && !selModel.error && (
           <Editor key={sel.key} gameId={gameId} model={selModel} cfg={sel} onChange={(fn) => updateEntry(sel.key, fn)} perEntry={perEntry} />
         )}
@@ -259,6 +302,12 @@ export default function Planner({ gameId, gameName, showToast }) {
           </div>
         </div>
         {!result && <div className="card-meta pad">加入目標後會在這裡顯示所需材料</div>}
+        {result?.failed?.length > 0 && (
+          <div className="warn-box" role="alert">
+            {result.failed.map((f) => entityMap.get(`${f.kind}:${f.id}`)?.name || f.id).join('、')} 的資料讀不到（{result.failed[0].error}），下面的數字沒有算進去。
+            <button className="link" onClick={retry}>重試</button>
+          </div>
+        )}
         {result && summaryTab === 'farm' && (
           <div className="pl-sum-body">
             <FarmDays gameId={gameId} materials={result.materials.filter((m) => !result.expItemIds.includes(m.id))} farm={plan.farm || {}}

@@ -92,7 +92,13 @@ async function launchGameAndWait({ ctx, prefix, gameExe, titles, gameName, toolN
   await ctx.launchGame();
   ctx.emit(`${prefix}:stage`, { stage: 'waiting' });
   const ok = await d.waitFor(() => d.gameWindowShown(gameExe, titles), d.waitMs, 3000);
-  if (!ok) throw new Error(`${Math.round(d.waitMs / 60000)} 分鐘內沒看到${gameName}的遊戲視窗（XXMI 沒開成功、被取消，或遊戲自己關掉了），沒有啟動 ${toolName}`);
+  if (!ok) {
+    // 分清楚是遊戲根本沒開起來，還是開了但沒有視窗，使用者才知道要去看哪裡
+    const why = (await d.processRunning(gameExe))
+      ? '遊戲程序在執行但沒有視窗，可能正在更新、跳出錯誤訊息或防作弊卡住，請看一下電腦畫面'
+      : '遊戲沒有開起來：XXMI 沒開成功、跳出的詢問被取消或沒人按，或遊戲自己關掉了';
+    throw new Error(`${Math.round(d.waitMs / 60000)} 分鐘內沒看到${gameName}的遊戲視窗（${why}），沒有啟動 ${toolName}`);
+  }
   await d.sleep(d.settleMs); // 讓遊戲開始載入
   return true;
 }
@@ -154,7 +160,11 @@ function startSchedule({ ctx, id, options, run, createScheduler = queue.createSc
     claim: () => ctx.saveSettings({ [`${id}LastScheduleKey`]: od.scheduleKey(new Date(), sched().odScheduleTime) }),
     run,
     onError: (err) => ctx.emit(`${id}:error`, { message: err.message, reason: 'schedule' }),
-    onWaiting: (p) => ctx.emit('daily:waiting', p),
+    onWaiting: (p) => {
+      ctx.emit('daily:waiting', p);
+      if (p.playing) ctx.notify?.({ title: `${p.tool}：定時到了，先不打擾你`, body: '偵測到你正在玩遊戲，停止操作 3 分鐘後才開始' });
+    },
+    onLocked: ({ tool }) => ctx.notify?.({ title: `${tool}：電腦在鎖定畫面`, body: '鎖定時工具通常無法操作遊戲，解鎖後請確認這次的結果', level: 'error' }),
     onResume: (p) => ctx.emit('daily:resume', p),
   });
 }

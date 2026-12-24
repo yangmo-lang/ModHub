@@ -98,3 +98,59 @@ test('定時排隊：查不到程序清單時只看 ModHub 自己的準備狀態
   assert.deepEqual(queue.othersBusy('od', null), []);
   assert.deepEqual(queue.othersBusy('od', new Set(['maaend.exe', 'onedragon.exe'])), ['MaaEnd']);
 });
+
+function playing({ idle, procs = ['zenlesszonezero.exe'], locked = false }) {
+  const h = { t: 0, idle, runs: 0, errors: [], waiting: [], lockedCalls: 0 };
+  h.s = queue.createScheduler({
+    id: 'od', due: () => !h.claimed, claim: () => { h.claimed = true; }, run: async () => { h.runs += 1; },
+    onError: (e) => h.errors.push(e.message), onWaiting: (p) => h.waiting.push(p), onLocked: () => { h.lockedCalls += 1; },
+    state: () => ({ idleSeconds: h.idle, locked }), list: async () => new Set(procs), now: () => h.t, autoStart: false,
+  });
+  return h;
+}
+
+test('定時排隊：正在玩遊戲時先等，停手後才開始', async () => {
+  const h = playing({ idle: 5 });
+  await h.s.tick();
+  await h.s.tick();
+  assert.equal(h.runs, 0);
+  assert.equal(h.waiting.length, 1);
+  assert.equal(h.waiting[0].playing, true);
+  h.idle = queue.PLAYING_IDLE_S;
+  await h.s.tick();
+  assert.equal(h.runs, 1);
+});
+
+test('定時排隊：一直在玩超過最長等待就放棄並說明，不搶操作', async () => {
+  const h = playing({ idle: 5 });
+  await h.s.tick();
+  h.t = queue.MAX_WAIT_MS;
+  await h.s.tick();
+  assert.equal(h.runs, 0);
+  assert.equal(h.s.pending(), false);
+  assert.match(h.errors[0], /沒有執行/);
+});
+
+test('定時排隊：掛著遊戲沒人操作照常執行；只是在用電腦、沒開遊戲也照常', async () => {
+  const idle = playing({ idle: 9999 });
+  await idle.s.tick();
+  assert.equal(idle.runs, 1);
+  queue._reset();
+  const browsing = playing({ idle: 1, procs: ['chrome.exe'] });
+  await browsing.s.tick();
+  assert.equal(browsing.runs, 1);
+});
+
+test('定時排隊：鎖定畫面照常執行但提醒', async () => {
+  const h = playing({ idle: 1, locked: true });
+  await h.s.tick();
+  assert.equal(h.runs, 1);
+  assert.equal(h.lockedCalls, 1);
+});
+
+test('定時排隊：任務已跑完、只是視窗還開著的工具不用等', async () => {
+  queue.setFinishedCheck('me', () => true);
+  assert.deepEqual(queue.othersBusy('od', new Set(['maaend.exe'])), []);
+  queue.setFinishedCheck('me', () => { throw new Error('讀不到'); });
+  assert.deepEqual(queue.othersBusy('od', new Set(['maaend.exe'])), ['MaaEnd']);
+});

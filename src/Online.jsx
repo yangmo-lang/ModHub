@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, errText, fmtSize } from './common.jsx';
 import { useDialog } from './lib/useDialog.js';
 import { pressable } from './lib/a11y.js';
@@ -8,6 +8,36 @@ const SOURCES = [['gamebanana', 'GameBanana'], ['nexus', 'Nexus Mods']];
 const AUTO_TR_KEY = 'modhub.autoTranslate';
 const LANG_NAME = { en: '英文', ja: '日文', ko: '韓文', ru: '俄文', es: '西班牙文', pt: '葡萄牙文', fr: '法文', de: '德文', vi: '越南文', th: '泰文', id: '印尼文' };
 const SORTS = [['new', '最新上傳'], ['updated', '最近更新'], ['popular', '熱門']];
+
+// 隱藏成人內容後一頁常只剩幾個：這次載入看得到的不到 MIN_VISIBLE 個就接著抓下一頁，最多連抓 MAX_PAGES 頁
+const MIN_VISIBLE = 12;
+const MAX_PAGES = 4;
+/** 從第 p 頁開始抓，抓到夠看為止；fetchPage(p) → { items, hasMore, stale?… }，回傳合併後的結果與最後一頁的頁碼 */
+export async function loadEnough(fetchPage, p, showAdult) {
+  const first = await fetchPage(p);
+  let items = first.items;
+  let hasMore = first.stale ? false : Boolean(first.hasMore);
+  let last = p;
+  const shown = () => items.filter((x) => !x.adult).length;
+  while (!showAdult && hasMore && shown() < items.length && shown() < MIN_VISIBLE && last - p + 1 < MAX_PAGES) {
+    let r;
+    try { r = await fetchPage(last + 1); } catch { break; } // 後面的頁抓不到就先顯示已有的，按「載入更多」可再試
+    if (r.stale) break;
+    last += 1;
+    items = [...items, ...r.items.filter((x) => !items.some((y) => y.id === x.id))];
+    hasMore = Boolean(r.hasMore);
+  }
+  return { ...first, items, hasMore, page: last };
+}
+
+/** MOD 網站上的名稱多半是英文：搜尋字裡的角色中文名換成英文名（長的先換，避免被較短的名字搶走） */
+export function toSearchTerm(text, characters = []) {
+  const pairs = characters.flatMap((c) => (c.en ? [c.nameTw, c.name].filter((n) => n && n.length > 1 && n !== c.en).map((n) => [n, c.en]) : []))
+    .sort((a, b) => b[0].length - a[0].length);
+  let out = String(text || '').trim();
+  for (const [zh, en] of pairs) out = out.split(zh).join(` ${en} `);
+  return out.replace(/\s+/g, ' ').trim();
+}
 
 export default function Online({ gameId, characters, showAdult, setShowAdult, showToast, seed }) {
   const [source, setSource] = useState('gamebanana');
@@ -62,21 +92,27 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
     } catch (e) { showToast(errText(e), 'error'); }
   };
 
+  const adultRef = useRef(showAdult); // 切換「顯示成人內容」不用重新載入
+  adultRef.current = showAdult;
+  const reqRef = useRef(0); // 快速換來源 / 遊戲 / 搜尋字時，晚回來的舊結果丟掉
   const load = useCallback(async (p, append) => {
+    const req = ++reqRef.current;
     setLoading(true);
     setError('');
     try {
-      const r = await api.onlineList(gameId, source, { sort, page: p, search: query });
+      const r = await loadEnough((n) => api.onlineList(gameId, source, { sort, page: n, search: query }), p, adultRef.current);
+      if (req !== reqRef.current) return;
       setItems((prev) => (append ? [...prev, ...r.items.filter((x) => !prev.some((y) => y.id === x.id))] : r.items));
-      setHasMore(r.stale ? false : r.hasMore);
+      setHasMore(r.hasMore);
       setTotal(r.total);
       if (!append) setStale(r.stale || null);
-      setPage(p);
+      setPage(r.page);
     } catch (e) {
+      if (req !== reqRef.current) return;
       setError(errText(e));
       if (!append) setItems([]);
     } finally {
-      setLoading(false);
+      if (req === reqRef.current) setLoading(false);
     }
   }, [gameId, source, sort, query]);
 
@@ -112,7 +148,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
         setDetail((cur) => ({ ...cur, nexusHint: { ...r, fileName: f.name } }));
         return;
       }
-      showToast(`開始下載：${f.name}`);
+      showToast(r.existing ? `「${f.name}」已經在右下角的下載清單裡` : `開始下載：${f.name}`);
     } catch (e) {
       showToast(`下載失敗：${errText(e)}`, 'error');
     }
@@ -133,8 +169,8 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
         <div className="seg">
           {SOURCES.map(([k, l]) => <button key={k} className={source === k ? 'active' : ''} onClick={() => setSource(k)}>{l}</button>)}
         </div>
-        <form className="search-form" onSubmit={(e) => { e.preventDefault(); setCharId(''); setQuery(search); }}>
-          <input className="search" placeholder="搜尋（英文名效果較好），Enter 送出" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <form className="search-form" onSubmit={(e) => { e.preventDefault(); setCharId(''); setQuery(toSearchTerm(search, characters)); }}>
+          <input className="search" placeholder="搜尋（角色中文名會換成英文），Enter 送出" value={search} onChange={(e) => setSearch(e.target.value)} />
         </form>
         <select className="sel" value={charId} onChange={(e) => pickChar(e.target.value)} title="依角色搜尋">
           <option value="">全部角色</option>
@@ -209,6 +245,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
         {!error && (
           <>
             <div className="online-meta">
+              {query && query !== search.trim() && <span>以「{query}」搜尋　</span>}
               {total != null && <span>共 {total} 個</span>}
               {hidden > 0 && <span>（已隱藏 {hidden} 個成人內容）</span>}
             </div>
@@ -217,7 +254,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
             </div>
             {loading && <div className="empty small">載入中…</div>}
             {!loading && hasMore && <div className="more"><button className="btn" onClick={() => load(page + 1, true)}>載入更多</button></div>}
-            {!loading && !items.length && <div className="empty">沒有結果</div>}
+            {!loading && !items.length && <div className="empty">沒有結果{/\p{Script=Han}/u.test(query) ? '。網站上的名稱多半是英文，換英文關鍵字試試' : ''}</div>}
           </>
         )}
       </div>
@@ -418,16 +455,18 @@ function AuthorPage({ gameId, author, showAdult, onBack, following, onFollow, is
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  const adultRef = useRef(showAdult);
+  adultRef.current = showAdult;
   const load = useCallback(async (p) => {
     setLoading(true);
     setError('');
     try {
-      const r = await api.authorPage(gameId, author.id, p);
+      const r = await loadEnough((n) => api.authorPage(gameId, author.id, n), p, adultRef.current);
       if (p === 1 && r.profile) setProfile(r.profile);
       setItems((prev) => (p === 1 ? r.items : [...prev, ...r.items.filter((x) => !prev.some((y) => y.id === x.id))]));
       setHasMore(Boolean(r.hasMore));
       if (r.total != null) setTotal(r.total);
-      setPage(p);
+      setPage(r.page);
     } catch (e) {
       setError(errText(e));
     } finally {

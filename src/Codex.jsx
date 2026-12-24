@@ -13,6 +13,9 @@ function poolStatus(p, now = Date.now()) {
   return { cls: 'live', text: '進行中' };
 }
 const PREVIEW = '__preview__';
+const BLANK_VIEW = { tab: PREVIEW, q: '', facet: { rarity: '', element: '', role: '' } };
+// 各遊戲看到哪一頁、搜了什麼：跳去「找 MOD」再回來時不用重找（只記到關掉程式）
+const lastView = new Map();
 
 function rarityText(it) {
   if (it.rarityLabel) return `${it.rarityLabel} 級`;
@@ -36,9 +39,14 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
   const [codex, setCodex] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState(PREVIEW);
-  const [q, setQ] = useState('');
-  const [facet, setFacet] = useState({ rarity: '', element: '', role: '' });
+  const [view, setViewState] = useState(() => lastView.get(gameId) || BLANK_VIEW);
+  const { tab, q, facet } = view;
+  const setView = (patch) => setViewState((v) => {
+    const next = { ...v, ...patch };
+    lastView.set(gameRef.current, next);
+    return next;
+  });
+  const setTab = (t) => setView({ tab: t });
   const [selected, setSelected] = useState(null);
   const gameRef = React.useRef(gameId);
   gameRef.current = gameId;
@@ -59,9 +67,8 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
 
   useEffect(() => {
     setCodex(null);
-    setTab(PREVIEW);
-    setQ('');
-    setFacet({ rarity: '', element: '', role: '' });
+    setSelected(null);
+    setViewState(lastView.get(gameId) || BLANK_VIEW);
     load(false);
   }, [gameId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -98,28 +105,28 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
             前瞻{previewCount ? `（${previewCount}）` : ''}
           </button>
           {codex?.sections.map((s) => (
-            <button key={s.kind} className={tab === s.kind ? 'active' : ''} onClick={() => { setTab(s.kind); setFacet({ rarity: '', element: '', role: '' }); }}>
+            <button key={s.kind} className={tab === s.kind ? 'active' : ''} onClick={() => setView({ tab: s.kind, facet: BLANK_VIEW.facet })}>
               {s.label}（{s.items.length}）
             </button>
           ))}
         </div>
         {tab !== PREVIEW && (
           <>
-            <input className="search" placeholder="搜尋名稱（中 / 英）" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input className="search" placeholder="搜尋名稱（中 / 英）" value={q} onChange={(e) => setView({ q: e.target.value })} />
             {options.rarity.length > 1 && (
-              <select className="sel" value={facet.rarity} onChange={(e) => setFacet((f) => ({ ...f, rarity: e.target.value }))}>
+              <select className="sel" value={facet.rarity} onChange={(e) => setView({ facet: { ...facet, rarity: e.target.value } })}>
                 <option value="">全部稀有度</option>
                 {options.rarity.map((r) => <option key={r} value={r}>{/^\d$/.test(r) ? `${r}★` : `${r} 級`}</option>)}
               </select>
             )}
             {options.element.length > 1 && (
-              <select className="sel" value={facet.element} onChange={(e) => setFacet((f) => ({ ...f, element: e.target.value }))}>
+              <select className="sel" value={facet.element} onChange={(e) => setView({ facet: { ...facet, element: e.target.value } })}>
                 <option value="">全部屬性</option>
                 {options.element.map((x) => <option key={x}>{x}</option>)}
               </select>
             )}
             {options.role.length > 1 && (
-              <select className="sel" value={facet.role} onChange={(e) => setFacet((f) => ({ ...f, role: e.target.value }))}>
+              <select className="sel" value={facet.role} onChange={(e) => setView({ facet: { ...facet, role: e.target.value } })}>
                 <option value="">全部類型</option>
                 {options.role.map((x) => <option key={x}>{x}</option>)}
               </select>
@@ -139,7 +146,8 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
 
       <div className="codex-body">
         {error && <div className="empty">讀取圖鑑失敗：{error}</div>}
-        {!codex && !error && <div className="empty">{loading ? `正在讀取${gameName}圖鑑…` : ''}</div>}
+        {!codex && !error && <div className="empty">{loading ? `正在讀取${gameName}圖鑑…（要下載資料時可能需要一點時間）` : ''}</div>}
+        {codex?.stale && <div className="warn-box">讀不到最新資料（{codex.error}），先顯示 {new Date(codex.fetchedAt).toLocaleString()} 的內容。連上網路後按「↻ 更新」。</div>}
 
         {codex && tab === PREVIEW && (
           <PreviewPage codex={codex} modCount={modCount} onSelect={setSelected} />
@@ -293,6 +301,24 @@ function ItemDetail({ gameId, it, mods, onClose, onShowLocal, onFindMods }) {
   }, [gameId, it]);
   const desc = detail?.desc || it.desc || (detail ? it.descEn : '');
   const isChar = it.kind === 'character';
+  // 終末地圖鑑（森空島）和養成資料表的 id 對不起來，所以只有其他遊戲能直接加入
+  const planKind = gameId === 'EFMI' ? null : isChar ? 'character' : ['lightcone', 'weapon'].includes(it.kind) ? 'weapon' : null;
+  const [planMsg, setPlanMsg] = useState('');
+  const [adding, setAdding] = useState(false);
+  const addToPlan = async () => {
+    setAdding(true);
+    try {
+      const plan = await api.plannerGet(gameId);
+      if (plan.entries.some((e) => e.kind === planKind && String(e.id) === String(it.id))) { setPlanMsg('已經在養成清單裡了'); return; }
+      const cfg = await api.plannerDefault(gameId, planKind, it.id);
+      await api.plannerSave(gameId, { ...plan, entries: [...plan.entries, cfg] });
+      setPlanMsg('已加入養成計算（預設算到全滿），到「養成計算」分頁調整');
+    } catch (e) {
+      setPlanMsg(`加入失敗：${errText(e)}`);
+    } finally {
+      setAdding(false);
+    }
+  };
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal codex-detail" onClick={(e) => e.stopPropagation()} {...dlg}>
@@ -319,6 +345,7 @@ function ItemDetail({ gameId, it, mods, onClose, onShowLocal, onFindMods }) {
               {detail.facts.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>)}
             </dl>
           )}
+          {it.preview && <div className="card-meta">未實裝的前瞻資料，上線前可能變動。</div>}
           {!detail && !err && <div className="card-meta">讀取中文資料…</div>}
           {err && <div className="error-text">{err}</div>}
           {detail?.effect && (
@@ -344,8 +371,10 @@ function ItemDetail({ gameId, it, mods, onClose, onShowLocal, onFindMods }) {
           <div className="row cd-actions">
             {isChar && mods && <button className="btn" onClick={() => onShowLocal(mods.name)}>本機 MOD（{mods.total}）</button>}
             {isChar && <button className="btn primary" onClick={() => onFindMods(it.en || it.zh || it.name)}>找 MOD</button>}
+            {planKind && <button className="btn" onClick={addToPlan} disabled={adding}>＋ 加入養成</button>}
             {it.url && <button className="btn" onClick={() => api.openExternal(it.url)}>在網站查看</button>}
           </div>
+          {planMsg && <div className="card-meta" role="status">{planMsg}</div>}
         </div>
       </div>
     </div>

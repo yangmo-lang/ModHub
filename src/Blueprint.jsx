@@ -6,6 +6,34 @@ const errText = (e) => String(e?.message || e).replace(/^Error invoking remote m
 const fmtFull = (t) => (t ? new Date(t).toLocaleString() : '');
 const SERVER_KEY = 'modhub.blueprint.server';
 const MODE_KEY = 'modhub.blueprint.mode';
+const FAV_KEY = 'modhub.blueprint.favs';
+
+function loadFavs() {
+  try {
+    const list = JSON.parse(localStorage.getItem(FAV_KEY) || '[]');
+    return new Set(Array.isArray(list) ? list : []);
+  } catch { return new Set(); }
+}
+
+/** 依名稱（或分段標題）與收藏過濾；底下沒有東西的分段標題不顯示 */
+export function filterEntries(entries, q, favs, onlyFav) {
+  const qq = q.trim().toLowerCase();
+  const out = [];
+  let section = null;
+  let sectionHit = false;
+  for (const e of entries) {
+    if (e.type === 'section') {
+      section = e;
+      sectionHit = Boolean(qq) && e.title.toLowerCase().includes(qq);
+      continue;
+    }
+    if (onlyFav && !favs.has(e.code)) continue;
+    if (qq && !sectionHit && !String(e.label).toLowerCase().includes(qq)) continue;
+    if (section) { out.push(section); section = null; }
+    out.push(e);
+  }
+  return out;
+}
 
 /** 藍圖分頁：藍圖庫（一圖流）／跨服轉換（AKEBluePrint） */
 export default function Blueprint({ showToast }) {
@@ -32,6 +60,15 @@ function BlueprintLibrary({ showToast, modeSwitch, onConvert }) {
   const [busy, setBusy] = useState(false);
   const [server, setServer] = useState(() => localStorage.getItem(SERVER_KEY) || 'cn');
   const [copied, setCopied] = useState('');
+  const [q, setQ] = useState('');
+  const [onlyFav, setOnlyFav] = useState(false);
+  const [favs, setFavs] = useState(loadFavs);
+  const toggleFav = (code) => setFavs((old) => {
+    const next = new Set(old);
+    if (!next.delete(code)) next.add(code);
+    localStorage.setItem(FAV_KEY, JSON.stringify([...next]));
+    return next;
+  });
 
   const load = async (force) => {
     setBusy(true);
@@ -52,6 +89,7 @@ function BlueprintLibrary({ showToast, modeSwitch, onConvert }) {
 
   const region = data?.regions.find((r) => r.key === server) || data?.regions[0];
   const src = data?.source;
+  const shown = region ? filterEntries(region.entries, q, favs, onlyFav) : [];
 
   return (
     <div className="blueprint">
@@ -88,14 +126,22 @@ function BlueprintLibrary({ showToast, modeSwitch, onConvert }) {
             <p className="card-meta">在遊戲內 AIC 的藍圖介面貼上藍圖碼即可匯入。請選擇你的伺服器：國服、亞服、歐美服的藍圖碼不通用，其他伺服器的碼可以到「跨服轉換」換成你的伺服器。</p>
 
             {region && (
+              <div className="row">
+                <input className="search" placeholder="搜尋藍圖名稱或分類" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜尋藍圖" />
+                <label><input type="checkbox" checked={onlyFav} onChange={(e) => setOnlyFav(e.target.checked)} /> 只看收藏</label>
+              </div>
+            )}
+            {region && !shown.length && <div className="card-meta">{onlyFav && !q.trim() ? '這個伺服器還沒有收藏（按藍圖右邊的 ☆）' : '沒有符合的藍圖'}</div>}
+            {region && (
               <div className="bp-list">
-                {region.entries.map((e, i) => (e.type === 'section'
+                {shown.map((e, i) => (e.type === 'section'
                   ? <h3 key={i} className="bp-section">{e.title}</h3>
                   : (
                     <div key={i} className="bp-item">
                       <span className="bp-label">{e.label}</span>
                       <code className="bp-code">{e.code}</code>
                       <span className="bp-acts">
+                        <button className="btn small" onClick={() => toggleFav(e.code)} aria-pressed={favs.has(e.code)} aria-label={`收藏 ${e.label}`} title={favs.has(e.code) ? '取消收藏' : '收藏'}>{favs.has(e.code) ? '★' : '☆'}</button>
                         {['cn', 'asia', 'eu-us'].includes(region.key) && <button className="btn small" onClick={() => onConvert(e.code, region.key)} title="轉成其他伺服器的藍圖碼">轉換</button>}
                         <button className={`btn small ${copied === e.code ? 'primary' : ''}`} onClick={() => copy(e.code, e.label)}>{copied === e.code ? '已複製' : '複製'}</button>
                       </span>

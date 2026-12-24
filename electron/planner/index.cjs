@@ -133,8 +133,9 @@ function register(ipcMain, ctx) {
   ipcMain.handle('planner:default', async (_e, gameId, kind, id) => calc.defaultConfig(await model(gameId, kind, id), `${kind}:${id}:${Date.now().toString(36)}`));
   ipcMain.handle('planner:calc', async (_e, gameId, plan) => {
     const list = [];
+    const failed = []; // 讀不到的目標要告訴介面，否則總量少算了也看不出來
     for (const cfg of plan.entries || []) {
-      try { list.push({ model: await model(gameId, cfg.kind, cfg.id), cfg }); } catch {}
+      try { list.push({ model: await model(gameId, cfg.kind, cfg.id), cfg }); } catch (e) { failed.push({ key: cfg.key, kind: cfg.kind, id: cfg.id, error: e.message }); }
     }
     const p = await pools(gameId);
     const result = calc.summarize(list, p, plan.inventory || {});
@@ -152,6 +153,7 @@ function register(ipcMain, ctx) {
       })),
       perEntry: result.perEntry.map((e) => ({ key: e.key, cfg: e.cfg, exp: e.exp, materials: Object.entries(e.materials).map(([id, count]) => ({ id, count, ...info(id) })) })),
       expItemIds: [...expItemIds],
+      failed,
       notes: [...new Set(list.flatMap((x) => x.model.notes || []))],
     };
   });

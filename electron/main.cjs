@@ -55,6 +55,9 @@ const m7aMain = require('./m7a-main.cjs');
 const elevated = require('./elevated.cjs');
 const elevatedMain = require('./elevated-main.cjs');
 const background = require('./background.cjs');
+const releaseMod = require('./window-release.cjs');
+const { createNotices } = require('./notices.cjs');
+const windowState = require('./window-state.cjs');
 
 const isDev = process.argv.includes('--dev');
 // 冒煙測試（scripts/smoke.cjs）用另一個資料夾當 userData，不碰使用者真正的設定；要在單一實例鎖之前設定
@@ -82,8 +85,7 @@ if (!gotLock) {
   app.on('second-instance', (_e, argv) => {
     // ModHub.exe --toggle-overlay：叫出 / 收起疊加介面（可綁到搖桿或其他快捷鍵工具）
     if (argv.includes('--toggle-overlay')) { overlay?.toggle(); return; }
-    const w = mainWin && !mainWin.isDestroyed() ? mainWin : null;
-    if (w) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); }
+    showMain();
     for (const l of nxmFromArgv(argv)) (handleNxm ? handleNxm(l) : pendingNxm.push(l));
   });
 }
@@ -161,11 +163,67 @@ function guardWindow(win, name, hash) {
   });
 }
 
-function createWindow({ hidden = false } = {}) {
+/** 事件廣播給所有視窗 */
+function emitAll(channel, payload) {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload);
+}
+
+// ---------- 主視窗：需要時建立，在系統匣放久了釋放（electron/window-release.cjs） ----------
+let appReady = false; // whenReady 裡的設定與 IPC 都好了，才能建立視窗
+let windowless = false; // 刻意只留系統匣（開機自動啟動、已釋放），這時沒有視窗不代表要結束
+let restoreView = false; // 釋放過：重新建立時回到原本的遊戲與分頁
+const releasedWins = new WeakSet();
+const loadedWins = new WeakSet();
+
+const releaser = releaseMod.createReleaser({
+  // 只有打包前的測試可以縮短等待時間
+  delayMs: (!app.isPackaged && Number(process.env.MODHUB_RELEASE_MS)) || releaseMod.DEFAULT_DELAY_MS,
+  canRelease: (win) => {
+    if (!tray || quitting) return false;
+    if (!win.isEnabled()) return false; // 開著原生對話框
+    // 其他看得到的視窗（登入、離愁軒、叫出中的遊戲內面板）或主視窗的子視窗還在
+    return BrowserWindow.getAllWindows().every((w) => w === win || w.isDestroyed() || (w.getParentWindow() !== win && !w.isVisible()));
+  },
+  release: (win) => {
+    logger.write('INFO', '主視窗在系統匣閒置，釋放畫面以節省記憶體');
+    windowless = true;
+    restoreView = true;
+    releasedWins.add(win);
+    mainWin = null;
+    win.destroy();
+  },
+});
+
+/** 叫出主視窗；沒有就建立 */
+function showMain() {
+  if (!appReady || quitting) return null;
+  if (!mainWin || mainWin.isDestroyed()) createWindow();
+  if (mainWin.isMinimized()) mainWin.restore();
+  mainWin.show();
+  mainWin.focus();
+  return mainWin;
+}
+
+/** 叫出主視窗並送事件；剛建立的視窗要等頁面載入完，不然收不到 */
+function focusMain(channel, payload) {
+  const win = showMain();
+  if (!win) return;
+  const send = () => { if (!win.isDestroyed()) win.webContents.send(channel, payload); };
+  if (loadedWins.has(win)) send();
+  // 載入完後介面還要掛上事件監聽，稍等一下
+  else win.webContents.once('did-finish-load', () => setTimeout(send, 500));
+}
+
+function createWindow() {
+  const restore = restoreView;
+  if (restore) logger.write('INFO', '重新建立主視窗');
+  windowless = false;
+  restoreView = false;
+  // 大小、位置、最大化照上次（放在系統匣被釋放後重建也一樣）
+  const stateFile = path.join(app.getPath('userData'), 'window-state.json');
+  const { maximized, ...bounds } = windowState.load(stateFile, screen.getAllDisplays().map((d) => d.workArea));
   const win = new BrowserWindow({
-    show: !hidden, // 開機自動啟動時先縮在系統匣
-    width: 1400,
-    height: 900,
+    ...bounds,
     minWidth: 960,
     minHeight: 600,
     backgroundColor: '#14161c',
@@ -180,17 +238,32 @@ function createWindow({ hidden = false } = {}) {
       webviewTag: true, // 內嵌互動地圖（maps.cjs 限制只能載入地圖網域）
     },
   });
-  loadRenderer(win);
-  guardWindow(win, '主視窗');
+  if (maximized) win.maximize();
+  windowState.track(win, stateFile, { maximized });
+  const hash = restore ? 'restore' : undefined;
+  win.webContents.once('did-finish-load', () => loadedWins.add(win));
+  loadRenderer(win, hash);
+  guardWindow(win, '主視窗', hash);
   mainWin = win;
   tray?.attach(win, () => quitting);
+  releaser.attach(win);
   // 疊加視窗是隱藏的常駐視窗，主視窗關閉時一起關掉，程式才會結束
-  win.on('closed', () => { mainWin = null; overlay?.destroy(); tray?.destroy(); tray = null; });
+  win.on('closed', () => {
+    if (releasedWins.has(win)) return; // 刻意釋放：系統匣與遊戲內面板照常
+    mainWin = null; overlay?.destroy(); tray?.destroy(); tray = null;
+  });
 }
 
 const APP_ICON = path.join(__dirname, 'assets', 'icon.png');
 let tray = null;
 let quitting = false; // 真的要結束時（系統匣「結束」、更新安裝）主視窗才會關閉，否則縮到系統匣
+
+// 主視窗看不到時的通知（系統匣氣球 + 下次打開時補看）；tray 比較晚建立，用到才讀
+const notices = createNotices({
+  isVisible: () => Boolean(mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && !mainWin.isMinimized()),
+  balloon: (title, body, level) => tray?.balloon(title, body, level === 'error' ? 'error' : level === 'warn' || level === 'warning' ? 'warning' : 'info'),
+});
+const notify = (n) => notices.notify(n);
 
 app.whenReady().then(() => {
   if (!gotLock) return;
@@ -212,6 +285,7 @@ app.whenReady().then(() => {
     return r.filePath;
   });
   ipcMain.handle('diag:openLogs', () => shell.openPath(path.join(app.getPath('userData'), 'logs')));
+  ipcMain.handle('notices:take', () => notices.take());
 
   // modimg://img/?p=<絕對路徑>  只允許讀取 Mods 目錄內的圖片
   // &w=<寬>：卡片用的縮圖（electron/thumbs.cjs），做不了就給原圖
@@ -370,7 +444,7 @@ app.whenReady().then(() => {
     userData: () => app.getPath('userData'),
     getCodex: (gameId) => codex.getCodex(app.getPath('userData'), gameId, { loadWiki: () => skland.loadWiki(), DETAIL: skland.DETAIL }),
     loadWiki: () => skland.loadWiki(),
-    emit: (channel, payload) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload); },
+    emit: emitAll,
   });
 
   // ---- 終末地 AIC 藍圖（終末地一圖流） ----
@@ -380,7 +454,7 @@ app.whenReady().then(() => {
 
   // ---- 自動更新 ----
   updater.register(ipcMain, {
-    emit: (channel, payload) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload); },
+    emit: emitAll,
   });
 
   // ---- 抽卡紀錄 ----
@@ -389,13 +463,13 @@ app.whenReady().then(() => {
     appVersion: () => app.getVersion(),
     xxmiRoot: () => settings.xxmiRoot,
     getCodex: (gameId) => codex.getCodex(app.getPath('userData'), gameId, { loadWiki: () => skland.loadWiki(), DETAIL: skland.DETAIL }),
-    emit: (channel, payload) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload); },
+    emit: emitAll,
   });
 
   // ---- 戰績（角色狀況與深淵類挑戰） ----
   recordsMain.register(ipcMain, {
     userData: () => app.getPath('userData'),
-    emit: (channel, payload) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload); },
+    emit: emitAll,
   });
 
   // ---- HoYoLAB 每日：即時便籤、每日簽到（可定時）、兌換碼 ----
@@ -407,10 +481,22 @@ app.whenReady().then(() => {
       config.saveSettings(app.getPath('userData'), settings);
     },
     shell,
-    emit: (channel, payload) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload); },
+    // 定時簽到失敗而主視窗看不到時，改用系統匣氣球
+    emit: (channel, payload) => {
+      emitAll(channel, payload);
+      if (channel !== 'hoyo:signed' || payload?.reason !== 'schedule') return;
+      const names = { SRMI: '星鐵', ZZMI: '絕區零', GIMI: '原神', EFMI: '終末地' };
+      const bad = Object.values(payload.results || {}).filter((r) => r.loggedIn && !r.ok);
+      if (bad.length) notify({ title: 'HoYoLAB 自動簽到失敗', body: bad.map((r) => `${names[r.gameId]}失敗（${r.message}）`).join('，'), level: 'error' });
+    },
   });
 
   const onlineApi = online.register(ipcMain, {
+    focusMain,
+    // 下載完（等使用者確認安裝）或失敗時，主視窗看不到就用系統匣通知
+    onJobSettled: (j) => notify(j.status === 'ready'
+      ? { title: 'MOD 可以安裝了', body: `${j.title}：打開 ModHub 確認安裝`, level: 'info' }
+      : { title: j.source === 'local' ? 'MOD 解壓失敗' : 'MOD 下載失敗', body: `${j.title}：${j.error}`, level: 'error' }),
     getSettings: () => settings,
     saveSettings: (patch) => {
       settings = { ...settings, ...patch };
@@ -485,7 +571,8 @@ app.whenReady().then(() => {
       } catch { return []; }
     },
     startElevated,
-    emit: (channel, payload) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload); },
+    emit: emitAll,
+    notify,
   });
 
   // ---- 終末地自動每日（MaaEnd）：啟動、定時、下載官方壓縮檔 ----
@@ -502,7 +589,8 @@ app.whenReady().then(() => {
     downloadsDir: () => app.getPath('downloads'),
     launchGame: () => launchXxmi('EFMI'),
     startElevated,
-    emit: (channel, payload) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload); },
+    emit: emitAll,
+    notify,
   });
 
   // ---- 星鐵自動每日（三月七小助手 March7thAssistant）：啟動、定時、下載官方壓縮檔 ----
@@ -519,7 +607,12 @@ app.whenReady().then(() => {
     xxmiRoot: () => settings.xxmiRoot,
     launchGame: () => launchXxmi('SRMI'),
     startElevated,
-    emit: (channel, payload) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload); },
+    // 定時執行失敗而主視窗看不到時，改用系統匣氣球
+    emit: (channel, payload) => {
+      emitAll(channel, payload);
+      if (channel === 'm7a:error' && payload?.reason === 'schedule') notify({ title: '三月七小助手定時執行失敗', body: payload.message, level: 'error' });
+    },
+    notify,
   });
 
   // ---- EFF 框架本體：狀態、一鍵安裝 / 更新 ----
@@ -529,10 +622,8 @@ app.whenReady().then(() => {
     dialog,
     shell,
     BrowserWindow,
-    emit: (channel, payload) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload); },
+    emit: emitAll,
   });
-  handleNxm = onlineApi.handleNxm;
-  for (const l of pendingNxm.splice(0)) handleNxm(l);
 
   // ---------- 本機 MOD（electron/mods-main.cjs） ----------
   const modsApi = modsMain.register(ipcMain, {
@@ -541,6 +632,7 @@ app.whenReady().then(() => {
     setSettings: (next) => { settings = next; config.saveSettings(app.getPath('userData'), settings); },
     gameById, gameLogo, effGameDir, effRoots, matcherFor, getChars,
     clearChars: (gameId) => charCache.delete(gameId),
+    dailyResult: (gameId) => ({ SRMI: m7aApi, ZZMI: odApi, EFMI: meApi })[gameId]?.lastResult() || null,
     launchXxmi,
   });
 
@@ -572,15 +664,17 @@ app.whenReady().then(() => {
   ipcMain.handle('overlay:setWide', (_e, on) => overlay.setWide(Boolean(on)));
   ipcMain.handle('overlay:openMain', () => {
     overlay.hide();
-    if (mainWin && !mainWin.isDestroyed()) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.show(); mainWin.focus(); }
+    showMain();
   });
-  app.on('will-quit', () => globalShortcut.unregisterAll());
+  // 主視窗已釋放時結束程式：沒有視窗的 closed 事件可以收尾，在這裡移除系統匣圖示
+  app.on('will-quit', () => { globalShortcut.unregisterAll(); tray?.destroy(); tray = null; });
 
   // ---------- 系統匣 ----------
   tray = trayMod.createTray({
     Tray, Menu,
     icon: path.join(__dirname, 'assets', 'tray.png'),
     getWindow: () => mainWin,
+    showWindow: showMain,
     getSettings: () => settings,
     getHotkey: () => overlay?.hotkey || '',
     games: config.GAMES.map((g) => ({ id: g.id, name: g.name, short: g.short })),
@@ -590,15 +684,23 @@ app.whenReady().then(() => {
     onOverlay: () => overlay?.show(),
     onQuit: () => { quitting = true; app.quit(); },
   });
+  // 快捷鍵被別的程式佔用時，原本要打開設定才看得到；在遊戲裡按了沒反應會以為壞了
+  if (hotkeyError) tray.balloon('遊戲內面板的快捷鍵無法使用', `${hotkeyError}。請到「設定 → 遊戲內疊加介面」換一組。`, 'warning');
 
   // 開機啟動：以設定為準（重灌、換路徑後重新登記）；開機時帶 --hidden 只在系統匣
   try { if (settings.openAtLogin) startup.applyLoginItem(app, true); } catch (e) { logger.write('WARN', '開機啟動設定失敗', e); }
   const hidden = startup.startHidden(process.argv, app.isPackaged ? app.getLoginItemSettings({ args: [startup.HIDDEN_ARG] }) : null);
-  createWindow({ hidden });
-  if (hidden) logger.write('INFO', '開機自動啟動，縮在系統匣');
+  appReady = true;
+  if (hidden) {
+    // 開機自動啟動：第一次需要時才建立主視窗
+    windowless = true;
+    logger.write('INFO', '開機自動啟動，縮在系統匣');
+  } else createWindow();
+  handleNxm = onlineApi.handleNxm;
+  for (const l of pendingNxm.splice(0)) handleNxm(l);
 });
 
-app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => { if (!windowless || quitting) app.quit(); });
 
 // 關閉前把官方帳號登入分區的 cookie 寫回磁碟（Chromium 預設延遲寫入，太快關閉會遺失登入）
 let flushed = false;

@@ -51,10 +51,13 @@ const DAILY = {
   EFMI: { tool: 'MaaEnd', enabled: 'meScheduleEnabled', time: 'meScheduleTime', last: 'meLastScheduleKey', defTime: '05:00' },
 };
 
-function dailyBrief(gameId, settings = {}) {
+/** @param result daily-result.cjs 的上次執行結果（三套自動每日工具各自讀紀錄）；只留總覽要顯示的數字 */
+function dailyBrief(gameId, settings = {}, result = null) {
   const d = DAILY[gameId];
   if (!d) return null;
+  const notrun = (result?.tasks || []).filter((t) => t.status === 'notrun').length;
   return {
+    ...(result && { result: { startedAt: result.startedAt, ok: result.ok, fail: result.fail, notrun, none: Boolean(result.none), running: Boolean(result.watching) } }),
     tool: d.tool,
     scheduled: Boolean(settings[d.enabled]),
     time: settings[d.time] || d.defTime,

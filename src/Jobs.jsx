@@ -13,6 +13,7 @@ const SOURCE = { gamebanana: 'GameBanana', nexus: 'Nexus', local: '本機檔案'
 /** 下載 / 安裝佇列（右下角） */
 export function JobsPanel({ jobs, onInstall, onDismiss, gameNames }) {
   const [open, setOpen] = useState(true);
+  const [passwords, setPasswords] = useState({});
   if (!jobs.length) return null;
   const active = jobs.filter((j) => !['done', 'cancelled'].includes(j.status)).length;
   return (
@@ -34,6 +35,12 @@ export function JobsPanel({ jobs, onInstall, onDismiss, gameNames }) {
                 </div>
                 {(['downloading', 'paused'].includes(j.status) || j.resumable) && <div className={`bar ${j.status !== 'downloading' ? 'paused' : ''}`}><span style={{ width: `${pct}%` }} /></div>}
                 {j.error && <div className="error-text">{j.error}</div>}
+                {j.needPassword && (
+                  <form className="job-password" onSubmit={(e) => { e.preventDefault(); if (passwords[j.id]) api.unpackJob(j.id, { password: passwords[j.id] }); }}>
+                    <input className="search" aria-label="壓縮檔密碼" placeholder="壓縮檔密碼" value={passwords[j.id] || ''} onChange={(e) => setPasswords((p) => ({ ...p, [j.id]: e.target.value }))} />
+                    <button type="submit" className="btn small">解壓</button>
+                  </form>
+                )}
                 <div className="job-actions">
                   {j.status === 'ready' && <button className="link" onClick={() => onInstall(j)}>安裝…</button>}
                   {j.status === 'downloading' && <button className="link" onClick={() => api.pauseJob(j.id)}>暫停</button>}
@@ -55,11 +62,16 @@ export function JobsPanel({ jobs, onInstall, onDismiss, gameNames }) {
 /** 安裝確認：選角色分類、資料夾名稱、安全選項 */
 export function InstallDialog({ job, characters, categories, onClose, onDone }) {
   const dlg = useDialog({ onClose, label: '安裝 MOD' });
-  const a = job.analysis;
+  const [cur, setCur] = useState(job); // 改解裡面的壓縮檔後，分析結果會換掉
+  const a = cur.analysis;
+  const [variant, setVariant] = useState('');
+  const [nestedPassword, setNestedPassword] = useState('');
   const sortedChars = useMemo(() => [...characters].sort((x, y) => x.nameTw.localeCompare(y.nameTw, 'zh-Hant')), [characters]);
   const otherCats = categories.filter((c) => !c.character && !c.virtual);
   const [target, setTarget] = useState(job.suggest ? `char:${job.suggest.charId}` : '');
-  const [folderName, setFolderName] = useState(a.rootName && !/^[0-9a-f-]{36}$/i.test(a.rootName) ? a.rootName : job.title);
+  const defaultName = (x) => (x.rootName && !/^[0-9a-f-]{36}$/i.test(x.rootName) ? x.rootName : job.title);
+  const [folderName, setFolderName] = useState(() => defaultName(a));
+  const pickVariant = (v) => { setVariant(v); setFolderName(v ? `${defaultName(a)}-${v}` : defaultName(a)); };
   const [excludeExec, setExcludeExec] = useState(true);
   const [replace, setReplace] = useState(Boolean(job.replacePath));
   const [disableOthers, setDisableOthers] = useState(false);
@@ -68,15 +80,32 @@ export function InstallDialog({ job, characters, categories, onClose, onDone }) 
   const [loader, setLoader] = useState(askLoader ? (job.replaceLoader === 'eff' ? 'eff' : '') : 'xxmi');
   const toEff = loader === 'eff';
   const replaceMatches = Boolean(job.replacePath) && (job.replaceLoader === 'eff') === toEff;
+  const replacing = replaceMatches && replace; // 更新時位置與資料夾名稱照舊，不用再選
+  const oldParts = String(job.replacePath || '').split(/[\\/]/);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const unpack = async (nested) => {
+    setBusy(true);
+    setErr('');
+    try {
+      const next = await api.unpackJob(job.id, { nested, password: nestedPassword });
+      setCur(next);
+      setVariant('');
+      setFolderName(defaultName(next.analysis));
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   useEffect(() => setErr(''), [target]);
 
   const submit = async () => {
     setBusy(true);
     setErr('');
-    const opts = { folderName, excludeExecutables: excludeExec, replace: replace && replaceMatches, disableOthers: disableOthers && !toEff };
+    const opts = { folderName, excludeExecutables: excludeExec, replace: replacing, disableOthers: disableOthers && !toEff };
+    if (variant) opts.variant = variant;
     if (toEff) opts.loader = 'eff';
     else if (target.startsWith('char:')) opts.charId = target.slice(5);
     else if (target.startsWith('cat:')) opts.categoryName = target.slice(4);
@@ -97,8 +126,16 @@ export function InstallDialog({ job, characters, categories, onClose, onDone }) 
           <span>{a.fileCount} 個檔案 · {fmtSize(a.totalSize)} · {a.iniCount} 個 ini</span>
           {a.effFramework && <div className="warn-box">這是 EFF 框架本體（plugin/eff.dll），不是 MOD。請到終末地「本機 MOD → EFF」按「安裝 EFF / 更新」。</div>}
           {a.iniCount === 0 && !a.effMod && <div className="warn-box">找不到任何 .ini，這可能不是 3DMigoto MOD（或需要再解壓一層）。</div>}
-          {a.nestedArchives.length > 0 && <div className="warn-box">裡面還有壓縮檔：{a.nestedArchives.slice(0, 4).join('、')}{a.nestedArchives.length > 4 ? '…' : ''}。可能是多個版本，需要自己解壓挑選。</div>}
-          {a.variants.length > 1 && <div className="info-box">包含 {a.variants.length} 個子 MOD：{a.variants.slice(0, 6).join('、')}{a.variants.length > 6 ? '…' : ''}（會一起安裝，可再用「只用這個」挑選）。</div>}
+          {a.nestedArchives.length > 0 && (
+            <div className="warn-box">
+              裡面還有壓縮檔（可能是多個版本）。要裝哪一個就按「改解這個」：
+              {a.nestedArchives.slice(0, 12).map((n) => (
+                <div key={n} className="row nested-row"><span>{n}</span><button type="button" className="btn small" disabled={busy} onClick={() => unpack(n)}>改解這個</button></div>
+              ))}
+              {err.includes('密碼') && <input className="search" aria-label="壓縮檔密碼" placeholder="輸入密碼後再按一次「改解這個」" value={nestedPassword} onChange={(e) => setNestedPassword(e.target.value)} />}
+            </div>
+          )}
+          {a.variants.length > 1 && <div className="info-box">包含 {a.variants.length} 個子 MOD。通常是同一角色的不同版本，一起裝在遊戲裡會互相衝突。</div>}
           {a.executables.length > 0 && (
             <div className="warn-box">
               含有 {a.executables.length} 個可執行檔：{a.executables.slice(0, 4).join('、')}{a.executables.length > 4 ? '…' : ''}
@@ -114,7 +151,18 @@ export function InstallDialog({ job, characters, categories, onClose, onDone }) 
             <label className="check"><input type="radio" name="loader" checked={loader === 'xxmi'} onChange={() => setLoader('xxmi')} />XXMI：EFMI\Mods（一般 3DMigoto MOD 的位置）</label>
           </div>
         )}
-        {!toEff && <label>放到哪個分類
+        {a.variants.length > 1 && (
+          <label>要裝哪一個版本
+            <select className="sel wide" value={variant} onChange={(e) => pickVariant(e.target.value)}>
+              <option value="">全部一起裝（{a.variants.length} 個）</option>
+              {a.variants.map((v) => <option key={v} value={v}>只裝 {v}</option>)}
+            </select>
+          </label>
+        )}
+        {replacing && (
+          <div className="card-meta">會沿用原本的資料夾「{oldParts.slice(-2).join(' / ')}」：啟用狀態、分類、標籤、預設組合和自訂預覽圖都保留。直接改在舊版 ini 裡的設定不會帶過來（舊版在「設定 → 備份」）。</div>
+        )}
+        {!toEff && !replacing && <label>放到哪個分類
           <select className="sel wide" value={target} onChange={(e) => setTarget(e.target.value)}>
             <option value="">不分類（直接放在 Mods）</option>
             <optgroup label="角色">
@@ -128,9 +176,11 @@ export function InstallDialog({ job, characters, categories, onClose, onDone }) 
           </select>
         </label>}
         {toEff && <div className="card-meta">EFF 依 MOD 內容判斷角色，直接放在 plugin\mods\&lt;資料夾名稱&gt;。</div>}
-        <label>MOD 資料夾名稱
-          <input className="search" value={folderName} onChange={(e) => setFolderName(e.target.value)} />
-        </label>
+        {!replacing && (
+          <label>MOD 資料夾名稱
+            <input className="search" value={folderName} onChange={(e) => setFolderName(e.target.value)} />
+          </label>
+        )}
         {replaceMatches && (
           <label className="check"><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />取代已安裝的舊版本（舊版會備份，不會直接刪除）</label>
         )}

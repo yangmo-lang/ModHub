@@ -47,3 +47,24 @@ test('森空島資料整理：前瞻、卡池、活動、情報', () => {
   assert.equal(c.preview.activities[0].type, '敘事活動');
   assert.equal(c.preview.news[0].name, '版本前瞻');
 });
+
+test('抓不到最新資料時先給上次的圖鑑，沒有快取才丟錯', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { getCodex } = require('../electron/codex.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-codex-'));
+  const loadWiki = async () => { throw new Error('fetch failed'); };
+  try {
+    await assert.rejects(getCodex(dir, 'EFMI', { loadWiki }), /fetch failed/);
+    fs.mkdirSync(path.join(dir, 'codex'));
+    fs.writeFileSync(path.join(dir, 'codex', 'EFMI.json'), JSON.stringify({ fetchedAt: 1, sections: [] }));
+    for (const force of [false, true]) {
+      const d = await getCodex(dir, 'EFMI', { loadWiki, force });
+      assert.equal(d.stale, true);
+      assert.equal(d.error, 'fetch failed');
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

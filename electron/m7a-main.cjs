@@ -4,6 +4,8 @@ const m7a = require('./m7a.cjs');
 const m7aSettings = require('./m7a-settings.cjs');
 const od = require('./onedragon.cjs'); // 共用 dueNow / nextRun / dateKey / scheduleKey
 const auto = require('./automation.cjs');
+const daily = require('./daily-result.cjs');
+const queue = require('./daily-queue.cjs');
 
 const { processRunning } = auto;
 const TASK_NAME = 'March7thAssistant';
@@ -18,6 +20,33 @@ const schedule = (o) => auto.scheduleOf(o, 'm7a');
 function register(ipcMain, ctx) {
   const root = () => m7a.detect(m7a.options(ctx.getSettings()).m7aRoot);
 
+  // 執行後監看三月七小助手的執行紀錄；沒有紀錄就不回報（見 daily-result.cjs summarizeM7a）
+  let watchedSince = 0;
+  const report = daily.reporter(ctx, 'm7a', () => watchedSince);
+  const watcher = daily.createWatcher({
+    read: (since) => daily.summarizeM7a(root(), { since }),
+    check: daily.processCheck((n) => n === m7a.EXE.toLowerCase(), auto.runningSet),
+    isComplete: (s) => Boolean(s?.finished),
+    onEnd: (summary, reason) => { if (summary) report(summary, reason); },
+  });
+
+  /** 上次執行的結果；讀不到不影響其他狀態 */
+  function lastResult(dir) {
+    try {
+      const r = daily.summarizeM7a(dir);
+      return r && { ...r, watching: watcher.active() && r.startedAt >= watchedSince - 5000 };
+    } catch (e) {
+      console.warn('讀取三月七小助手執行結果失敗：', e);
+      return null;
+    }
+  }
+
+  // 小助手跑完後視窗常停在「按 Enter 關閉」：這次的紀錄已經結束就不讓其他定時排隊空等
+  queue.setFinishedCheck('m7a', () => {
+    const since = Number(m7a.options(ctx.getSettings()).m7aLastRunAt) || 0;
+    return since > 0 && Boolean(daily.summarizeM7a(root(), { since })?.finished);
+  });
+
   function status() {
     const o = m7a.options(ctx.getSettings());
     const found = root();
@@ -30,9 +59,12 @@ function register(ipcMain, ctx) {
       exe,
       launcherExe,
       pages: m7a.PAGES,
+      lastResult: lastResult(found),
       tasks: m7a.TASKS,
       configuredButMissing: Boolean(o.m7aRoot && !found),
       gameExe,
+      catchUp: Boolean(ctx.getSettings().dailyCatchUp),
+      openAtLogin: Boolean(ctx.getSettings().openAtLogin),
       nextRun: od.nextRun(new Date(), schedule(o), od.windowFor(ctx.getSettings())),
     };
   }
@@ -64,19 +96,23 @@ function register(ipcMain, ctx) {
     } catch (e) { console.warn('三月七小助手自動填入遊戲路徑失敗：', e); }
 
     busy = true;
+    let since = 0;
     try {
       // 等遊戲視窗出現再交給三月七小助手，避免它重複開一個未載入 MOD 的遊戲
       if (o.m7aLaunchVia === 'xxmi') {
         await auto.launchGameAndWait({ ctx, prefix: 'm7a', gameExe: m7a.GAME_EXE, titles: m7a.GAME_TITLES, gameName: '星穹鐵道', toolName: '三月七小助手' });
       }
       ctx.emit('m7a:stage', { stage: 'm7a' });
+      since = Date.now();
       await ctx.startElevated(TASK_NAME, exe, args, found);
     } finally {
       busy = false;
       ctx.emit('m7a:stage', null);
     }
-    ctx.saveSettings({ m7aLastRunDate: od.dateKey(new Date()) });
+    ctx.saveSettings({ m7aLastRunDate: od.dateKey(new Date()), m7aLastRunAt: since });
     ctx.emit('m7a:started', { reason, task: o.m7aTask });
+    watchedSince = since;
+    watcher.start(since);
     return { args, task: o.m7aTask };
   }
 
@@ -125,7 +161,8 @@ function register(ipcMain, ctx) {
   // 定時（排隊、先記下不重試）見 automation.cjs startSchedule
   const scheduler = auto.startSchedule({ ctx, id: 'm7a', options: m7a.options, run: () => run('schedule') });
 
-  return { status, run, taskEntry, stop: scheduler.stop };
+  const stop = () => { scheduler.stop?.(); watcher.stop(); };
+  return { status, run, taskEntry, stop, lastResult: () => lastResult(root()) };
 }
 
 module.exports = { register, TASK_NAME };

@@ -167,3 +167,37 @@ describe('LocalView 空白畫面', () => {
   });
 });
 
+
+describe('LocalView 批次與只啟用的回饋', () => {
+  it('換了篩選後，多選列提醒有幾個不在目前清單', () => {
+    const { props, rerender } = renderView();
+    fireEvent.click(screen.getByLabelText('選取 A'));
+    fireEvent.click(screen.getByLabelText('選取 C'));
+    rerender(<LocalView {...props} visibleMods={[mods[0]]} />);
+    expect(screen.getByText('其中 1 個不在目前清單')).toBeTruthy();
+  });
+
+  it('「只啟用這個」有 MOD 停用失敗時，不顯示成功訊息', async () => {
+    api.setEnabledMany.mockResolvedValueOnce({ done: 0, errors: ['C：被占用'] });
+    const { props } = renderView();
+    await rtlAct(async () => { fireEvent.click(screen.getAllByLabelText('只啟用這個')[0]); });
+    expect(props.showToast).toHaveBeenCalledWith(expect.stringContaining('C：被占用'), 'error');
+  });
+});
+
+describe('批次更新：Nexus 免費會員', () => {
+  it('不會一口氣開一堆網頁，先問過', async () => {
+    api.updatesStart.mockImplementation(async (_g, p) => ({ needsBrowser: true, pageUrl: `https://www.nexusmods.com/${p}` }));
+    api.openExternal = vi.fn();
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const two = new Map([['A', { hasUpdate: true }], ['C', { hasUpdate: true }]]);
+    const { props } = renderView({ insights: { ...insights, updates: two, updateCount: 2 } });
+    fireEvent.click(screen.getByLabelText('選取 A'));
+    fireEvent.click(screen.getByLabelText('選取 C'));
+    await rtlAct(async () => { fireEvent.click(screen.getByText('更新 2 個')); });
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(api.openExternal).not.toHaveBeenCalled();
+    expect(props.showToast).not.toHaveBeenCalled();
+    ask.mockRestore();
+  });
+});

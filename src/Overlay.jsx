@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errText, img } from './common.jsx';
 import KeysDialog from './KeysDialog.jsx';
+import { useAppearance } from './theme.js';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 
@@ -35,6 +36,8 @@ export default function Overlay() {
   const [randomTag, setRandomTag] = useState(''); // 主畫面「🎲 隨機」存的標籤（每個遊戲分開）
   const [hotkey, setHotkey] = useState('');
   const searchRef = useRef(null);
+  const [look, setLook] = useState({}); // 主題與字體大小跟主視窗一樣
+  useAppearance(look);
   const gameRef = useRef(null);
   gameRef.current = gameId;
   const settingsRef = useRef({});
@@ -53,15 +56,24 @@ export default function Overlay() {
   }, []);
 
   useEffect(() => {
-    api.getState().then((s) => { setGames(s.games); settingsRef.current = s.settings || {}; }).catch(() => {});
+    // 面板視窗常駐：每次叫出都重讀，主視窗改過的主題、隨機標籤、XXMI 資料夾才會跟上
+    const loadState = () => api.getState().then((s) => {
+      setGames(s.games);
+      settingsRef.current = s.settings || {};
+      setLook({ theme: s.settings?.theme, fontSize: s.settings?.fontSize });
+    }).catch(() => {});
+    loadState();
     api.overlayGetHotkey().then((h) => setHotkey(h.hotkey || '')).catch(() => {});
     const off = api.onOverlayShow(({ gameId: g, detected: det }) => {
       setRunning(det ? g : null);
       setMsg(null);
       setQuery('');
       setKeysFor(null);
+      // 換了遊戲就先清掉上一款的清單，免得載入完之前點到別款的 MOD
+      if (g !== gameRef.current) { setData(null); setPresetList([]); setPresetId(''); }
       setGameId(g);
       load(g);
+      loadState();
       api.overlaySetWide(HAS_MAP.has(g) && modeRef.current === 'map').catch(() => {});
       api.overlayGetHotkey().then((h) => setHotkey(h.hotkey || '')).catch(() => {});
       setTimeout(() => searchRef.current?.focus(), 50);
@@ -124,7 +136,7 @@ export default function Overlay() {
     const catInfo = new Map((data.categories || []).map((c) => [c.name, c]));
     for (const m of data.mods) {
       if (onlyOn && !m.enabled) continue;
-      if (q && !`${m.name} ${m.category} ${m.categoryTw}`.toLowerCase().includes(q)) continue;
+      if (q && !`${m.name} ${m.category} ${m.categoryTw} ${m.searchText || ''}`.toLowerCase().includes(q)) continue;
       if (!byCat.has(m.category)) byCat.set(m.category, { key: m.category, name: m.categoryTw || m.category, cover: catInfo.get(m.category)?.cover || null, mods: [] });
       byCat.get(m.category).mods.push(m);
     }

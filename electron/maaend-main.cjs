@@ -8,6 +8,8 @@ const ocrfix = require('./maaend-ocrfix.cjs');
 const eff = require('./eff.cjs');
 const od = require('./onedragon.cjs'); // 共用 parseTime / dueNow / dateKey
 const auto = require('./automation.cjs');
+const daily = require('./daily-result.cjs');
+const queue = require('./daily-queue.cjs');
 
 const { processRunning } = auto;
 const TASK_NAME = 'MaaEnd';
@@ -17,7 +19,7 @@ const schedule = (o) => auto.scheduleOf(o, 'me');
 
 /**
  * @param ctx { getSettings(), saveSettings(patch), dialog, shell, BrowserWindow, downloadsDir(), launchGame() → Promise（透過 XXMI 開終末地），
- *              startElevated(name, exe, args, dir) → Promise（工作排程或 UAC）, emit(channel, payload) }
+ *              startElevated(name, exe, args, dir) → Promise（工作排程或 UAC）, emit(channel, payload), notify?({ title, body, level }) }
  */
 function register(ipcMain, ctx) {
   const root = () => me.detect(me.options(ctx.getSettings()).meRoot);
@@ -45,13 +47,39 @@ function register(ipcMain, ctx) {
     return { gameDir, guess, pretask, region: (me.REGIONS.includes(chosen) && chosen) || guess || pretask?.region || '' };
   }
 
+  // 執行後監看 MaaEnd 的執行紀錄，跑完（或停掉）時回報結果
+  let watchedSince = 0;
+  const watcher = daily.createWatcher({
+    read: (since) => daily.summarizeMe(root(), { since }),
+    check: daily.processCheck((n) => n === me.EXE.toLowerCase(), auto.runningSet),
+    isComplete: daily.meComplete,
+    onEnd: daily.reporter(ctx, 'me', () => watchedSince),
+  });
+
+  /** 上次執行的結果（給介面看）；讀不到不影響其他狀態 */
+  function lastResult(dir, o) {
+    try {
+      const r = daily.summarizeMe(dir, { since: Number(o.meLastRunAt) || 0 });
+      return r && { ...r, watching: watcher.active() };
+    } catch (e) {
+      console.warn('讀取 MaaEnd 執行結果失敗：', e);
+      return null;
+    }
+  }
+
   function status() {
     const { o, found, cfg, instance } = info();
     restoreZhtw(found);
     let bypassState = 'missing';
     try { bypassState = found ? bypass.status(found) : 'missing'; } catch (e) { console.warn('MaaEnd 讀取 MOD 檢查略過狀態失敗：', e); }
-    return { ...o, found, exe: found ? me.exePath(found) : '', pages: me.PAGES, configuredButMissing: Boolean(o.meRoot && !found), ...cfg, instance, bypassState, launch: launchInfo(found, cfg, instance), nextRun: od.nextRun(new Date(), schedule(o), od.windowFor(ctx.getSettings())) };
+    return { ...o, found, exe: found ? me.exePath(found) : '', pages: me.PAGES, configuredButMissing: Boolean(o.meRoot && !found), ...cfg, instance, bypassState, launch: launchInfo(found, cfg, instance), lastResult: lastResult(found, o), catchUp: Boolean(ctx.getSettings().dailyCatchUp), openAtLogin: Boolean(ctx.getSettings().openAtLogin), nextRun: od.nextRun(new Date(), schedule(o), od.windowFor(ctx.getSettings())) };
   }
+
+  // 沒勾「跑完關閉 MaaEnd」時視窗會一直開著：這次的紀錄已經完成就不讓其他定時排隊空等
+  queue.setFinishedCheck('me', () => {
+    const since = Number(me.options(ctx.getSettings()).meLastRunAt) || 0;
+    return since > 0 && daily.meComplete(daily.summarizeMe(root(), { since }));
+  });
 
   /** 工作排程用的命令列（找不到 MaaEnd 或沒有實例時不建立） */
   function taskEntry() {
@@ -84,19 +112,30 @@ function register(ipcMain, ctx) {
       if (id) meTasks.ensureLaunchPretask(found, id, launchInfo(found, cfg, instance).region);
     }
     busy = true;
+    let since = 0;
     try {
       // 等遊戲「視窗」出現（不只是程序），MaaEnd 才連得上
       if (o.meLaunchVia === 'xxmi') {
         await auto.launchGameAndWait({ ctx, prefix: 'me', gameExe: me.GAME_EXE, titles: ['Endfield*'], gameName: '終末地', toolName: 'MaaEnd' });
       }
       ctx.emit('me:stage', { stage: 'maaend' });
-      await ctx.startElevated(TASK_NAME, me.exePath(found), args, found);
+      // 結果只算這個時間之後的紀錄；交棒前先記下，沒啟動成功（例如 UAC 按了否）就改回上一次的
+      since = Date.now();
+      ctx.saveSettings({ meLastRunAt: since });
+      try {
+        await ctx.startElevated(TASK_NAME, me.exePath(found), args, found);
+      } catch (err) {
+        ctx.saveSettings({ meLastRunAt: o.meLastRunAt });
+        throw err;
+      }
     } finally {
       busy = false;
       ctx.emit('me:stage', null);
     }
     ctx.saveSettings({ meLastRunDate: od.dateKey(new Date()) });
     ctx.emit('me:started', { reason, instance });
+    watchedSince = since;
+    watcher.start(since);
     return { args, instance };
   }
 
@@ -146,9 +185,10 @@ function register(ipcMain, ctx) {
   }));
 
   // 定時（排隊、先記下不重試）見 automation.cjs startSchedule
-  const scheduler = auto.startSchedule({ ctx, id: 'me', options: me.options, run: () => run('schedule') });
+  const scheduler = auto.startSchedule({ ctx, id: 'me', options: me.options, run: daily.notifyOnError(ctx, 'me', () => run('schedule')) });
 
-  return { status, run, taskEntry, stop: scheduler.stop };
+  const stop = () => { scheduler.stop?.(); watcher.stop(); };
+  return { status, run, taskEntry, stop, lastResult: () => lastResult(root(), me.options(ctx.getSettings())) };
 }
 
 module.exports = { register, TASK_NAME, schedule };

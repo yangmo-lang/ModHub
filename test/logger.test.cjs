@@ -59,3 +59,24 @@ test('write 與 diagnostics 都不會留下憑證', () => {
   assert.doesNotMatch(d, /SECRET123|OLDSECRET/);
   assert.match(d, /authkey=\*\*\*/);
 });
+
+test('IPC 錯誤只記一次：Electron 自己印的那行不再寫進紀錄', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const lg = require('../electron/logger.cjs');
+  lg.init(fs.mkdtempSync(path.join(os.tmpdir(), 'mh-dup-')));
+  const printed = [];
+  const c = { warn: () => {}, error: (...a) => printed.push(a) };
+  lg.captureConsole(c);
+  let handler;
+  const ipc = lg.wrapIpc({ handle: (_ch, fn) => { handler = fn; } });
+  ipc.handle('dup:test', () => { throw new Error('壞了喔'); });
+  await assert.rejects(handler());
+  c.error("Error occurred in handler for 'dup:test':", new Error('壞了喔'));
+  c.error("Error occurred in handler for 'other:channel':", new Error('沒包過'));
+  const lines = lg.tail(50).filter((l) => /\[(WARN|ERROR)\]/.test(l));
+  assert.equal(lines.filter((l) => l.includes('dup:test')).length, 1);
+  assert.equal(lines.filter((l) => l.includes('other:channel')).length, 1);
+  assert.equal(printed.length, 2); // 主控台照樣看得到
+});

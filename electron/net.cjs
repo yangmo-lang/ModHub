@@ -141,6 +141,7 @@ async function download(url, dest, { onProgress, signal, headers = {}, retries =
   for (let attempt = 0; ; attempt++) {
     const have = fs.existsSync(part) ? fs.statSync(part).size : 0;
     let out = null;
+    let writeError = null; // 磁碟滿、被防毒鎖住時寫入串流會發 error；沒有接住主程序會出錯、下載永遠卡住
     try {
       const h = { 'User-Agent': UA, ...headers };
       if (have > 0) h.Range = `bytes=${have}-`;
@@ -167,14 +168,22 @@ async function download(url, dest, { onProgress, signal, headers = {}, retries =
         received = 0;
       }
       out = fs.createWriteStream(part, { flags: resumed ? 'a' : 'w' });
+      out.on('error', (e) => { writeError = e; });
       let last = 0;
       for await (const chunk of r.body) {
         received += chunk.length;
-        if (!out.write(chunk)) await new Promise((res) => out.once('drain', res));
+        if (writeError) throw writeError;
+        if (!out.write(chunk)) {
+          await new Promise((res) => {
+            const done = () => { out.off('drain', done); out.off('error', done); res(); };
+            out.on('drain', done);
+            out.on('error', done);
+          });
+        }
         const now = Date.now();
         if (onProgress && now - last > 200) { last = now; onProgress({ received, total, resumed: resumed || undefined }); }
       }
-      await new Promise((res, rej) => out.end((e) => (e ? rej(e) : res())));
+      await new Promise((res, rej) => out.end((e) => (e || writeError ? rej(writeError || e) : res())));
       out = null;
       if (total && received < total) {
         const e = new Error('連線中斷，檔案沒有下載完整');
@@ -182,8 +191,9 @@ async function download(url, dest, { onProgress, signal, headers = {}, retries =
         throw e;
       }
       break;
-    } catch (e) {
-      if (out) await new Promise((res) => out.end(res));
+    } catch (err) {
+      const e = writeError || err;
+      if (out && !out.destroyed) await new Promise((res) => out.end(res));
       const canRetry = !signal?.aborted && attempt < retries && isTransient(e);
       if (canRetry) {
         onProgress?.({ received, total, retrying: attempt + 1 });

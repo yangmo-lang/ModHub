@@ -49,12 +49,12 @@ function register(ipcMain, { emit }) {
     ({ autoUpdater: updater } = require('electron-updater'));
     updater.autoDownload = false;          // 使用者同意才下載
     updater.autoInstallOnAppQuit = true;   // 已下載的更新在關閉程式時安裝
-    updater.on('checking-for-update', () => set({ status: 'checking', error: null }));
+    updater.on('checking-for-update', () => set({ status: 'checking', error: null, downloadFailed: false }));
     updater.on('update-available', (info) => done({ status: 'available', latest: info.version, notes: info.releaseNotes || null }));
     updater.on('update-not-available', (info) => done({ status: 'latest', latest: info.version }));
     updater.on('download-progress', (p) => set({ status: 'downloading', percent: Math.round(p.percent || 0) }));
     updater.on('update-downloaded', (info) => set({ status: 'downloaded', latest: info.version, percent: 100 }));
-    updater.on('error', (e) => done({ status: 'error', error: String(e?.message || e).split('\n')[0] }));
+    updater.on('error', (e) => done({ status: 'error', error: String(e?.message || e).split('\n')[0], downloadFailed: state.status === 'downloading' || state.downloadFailed }));
   }
 
   async function check() {
@@ -82,8 +82,8 @@ function register(ipcMain, { emit }) {
   ipcMain.handle('update:download', async () => {
     if (state.mode !== 'installer') { shell.openExternal(RELEASES_PAGE); return state; }
     if (state.status !== 'available') return state;
-    set({ status: 'downloading', percent: 0 });
-    try { await updater.downloadUpdate(); } catch (e) { set({ status: 'error', error: String(e?.message || e).split('\n')[0] }); }
+    set({ status: 'downloading', percent: 0, downloadFailed: false });
+    try { await updater.downloadUpdate(); } catch (e) { set({ status: 'error', error: String(e?.message || e).split('\n')[0], downloadFailed: true }); }
     return state;
   });
   ipcMain.handle('update:install', () => {

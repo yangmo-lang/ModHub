@@ -2,6 +2,7 @@
 // 刪除不在這裡（已經移到資源回收筒，從回收筒還原即可）
 const fs = require('node:fs');
 const path = require('node:path');
+const { fsError } = require('./scanner.cjs');
 
 const MAX = 30;
 
@@ -88,7 +89,7 @@ function createUndo({ max = MAX, now = () => Date.now() } = {}) {
         onMoved(s.to, s.from);
         done++;
       } catch (e) {
-        errors.push(`${name}：${e.message}`);
+        errors.push(`${name}：${fsError(e, s.to).message}`);
       }
     }
     return { label: top.label, done, errors };

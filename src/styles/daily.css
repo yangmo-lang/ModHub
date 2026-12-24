@@ -54,6 +54,11 @@
 .od-drop { display: block; color: var(--accent-2); font-size: 12px; }
 .od-zhtw { align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
 
+/* 上次執行結果（DailyResult.jsx） */
+.daily-result { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+.daily-result ul { list-style: none; margin: 0; padding: 0; }
+.daily-result summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+
 /* 免確認啟動（工作排程） */
 .elev-list { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
 .elev-list li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 6px; border-radius: 6px; }

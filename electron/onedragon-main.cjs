@@ -7,6 +7,7 @@ const odGame = require('./onedragon-game.cjs');
 const odSettings = require('./onedragon-settings.cjs');
 const { toTw } = require('./characters.cjs');
 const auto = require('./automation.cjs');
+const daily = require('./daily-result.cjs');
 
 const TASK_NAME = 'OneDragon';
 const GAME_TITLES = ['ZenlessZoneZero', '绝区零'];
@@ -16,7 +17,7 @@ const oneDragonRunning = () => auto.processRunning((n) => n.startsWith('onedrago
 const shellStart = (exe, args, spawnImpl) => auto.shellStart(exe, args, spawnImpl, 'OneDragon');
 
 /**
- * @param ctx { getSettings(), saveSettings(patch), dialog, shell, BrowserWindow, downloadsDir(), launchGame() → Promise（透過 XXMI 開絕區零）, emit(channel, payload) }
+ * @param ctx { getSettings(), saveSettings(patch), dialog, shell, BrowserWindow, downloadsDir(), launchGame() → Promise（透過 XXMI 開絕區零）, emit(channel, payload), notify?({ title, body, level }) }
  */
 function register(ipcMain, ctx) {
   const root = () => od.detect(od.options(ctx.getSettings()).odRoot);
@@ -33,10 +34,40 @@ function register(ipcMain, ctx) {
     return { exe, guess, labels: odGame.REGION_LABEL, instances: odGame.status(dir, instanceIndices(dir)) };
   }
 
+  // 執行後監看 OneDragon 的紀錄，跑完（或停掉）時回報結果
+  let watched = { since: 0, odInstance: '' };
+  let warned = 0;
+  /** 跑到一半就一直失敗：只通知一次，不停掉也不重開（要不要介入由使用者決定） */
+  function warnStuck(summary) {
+    if (!daily.odStuck(summary) || warned === watched.since) return;
+    warned = watched.since;
+    const message = `前 ${summary.fail} 項都失敗（${summary.failed.slice(0, 3).join('、')}），遊戲可能卡在登入、更新或公告畫面；請看一下遊戲，關掉畫面後可以再按「重跑」`;
+    ctx.emit('od:error', { message, reason: 'early' });
+    ctx.notify?.({ title: '絕區零一條龍：可能整輪都會失敗', body: message, level: 'error' });
+  }
+  const watcher = daily.createWatcher({
+    read: (since) => daily.summarizeOd(root(), { since, odInstance: watched.odInstance }),
+    check: daily.processCheck((n) => n.startsWith('onedragon'), auto.runningSet),
+    isComplete: daily.odComplete,
+    onTick: warnStuck,
+    onEnd: daily.reporter(ctx, 'od', () => watched.since),
+  });
+
+  /** 上次執行的結果（給介面看）；讀不到不影響其他狀態 */
+  function lastResult(dir, o) {
+    try {
+      const r = daily.summarizeOd(dir, { since: Number(o.odLastRunAt) || 0, odInstance: o.odInstance });
+      return r && { ...r, watching: watcher.active() };
+    } catch (e) {
+      console.warn('讀取一條龍執行結果失敗：', e);
+      return null;
+    }
+  }
+
   function status() {
     const o = od.options(ctx.getSettings());
     const found = root();
-    return { ...o, found, exe: found ? od.launcherPath(found) : '', pages: od.PAGES, configuredButMissing: Boolean(o.odRoot && !found), zhtw: found ? zhtw.status(found) : { installed: false }, gamePath: gamePathStatus(found), nextRun: od.nextRun(new Date(), o, od.windowFor(ctx.getSettings())) };
+    return { ...o, found, exe: found ? od.launcherPath(found) : '', pages: od.PAGES, configuredButMissing: Boolean(o.odRoot && !found), zhtw: found ? zhtw.status(found) : { installed: false }, gamePath: gamePathStatus(found), lastResult: lastResult(found, o), catchUp: Boolean(ctx.getSettings().dailyCatchUp), openAtLogin: Boolean(ctx.getSettings().openAtLogin), nextRun: od.nextRun(new Date(), o, od.windowFor(ctx.getSettings())) };
   }
 
   let busy = false;
@@ -44,6 +75,8 @@ function register(ipcMain, ctx) {
     const dir = root();
     if (!dir) throw new Error('找不到 OneDragon（OneDragon-Launcher.exe 或 OneDragon-RuntimeLauncher.exe）。請到「自動每日」指定資料夾，或先下載安裝。');
     if (busy) throw new Error('一條龍正在準備中');
+    // 上一次由 ModHub 啟動的還沒跑完時再開一個，兩邊會搶滑鼠（只開著 OneDragon 設定畫面不擋）
+    if (watcher.active() && (await oneDragonRunning())) throw new Error('上一次的一條龍還在執行：請等它跑完，或先關掉 OneDragon 再執行');
     const o = od.options(ctx.getSettings());
     const args = od.launchArgs(o);
     // 沒打開過 OneDragon 設定的人沒有遊戲路徑與區服（預設國服 → 找「绝区零」視窗，國際服的遊戲找不到）：沒設定過的才補上（OneDragon 開著時不寫，它會蓋掉）
@@ -55,6 +88,7 @@ function register(ipcMain, ctx) {
       } catch { /* 寫不進去就交給 OneDragon 自己提示 */ }
     }
     busy = true;
+    let since = 0;
     try {
       // 先由 ModHub 透過 XXMI 開遊戲，遊戲畫面出來後再交給 OneDragon（太早交棒它會自己開一個沒有 Epic 登入參數的遊戲而失敗）
       if (o.odLaunchVia === 'xxmi') {
@@ -63,14 +97,24 @@ function register(ipcMain, ctx) {
       ctx.emit('od:stage', { stage: 'onedragon' });
       // 有設定免確認啟動（工作排程）就不跳 UAC；沒有就和雙擊一樣透過 Shell 啟動
       const exe = od.launcherPath(dir);
-      if (ctx.startElevated) await ctx.startElevated(TASK_NAME, exe, args, dir, () => shellStart(exe, args));
-      else await shellStart(exe, args);
+      // 結果只算這個時間之後的紀錄；交棒前先記下，沒啟動成功（例如 UAC 按了否）就改回上一次的
+      since = Date.now();
+      ctx.saveSettings({ odLastRunAt: since });
+      try {
+        if (ctx.startElevated) await ctx.startElevated(TASK_NAME, exe, args, dir, () => shellStart(exe, args));
+        else await shellStart(exe, args);
+      } catch (err) {
+        ctx.saveSettings({ odLastRunAt: o.odLastRunAt });
+        throw err;
+      }
     } finally {
       busy = false;
       ctx.emit('od:stage', null);
     }
     ctx.saveSettings({ odLastRunDate: od.dateKey(new Date()) });
     ctx.emit('od:started', { reason, args });
+    watched = { since, odInstance: o.odInstance };
+    watcher.start(since);
     return { args };
   }
 
@@ -159,7 +203,7 @@ function register(ipcMain, ctx) {
   }));
 
   // 定時（排隊、先記下不重試）見 automation.cjs startSchedule
-  const scheduler = auto.startSchedule({ ctx, id: 'od', options: od.options, run: () => run('schedule') });
+  const scheduler = auto.startSchedule({ ctx, id: 'od', options: od.options, run: daily.notifyOnError(ctx, 'od', () => run('schedule')) });
 
   /** 工作排程用的命令列（找不到 OneDragon 時不建立） */
   function taskEntry() {
@@ -168,7 +212,8 @@ function register(ipcMain, ctx) {
     return { name: TASK_NAME, label: 'OneDragon 一條龍', exe: od.launcherPath(dir), args: od.launchArgs(od.options(ctx.getSettings())), dir };
   }
 
-  return { status, run, taskEntry, stop: scheduler.stop };
+  const stop = () => { scheduler.stop?.(); watcher.stop(); };
+  return { status, run, taskEntry, stop, lastResult: () => lastResult(root(), od.options(ctx.getSettings())) };
 }
 
 // 舊的匯出名稱保留（工具函式已搬到 automation.cjs）

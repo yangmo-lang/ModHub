@@ -457,19 +457,22 @@ function cacheFile(userDataDir, gameId) {
 async function getCodex(userDataDir, gameId, opts = {}) {
   const { force = false, loadWiki, DETAIL } = opts;
   const file = cacheFile(userDataDir, gameId);
-  if (!force) {
-    try {
-      const c = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (Date.now() - c.fetchedAt < TTL) return { ...c, cached: true };
-    } catch {}
-  }
+  let old = null;
+  try { old = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+  if (!force && old && Date.now() - old.fetchedAt < TTL) return { ...old, cached: true };
+  if (!NANOKA_GAME[gameId] && gameId !== 'EFMI') throw new Error('這個遊戲沒有圖鑑來源');
   let data;
-  if (NANOKA_GAME[gameId]) {
-    data = await nanokaCodex(gameId);
-    await addSchedule(data, gameId, opts.fetchSchedule);
+  try {
+    if (gameId === 'EFMI') data = sklandCodex(await loadWiki(), DETAIL);
+    else {
+      data = await nanokaCodex(gameId);
+      await addSchedule(data, gameId, opts.fetchSchedule);
+    }
+  } catch (e) {
+    // 離線或來源掛掉：有上次的資料就先給（養成計算的角色清單也靠它），畫面上標明是舊的
+    if (old?.sections) return { ...old, cached: true, stale: true, error: e.message };
+    throw e;
   }
-  else if (gameId === 'EFMI') data = sklandCodex(await loadWiki(), DETAIL);
-  else throw new Error('這個遊戲沒有圖鑑來源');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(data), 'utf8');
   return data;

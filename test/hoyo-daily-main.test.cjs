@@ -91,3 +91,20 @@ test('兌換碼：成功的記下來，下次同一個碼略過', async (t) => {
   assert.equal(fakeLogin.calls.length, 1, '略過的不會再送出');
   assert.equal(h.events.filter(([c]) => c === 'hoyo:redeemProgress').length, 2);
 });
+
+test('登入過期：以前讀得到帳號、現在讀不到，定時簽到要講清楚（只提醒一次）', async (t) => {
+  fakeLogin.roles = [{ uid: '1', region: 'r' }];
+  const h = setup();
+  t.after(() => h.api.stop());
+  await h.api.signAll(['SRMI'], 'manual');
+  fakeLogin.roles = [];
+  const first = (await h.api.signAll(['SRMI'], 'schedule')).SRMI;
+  assert.equal(first.loggedIn, true);
+  assert.equal(first.ok, false);
+  assert.match(first.message, /重新登入/);
+  assert.equal((await h.api.signAll(['SRMI'], 'schedule')).SRMI.loggedIn, false, '之後不每天重複提醒');
+  assert.match((await h.api.signAll(['SRMI'], 'manual')).SRMI.message, /重新登入/);
+  const status = await h.call('hoyo:signStatus');
+  assert.match(status.games.SRMI.error, /重新登入/);
+  assert.equal(status.games.ZZMI.loggedIn, false, '從沒登入過的遊戲維持原樣');
+});

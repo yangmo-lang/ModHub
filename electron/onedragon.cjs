@@ -21,7 +21,7 @@ const PAGES = {
 };
 const AFTER = ['none', 'close', 'shutdown', 'sleep', 'hibernate'];
 // odLaunchVia：一條龍前誰開遊戲。'xxmi' = ModHub 先透過 XXMI 開（Epic 版直接執行 exe 會少啟動參數而自行結束）；'onedragon' = 交給 OneDragon
-const DEFAULTS = { odRoot: '', odAfter: 'close', odInstance: '', odLaunchVia: 'xxmi', odScheduleEnabled: false, odScheduleTime: '04:30', odLastRunDate: '', odLastScheduleKey: '' };
+const DEFAULTS = { odRoot: '', odAfter: 'close', odInstance: '', odLaunchVia: 'xxmi', odScheduleEnabled: false, odScheduleTime: '04:30', odLastRunDate: '', odLastRunAt: 0, odLastScheduleKey: '' };
 const GAME_EXE = 'ZenlessZoneZero.exe';
 
 const options = (s) => ({ ...DEFAULTS, ...Object.fromEntries(Object.keys(DEFAULTS).filter((k) => s?.[k] !== undefined).map((k) => [k, s[k]])) });

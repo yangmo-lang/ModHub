@@ -417,10 +417,28 @@ function buildZzz(records, official, icons = {}, opts = {}) {
     });
   }
   groups.sort((a, b) => a.order - b.order);
-  const total = official.index?.total || groups.reduce((s, g) => s + g.pulls, 0);
-  const s = official.index?.s || groups.reduce((x, g) => x + g.sCount, 0);
+  let total = official.index?.total || groups.reduce((s, g) => s + g.pulls, 0);
+  let s = official.index?.s || groups.reduce((x, g) => x + g.sCount, 0);
+  // HoYoLAB 登入過期後仍能「從遊戲更新」：官方統計停在舊時間，之後的抽數要補進已墊和總抽數，否則墊抽會顯示錯的
+  let newer = 0;
+  if (official.fetchedAt) {
+    const fresh = records.filter((r) => r.time > official.fetchedAt);
+    for (const pool of new Set(fresh.map((r) => r.pool))) {
+      const list = fresh.filter((r) => r.pool === pool);
+      const tops = list.filter((r) => r.tier === 'top');
+      newer += list.length;
+      total += list.length;
+      s += tops.length;
+      const g = groups.find((x) => x.pool === pool);
+      if (!g) continue;
+      g.pulls += list.length;
+      g.pityNow = tops.length ? list.length - 1 - list.lastIndexOf(tops[tops.length - 1]) : g.pityNow + list.length;
+      // 抽卡規劃的大保底要看最近一隻 S，新的這隻不在官方出貨清單裡
+      if (tops.length && (pool === 'zzz:2' || pool === 'zzz:3')) g.lastUp = !ZZZ_STANDARD_S.includes(tops[tops.length - 1].name);
+    }
+  }
   return {
-    totals: { pulls: total, free: 0, tops: s, topRate: total ? s / total : 0, upWin: sCount ? upCount / sCount : null, upKnown: sCount, topLabel: 'S', source: 'official' },
+    totals: { pulls: total, free: 0, tops: s, topRate: total ? s / total : 0, upWin: sCount ? upCount / sCount : null, upKnown: sCount, topLabel: 'S', source: 'official', ...(newer ? { officialStale: { at: official.fetchedAt, newer } } : {}) },
     groups: groups.filter((g) => g.pulls || g.banners.length),
   };
 }

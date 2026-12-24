@@ -68,3 +68,15 @@ test('彙總記下每個材料用在哪裡（給「要刷幾天」猜來源）',
   assert.deepEqual(uses.book, ['node', 'skill']);
   assert.deepEqual(uses.gold, ['cstage', 'gold']);
 });
+
+test('原神背包：不缺的材料只知道下限，缺的才是確切數量', () => {
+  const { addGiOwned } = require('../electron/planner/hoyosync.cjs');
+  const inv = {};
+  const atLeast = new Set();
+  const exact = new Set();
+  addGiOwned(inv, { overall_consume: [{ id: 1, num: 10, lack_num: 0 }, { id: 2, num: 10, lack_num: 4 }] }, atLeast, exact);
+  assert.deepEqual([...atLeast], ['1']);
+  addGiOwned(inv, { overall_consume: [{ id: 1, num: 30, lack_num: 5 }, { id: 2, num: 3, lack_num: 0 }] }, atLeast, exact);
+  assert.deepEqual([...atLeast], []);
+  assert.deepEqual(inv, { 1: 25, 2: 6 });
+});

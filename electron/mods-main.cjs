@@ -4,6 +4,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const { app, BrowserWindow, dialog, shell } = require('electron');
+const OpenCC = require('opencc-js');
 const scanner = require('./scanner.cjs');
 const config = require('./config.cjs');
 const chars = require('./characters.cjs');
@@ -32,6 +33,26 @@ const epic = require('./epic.cjs');
 const LIGHT = { light: true };
 const keyCache = new Map(); // ini 路徑 → 解析過的按鍵（依大小 + 修改時間失效）
 const hashCache = new Map(); // ini 路徑 → TextureOverride hash（衝突偵測用，同樣依大小 + 修改時間失效）
+let twToCn = null; // 第一次掃描才建立，不拖慢啟動
+const toCn = (s) => { twToCn ??= OpenCC.Converter({ from: 'tw', to: 'cn' }); return twToCn(s); };
+
+/**
+ * 介面搜尋用的額外文字：角色的中英文名，加上名稱 / 標籤 / 備註的繁簡兩種寫法
+ * （資料夾常是簡體或英文，介面沒有 OpenCC，只能在這裡先轉好）
+ */
+function searchText(m, ch) {
+  const base = [m.name, m.category, ch?.name, ch?.nameTw, ch?.en, ...(m.tags || []).map((t) => `#${t}`), m.note].filter(Boolean).join(' ');
+  return [...new Set([base, chars.toTw(base), toCn(base)])].join(' ').toLowerCase();
+}
+
+/** 移到資源回收筒；失敗時的系統訊息是英文且看不出原因，換成可以照著處理的說明 */
+async function trashDir(p) {
+  try {
+    await shell.trashItem(p);
+  } catch (e) {
+    throw new Error(`無法把「${path.basename(p).replace(/^DISABLED_/i, '')}」移到資源回收筒：可能正被其他程式使用（遊戲、檔案總管等），關掉後再試一次（系統訊息：${e.message}）`);
+  }
+}
 
 /**
  * @param ctx {
@@ -92,6 +113,7 @@ function register(ipcMain, ctx) {
       // EFF 也支援舊式 [Key…]；另外有 Ins 面板的滑桿 [ControlN]
       m.keyCount = keybinds.modKeyBinds(m.path, keyCache).length;
       m.controlCount = eff.modControls(m.path).length;
+      m.searchText = searchText(m, m.character);
     }
     return { ...base, ...result };
   }
@@ -110,11 +132,15 @@ function register(ipcMain, ctx) {
       cat.manual = Object.prototype.hasOwnProperty.call(manual, cat.name);
     }
     const tagMap = tagStore().get(gameId);
+    const byName = new Map(result.categories.map((cat) => [cat.name, cat]));
     for (const m of result.mods) {
       const t = tagMap[presets.modKey(modsDir, m.path)];
       m.tags = t?.tags || [];
       m.note = t?.note || '';
-      m.categoryTw = chars.toTw(m.category);
+      // 卡片上的分類名稱要和左側一致（英文資料夾對應到角色時顯示中文名）
+      const cat = byName.get(m.category);
+      m.categoryTw = cat?.displayName || chars.toTw(m.category);
+      m.searchText = searchText(m, cat?.character);
       m.keyCount = keybinds.modKeyBinds(m.path, keyCache).length; // ini 裡的 [Key…] 按鍵數（有快取）
     }
     return {
@@ -130,7 +156,7 @@ function register(ipcMain, ctx) {
   ipcMain.handle('chars:sync', async (e, gameId) => {
     gameById(gameId);
     const data = await chars.syncCharacters(app.getPath('userData'), gameId, {
-      onProgress: (p) => e.sender.send('chars:progress', { gameId, ...p }),
+      onProgress: (p) => { if (!e.sender.isDestroyed()) e.sender.send('chars:progress', { gameId, ...p }); },
       loadEndfield: () => skland.loadEndfield(),
     });
     ctx.clearChars(gameId);
@@ -369,7 +395,7 @@ ${modPath}`,
       noLink: true,
     });
     if (r.response !== 0) return false;
-    await shell.trashItem(modPath);
+    await trashDir(modPath);
     return true;
   });
 
@@ -382,7 +408,7 @@ ${modPath}`,
       if (target === modPath) return { path: modPath, presets: 0 };
       if (fs.existsSync(target) && target.toLowerCase() !== modPath.toLowerCase()) throw new Error(`已有同名資料夾：${clean}`);
       if (fs.existsSync(path.join(loc.other, path.relative(loc.root, target)))) throw new Error(`${loc.enabled ? 'mods_disabled' : 'mods'} 裡已有同名資料夾：${clean}`);
-      fs.renameSync(modPath, target);
+      scanner.renameDir(modPath, target);
       undo.record(gameId, `改名「${nameOf(modPath)}」`, [{ from: modPath, to: target }]);
       return { path: target, presets: 0 };
     }
@@ -488,7 +514,7 @@ ${modPath}`,
       noLink: true,
     });
     if (r.response !== 0) return { done: 0, errors: [], cancelled: true };
-    return eachMod(list, (p) => shell.trashItem(p));
+    return eachMod(list, trashDir);
   });
 
   // ---------- MOD 衝突偵測（ini 的 TextureOverride hash） ----------
@@ -662,7 +688,7 @@ ${modPath}`,
         updatesCheckedAt: upd.checkedAt || null,
         pools: cx ? overviewLib.currentPools(cx.preview) : [],
         poolsFetchedAt: cx?.fetchedAt || null,
-        daily: config.hasFeature(g.id, 'daily') ? overviewLib.dailyBrief(g.id, S()) : null,
+        daily: config.hasFeature(g.id, 'daily') ? overviewLib.dailyBrief(g.id, S(), ctx.dailyResult?.(g.id)) : null,
       });
     }
     return out;

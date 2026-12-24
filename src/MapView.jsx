@@ -43,11 +43,16 @@ export default function MapView({ gameId, compact = false }) {
         <button className="btn small" onClick={() => wv()?.loadURL(map.url)} title="回到地圖首頁">⌂</button>
         {!compact && <span className="map-title">{map.name}</span>}
         {loading && <span className="map-status">載入中…</span>}
-        {failed && <span className="map-status error">載入失敗：{failed}</span>}
         <div className="spacer" />
         <span className="map-credit">資料與地圖來自 {map.site}</span>
         <button className="link" onClick={() => api.openExternal(map.url)}>在瀏覽器開啟</button>
       </div>
+      {failed && (
+        <div className="warn-box" role="alert">
+          地圖載入失敗（{failed}）。請檢查網路連線。
+          <button className="btn small" onClick={() => wv()?.loadURL(map.url)}>重試</button>
+        </div>
+      )}
       <webview ref={ref} className="map-frame" src={map.url} partition="persist:zmdmap" />
     </div>
   );

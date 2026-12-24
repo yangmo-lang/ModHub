@@ -46,6 +46,7 @@ function parseAuthUrl(url) {
   const isGacha = p.get('auth_appid') === 'webview_gacha' || /getGachaLog|gacha/i.test(u.pathname);
   if (!isGacha) return null;
   const biz = p.get('game_biz') || (/mihoyo\.com$/.test(u.host) ? 'nap_cn' : 'nap_global');
+  if (!/^nap_/.test(biz)) return null; // 貼到別款遊戲的網址時直接說清楚，不要拿去打 API
   return {
     authkey: p.get('authkey'),
     authkey_ver: p.get('authkey_ver') || '1',
@@ -116,7 +117,7 @@ async function callOnce(auth, pool, endId, size) {
     const rateLimited = j.retcode === -110 || /too frequently/i.test(j.message || '');
     const expired = !rateLimited && (j.retcode === -101 || /authkey/i.test(j.message || ''));
     const e = new Error(rateLimited ? `請求太頻繁，被官方暫時限制，請等 1～2 分鐘後再更新（${j.retcode} ${j.message || ''}）`
-      : expired ? '調頻紀錄連結已過期，請在遊戲內開啟「調頻紀錄」頁面後，馬上回來按「更新」' : `絕區零 API 錯誤 ${j.retcode}：${j.message || ''}`);
+      : expired ? '調頻紀錄連結已過期，請在遊戲內開啟「調頻紀錄」頁面後，馬上回來按「從遊戲更新」' : `絕區零 API 錯誤 ${j.retcode}：${j.message || ''}`);
     e.expired = expired;
     e.rateLimited = rateLimited;
     throw e;

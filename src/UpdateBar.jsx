@@ -14,7 +14,8 @@ export function useUpdate() {
 
 /** 有新版時畫面右下角的提示 */
 export function UpdateBar({ update, onHide }) {
-  if (!update || !['available', 'downloading', 'downloaded'].includes(update.status)) return null;
+  const failed = update?.status === 'error' && update.downloadFailed; // 按了下載卻失敗：不能讓提示默默消失
+  if (!update || (!failed && !['available', 'downloading', 'downloaded'].includes(update.status))) return null;
   const portable = update.mode === 'portable';
   return (
     <div className="update-bar">
@@ -22,6 +23,15 @@ export function UpdateBar({ update, onHide }) {
         <>
           <span>ModHub 有新版本 <b>v{update.latest}</b>（目前 v{update.version}）</span>
           <button className="btn small primary" onClick={() => api.updateDownload()}>{portable ? '到下載頁面' : '下載更新'}</button>
+          <button className="link" onClick={() => api.updateOpenReleases()}>這版改了什麼</button>
+          <button className="link" onClick={onHide}>稍後</button>
+        </>
+      )}
+      {failed && (
+        <>
+          <span>下載新版失敗：{update.error}</span>
+          <button className="btn small primary" onClick={() => api.updateCheck()}>重新檢查</button>
+          <button className="link" onClick={() => api.updateOpenReleases()}>到下載頁面</button>
           <button className="link" onClick={onHide}>稍後</button>
         </>
       )}

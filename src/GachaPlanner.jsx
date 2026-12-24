@@ -30,7 +30,8 @@ export function startFromGroup(group) {
   }
   return {
     pity: group?.pityNow || 0,
-    guaranteed: last ? last.isUp === false : false,
+    // lastUp：最近一隻不在出貨清單裡時（官方統計比逐抽紀錄舊）由主程序直接告知
+    guaranteed: group?.lastUp != null ? !group.lastUp : last ? last.isUp === false : false,
     bannerPaid: group?.bigPity?.paid || 0,
     gotUp: Boolean(group?.bigPity?.gotUp),
   };

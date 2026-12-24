@@ -1,8 +1,10 @@
 import React from 'react';
 import { api, errText } from './common.jsx';
 import useAutomationTool from './useAutomationTool.js';
+import ScheduleNote from './ScheduleNote.jsx';
 import ElevatedSettings from './Elevated.jsx';
 import M7aTasks from './M7aTasks.jsx';
+import DailyResult from './DailyResult.jsx';
 
 const STAGE = { launching: '透過 XXMI 開遊戲…', waiting: '等遊戲開好…', m7a: '啟動三月七小助手…' };
 
@@ -13,7 +15,7 @@ const TOOL = {
 
 /** 主畫面「星鐵 → 自動每日」：第三方工具 March7thAssistant 的資料夾、執行任務、定時與完整任務設定 */
 export default function M7aDaily({ showToast }) {
-  const { st, setSt, msg, setMsg, busy, progressText, stage, starting, save, run, download } = useAutomationTool(TOOL);
+  const { st, setSt, msg, setMsg, busy, progressText, stage, starting, refresh, save, run, download } = useAutomationTool(TOOL);
   if (!st) return null;
 
   const openLauncher = async () => {
@@ -91,13 +93,10 @@ export default function M7aDaily({ showToast }) {
               每天定時執行
             </label>
             <input type="time" className="od-time" value={st.m7aScheduleTime} disabled={!st.m7aScheduleEnabled} onChange={(e) => save({ m7aScheduleTime: e.target.value })} />
-            <span className="card-meta">
-              ModHub 開著時（含縮在系統匣）到時間啟動一次；超過 30 分鐘才打開 ModHub 就不補跑；手動執行不影響定時
-              {st.nextRun ? ` · 下次定時：${st.nextRun.day === 'today' ? '今天' : '明天'} ${st.nextRun.time}` : ''}
-              {st.m7aLastRunDate ? ` · 上次執行 ${st.m7aLastRunDate}` : ''}
-            </span>
+            <ScheduleNote st={st} enabled={st.m7aScheduleEnabled} lastRunDate={st.m7aLastRunDate} save={save} />
           </div>
 
+          <DailyResult tool="m7a" result={st.lastResult} onRefresh={refresh} />
           {st.found && st.exe && <ElevatedSettings compact key={`${st.m7aTask}|${st.found}`} />}
           {msg && <div className="card-meta">{msg}</div>}
         </div>

@@ -50,6 +50,10 @@ interface ModhubApi {
   odStatus(): Promise<any>;
   /** od:run */
   odRun(): Promise<any>;
+  /** 事件 daily:result；回傳取消訂閱的函式 */
+  onDailyResult(cb: (payload: any) => void): () => void;
+  /** notices:take */
+  noticesTake(): Promise<any>;
   /** od:zhtwInstall */
   odZhtwInstall(): Promise<any>;
   /** od:zhtwRemove */
@@ -382,6 +386,8 @@ interface ModhubApi {
   pauseJob(id?: any): Promise<any>;
   /** jobs:resume */
   resumeJob(id?: any): Promise<any>;
+  /** jobs:unpack */
+  unpackJob(id?: any, opts?: any): Promise<any>;
   /** 事件 jobs:update；回傳取消訂閱的函式 */
   onJobUpdate(cb: (payload: any) => void): () => void;
   /** 事件 jobs:removed；回傳取消訂閱的函式 */

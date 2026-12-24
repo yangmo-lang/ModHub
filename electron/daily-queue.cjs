@@ -2,8 +2,9 @@
 // 同時跑會互相搶畫面而一起失敗。定時到了若有其他工具還在執行（或 ModHub 正在替另一個工具開遊戲），
 // 就先等它結束再開始；最多等 MAX_WAIT_MS，超過就照常執行（工具可能已跑完、只是視窗還開著）。
 // 手動執行不排隊：使用者自己按的就馬上做。
+// 另外，遊戲開著而且使用者剛操作過（正在玩）時也先等，不搶滑鼠鍵盤；等太久就放棄這次。
 const { execFile } = require('node:child_process');
-const { parseTasklist } = require('./overlay.cjs');
+const { parseTasklist, GAME_EXE } = require('./overlay.cjs');
 
 const TOOLS = [
   { id: 'od', label: 'OneDragon 一條龍', match: (n) => n.startsWith('onedragon') },
@@ -22,14 +23,37 @@ function listProcesses() {
   });
 }
 
+const PLAYING_IDLE_S = 180; // 這麼久沒碰滑鼠鍵盤就當作沒在玩
+
 let holder = null; // 正在由 ModHub 準備（開遊戲、等視窗、交棒）的定時工具 id
+const finished = new Map(); // 工具 id → () => 這次的任務已經跑完（視窗還開著也不算在忙）
+
+function setFinishedCheck(id, fn) { finished.set(id, fn); }
+function isFinished(id) {
+  try { return Boolean(finished.get(id)?.()); } catch { return false; }
+}
+
+/** 電腦的使用狀態；不在 Electron 裡（測試）回傳 null */
+function systemState() {
+  try {
+    const { powerMonitor } = require('electron');
+    return { idleSeconds: powerMonitor.getSystemIdleTime(), locked: powerMonitor.getSystemIdleState(PLAYING_IDLE_S) === 'locked' };
+  } catch { return null; }
+}
+
+/** 有遊戲開著而且剛剛還在操作 */
+function userPlaying(names, state) {
+  if (!state || state.locked || state.idleSeconds >= PLAYING_IDLE_S) return false;
+  const games = new Set(Object.values(GAME_EXE).map((n) => n.toLowerCase()));
+  return [...(names || [])].some((n) => games.has(n));
+}
 
 /** 除了 selfId 以外，正在執行或正在準備的工具名稱 */
 function othersBusy(selfId, names) {
   const busy = new Set();
   if (holder && holder !== selfId) busy.add(label(holder));
   for (const n of names || []) {
-    for (const t of TOOLS) if (t.id !== selfId && t.match(n)) busy.add(t.label);
+    for (const t of TOOLS) if (t.id !== selfId && t.match(n) && !isFinished(t.id)) busy.add(t.label);
   }
   return [...busy];
 }
@@ -41,9 +65,9 @@ function othersBusy(selfId, names) {
  *   due(): 現在是否到了定時（且這次還沒觸發過）
  *   claim(): 記下這次定時已觸發（寫入 *LastScheduleKey，之後 due() 不再為 true）
  *   run(): 實際執行（開遊戲、交棒），回傳 Promise
- *   onError(err)、onWaiting({ tool, others })、onResume({ tool, waitedMs, timedOut })
+ *   onError(err)、onWaiting({ tool, others, playing? })、onResume({ tool, waitedMs, timedOut })、onLocked({ tool })
  */
-function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, list = listProcesses, now = Date.now, intervalMs = INTERVAL_MS, maxWaitMs = MAX_WAIT_MS, autoStart = true }) {
+function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, onLocked, state = systemState, list = listProcesses, now = Date.now, intervalMs = INTERVAL_MS, maxWaitMs = MAX_WAIT_MS, autoStart = true }) {
   let pending = false;
   let pendingSince = 0;
   let notified = false;
@@ -61,7 +85,9 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, li
         pendingSince = now();
         notified = false;
       }
-      const others = othersBusy(id, await list());
+      const names = await list();
+      const others = othersBusy(id, names);
+      const sys = state();
       const waited = now() - pendingSince;
       const timedOut = others.length > 0 && waited >= maxWaitMs;
       if (others.length && !timedOut) {
@@ -73,7 +99,19 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, li
       }
       // tasklist 查詢期間可能有別的工具搶先開始準備
       if (holder && holder !== id) return;
+      if (userPlaying(names, sys)) {
+        if (waited >= maxWaitMs) {
+          pending = false;
+          onError?.(new Error('定時到了之後你一直在玩遊戲，為了不搶走操作，這次沒有執行；有空時請按一次執行'));
+        } else if (notified !== 'playing') {
+          notified = 'playing';
+          onWaiting?.({ tool: label(id), others: [], playing: true });
+        }
+        return;
+      }
       pending = false;
+      // 鎖定畫面時模擬操作通常無效，但判斷不保證正確，照常執行、只提醒
+      if (sys?.locked) onLocked?.({ tool: label(id) });
       if (notified || timedOut) onResume?.({ tool: label(id), waitedMs: waited, timedOut, others });
       holder = id;
       try {
@@ -94,6 +132,6 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, li
 }
 
 /** 測試用：清除共用狀態 */
-function _reset() { holder = null; }
+function _reset() { holder = null; finished.clear(); }
 
-module.exports = { TOOLS, MAX_WAIT_MS, othersBusy, listProcesses, createScheduler, _reset };
+module.exports = { TOOLS, MAX_WAIT_MS, PLAYING_IDLE_S, othersBusy, userPlaying, setFinishedCheck, listProcesses, createScheduler, _reset };

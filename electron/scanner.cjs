@@ -20,6 +20,28 @@ function cleanName(name) {
   return name.replace(DISABLED_RE, '');
 }
 
+// Windows 上資料夾裡有檔案被開著時，改名 / 搬移會丟 EPERM 之類的英文錯誤：換成看得懂、知道怎麼處理的訊息
+const LOCKED_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
+function fsError(e, target) {
+  const name = cleanName(path.basename(target));
+  let message;
+  if (LOCKED_CODES.has(e?.code)) message = `無法變更「${name}」：資料夾或裡面的檔案正被其他程式使用（遊戲、檔案總管、看圖或壓縮軟體等），關掉後再試一次`;
+  else if (e?.code === 'ENOENT') message = `找不到「${name}」的資料夾（可能已在檔案總管改名或刪除），請按「重新掃描」`;
+  else return e;
+  return Object.assign(new Error(message), { code: e.code });
+}
+
+function renameDir(from, to) {
+  try {
+    fs.renameSync(from, to);
+  } catch (e) {
+    throw fsError(e, from);
+  }
+}
+
+// 排序時忽略 DISABLED_：不然停用一個 MOD，它的卡片就會跳到清單的別處
+const byModName = (a, b) => cleanName(a.name).localeCompare(cleanName(b.name), 'zh-Hant', { numeric: true });
+
 function safeReaddir(dir) {
   try {
     return fs.readdirSync(dir, { withFileTypes: true });
@@ -144,7 +166,7 @@ function scanMods(modsDir, { knownCategories, matchCharacter, guessCharacter, ch
   const UNCATEGORIZED = '未分類';
   const matchedIds = new Set();
 
-  for (const e of safeReaddir(modsDir)) {
+  for (const e of safeReaddir(modsDir).sort(byModName)) {
     if (!e.isDirectory()) continue;
     const full = path.join(modsDir, e.name);
     const entries = safeReaddir(full);
@@ -152,6 +174,7 @@ function scanMods(modsDir, { knownCategories, matchCharacter, guessCharacter, ch
     if (isCategoryFolder(full, entries, knownCategories, character)) {
       const catMods = entries
         .filter((c) => c.isDirectory())
+        .sort(byModName)
         .map((c) => makeMod(path.join(full, c.name), e.name, light));
       if (character) matchedIds.add(character.id);
       const cover = findCover(full, entries);
@@ -218,7 +241,7 @@ function moveModToCategory(modsRoot, modPath, categoryName, avatar) {
     // MOD 資料夾和目標分類同名（或分類在 MOD 裡面）：先改成暫時名稱，再建分類、移進去
     if (rel) throw new Error('目標分類位在這個 MOD 裡面，無法移動');
     const temp = path.join(path.dirname(modPath), `.modhub-move-${Date.now()}`);
-    fs.renameSync(modPath, temp);
+    renameDir(modPath, temp);
     try {
       const catDir = createCategory(modsRoot, categoryName, avatar);
       const target = path.join(catDir, path.basename(modPath));
@@ -233,7 +256,7 @@ function moveModToCategory(modsRoot, modPath, categoryName, avatar) {
   if (path.resolve(path.dirname(modPath)) === path.resolve(catDir)) return modPath;
   const target = path.join(catDir, path.basename(modPath));
   if (fs.existsSync(target)) throw new Error(`「${categoryName}」裡已有同名資料夾：${path.basename(modPath)}`);
-  fs.renameSync(modPath, target);
+  renameDir(modPath, target);
   return target;
 }
 
@@ -264,7 +287,7 @@ function setModEnabled(modsRoot, modPath, enabled) {
   if (fs.existsSync(target)) {
     throw new Error(`已有同名資料夾，無法切換：${newBase}`);
   }
-  fs.renameSync(modPath, target);
+  renameDir(modPath, target);
   return target;
 }
 
@@ -299,10 +322,10 @@ function renameMod(modsRoot, modPath, newName) {
   if (caseOnly) {
     // Windows 不分大小寫：先改成暫時名稱再改回來
     const temp = path.join(dir, `.modhub-rename-${Date.now()}`);
-    fs.renameSync(modPath, temp);
-    fs.renameSync(temp, target);
+    renameDir(modPath, temp);
+    renameDir(temp, target);
   } else {
-    fs.renameSync(modPath, target);
+    renameDir(modPath, target);
   }
   return target;
 }
@@ -345,6 +368,8 @@ function enableOnly(modsRoot, modPath) {
 }
 
 module.exports = {
+  fsError,
+  renameDir,
   findPreviews,
   sanitizeFolderName,
   renameMod,

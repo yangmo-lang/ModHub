@@ -7,16 +7,28 @@ updates:
       interval: weekly
       day: monday
       timezone: Asia/Taipei
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 8
+    # 版本互相綁定的套件要在同一組，否則 npm ci 會因為 peer 相依衝突而失敗
+    # （例如 @vitest/coverage-v8 只接受同版本的 vitest）。套件會歸到第一個符合的組。
     groups:
-      # Electron 主版本更新可能有破壞性變更，單獨一組（也要一起改 package.json 的 build.electronVersion）
+      # 打包時用的 Electron 版本就是 node_modules 裡裝的這一版（package.json 沒有另外指定 build.electronVersion）
       electron:
         patterns: ['electron']
+      vitest:
+        patterns: ['vitest', '@vitest/*']
+      vite:
+        patterns: ['vite', '@vitejs/*']
+      eslint:
+        patterns: ['eslint', '@eslint/*', 'eslint-plugin-*', 'globals']
+      react:
+        patterns: ['react', 'react-dom', '@testing-library/*']
+      # 其他開發工具與執行時套件：小版本一起更新，大版本各自開 PR，壞一個不會卡住整組
       build-tools:
-        patterns: ['electron-builder', '@electron/*', 'vite', '@vitejs/*', 'vitest', 'eslint*', '@eslint/*', 'jsdom', '@testing-library/*']
+        dependency-type: development
+        update-types: ['minor', 'patch']
       runtime:
-        patterns: ['*']
-        exclude-patterns: ['electron', 'electron-builder', '@electron/*', 'vite', '@vitejs/*', 'vitest', 'eslint*', '@eslint/*', 'jsdom', '@testing-library/*']
+        dependency-type: production
+        update-types: ['minor', 'patch']
   - package-ecosystem: github-actions
     directory: /
     schedule:

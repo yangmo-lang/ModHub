@@ -20,6 +20,12 @@ function register(ipcMain, ctx) {
   };
   let noteCache = null;
 
+  // 登入過期時官方只回「沒登入」，和從來沒登入分不出來，定時簽到會默默停掉：
+  // 記下登入過的遊戲（ok = 上次讀得到、lapsed = 已經提醒過讀不到）
+  const LAPSED = '讀不到帳號：登入可能已過期（或網路連不上），請到抽卡紀錄或戰績分頁重新登入';
+  const loginState = (g) => readState().login?.[g];
+  const setLogin = (g, v) => { if (loginState(g) !== v) writeState({ login: { ...(readState().login || {}), [g]: v } }); };
+
   /** 這個遊戲登入的 HoYoLAB 角色（uid 指定就用那個，否則第一個）；沒登入回傳 null */
   async function roleFor(gameId, uid) {
     const roles = await login().hoyoRoles(hd.GAMES[gameId].biz);
@@ -59,15 +65,24 @@ function register(ipcMain, ctx) {
   }
 
   // ---- 每日簽到 ----
-  async function signOne(gameId) {
+  /** 沒讀到帳號：以前登入過就當成失敗講清楚（定時只提醒一次，手動每次都說） */
+  function missing(gameId, reason, never) {
+    const was = loginState(gameId);
+    if (!was || (reason === 'schedule' && was === 'lapsed')) return { gameId, loggedIn: false, ok: false, message: never };
+    setLogin(gameId, 'lapsed');
+    return { gameId, loggedIn: true, ok: false, message: LAPSED };
+  }
+  async function signOne(gameId, reason) {
     if (gameId === 'EFMI') {
       const r = await efAttendance(true);
-      if (!r) return { gameId, loggedIn: false, ok: false, message: '還沒登入鷹角通行證' };
+      if (!r) return missing(gameId, reason, '還沒登入鷹角通行證');
+      setLogin(gameId, 'ok');
       const { ok, already, message, ...info } = r;
       return { gameId, loggedIn: true, ok, already, message, info };
     }
     const role = await roleFor(gameId);
-    if (!role) return { gameId, loggedIn: false, ok: false, message: '還沒登入 HoYoLAB' };
+    if (!role) return missing(gameId, reason, '還沒登入 HoYoLAB');
+    setLogin(gameId, 'ok');
     const fj = fetchJson(gameId);
     const r = await hd.signIn({ gameId, fetchJson: fj });
     let info = null;
@@ -78,7 +93,7 @@ function register(ipcMain, ctx) {
   async function signAll(games = SIGN_GAMES, reason = 'manual') {
     const results = {};
     for (const g of games) {
-      try { results[g] = await signOne(g); } catch (e) { results[g] = { gameId: g, loggedIn: true, ok: false, message: e.message, page: hd.SIGN_PAGES[g] }; }
+      try { results[g] = await signOne(g, reason); } catch (e) { results[g] = { gameId: g, loggedIn: true, ok: false, message: e.message, page: hd.SIGN_PAGES[g] }; }
     }
     writeState({ lastSign: { at: Date.now(), reason, results } });
     ctx.emit('hoyo:signed', { reason, results });
@@ -90,11 +105,13 @@ function register(ipcMain, ctx) {
       try {
         if (g === 'EFMI') {
           const r = await efAttendance(false);
-          out[g] = r ? { loggedIn: true, ...r } : { loggedIn: false };
+          out[g] = r ? { loggedIn: true, ...r } : loginState(g) ? { loggedIn: true, error: LAPSED } : { loggedIn: false };
           return;
         }
         const role = await roleFor(g);
-        out[g] = role ? { loggedIn: true, ...(await hd.signInfo({ gameId: g, fetchJson: fetchJson(g) })) } : { loggedIn: false };
+        if (!role) { out[g] = loginState(g) ? { loggedIn: true, error: LAPSED } : { loggedIn: false }; return; }
+        setLogin(g, 'ok');
+        out[g] = { loggedIn: true, ...(await hd.signInfo({ gameId: g, fetchJson: fetchJson(g) })) };
       } catch (e) { out[g] = { loggedIn: true, error: e.message }; }
     }));
     const s = ctx.getSettings();

@@ -4,10 +4,12 @@ import useAutomationTool from './useAutomationTool.js';
 import OneDragonTasks from './OneDragonTasks.jsx';
 import ElevatedSettings from './Elevated.jsx';
 import OneDragonSettingsForm from './OneDragonSettingsForm.jsx';
+import DailyResult from './DailyResult.jsx';
+import ScheduleNote from './ScheduleNote.jsx';
 
 /** 絕區零一條龍（第三方工具 OneDragon）：資料夾、跑完動作、帳號實例、定時；改了就直接存 */
 const OD_AFTER = [['close', '關閉遊戲'], ['none', '不動作'], ['shutdown', '關閉遊戲並關機（60 秒後）'], ['sleep', '關閉遊戲並睡眠'], ['hibernate', '關閉遊戲並休眠']];
-export function OneDragonSettings() {
+export function OneDragonSettings({ onRun, starting = false }) {
   const [st, setSt] = useState(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
@@ -67,7 +69,7 @@ export function OneDragonSettings() {
       <div className="row">
         <label className="check"><input type="checkbox" checked={Boolean(st.odScheduleEnabled)} onChange={(e) => save({ odScheduleEnabled: e.target.checked })} />每天定時執行</label>
         <input type="time" className="od-time" value={st.odScheduleTime} disabled={!st.odScheduleEnabled} onChange={(e) => save({ odScheduleTime: e.target.value })} />
-        <span className="card-meta">ModHub 開著時（含縮在系統匣）到時間啟動一次；超過 30 分鐘才打開 ModHub 就不補跑；手動執行不影響定時{st.nextRun ? ` · 下次定時：${st.nextRun.day === 'today' ? '今天' : '明天'} ${st.nextRun.time}` : ''}{st.odLastRunDate ? ` · 上次執行 ${st.odLastRunDate}` : ''}</span>
+        <ScheduleNote st={st} enabled={st.odScheduleEnabled} lastRunDate={st.odLastRunDate} save={save} />
       </div>
       {st.found && st.gamePath && (() => {
         const missing = st.gamePath.instances.filter((i) => !i.path);
@@ -121,6 +123,7 @@ export function OneDragonSettings() {
           )}
         </div>
       )}
+      <DailyResult tool="od" result={st.lastResult} onRefresh={refresh} onRerun={onRun} rerunDisabled={starting} refreshOnFocus />
       {st.found && <ElevatedSettings compact key={`${st.odAfter}|${st.odInstance}|${st.found}`} />}
       {msg && <div className="card-meta">{msg}</div>}
     </div>
@@ -283,7 +286,7 @@ export default function AutoDaily({ showToast }) {
         <button className="btn primary" disabled={starting} onClick={run}>{starting ? '啟動中…' : '▶ 執行一條龍'}</button>
       </header>
       <div className="ad-body">
-        <OneDragonSettings />
+        <OneDragonSettings onRun={run} starting={starting} />
         <div className="update-settings">
           <OneDragonTasks detail={(t, idx) => (SETTINGS_APPS.has(t.id) ? <TaskDetail idx={idx} appId={t.id} /> : null)} />
         </div>

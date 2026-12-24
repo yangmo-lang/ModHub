@@ -155,3 +155,23 @@ test('衝突偵測：同一個 hash 的兩個啟用 MOD', async () => {
   const r = await call('mods:conflicts', 'SRMI');
   assert.equal(r.pairs.length, 1);
 });
+
+test('mods:scan：搜尋文字含繁簡兩種寫法；停用後排序位置不變', async () => {
+  const { call, mods } = setup();
+  mk(mods, '流萤/_cover.png');
+  mk(mods, '流萤/A泳装/mod.ini');
+  mk(mods, '流萤/Z裙/mod.ini');
+  const names = async () => (await call('mods:scan', 'SRMI')).mods.filter((m) => m.category === '流萤');
+  const before = await names();
+  assert.match(before[0].searchText, /泳裝/);
+  assert.match(before[0].searchText, /泳装/);
+  await call('mods:setEnabled', 'SRMI', before[1].path, false);
+  assert.deepEqual((await names()).map((m) => m.name), before.map((m) => m.name));
+});
+
+test('資料夾被占用時的錯誤訊息是看得懂的中文', (t) => {
+  const scanner = require('../electron/scanner.cjs');
+  const { mods } = setup();
+  t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }); });
+  assert.throws(() => scanner.setModEnabled(mods, path.join(mods, 'Kafka', 'SkinA'), false), /「SkinA」.*正被其他程式使用/);
+});

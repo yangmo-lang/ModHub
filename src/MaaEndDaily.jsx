@@ -3,6 +3,8 @@ import { api, errText } from './common.jsx';
 import useAutomationTool from './useAutomationTool.js';
 import ElevatedSettings from './Elevated.jsx';
 import MaaEndTasks from './MaaEndTasks.jsx';
+import DailyResult from './DailyResult.jsx';
+import ScheduleNote from './ScheduleNote.jsx';
 
 // MaaEnd「啟動遊戲」前置任務的伺服器（名稱與 MaaEnd 的繁中介面相同）
 const REGION_LABEL = { CN: '國服（官方啟動器）', Global: '國際服（官方啟動器）', Bilibili: 'B服', TapTap: 'TapTap', Steam: 'Steam', Epic: 'Epic' };
@@ -16,7 +18,7 @@ const TOOL = {
 
 /** 主畫面「終末地 → 自動每日」：第三方工具 MaaEnd 的資料夾、要執行的實例、定時；任務清單只讀（在 MaaEnd 裡設定） */
 export default function MaaEndDaily({ showToast }) {
-  const { st, setSt, msg, setMsg, busy, setBusy, progressText, stage, starting, save, run, download } = useAutomationTool(TOOL);
+  const { st, setSt, msg, setMsg, busy, setBusy, progressText, stage, starting, refresh, save, run, download } = useAutomationTool(TOOL);
   if (!st) return null;
   const inst = st.instances.find((i) => i.name === st.instance);
   return (
@@ -84,7 +86,7 @@ export default function MaaEndDaily({ showToast }) {
           <div className="row">
             <label className="check"><input type="checkbox" checked={Boolean(st.meScheduleEnabled)} onChange={(e) => save({ meScheduleEnabled: e.target.checked })} />每天定時執行</label>
             <input type="time" className="od-time" value={st.meScheduleTime} disabled={!st.meScheduleEnabled} onChange={(e) => save({ meScheduleTime: e.target.value })} />
-            <span className="card-meta">ModHub 開著時（含縮在系統匣）到時間啟動一次；超過 30 分鐘才打開 ModHub 就不補跑；手動執行不影響定時{st.nextRun ? ` · 下次定時：${st.nextRun.day === 'today' ? '今天' : '明天'} ${st.nextRun.time}` : ''}{st.meLastRunDate ? ` · 上次執行 ${st.meLastRunDate}` : ''}</span>
+            <ScheduleNote st={st} enabled={st.meScheduleEnabled} lastRunDate={st.meLastRunDate} save={save} />
           </div>
           {/* MaaEnd v3.4.0 起移除了隱藏 UID 的 MOD 檢查（nodes.json 沒有這個節點）：沒勾過就只說明不用繞過 */}
           {st.found && st.bypassState === 'missing' && !st.meBypassModCheck && (
@@ -112,6 +114,7 @@ export default function MaaEndDaily({ showToast }) {
               </span>
             </div>
           )}
+          <DailyResult tool="me" result={st.lastResult} onRefresh={refresh} />
           {st.found && <ElevatedSettings compact key={`${st.instance}|${st.meQuit}|${st.found}`} />}
           {msg && <div className="card-meta">{msg}</div>}
         </div>

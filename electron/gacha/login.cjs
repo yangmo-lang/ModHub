@@ -154,11 +154,20 @@ async function postJson(url, body) {
 
 /** 從登入分區讀帳號 token（沒登入回傳 null） */
 async function hgAccountToken(provider) {
+  try { return await readHgToken(provider); } catch { return null; }
+}
+
+/** 同上，但連不上時丟錯：讓「離線」和「沒登入」分得開 */
+async function readHgToken(provider) {
+  let j;
   try {
-    const j = await sfetchJson(provider, PROVIDERS[provider].tokenUrl);
-    const t = j?.data?.content || j?.data?.token;
-    return (j.code === 0 || j.status === 0) && t ? t : null;
-  } catch { return null; }
+    j = await sfetchJson(provider, PROVIDERS[provider].tokenUrl);
+  } catch (e) {
+    if (e.status) return null; // 官方有回應（401 等）＝沒登入
+    throw e;
+  }
+  const t = j?.data?.content || j?.data?.token;
+  return (j.code === 0 || j.status === 0) && t ? t : null;
 }
 
 async function hgOAuth(provider, accountToken) {
@@ -169,7 +178,7 @@ async function hgOAuth(provider, accountToken) {
 
 /** 登入帳號底下的終末地角色 */
 async function hgRoles(provider) {
-  const acc = await hgAccountToken(provider);
+  const acc = await readHgToken(provider);
   if (!acc) return null;
   const oauth = await hgOAuth(provider, acc);
   const q = new URLSearchParams({ token: oauth, appCode: 'endfield' });
@@ -197,7 +206,13 @@ async function hgU8Token(provider, uid, oauth) {
 
 /** HoYoLAB 帳號底下某個遊戲的角色（gameBiz：nap_global 絕區零、hkrpg_global 星鐵） */
 async function hoyoRoles(gameBiz = 'nap_global') {
+  try { return await queryHoyoRoles(gameBiz); } catch { return null; }
+}
+
+/** 同上，但每個網址都連不上時丟錯（回 null 只代表沒登入） */
+async function queryHoyoRoles(gameBiz) {
   const provider = hoyoProviderFor(gameBiz);
+  let offline = null;
   for (const base of PROVIDERS[provider].bindingBases) {
     try {
       const j = await sfetchJson(provider, `${base}/account/binding/api/getUserGameRolesByCookieToken?game_biz=${gameBiz}`);
@@ -205,8 +220,11 @@ async function hoyoRoles(gameBiz = 'nap_global') {
         return (j.data?.list || []).map((r) => ({ uid: String(r.game_uid), name: r.nickname || '', region: r.region, server: r.region_name || r.region, level: r.level, base, gameBiz, provider }));
       }
       if (j.retcode === -100 || /login|登入|登录/i.test(j.message || '')) return null;
-    } catch {}
+    } catch (e) {
+      if (!e.status) offline = e;
+    }
   }
+  if (offline) throw offline;
   return null;
 }
 
@@ -256,7 +274,7 @@ async function hoyoOfficial(role) {
 async function status(provider) {
   try {
     if (isHoyo(provider)) {
-      const roles = await hoyoRoles(PROVIDERS[provider].gameBiz);
+      const roles = await queryHoyoRoles(PROVIDERS[provider].gameBiz);
       return roles ? { loggedIn: true, roles } : { loggedIn: false };
     }
     const r = await hgRoles(provider);

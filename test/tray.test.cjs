@@ -129,3 +129,19 @@ test('從系統匣套用：成功與失敗都用氣球提示', async () => {
   await t.applyPreset('SRMI', 'p', '日常');
   assert.equal(trays[0].balloons.at(-1).iconType, 'error');
 });
+
+test('主視窗已釋放：點圖示、選單、氣球提示都交給 showWindow 重新建立', () => {
+  const { trays, Tray, Menu } = fakes();
+  let shown = 0;
+  const t = createTray({
+    Tray, Menu, icon: 'x', getWindow: () => null, showWindow: () => { shown += 1; },
+    getSettings: () => ({}), getHotkey: () => '', onOverlay() {}, onQuit() {},
+  });
+  trays[0].emit('click');
+  trays[0].emit('double-click');
+  trays[0].emit('balloon-click');
+  trays[0].menu[0].click();
+  assert.equal(shown, 4);
+  t.balloon('標題', '內容', 'error');
+  assert.deepEqual(trays[0].balloons.at(-1), { iconType: 'error', title: '標題', content: '內容' });
+});

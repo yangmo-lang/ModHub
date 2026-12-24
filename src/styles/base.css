@@ -161,9 +161,14 @@ img.cat-cover { object-position: center top; }
 .row input { flex: 1; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; color: var(--text); }
 
 /* 本機 / 線上 切換 */
-.viewtabs { display: flex; align-items: center; gap: 4px; padding: 8px 16px 0; border-bottom: 1px solid var(--line); background: var(--bg); }
+/* 終末地分頁最多（9 個）：寬度不夠時縮小字與間距，讓右邊的「啟動」留在同一行；真的放不下才換行 */
+.viewtabs { container-type: inline-size; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 8px 16px 0; border-bottom: 1px solid var(--line); background: var(--bg); }
+.viewtabs > button { flex-shrink: 0; white-space: nowrap; }
 .viewtabs > button:not(.btn) { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 14px; color: var(--muted); font-weight: 600; }
 .viewtabs > button.active { color: var(--text); border-bottom-color: var(--accent); }
+@container (max-width: 1130px) {
+  .viewtabs:has(> button:nth-child(9):not(.btn)) > button:not(.btn) { padding-inline: 6px; font-size: 13.5px; }
+}
 .btn.small { padding: 4px 10px; font-size: 12px; margin-bottom: 6px; }
 .sel { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; max-width: 200px; }
 .sel.wide { max-width: none; width: 100%; }
@@ -174,3 +179,19 @@ img.cat-cover { object-position: center top; }
 .error-text { color: var(--danger); font-size: 12px; white-space: pre-wrap; }
 .warn-text { color: #fbbf24; }
 .ok { color: var(--on); }
+
+/* 設定很長：頂端的區段跳轉列捲動時固定 */
+.set-jump { display: flex; flex-wrap: wrap; gap: 4px; position: sticky; top: -20px; margin: -6px -20px 0; padding: 8px 20px 2px; background: var(--panel); border-bottom: 1px solid var(--line); z-index: 1; }
+.modal .update-settings, .modal .nexus-settings { scroll-margin-top: 90px; }
+.set-note { margin-right: auto; align-self: center; }
+
+/* 提示訊息：最多三則往上疊，蓋在對話框上面也看得到 */
+.toasts { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 60; display: flex; flex-direction: column; align-items: center; gap: 8px; width: max-content; max-width: 92vw; pointer-events: none; }
+/* 開著對話框時靠左下，不要蓋住視窗底部的「取消 / 儲存」 */
+.app:has(.modal-bg) .toasts { left: 16px; transform: none; align-items: flex-start; max-width: max(200px, calc(50vw - 336px)); }
+.toasts .toast { position: static; transform: none; pointer-events: auto; max-width: 100%; white-space: pre-line; }
+.toast-close { margin-left: 12px; background: none; border: 0; color: var(--muted); cursor: pointer; }
+
+/* 總覽的「今天還沒做」 */
+.ov-todo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 14px; margin-bottom: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.ov-todo button.hoyo-chip { border: 0; cursor: pointer; font: inherit; font-size: 12px; }

@@ -36,7 +36,16 @@ function register(ipcMain, ctx) {
   const emit = (j) => {
     for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('jobs:update', publicJob(j));
   };
-  const update = (j, patch) => { Object.assign(j, patch); emit(j); };
+  const settled = new Set(); // 通知過的「工作:狀態」
+  const update = (j, patch) => {
+    Object.assign(j, patch);
+    emit(j);
+    const key = `${j.id}:${j.status}`;
+    if ((j.status === 'ready' || j.status === 'error') && !settled.has(key)) {
+      settled.add(key);
+      ctx.onJobSettled?.(publicJob(j));
+    }
+  };
 
   // ---- Nexus API 金鑰（用 Windows DPAPI 加密存放） ----
   function getNexusKey() {
@@ -170,7 +179,7 @@ function register(ipcMain, ctx) {
   // ---- 下載 → 解壓 → 分析（等待使用者確認） ----
   // 下載中可以暫停（保留 .part），之後按「繼續」從斷掉的地方接著下載；斷線失敗也能續傳
   async function prepare(j, getUrl, opts = {}) {
-    const { md5, headers } = opts;
+    const { md5, headers, password } = opts;
     j._getUrl = getUrl;
     j._opts = opts;
     j._pausing = false;
@@ -178,7 +187,7 @@ function register(ipcMain, ctx) {
     controllers.set(j.id, ac);
     let downloading = false;
     try {
-      let archive = j.localPath;
+      let archive = j.localPath || j.archivePath; // 已經下載完（只是解壓沒成功）就不重抓
       if (!archive) {
         update(j, { status: 'downloading', error: undefined, resumable: undefined, retrying: undefined });
         const url = await getUrl();
@@ -198,10 +207,11 @@ function register(ipcMain, ctx) {
         }
         j.archivePath = archive;
       }
-      update(j, { status: 'extracting' });
+      update(j, { status: 'extracting', error: undefined, resumable: undefined, needPassword: undefined });
       const staging = installer.newStagingDir(dirs().staging);
       j.stagingDir = staging;
-      await installer.extractArchive(archive, staging);
+      await installer.extractArchive(archive, staging, password);
+      ac.signal.throwIfAborted(); // 解壓途中按了「移除」
       const analysis = installer.analyze(staging);
       update(j, { status: 'ready', analysis });
     } catch (e) {
@@ -209,6 +219,17 @@ function register(ipcMain, ctx) {
         update(j, { status: 'paused', retrying: undefined });
       } else if (ac.signal.aborted) {
         update(j, { status: 'cancelled' });
+        cleanup(j);
+      } else if (e.code === 'ARCHIVE_PASSWORD') {
+        // 保留壓縮檔，在下載清單輸入密碼後重新解壓
+        fs.rmSync(j.stagingDir, { recursive: true, force: true });
+        update(j, { status: 'error', error: e.message, needPassword: true });
+      } else if (isDiskFull(e) && (downloading || j.archivePath)) {
+        // 空間不夠：保留已下載的部分，清出空間後按「繼續」
+        if (j.stagingDir) fs.rmSync(j.stagingDir, { recursive: true, force: true });
+        update(j, { status: 'error', error: diskFullText(j), resumable: true, retrying: undefined });
+      } else if (isDiskFull(e)) {
+        update(j, { status: 'error', error: diskFullText(j) });
         cleanup(j);
       } else if (downloading && !j.localPath) {
         // 下載到一半失敗：保留已下載的部分，可以按「繼續」續傳
@@ -221,6 +242,9 @@ function register(ipcMain, ctx) {
       controllers.delete(j.id);
     }
   }
+
+  const isDiskFull = (e) => e?.code === 'ENOSPC' || /ENOSPC|not enough space|no space left|disk (is )?full/i.test(String(e?.message));
+  const diskFullText = (j) => `磁碟空間不足${j.total ? `（壓縮檔 ${Math.ceil(j.total / 1048576)} MB，解壓後還要更多）` : ''}。清出空間後再試；更新 MOD 的舊版備份可以在「設定 → 備份」清除。`;
 
   function cleanup(j) {
     if (j.stagingDir) fs.rmSync(j.stagingDir, { recursive: true, force: true });
@@ -256,6 +280,10 @@ function register(ipcMain, ctx) {
     d = d || (source === 'nexus' ? await nx.details(gameId, modId) : await gb.details(modId));
     const f = d.files.find((x) => x.id === String(fileId));
     if (!f) throw new Error('找不到這個檔案');
+    // 同一個檔案已經在清單裡（連按兩次、批次更新又按一次）就不重抓
+    const dup = [...jobs.values()].find((j) => j.gameId === gameId && j.source === source && j.modId === d.id && j.fileId === f.id
+      && (!['done', 'cancelled', 'error'].includes(j.status) || j.resumable || j.needPassword));
+    if (dup) return { ...publicJob(dup), existing: true };
     const inst = installedIndex(gameId).get(`${source}:${d.id}`);
     const base = {
       gameId, source, modId: d.id, fileId: f.id, title: d.name, fileName: f.name, total: f.size,
@@ -347,8 +375,12 @@ function register(ipcMain, ctx) {
       j.fileName = net.safeFileName(decodeURIComponent(new URL(url).pathname.split('/').pop() || j.fileName));
       return url;
     });
-    const w = BrowserWindow.getAllWindows()[0];
-    if (w) { if (w.isMinimized()) w.restore(); w.focus(); w.webContents.send('jobs:focus', j.id); }
+    // 主視窗可能已釋放（縮在系統匣）：交給 main.cjs 叫出主視窗並等頁面載入完再送
+    if (ctx.focusMain) ctx.focusMain('jobs:focus', j.id);
+    else {
+      const w = BrowserWindow.getAllWindows()[0];
+      if (w) { if (w.isMinimized()) w.restore(); w.focus(); w.webContents.send('jobs:focus', j.id); }
+    }
   }
 
   // ---- 本機壓縮檔安裝（拖曳或選檔） ----
@@ -402,16 +434,56 @@ function register(ipcMain, ctx) {
     return true;
   });
 
+  // 輸入壓縮檔密碼後重解；或改解「壓縮檔裡的壓縮檔」（一包多個版本常這樣放）
+  ipcMain.handle('jobs:unpack', async (_e, id, o = {}) => {
+    const j = jobs.get(id);
+    const password = String(o.password || '');
+    if (j?.needPassword && !o.nested) {
+      prepare(j, j._getUrl, { ...j._opts, password });
+      return publicJob(j);
+    }
+    if (!j || j.status !== 'ready' || !j.analysis.nestedArchives.includes(o.nested)) throw new Error('這個項目不能解壓');
+    const archive = path.join(j.analysis.root, o.nested);
+    if (!installer.isInside(j.analysis.root, archive)) throw new Error('壓縮檔路徑不正確');
+    update(j, { status: 'extracting', error: undefined });
+    const staging = installer.newStagingDir(dirs().staging);
+    try {
+      await installer.extractArchive(archive, staging, password);
+      const analysis = installer.analyze(staging);
+      fs.rmSync(j.stagingDir, { recursive: true, force: true });
+      j.stagingDir = staging;
+      update(j, { status: 'ready', analysis });
+    } catch (e) {
+      fs.rmSync(staging, { recursive: true, force: true });
+      update(j, { status: 'ready' });
+      throw e;
+    }
+    return publicJob(j);
+  });
+
   ipcMain.handle('jobs:install', async (_e, id, opts) => {
     const j = jobs.get(id);
     if (!j || j.status !== 'ready') throw new Error('這個項目還不能安裝');
     if (j.analysis?.effFramework) throw new Error('這是 EFF 框架本體，不是 MOD；請到終末地「本機 MOD → EFF」用「安裝 / 更新 EFF」');
-    if (opts.loader === 'eff') return installEff(j, opts);
+    // 下載完到按安裝之間，舊版可能被停用或改名（路徑變了）：重新找一次，不然會裝成兩份
+    if (j.meta && !(j.replacePath && fs.existsSync(j.replacePath))) {
+      const now = installedIndex(j.gameId).get(`${j.source}:${j.modId}`);
+      if (now) { j.replacePath = now.path; j.replaceLoader = now.loader || null; }
+    }
+    // 一包多個版本時只裝選的那一個
+    let analysis = j.analysis;
+    if (opts.variant) {
+      if (!analysis.variants.includes(opts.variant)) throw new Error('找不到這個版本');
+      analysis = installer.analyze(path.join(analysis.root, opts.variant));
+    }
+    if (opts.loader === 'eff') return installEff(j, opts, analysis);
     const root = ctx.modsDirFor(j.gameId);
     update(j, { status: 'installing' });
     try {
       let categoryDir;
-      if (opts.charId) {
+      if (opts.replace && j.replacePath && fs.existsSync(j.replacePath)) {
+        categoryDir = path.dirname(j.replacePath); // 更新裝回原本的位置，不另外建角色資料夾
+      } else if (opts.charId) {
         const { c, byId, matchCharacter } = ctx.matcherFor(j.gameId);
         const ch = c && byId.get(String(opts.charId));
         if (!ch) throw new Error('找不到角色資料');
@@ -431,7 +503,7 @@ function register(ipcMain, ctx) {
       const target = installer.install({
         modsRoot: root,
         categoryDir,
-        analysis: j.analysis,
+        analysis,
         folderName: opts.folderName,
         excludeExecutables: opts.excludeExecutables !== false,
         replacePath: opts.replace ? j.replacePath : null,
@@ -441,7 +513,7 @@ function register(ipcMain, ctx) {
       });
       backups.autoPrune(dirs().backups, ctx.getSettings().backupKeep, shell.trashItem).catch(() => {});
       // 壓縮檔裡沒有圖片時，存一張線上預覽圖
-      if (!j.analysis.hasImage && j.thumb) {
+      if (!analysis.hasImage && j.thumb) {
         try { await net.download(j.thumb, path.join(target, `preview${path.extname(new URL(j.thumb).pathname) || '.jpg'}`)); } catch (e) { console.warn('下載預覽圖失敗：', e); }
       }
       cleanup(j);
@@ -454,7 +526,7 @@ function register(ipcMain, ctx) {
   });
 
   /** 終末地的 EFF MOD：直接放到 <遊戲>/plugin/mods/<資料夾>（EFF 依內容判斷角色，不用分類資料夾） */
-  async function installEff(j, opts) {
+  async function installEff(j, opts, analysis) {
     if (j.gameId !== 'EFMI') throw new Error('只有終末地支援 EFF');
     const dir = ctx.effGameDir?.();
     const st = dir ? eff.status(dir) : null;
@@ -464,14 +536,14 @@ function register(ipcMain, ctx) {
     update(j, { status: 'installing' });
     try {
       fs.mkdirSync(p.mods, { recursive: true });
-      const folderName = installer.sanitizeEntryPath(opts.folderName || j.analysis.rootName).split(path.sep).pop();
+      const folderName = installer.sanitizeEntryPath(opts.folderName || analysis.rootName).split(path.sep).pop();
       const replacePath = opts.replace && j.replacePath && eff.scanEff(dir).mods.some((m) => m.path === j.replacePath) ? j.replacePath : null;
       // 不取代時先挑一個在 mods 與 mods_disabled 都沒用過的名稱
       const categoryDir = p.mods;
       const target = installer.install({
         modsRoot: p.plugin, // 取代的舊版可能在 mods_disabled（停用中），兩邊都在 plugin 底下
         categoryDir,
-        analysis: j.analysis,
+        analysis,
         folderName: replacePath ? folderName : path.basename(eff.uniqueModTarget(dir, folderName)),
         excludeExecutables: opts.excludeExecutables !== false,
         replacePath,
@@ -480,7 +552,7 @@ function register(ipcMain, ctx) {
         backupNote: { gameId: 'EFF' },
       });
       backups.autoPrune(dirs().backups, ctx.getSettings().backupKeep, shell.trashItem).catch(() => {});
-      if (!j.analysis.hasImage && j.thumb) {
+      if (!analysis.hasImage && j.thumb) {
         try { await net.download(j.thumb, path.join(target, `preview${path.extname(new URL(j.thumb).pathname) || '.jpg'}`)); } catch (e) { console.warn('下載預覽圖失敗：', e); }
       }
       cleanup(j);

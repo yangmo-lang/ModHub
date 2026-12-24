@@ -2,11 +2,12 @@ import React from 'react';
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 
-const api = { pauseJob: vi.fn(), resumeJob: vi.fn(), openPath: vi.fn() };
+const api = { pauseJob: vi.fn(), resumeJob: vi.fn(), openPath: vi.fn(), unpackJob: vi.fn(), installJob: vi.fn() };
 let JobsPanel;
+let InstallDialog;
 beforeAll(async () => {
   window.modhub = api;
-  ({ JobsPanel } = await import('../Jobs.jsx'));
+  ({ JobsPanel, InstallDialog } = await import('../Jobs.jsx'));
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -52,5 +53,41 @@ describe('JobsPanel', () => {
     render(<JobsPanel jobs={jobs} onInstall={() => {}} onDismiss={() => {}} gameNames={names} />);
     fireEvent.click(screen.getByRole('button', { name: /下載 \/ 安裝/ }));
     expect(screen.queryByText('暫停')).toBeNull();
+  });
+});
+
+describe('壓縮檔密碼與安裝確認', () => {
+  it('需要密碼時可以直接在清單輸入', () => {
+    render(<JobsPanel jobs={[{ id: 'p', title: '鎖住的', gameId: 'SRMI', source: 'local', status: 'error', needPassword: true, error: '這個壓縮檔有密碼' }]} onInstall={() => {}} onDismiss={() => {}} gameNames={names} />);
+    fireEvent.change(screen.getByLabelText('壓縮檔密碼'), { target: { value: 'abc' } });
+    fireEvent.click(screen.getByText('解壓'));
+    expect(api.unpackJob).toHaveBeenCalledWith('p', { password: 'abc' });
+  });
+
+  const analysis = { rootName: 'Pack', fileCount: 2, totalSize: 10, iniCount: 2, executables: [], nestedArchives: [], variants: ['紅', '藍'] };
+  const base = { id: 'j', gameId: 'SRMI', title: 'Pack', analysis };
+
+  it('一包多個版本可以只裝一個', () => {
+    api.installJob.mockResolvedValue('x');
+    render(<InstallDialog job={base} characters={[]} categories={[]} onClose={() => {}} onDone={() => {}} />);
+    fireEvent.change(screen.getByLabelText('要裝哪一個版本'), { target: { value: '藍' } });
+    fireEvent.click(screen.getByRole('button', { name: '安裝' }));
+    expect(api.installJob).toHaveBeenCalledWith('j', expect.objectContaining({ variant: '藍', folderName: 'Pack-藍' }));
+  });
+
+  it('更新時不用選分類和資料夾名稱，取消勾選才出現', () => {
+    render(<InstallDialog job={{ ...base, replacePath: 'C:\\Mods\\流萤\\我的泳裝' }} characters={[]} categories={[]} onClose={() => {}} onDone={() => {}} />);
+    expect(screen.getByText(/沿用原本的資料夾「流萤 \/ 我的泳裝」/)).toBeTruthy();
+    expect(screen.queryByText('放到哪個分類')).toBeNull();
+    fireEvent.click(screen.getByLabelText(/取代已安裝的舊版本/));
+    expect(screen.getByText('放到哪個分類')).toBeTruthy();
+  });
+
+  it('改解壓縮檔裡的壓縮檔後顯示新的分析結果', async () => {
+    api.unpackJob.mockResolvedValue({ analysis: { ...analysis, rootName: 'Inner', variants: [] } });
+    render(<InstallDialog job={{ ...base, analysis: { ...analysis, variants: [], nestedArchives: ['a.zip'] } }} characters={[]} categories={[]} onClose={() => {}} onDone={() => {}} />);
+    fireEvent.click(screen.getByText('改解這個'));
+    expect(api.unpackJob).toHaveBeenCalledWith('j', { nested: 'a.zip', password: '' });
+    expect(await screen.findByDisplayValue('Inner')).toBeTruthy();
   });
 });

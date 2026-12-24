@@ -6,7 +6,7 @@ import { useDialog } from './lib/useDialog.js';
  * Ctrl+K 指令面板：切遊戲、跳分頁、找角色或 MOD、執行常用動作
  * commands: [{ id, group, label, hint?, keywords?, hideWhenEmpty?, run }]
  */
-export default function CommandPalette({ commands, onClose }) {
+export default function CommandPalette({ commands, onClose, note }) {
   const dlg = useDialog({ onClose, label: '指令面板' });
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(0);
@@ -50,7 +50,7 @@ export default function CommandPalette({ commands, onClose }) {
             );
           })}
         </div>
-        <div className="pal-foot muted">Ctrl+K 開關 · Esc 關閉</div>
+        <div className="pal-foot muted">Ctrl+K 開關 · Esc 關閉{note ? ` · ${note}` : ''}</div>
       </div>
     </div>
   );

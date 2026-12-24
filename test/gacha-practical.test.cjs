@@ -1,0 +1,112 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const Module = require('node:module');
+
+let openPath = '';
+let offline = false;
+const electron = {
+  dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [openPath] }) },
+  shell: {},
+  BrowserWindow: class {},
+  session: {
+    fromPartition: () => ({
+      cookies: { get: async () => [], flushStore: async () => {} },
+      fetch: async () => { if (offline) throw new TypeError('net::ERR_INTERNET_DISCONNECTED'); return { ok: false, status: 401 }; },
+    }),
+  },
+};
+const origLoad = Module._load;
+Module._load = function (request, ...rest) { return request === 'electron' ? electron : origLoad.call(this, request, ...rest); };
+
+const gacha = require('../electron/gacha/index.cjs');
+const zzz = require('../electron/gacha/zzz.cjs');
+const visual = require('../electron/gacha/visual.cjs');
+const login = require('../electron/gacha/login.cjs');
+const { keepPrevious } = require('../electron/records-main.cjs');
+
+function setup() {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-gacha-'));
+  const handlers = {};
+  gacha.register({ handle: (c, fn) => { handlers[c] = fn; } }, { userData: () => userData, xxmiRoot: () => userData, emit: () => {} });
+  const call = (c, ...args) => handlers[c]({}, ...args);
+  const importFile = (gameId, body) => {
+    openPath = path.join(userData, 'in.json');
+    fs.writeFileSync(openPath, JSON.stringify(body));
+    return call('gacha:import', gameId);
+  };
+  return { userData, call, importFile };
+}
+
+const rec = (id, time, extra = {}) => ({ id: String(id), pool: 'zzz:2', name: `x${id}`, tier: 'low', time, ...extra });
+
+test('匯入舊紀錄：「上次更新」不會變成現在，離愁軒摘要一起帶回', async () => {
+  const { call, importFile } = setup();
+  const history = { source: 'lcx', groups: { weapon: [{ name: '舊池', end: 1, entries: [] }] } };
+  const v = await importFile('ZZMI', { app: 'ModHub', game: 'ZZMI', account: { id: '100' }, records: [rec(1, 1000), rec(2, 5000)], history });
+  assert.equal(v.updatedAt, 5000);
+  const [acc] = await call('gacha:accounts', 'ZZMI');
+  assert.equal(acc.updatedAt, 5000);
+});
+
+test('UIGF 匯入：整批缺必要欄位時說明原因，不建立空帳號', async () => {
+  const { call, importFile } = setup();
+  const body = { info: { version: 'v4.0' }, nap: [{ uid: '1000001', timezone: 8, lang: 'zh-tw', list: [{ id: '1', time: '2026-01-01 00:00:00', gacha_type: '2', item_id: '1' }] }] };
+  await assert.rejects(() => importFile('ZZMI', body), /rank_type/);
+  assert.deepEqual(await call('gacha:accounts', 'ZZMI'), []);
+});
+
+test('官方沒有任何紀錄（近 6 個月沒抽）：不另存空帳號', async () => {
+  const { call } = setup();
+  const orig = zzz.probeUid;
+  zzz.probeUid = async () => '';
+  try {
+    await assert.rejects(() => call('gacha:update', 'ZZMI', { url: 'https://x.hoyoverse.com/getGachaLog?authkey=a&auth_appid=webview_gacha' }), /已經存下來的紀錄不受影響/);
+    assert.deepEqual(await call('gacha:accounts', 'ZZMI'), []);
+  } finally { zzz.probeUid = orig; }
+});
+
+test('絕區零：官方統計比逐抽紀錄舊時，之後的抽數補進已墊與總抽數', () => {
+  const official = { fetchedAt: 1000, index: { total: 50, s: 1 }, types: { GACHA_TYPE_CHARACTER_UP: { stat: { total_count: 50, next_s_cur_times: 30, s_count: 1, up_count: 1 }, hist: [], cur: [] } } };
+  const plain = visual.buildZzz([rec(1, 500)], official, {});
+  assert.equal(plain.groups[0].pityNow, 30);
+  assert.equal(plain.totals.officialStale, undefined);
+
+  const more = visual.buildZzz([rec(1, 500), rec(2, 2000), rec(3, 2001)], official, {});
+  assert.equal(more.groups[0].pityNow, 32);
+  assert.equal(more.totals.pulls, 52);
+  assert.deepEqual(more.totals.officialStale, { at: 1000, newer: 2 });
+
+  const hit = visual.buildZzz([rec(2, 2000, { tier: 'top', name: '貓又' }), rec(3, 2001)], official, {});
+  assert.equal(hit.groups[0].pityNow, 1);
+  assert.equal(hit.groups[0].lastUp, false, '常駐代理人＝歪，下一隻大保底');
+});
+
+test('絕區零：別款遊戲的網址不接受', () => {
+  assert.equal(zzz.parseAuthUrl('https://x.hoyoverse.com/getGachaLog?authkey=a&game_biz=hk4e_global'), null);
+});
+
+test('登入狀態：離線回報連線錯誤，官方回 401 才算沒登入', async () => {
+  offline = false;
+  assert.deepEqual(await login.status('gryphline'), { loggedIn: false });
+  offline = true;
+  const s = await login.status('gryphline');
+  assert.equal(s.loggedIn, false);
+  assert.match(s.error, /DISCONNECTED/);
+  const h = await login.status('hoyolab');
+  assert.match(h.error, /DISCONNECTED/);
+  assert.equal(await login.hoyoRoles('nap_global'), null, '其他模組仍拿到 null');
+});
+
+test('戰績部分讀取失敗：同一角色沿用上次的角色清單', () => {
+  const prev = { role: { uid: '1' }, characters: [{ name: 'a' }], challenges: [] };
+  const next = { role: { uid: '1' }, characters: [], challenges: [], warnings: ['角色清單：要求驗證'] };
+  keepPrevious(prev, next);
+  assert.equal(next.characters.length, 1);
+  assert.equal(next.warnings.length, 2);
+  const other = { role: { uid: '2' }, characters: [], warnings: ['x'] };
+  keepPrevious(prev, other);
+  assert.equal(other.characters.length, 0);
+});

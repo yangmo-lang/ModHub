@@ -46,6 +46,9 @@
 .job.done .job-sub { color: var(--on); }
 .job.error .job-sub { color: var(--danger); }
 .job-actions { display: flex; gap: 12px; margin-top: 4px; }
+.job-password { display: flex; gap: 6px; margin-top: 4px; }
+.job-password .search { flex: 1; min-width: 0; }
+.nested-row { justify-content: space-between; margin-top: 6px; overflow-wrap: anywhere; }
 .bar { height: 4px; background: var(--bg); border-radius: 4px; overflow: hidden; margin-top: 4px; }
 .bar span { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
 

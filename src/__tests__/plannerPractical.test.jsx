@@ -1,0 +1,115 @@
+import React from 'react';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
+
+const api = {};
+window.modhub = api;
+const { default: Planner } = await import('../Planner.jsx');
+const { default: Codex } = await import('../Codex.jsx');
+const { default: FarmDays } = await import('../FarmDays.jsx');
+const { filterEntries } = await import('../Blueprint.jsx');
+
+const entry = (key, id) => ({ key, kind: 'character', id, cur: { level: 1, stage: 0, skills: {}, nodes: [] }, tgt: { level: 80, stage: 6, skills: {}, nodes: [] } });
+const emptyCalc = { materials: [], exp: [], perEntry: [], expItemIds: [], notes: [], failed: [] };
+
+beforeEach(() => {
+  Object.assign(api, {
+    plannerGet: vi.fn(async () => ({ entries: [entry('k1', '1001')], inventory: {} })),
+    plannerSave: vi.fn(async () => true),
+    plannerEntities: vi.fn(async () => [{ kind: 'character', id: '1001', name: '三月七' }]),
+    plannerModel: vi.fn(async () => { throw new Error('離線'); }),
+    plannerCalc: vi.fn(async () => ({ ...emptyCalc, failed: [{ key: 'k1', kind: 'character', id: '1001', error: '連線逾時' }] })),
+    plannerDefault: vi.fn(async () => entry('k2', '1002')),
+    plannerHoyoSync: vi.fn(),
+    onPlannerProgress: () => () => {},
+  });
+});
+afterEach(cleanup);
+
+describe('養成計算', () => {
+  it('有目標讀不到時明講沒算進去，可以重試', async () => {
+    render(<Planner gameId="SRMI" gameName="星鐵" showToast={() => {}} />);
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('三月七 的資料讀不到'));
+    const before = api.plannerModel.mock.calls.length;
+    fireEvent.click(screen.getAllByText('重試')[0]);
+    await waitFor(() => expect(api.plannerModel.mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it('改完馬上離開分頁，修改還是會存下來', async () => {
+    const view = render(<Planner gameId="SRMI" gameName="星鐵" showToast={() => {}} />);
+    await waitFor(() => expect(api.plannerSave).toHaveBeenCalled());
+    api.plannerSave.mockClear();
+    fireEvent.click(screen.getByTitle('移除'));
+    view.unmount();
+    expect(api.plannerSave).toHaveBeenCalledWith('SRMI', expect.objectContaining({ entries: [] }));
+  });
+
+  it('同步途中切到別的遊戲，結果只寫回原本的遊戲', async () => {
+    let done;
+    api.plannerHoyoSync = vi.fn(() => new Promise((r) => { done = r; }));
+    api.plannerGet = vi.fn(async (g) => ({ entries: [entry(`k-${g}`, '1001')], inventory: {} }));
+    const view = render(<Planner gameId="SRMI" gameName="星鐵" showToast={() => {}} />);
+    await waitFor(() => expect(screen.getByText('↻ 從 HoYoLAB 同步').disabled).toBe(false));
+    fireEvent.click(screen.getByText('↻ 從 HoYoLAB 同步'));
+    view.rerender(<Planner gameId="ZZMI" gameName="絕區零" showToast={() => {}} />);
+    await act(async () => { done({ results: [], inventory: { mat: 5 } }); });
+    await waitFor(() => expect(api.plannerSave).toHaveBeenCalledWith('SRMI', expect.objectContaining({ inventory: { mat: 5 } })));
+    expect(api.plannerSave.mock.calls.filter(([g, p]) => g === 'ZZMI' && p.inventory.mat)).toEqual([]);
+  });
+});
+
+describe('圖鑑', () => {
+  const item = { id: '1002', kind: 'character', name: '丹恆', zh: '丹恒', en: 'Dan Heng' };
+  const codex = { gameId: 'SRMI', source: 'nanoka.cc', fetchedAt: 1, stale: true, error: '連線逾時', sections: [{ kind: 'character', label: '角色', items: [item] }], preview: { note: '', groups: [], pools: [], activities: [], news: [] } };
+
+  it('離線時標明是舊資料；詳細資料可以直接加入養成', async () => {
+    api.codexGet = vi.fn(async () => codex);
+    api.codexDetail = vi.fn(async () => ({}));
+    api.plannerGet = vi.fn(async () => ({ entries: [], inventory: {}, farm: { perDay: 300 } }));
+    render(<Codex gameId="SRMI" gameName="星鐵" categories={[]} onShowLocal={() => {}} onFindMods={() => {}} />);
+    await waitFor(() => screen.getByText(/讀不到最新資料/));
+    fireEvent.click(screen.getByText('角色（1）'));
+    fireEvent.click(screen.getByText('丹恆'));
+    fireEvent.click(screen.getByText('＋ 加入養成'));
+    await waitFor(() => screen.getByText(/已加入養成計算/));
+    expect(api.plannerSave).toHaveBeenCalledWith('SRMI', { entries: [entry('k2', '1002')], inventory: {}, farm: { perDay: 300 } });
+  });
+});
+
+describe('天數與藍圖', () => {
+  it('沒有內建掉落資料的遊戲顯示「—」而不是 0', () => {
+    render(<FarmDays gameId="WWMI" materials={[{ id: 'a', name: '材料', short: 3, uses: ['skill'] }]} onChange={() => {}} />);
+    expect(screen.getAllByText('—')).toHaveLength(2);
+    expect(screen.getByText(/沒有內建掉落資料/)).toBeTruthy();
+  });
+
+  it('藍圖可以搜名稱、分類、只看收藏，空的分段不顯示', () => {
+    const list = [{ type: 'section', title: '電池' }, { type: 'code', label: '低容', code: 'A1' }, { type: 'section', title: '裝備' }, { type: 'code', label: '零件', code: 'B2' }];
+    expect(filterEntries(list, '電池', new Set(), false).map((e) => e.code || e.title)).toEqual(['電池', 'A1']);
+    expect(filterEntries(list, '零件', new Set(), false).map((e) => e.code || e.title)).toEqual(['裝備', 'B2']);
+    expect(filterEntries(list, '', new Set(['B2']), true).map((e) => e.code || e.title)).toEqual(['裝備', 'B2']);
+  });
+});
+
+describe('藍圖轉換進度', () => {
+  it('查進度偶爾失敗會自動重試，之後照常完成', async () => {
+    vi.useFakeTimers();
+    try {
+      const { default: BlueprintConvert } = await import('../BlueprintConvert.jsx');
+      const job = { id: 'j1', source: 'cn', target: 'asia', status: 'running', progress: '處理中', createdAt: 1 };
+      Object.assign(api, {
+        bpConvStatus: vi.fn(async () => null),
+        bpConvHistory: vi.fn(async () => [job]),
+        bpConvJob: vi.fn().mockRejectedValueOnce(new Error('連不上轉換服務')).mockResolvedValue({ ...job, status: 'succeeded', outputCode: 'EFO01OK' }),
+      });
+      const toast = vi.fn();
+      render(<BlueprintConvert showToast={toast} />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(screen.getByText(/自動重試中/)).toBeTruthy();
+      await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+      expect(toast).toHaveBeenCalledWith(expect.stringContaining('轉換完成'));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

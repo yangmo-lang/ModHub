@@ -17,6 +17,7 @@ const SECTION_LABEL = {
 const TRANSFERRED = ['settings.json', 'presets.json', 'mod-tags.json', 'plans.json', 'records-history.json', 'online-favs.json', 'hoyo-daily.json', 'mod-usage.json', 'conversions.json'];
 const NOT_TRANSFERRED = {
   'records.json': '最近一次查到的戰績，重新查詢就有',
+  'window-state.json': '這台電腦的視窗大小與位置',
   'record-signatures.json': '專武對照快取',
   'mod-updates.json': 'MOD 檢查更新的結果，重新檢查就有',
   'hoyo-notes-cache.json': '即時便籤快取',

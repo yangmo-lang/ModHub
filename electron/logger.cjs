@@ -88,11 +88,18 @@ function tail(n = 400) {
   return [...read('modhub.1.log'), ...read('modhub.log')].slice(-n);
 }
 
+const wrapped = new Set(); // wrapIpc 包過的頻道
+
 /** console.warn / console.error 也寫進紀錄（原本的輸出照舊） */
 function captureConsole(c = console) {
   for (const level of ['warn', 'error']) {
     const orig = c[level].bind(c);
-    c[level] = (...args) => { write(level.toUpperCase(), ...args); orig(...args); };
+    c[level] = (...args) => {
+      // Electron 自己會再用 console.error 印一次 IPC 錯誤；wrapIpc 已經記過了，不重複寫
+      const m = typeof args[0] === 'string' && /^Error occurred in handler for '([^']+)'/.exec(args[0]);
+      if (!m || !wrapped.has(m[1])) write(level.toUpperCase(), ...args);
+      orig(...args);
+    };
   }
 }
 
@@ -104,14 +111,17 @@ function captureProcess(proc = process) {
 /** ipcMain.handle 包一層：處理函式丟錯時記下頻道名稱再照常丟回介面 */
 function wrapIpc(ipcMain) {
   const orig = ipcMain.handle.bind(ipcMain);
-  ipcMain.handle = (channel, fn) => orig(channel, async (...args) => {
-    try {
-      return await fn(...args);
-    } catch (e) {
-      write('WARN', `ipc ${channel}:`, e);
-      throw e;
-    }
-  });
+  ipcMain.handle = (channel, fn) => {
+    wrapped.add(channel);
+    return orig(channel, async (...args) => {
+      try {
+        return await fn(...args);
+      } catch (e) {
+        write('WARN', `ipc ${channel}:`, e);
+        throw e;
+      }
+    });
+  };
   return ipcMain;
 }
 

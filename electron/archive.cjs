@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { readJson, writeJson, isObject } = require('./json-store.cjs');
+const { renameDir } = require('./scanner.cjs');
 
 const DAY = 86400000;
 
@@ -55,6 +56,16 @@ async function archiveMod({ gameId, modsRoot, modPath, archiveRoot, run7z, rm = 
   const rel = path.relative(modsRoot, modPath);
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('不在 Mods 資料夾裡');
   const folder = path.basename(modPath);
+  // 壓縮前先確認資料夾沒被占用：不然壓好了才刪不掉，會留下刪到一半的 MOD
+  const probe = path.join(path.dirname(modPath), `.modhub-archive-${now}`);
+  renameDir(modPath, probe);
+  try {
+    renameDir(probe, modPath);
+  } catch {
+    // 剛好在這一瞬間被別的程式開啟（防毒掃描等）：等一下再改回來，不要留下 .modhub-archive 開頭的資料夾
+    await new Promise((r) => setTimeout(r, 1000));
+    try { renameDir(probe, modPath); } catch { throw new Error(`「${folder}」暫時改不回原本的名稱，沒有封存。請關掉使用中的程式，把 ${probe} 改名回 ${folder}`); }
+  }
   const dir = path.join(archiveRoot, gameId);
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${folder}-${now}.7z`);

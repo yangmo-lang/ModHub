@@ -74,8 +74,9 @@ test('更新：舊版備份、保留停用狀態', async () => {
   await inst.extractArchive(zip, staging);
   const backups = path.join(dir, 'backups');
   const target = inst.install({ modsRoot: mods, categoryDir: path.join(mods, '流萤'), analysis: inst.analyze(staging), replacePath: old, backupDir: backups });
-  assert.equal(path.basename(target), 'DISABLED_NewVer');
-  assert.ok(!fs.existsSync(old));
+  assert.equal(target, old); // 沿用舊名稱與停用狀態
+  assert.ok(fs.existsSync(path.join(target, 'mod.ini')));
+  assert.ok(!fs.existsSync(path.join(target, 'old.ini')));
   // 一份舊版資料夾 + 一個說明檔（記錄原本的位置，給「設定 → 備份」還原用）
   const bak = fs.readdirSync(backups, { withFileTypes: true });
   assert.equal(bak.filter((d) => d.isDirectory()).length, 1);
@@ -96,4 +97,53 @@ test('uniqueTarget：已有停用版 DISABLED_<名稱> 時換下一個名稱，�
   fs.mkdirSync(path.join(dir, 'DISABLED_SkinA (3)'));
   assert.strictEqual(inst.uniqueTarget(dir, 'SkinA'), path.join(dir, 'SkinA (4)'));
   assert.strictEqual(inst.uniqueTarget(dir, 'SkinB'), path.join(dir, 'SkinB'));
+});
+
+test('有密碼的壓縮檔：不會卡住，回報要密碼；密碼對了就解得開', { timeout: 20000 }, async () => {
+  const dir = tmp('pw');
+  fs.writeFileSync(path.join(dir, 'mod.ini'), '[x]');
+  const sevenZip = require('7zip-bin').path7za;
+  for (const [name, extra] of [['a.zip', []], ['b.7z', ['-mhe=on']]]) {
+    const file = path.join(dir, name);
+    execFileSync(sevenZip, ['a', file, path.join(dir, 'mod.ini'), '-psecret', '-bso0', ...extra]);
+    await assert.rejects(inst.extractArchive(file, path.join(dir, `no-${name}`)), { code: 'ARCHIVE_PASSWORD', message: /有密碼/ });
+    await assert.rejects(inst.extractArchive(file, path.join(dir, `bad-${name}`), 'wrong'), { code: 'ARCHIVE_PASSWORD', message: /密碼不對/ });
+    await inst.extractArchive(file, path.join(dir, `ok-${name}`), 'secret');
+    assert.ok(fs.existsSync(path.join(dir, `ok-${name}`, 'mod.ini')));
+  }
+});
+
+test('更新：沿用舊資料夾名稱與停用狀態，自訂預覽圖帶到新版', () => {
+  const dir = tmp('upd');
+  const mods = path.join(dir, 'Mods');
+  const old = path.join(mods, '流萤', 'DISABLED_我的泳裝');
+  fs.mkdirSync(old, { recursive: true });
+  fs.writeFileSync(path.join(old, '_cover.png'), 'mine');
+  fs.writeFileSync(path.join(old, 'mod.ini'), 'v1');
+  const fresh = path.join(dir, 'st', 'FireflySwim_v2');
+  fs.mkdirSync(fresh, { recursive: true });
+  fs.writeFileSync(path.join(fresh, 'mod.ini'), 'v2');
+  fs.writeFileSync(path.join(fresh, '_cover.jpg'), 'theirs');
+  const target = inst.install({
+    modsRoot: mods, categoryDir: path.join(mods, '流萤'), analysis: { root: fresh, rootName: 'FireflySwim_v2', executables: [] },
+    folderName: 'FireflySwim_v2', replacePath: old, backupDir: path.join(dir, 'bak'),
+  });
+  assert.equal(target, old);
+  assert.equal(fs.readFileSync(path.join(target, 'mod.ini'), 'utf8'), 'v2');
+  assert.equal(fs.readFileSync(path.join(target, '_cover.png'), 'utf8'), 'mine');
+  assert.ok(!fs.existsSync(path.join(target, '_cover.jpg')));
+});
+
+test('更新：新版搬不進去時舊版放回原位', () => {
+  const dir = tmp('rollback');
+  const mods = path.join(dir, 'Mods');
+  const old = path.join(mods, 'SkinA');
+  fs.mkdirSync(old, { recursive: true });
+  fs.writeFileSync(path.join(old, 'mod.ini'), 'v1');
+  assert.throws(() => inst.install({
+    modsRoot: mods, categoryDir: mods, analysis: { root: path.join(dir, 'missing'), rootName: 'x', executables: [] },
+    replacePath: old, backupDir: path.join(dir, 'bak'),
+  }));
+  assert.equal(fs.readFileSync(path.join(old, 'mod.ini'), 'utf8'), 'v1');
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'bak')), []);
 });

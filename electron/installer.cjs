@@ -34,30 +34,47 @@ function isInside(root, target) {
 
 function run7z(args) {
   return new Promise((resolve, reject) => {
-    execFile(sevenZipPath(), args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) reject(new Error(`解壓失敗：${(stderr || stdout || err.message).toString().trim().split('\n').slice(-2).join(' ')}`));
+    const child = execFile(sevenZipPath(), args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) {
+        const e = new Error(`解壓失敗：${(stderr || stdout || err.message).toString().trim().split('\n').slice(-2).join(' ')}`);
+        e.output = `${stdout}\n${stderr}`; // 完整輸出：「需要密碼」不一定在最後兩行
+        reject(e);
+      }
       else resolve(stdout);
     });
+    // 7z 要求輸入密碼時會一直等標準輸入；直接關掉，避免永遠停在「解壓中」
+    child.stdin?.end();
   });
 }
 
-async function extractRar(archive, dest) {
+function passwordError(password) {
+  const e = new Error(password ? '密碼不對，請再試一次' : '這個壓縮檔有密碼（通常寫在 MOD 的網頁說明裡），請輸入密碼');
+  e.code = 'ARCHIVE_PASSWORD';
+  return e;
+}
+
+async function extractRar(archive, dest, password) {
   const { createExtractorFromFile } = require('node-unrar-js');
-  const extractor = await createExtractorFromFile({ filepath: archive, targetPath: dest, filenameTransform: sanitizeEntryPath });
+  const extractor = await createExtractorFromFile({ filepath: archive, targetPath: dest, filenameTransform: sanitizeEntryPath, password: password || undefined });
   // extract() 是惰性的，要把 files 迭代完才會真的寫檔
   const { files } = extractor.extract();
   for (const _f of files) { /* consume */ }
 }
 
-/** 解壓到 dest（必須是空資料夾） */
-async function extractArchive(archive, dest) {
+/** 解壓到 dest（必須是空資料夾）；有密碼或密碼不對時丟出 code = 'ARCHIVE_PASSWORD' */
+async function extractArchive(archive, dest, password = '') {
   fs.mkdirSync(dest, { recursive: true });
   const ext = path.extname(archive).toLowerCase();
-  if (ext === '.rar') {
-    await extractRar(archive, dest);
-  } else {
-    // -snl- 不建立符號連結；7z 本身也會拒絕危險路徑
-    await run7z(['x', archive, `-o${dest}`, '-y', '-bd', '-bso0', '-bsp0', '-snl-']);
+  try {
+    if (ext === '.rar') {
+      await extractRar(archive, dest, password);
+    } else {
+      // -snl- 不建立符號連結；7z 本身也會拒絕危險路徑。一定要帶 -p（空的也要），否則遇到加密檔會停下來問密碼
+      await run7z(['x', archive, `-o${dest}`, '-y', '-bd', '-bso0', '-bsp0', '-snl-', `-p${password}`]);
+    }
+  } catch (e) {
+    if (/password|encrypted/i.test(`${e.reason || ''} ${e.message || ''} ${e.output || ''}`)) throw passwordError(password);
+    throw e;
   }
   hardenTree(dest);
 }
@@ -173,9 +190,10 @@ function install(o) {
   const folderName = sanitizeEntryPath(o.folderName || analysis.rootName).split(path.sep).pop();
   let target;
   if (o.replacePath && fs.existsSync(o.replacePath)) {
+    // 更新：沿用舊資料夾名稱（含 DISABLED_）與位置。標籤、備註、預設組合和遊戲記住的切換狀態都是用路徑認的，
+    // 換成新壓縮檔裡的資料夾名稱會全部對不上
     if (!isInside(modsRoot, o.replacePath)) throw new Error('要取代的 MOD 不在 Mods 目錄內');
-    // 舊版本先備份；保留原本的啟用/停用狀態與位置
-    const wasDisabled = /^disabled_?/i.test(path.basename(o.replacePath));
+    // 舊版本先備份
     fs.mkdirSync(o.backupDir, { recursive: true });
     const backupPath = path.join(o.backupDir, `${path.basename(o.replacePath)}-${Date.now()}`);
     moveDir(o.replacePath, backupPath);
@@ -183,14 +201,36 @@ function install(o) {
     try {
       fs.writeFileSync(`${backupPath}.json`, JSON.stringify({ ...(o.backupNote || {}), originalRel: path.relative(modsRoot, o.replacePath), backedUpAt: new Date().toISOString() }, null, 2), 'utf8');
     } catch (e) { console.warn('寫入備份說明檔失敗（還原時會放回根目錄）：', e); }
-    target = path.join(path.dirname(o.replacePath), wasDisabled ? `DISABLED_${folderName}` : folderName);
-    if (fs.existsSync(target)) target = uniqueTarget(path.dirname(o.replacePath), folderName);
+    target = o.replacePath;
+    try {
+      moveDir(analysis.root, target);
+    } catch (e) {
+      // 新版搬不進去（磁碟滿、被防毒鎖住）：把舊版放回原位，不要讓 MOD 從遊戲裡消失
+      fs.rmSync(target, { recursive: true, force: true });
+      moveDir(backupPath, o.replacePath);
+      fs.rmSync(`${backupPath}.json`, { force: true });
+      throw e;
+    }
+    keepCustomCover(backupPath, target);
   } else {
     target = uniqueTarget(categoryDir, folderName);
+    moveDir(analysis.root, target);
   }
-  moveDir(analysis.root, target);
   if (o.meta) fs.writeFileSync(path.join(target, '.modhub.json'), JSON.stringify({ ...o.meta, installedAt: new Date().toISOString() }, null, 2), 'utf8');
   return target;
+}
+
+/** 使用者自訂的預覽圖（第一層的 _cover.*）帶到新版 */
+function keepCustomCover(from, to) {
+  const covers = (dir) => fs.readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isFile() && path.parse(e.name).name.toLowerCase() === '_cover' && IMAGE_EXT.has(path.extname(e.name).toLowerCase()))
+    .map((e) => e.name);
+  try {
+    const old = covers(from);
+    if (!old.length) return;
+    for (const n of covers(to)) fs.rmSync(path.join(to, n), { force: true });
+    for (const n of old) fs.copyFileSync(path.join(from, n), path.join(to, n));
+  } catch (e) { console.warn('帶入自訂預覽圖失敗：', e); }
 }
 
 function newStagingDir(base) {

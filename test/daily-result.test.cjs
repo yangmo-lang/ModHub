@@ -1,0 +1,242 @@
+// 自動每日的執行結果（daily-result.cjs）
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const d = require('../electron/daily-result.cjs');
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-result-'));
+const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+const at = (h, m = 0, day = 24) => new Date(2026, 11, day, h, m).getTime();
+
+/** records: { appId: [status, 時間ms] | '壞掉的內容' | null }；清單上的任務都啟用，off 除外 */
+function odRoot(records, { idx = [1], off = [] } = {}) {
+  const root = tmp();
+  write(path.join(root, 'config', 'one_dragon.yml'), `instance_list:\n${idx.map((i) => `- idx: ${i}\n  name: 帳號${i}\n  active: ${i === idx[0]}\n`).join('')}`);
+  for (const i of idx) {
+    const dir = path.join(root, 'config', String(i).padStart(2, '0'));
+    write(path.join(dir, 'one_dragon', '_group.yml'), `app_list:\n${[...Object.keys(records), ...off].map((id) => `- app_id: ${id}\n  enabled: ${!off.includes(id)}\n`).join('')}`);
+    for (const [id, r] of Object.entries(records)) {
+      if (r == null) continue;
+      write(path.join(dir, 'app_run_record', `${id}.yml`), typeof r === 'string' ? r : `run_status: ${r[0]}\nrun_time_float: ${r[1] / 1000}\n`);
+    }
+  }
+  return root;
+}
+const statuses = (r) => Object.fromEntries(r.tasks.map((t) => [t.id, t.status]));
+
+test('OneDragon：各種狀態、壞掉或不存在的紀錄、停用的任務不算', () => {
+  const root = odRoot({
+    email: [1, at(5, 1)], coffee: [2, at(5, 2)], charge_plan: [3, at(5, 3)], intel_board: [1, at(5, 0, 22)],
+    city_fund: [2, at(5, 0, 23)], ridu_weekly: [0, at(5, 4)], random_play: 'run_status: [', daily_signin: null,
+  }, { off: ['lost_void'] });
+  const r = d.summarizeOd(root, { since: at(5) });
+  assert.deepEqual(statuses(r), { email: 'ok', coffee: 'fail', charge_plan: 'running', intel_board: 'already', city_fund: 'notrun', ridu_weekly: 'notrun', random_play: 'notrun', daily_signin: 'notrun' });
+  assert.deepEqual([r.tool, r.ok, r.fail, r.failed, r.finished], ['od', 1, 1, ['咖啡店'], false]);
+});
+
+test('OneDragon：since 的意義（0 = 最新紀錄那天零點；之後沒有紀錄 = none；完全沒紀錄 = null）', () => {
+  const root = odRoot({ email: [2, at(5, 1)], intel_board: [1, at(5, 0, 22)] });
+  const r = d.summarizeOd(root);
+  assert.equal(r.startedAt, at(5, 1), '沒有開始時間就用第一筆紀錄的時間');
+  assert.deepEqual(statuses(r), { email: 'fail', intel_board: 'already' });
+  const none = d.summarizeOd(root, { since: at(6) });
+  assert.deepEqual([none.none, none.tasks, none.startedAt], [true, [], at(6)]);
+  assert.equal(d.summarizeOd(odRoot({ email: null })), null);
+  assert.equal(d.summarizeOd(''), null);
+  assert.equal(d.summarizeOd(path.join(tmp(), 'nope')), null);
+});
+
+test('OneDragon：指定多個帳號實例時名稱加上實例名稱', () => {
+  const root = odRoot({ email: [1, at(5)] }, { idx: [1, 2] });
+  assert.deepEqual(d.summarizeOd(root, { odInstance: '1,2' }).tasks.map((t) => t.name), ['帳號1：郵件', '帳號2：郵件']);
+  assert.deepEqual(d.summarizeOd(root).tasks.map((t) => t.name), ['郵件']);
+});
+
+test('OneDragon：昨天成功、今天沒輪到的每日任務是「沒執行」，不能當成已完成', () => {
+  const r = d.summarizeOd(odRoot({ email: [1, at(5, 1)], coffee: [1, at(5, 0, 23)] }), { since: at(5) });
+  assert.deepEqual(statuses(r), { email: 'ok', coffee: 'notrun' });
+  assert.equal(d.odComplete(r), false);
+  assert.match(d.noticeOf(r).title, /1 項沒有執行/);
+});
+
+test('OneDragon：遊戲日凌晨 4 點換日、每週任務週一換週', () => {
+  // 24 日 01:00 跑過（還是 23 日的遊戲日），24 日 05:00 再跑 → 要重做
+  assert.deepEqual(statuses(d.summarizeOd(odRoot({ email: [1, at(1)], coffee: [1, at(5, 1)] }), { since: at(5) })), { email: 'notrun', coffee: 'ok' });
+  // 2026-12-21 是週一：20 日（上週日）完成的週常不算，21 日的算
+  assert.equal(statuses(d.summarizeOd(odRoot({ intel_board: [1, at(12, 0, 20)], email: [1, at(5, 1)] }), { since: at(5) })).intel_board, 'notrun');
+  assert.equal(statuses(d.summarizeOd(odRoot({ intel_board: [1, at(12, 0, 21)], email: [1, at(5, 1)] }), { since: at(5) })).intel_board, 'already');
+});
+
+test('OneDragon：同一天再跑一次、全部早就完成時不算「沒有紀錄」，也不發通知', () => {
+  const r = d.summarizeOd(odRoot({ email: [1, at(5, 1)], intel_board: [1, at(5, 0, 22)] }), { since: at(8) });
+  assert.equal(r.none, undefined);
+  assert.deepEqual(statuses(r), { email: 'already', intel_board: 'already' });
+  assert.equal(d.odComplete(r), true);
+  assert.equal(d.noticeOf(r), null);
+});
+
+const iso = (ms) => new Date(ms).toISOString();
+const log = (type, taskId, name) => ({ type, taskId, message: `任務: ${name}`, timestamp: iso(at(5, 1)) });
+const run = (start, extra = {}) => ({ startedAt: iso(start), endedAt: iso(start + 60000), result: 'failed', logs: [log('info', 1, '🤝拜訪好友'), log('success', 1, '🤝拜訪好友')], ...extra });
+function meRoot(runs) {
+  const root = tmp();
+  write(path.join(root, 'history', 'abc.json'), JSON.stringify(runs));
+  return root;
+}
+
+test('MaaEnd：取最新一次、去掉表情符號、中斷與沒輪到的任務、忽略 focus / agent', () => {
+  const latest = run(at(5), {
+    endedAt: undefined,
+    tasks: [{ maaTaskId: 1, name: '🤝拜訪好友' }, { maaTaskId: 2, name: '⚔️協議空間' }, { maaTaskId: 3, name: '🛍️信用點購物' }, { maaTaskId: 4, name: '❌關閉遊戲（PC）' }],
+    logs: [log('info', 1, '🤝拜訪好友'), log('success', 1, '🤝拜訪好友'), log('info', 2, '⚔️協議空間'), log('error', 2, '⚔️協議空間'),
+      log('info', 3, '🛍️信用點購物'), log('focus', 4, 'x'), log('agent', 4, 'y')],
+  });
+  const root = meRoot([latest, run(at(5, 0, 20))]);
+  const r = d.summarizeMe(root);
+  assert.deepEqual(r.tasks.map((t) => [t.name, t.status, Boolean(t.interrupted)]), [
+    ['拜訪好友', 'ok', false], ['協議空間', 'fail', false], ['信用點購物', 'notrun', true], ['關閉遊戲（PC）', 'notrun', false]]);
+  assert.deepEqual([r.ok, r.fail, r.failed, r.finished, r.startedAt], [1, 1, ['協議空間'], false, at(5)]);
+});
+
+test('MaaEnd：since 允許幾秒誤差；之後沒有執行 = none；沒有紀錄 = null；檔案更新後重讀', () => {
+  const root = meRoot([run(at(5))]);
+  assert.equal(d.summarizeMe(root, { since: at(5) + 3000 }).ok, 1);
+  assert.equal(d.summarizeMe(root, { since: at(6) }).none, true);
+  assert.equal(d.summarizeMe(tmp()), null);
+  write(path.join(root, 'history', 'abc.json'), JSON.stringify([run(at(5)), run(at(6))]));
+  assert.equal(d.summarizeMe(root, { since: at(6) }).startedAt, at(6));
+  write(path.join(root, 'history', 'abc.json'), '{ 壞掉');
+  assert.equal(d.summarizeMe(root), null);
+});
+
+/** 假的計時器與時鐘：step() 等於過了 30 秒 */
+function harness({ summaries, checks = [], isComplete = (s) => Boolean(s?.finished) }) {
+  let t = 0;
+  const timers = new Map();
+  let ids = 0;
+  const ended = [];
+  const w = d.createWatcher({
+    read: () => (summaries.length > 1 ? summaries.shift() : summaries[0]),
+    check: async () => (checks.length > 1 ? checks.shift() : checks[0] ?? null),
+    isComplete,
+    onEnd: (s, reason) => ended.push(reason),
+    now: () => t,
+    setIntervalImpl: (fn) => { timers.set(++ids, fn); return ids; },
+    clearIntervalImpl: (id) => timers.delete(id),
+  });
+  const step = async (ms = d.POLL_MS) => {
+    t += ms;
+    for (const fn of [...timers.values()]) fn();
+    await new Promise((r) => setImmediate(r));
+  };
+  return { w, step, ended, timers };
+}
+
+test('監看：紀錄完整就結束', async () => {
+  const h = harness({ summaries: [{ finished: false }, { finished: true }] });
+  h.w.start(0);
+  await h.step();
+  await h.step();
+  assert.deepEqual(h.ended, ['complete']);
+  assert.equal(h.timers.size, 0);
+});
+
+test('監看：程序出現過、連續兩次查不到才結束；tasklist 查詢失敗不算', async () => {
+  const h = harness({ summaries: [{ finished: false }], checks: [false, false, true, false, null, false, false] });
+  h.w.start(0);
+  for (let i = 0; i < 6; i++) await h.step();
+  assert.deepEqual(h.ended, [], '還沒出現過、中間查不到都不算結束');
+  await h.step();
+  assert.deepEqual(h.ended, ['exited']);
+});
+
+test('監看：超過 4 小時結束；重新開始取代舊的；stop 停止', async () => {
+  const h = harness({ summaries: [{ finished: false }] });
+  h.w.start(0);
+  h.w.start(1);
+  assert.equal(h.timers.size, 1);
+  await h.step(4 * 3600000);
+  assert.deepEqual(h.ended, ['timeout']);
+  h.w.start(2);
+  h.w.stop();
+  assert.equal(h.timers.size, 0);
+  assert.equal(h.w.active(), false);
+});
+
+test('processCheck：查不到回傳 null', async () => {
+  const check = (set) => d.processCheck((n) => n === 'maaend.exe', async () => set)();
+  assert.equal(await check(null), null);
+  assert.equal(await check(new Set(['maaend.exe'])), true);
+  assert.equal(await check(new Set()), false);
+});
+
+test('通知：失敗、沒執行、沒紀錄；全部成功不通知', () => {
+  const base = { tool: 'od', ok: 0, fail: 0, failed: [], tasks: [] };
+  const failed = ['錄像店營業', '咖啡店', '每日簽到', '郵件'];
+  assert.deepEqual(d.noticeOf({ ...base, fail: 4, failed, tasks: failed.map((name) => ({ name, status: 'fail' })) }),
+    { title: '絕區零一條龍：4 項失敗', body: '錄像店營業、咖啡店、每日簽到…等 4 項', level: 'error' });
+  assert.equal(d.noticeOf({ ...base, tasks: [{ name: '郵件', status: 'notrun' }] }).title, '絕區零一條龍：1 項沒有執行');
+  assert.match(d.noticeOf({ ...base, tool: 'me', none: true }).title, /沒有執行紀錄/);
+  assert.equal(d.noticeOf({ ...base, tasks: [{ name: '郵件', status: 'ok' }] }), null);
+});
+
+test('reporter 送出結果並通知；定時執行丟錯時通知後照樣丟出', async () => {
+  const sent = [];
+  const notices = [];
+  const ctx = { emit: (c, p) => sent.push([c, p]), notify: (n) => notices.push(n) };
+  d.reporter(ctx, 'me', () => 123)(null, 'timeout');
+  assert.deepEqual([sent[0][0], sent[0][1].none, sent[0][1].startedAt, sent[0][1].reason], ['daily:result', true, 123, 'timeout']);
+  assert.equal(notices.length, 1);
+  await assert.rejects(d.notifyOnError(ctx, 'od', async () => { throw new Error('找不到'); })(), /找不到/);
+  assert.deepEqual(notices[1], { title: '絕區零一條龍：定時執行失敗', body: '找不到', level: 'error' });
+});
+
+test('一條龍跑到一半：好幾項失敗、沒有任何成功才算卡住', () => {
+  const s = (ok, fail, finished = false) => ({ ok, fail, finished });
+  assert.equal(d.odStuck(s(0, 3)), true);
+  assert.equal(d.odStuck(s(0, 2)), false);
+  assert.equal(d.odStuck(s(1, 5)), false, '有成功的就不是整輪卡住');
+  assert.equal(d.odStuck(s(0, 8, true)), false, '已經跑完改由結果通知');
+  assert.equal(d.odStuck(null), false);
+});
+
+test('監看：還沒結束時每次把讀到的結果交給 onTick', async () => {
+  const seen = [];
+  let fire;
+  const w = d.createWatcher({
+    read: () => ({ finished: seen.length > 0 }), check: async () => null, isComplete: (s) => s.finished,
+    onTick: (s) => seen.push(s), onEnd: () => seen.push('end'),
+    setIntervalImpl: (fn) => { fire = fn; return {}; }, clearIntervalImpl: () => {},
+  });
+  w.start(1);
+  await fire();
+  await new Promise((r) => setImmediate(r));
+  await fire();
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(seen, [{ finished: false }, 'end']);
+});
+
+test('三月七：讀 userdata\\logs\\runs 最新一筆，帶出失敗原因；子紀錄與壞檔略過', () => {
+  const root = tmp();
+  const rec = (id, hour, extra) => write(path.join(root, 'userdata', 'logs', 'runs', `${id}.json`), JSON.stringify({
+    schema: 1, run_id: id, task: 'daily', started_at: iso(at(hour)), ended_at: iso(at(hour, 5)), status: 'success', ...extra,
+  }));
+  assert.equal(d.summarizeM7a(root), null);
+  rec('20261224-050000-a', 5, {});
+  rec('20261224-060000-b', 6, { status: 'failed', error: '啟動遊戲失敗' });
+  rec('20261224-070000-c', 7, { parent_run_id: 'x' });
+  write(path.join(root, 'userdata', 'logs', 'runs', '20261224-080000-d.json'), '{');
+  const r = d.summarizeM7a(root);
+  assert.equal(r.fail, 1);
+  assert.equal(r.finished, true);
+  assert.deepEqual(r.failed, ['每日實訓']);
+  assert.equal(r.error, '啟動遊戲失敗');
+  assert.match(d.noticeOf(r).body, /啟動遊戲失敗/);
+  assert.equal(d.summarizeM7a(root, { since: at(9) }), null, '沒有紀錄不當成失敗');
+  rec('20261224-090000-e', 9, { status: 'running', ended_at: null });
+  assert.equal(d.summarizeM7a(root, { since: at(9) }).finished, false);
+  rec('20261224-090000-e', 9, { status: 'stopped' });
+  assert.equal(d.summarizeM7a(root).tasks[0].status, 'notrun');
+});

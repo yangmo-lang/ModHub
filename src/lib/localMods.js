@@ -11,6 +11,18 @@ export const SORTS = [
   ['mods', 'MOD 數量'],
 ];
 
+const PREF_KEY = 'modhub.sidebar';
+/** 側欄的排序與「只看有 MOD」：記住使用者上次的選擇（屬性、星級等每個遊戲不同，切換遊戲就清掉） */
+export function loadSidebarPrefs() {
+  try {
+    const p = JSON.parse(localStorage.getItem(PREF_KEY)) || {};
+    return { sort: SORTS.some(([k]) => k === p.sort) ? p.sort : 'release', hasMods: p.hasMods === true };
+  } catch { return { sort: 'release', hasMods: false }; }
+}
+export function saveSidebarPrefs({ sort, hasMods }) {
+  try { localStorage.setItem(PREF_KEY, JSON.stringify({ sort, hasMods })); } catch { /* 存不了就只在這次有效 */ }
+}
+
 export function sortChars(list, sort, getMeta, getName, getCount) {
   const arr = [...list];
   const byName = (a, b) => getName(a).localeCompare(getName(b), 'zh-Hant');
@@ -66,9 +78,9 @@ export function missingCharsOf(list = [], { q = '', sort = 'release', facet = EM
  * filter：all / on / off / update（有更新）/ conflict（有衝突）
  * extra：{ updates: Map<path, info>, conflicts: Map<path, [...]> }
  */
-/** 搜尋用的文字：名稱、分類、#標籤、備註（小寫） */
+/** 搜尋用的文字：名稱、分類、#標籤、備註，加上主程序給的角色英文名與繁簡寫法（小寫） */
 function modText(m) {
-  return `${m.name} ${m.category} ${m.categoryTw || ''} ${(m.tags || []).map((t) => `#${t}`).join(' ')} ${m.note || ''}`.toLowerCase();
+  return `${m.name} ${m.category} ${m.categoryTw || ''} ${(m.tags || []).map((t) => `#${t}`).join(' ')} ${m.note || ''} ${m.searchText || ''}`.toLowerCase();
 }
 
 export function filterMods(mods = [], { category = ALL, filter = 'all', q = '', facet = EMPTY_FACET, visibleCatNames = null, updates = null, conflicts = null } = {}) {
@@ -106,12 +118,22 @@ export function nextSelection(selected, list, id, { shift = false, anchor = null
   return { selected: next, anchor: id };
 }
 
-/** 選取的 MOD 裡，有哪些已不在目前資料中（重新掃描後被刪掉或改名）→ 移除 */
+// 啟用 / 停用只是改資料夾的 DISABLED_ 前綴（EFF 是在 mods / mods_disabled 之間搬），id（路徑）會變但還是同一個 MOD
+const stableKey = (p) => String(p).replace(/([\\/])mods_disabled(?=[\\/])/i, '$1mods').replace(/([\\/])DISABLED_?(?=[^\\/]*$)/i, '$1');
+
+/** 重新掃描後找出同一個 MOD 現在的 id；找不到（刪掉或改名）回傳 null */
+export function followId(id, mods) {
+  if (id == null || mods.some((m) => m.id === id)) return id;
+  const key = stableKey(id);
+  return mods.find((m) => stableKey(m.id) === key)?.id ?? null;
+}
+
+/** 重新掃描後更新多選：剛啟用 / 停用的跟著換成新 id，被刪掉或改名的移除 */
 export function pruneSelection(selected, mods) {
   if (!selected.size) return selected;
   const ids = new Set(mods.map((m) => m.id));
-  const next = new Set([...selected].filter((id) => ids.has(id)));
-  return next.size === selected.size ? selected : next;
+  if ([...selected].every((id) => ids.has(id))) return selected;
+  return new Set([...selected].map((id) => followId(id, mods)).filter((id) => id != null));
 }
 
 /** 「只啟用這個」：同分類裡要停用的其他 MOD */

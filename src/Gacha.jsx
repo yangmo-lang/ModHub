@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { staleNotice } from './lib/gachaStale.js';
 import GachaPlanner, { PLAN_POOLS, groupForPool } from './GachaPlanner.jsx';
 import GachaSpend from './GachaSpend.jsx';
 import { useDialog } from './lib/useDialog.js';
@@ -42,11 +43,20 @@ function Avatar({ src, name, size = 52, className = '' }) {
     : <div className={`g-ava ph ${className}`} style={{ width: size, height: size }}>{(name || '?').slice(0, 1)}</div>;
 }
 
-export default function Gacha({ gameId, gameName, showToast, planReq = 0 }) {
+export { staleNotice };
+
+// 依遊戲重建整頁：上一個遊戲還沒回來的讀取或更新，不會蓋到現在這個遊戲的畫面
+export default function Gacha(props) {
+  return <GachaView key={props.gameId} {...props} />;
+}
+
+function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
   const [supported, setSupported] = useState(null);
   const [accounts, setAccounts] = useState([]);
   const [accountId, setAccountId] = useState('');
   const [vis, setVis] = useState(null);
+  const [loading, setLoading] = useState(Boolean(GAME_TEXT[gameId])); // 讀取中不要顯示「還沒有紀錄」的教學
+  const loadSeq = useRef(0);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(null);
   const [error, setError] = useState('');
@@ -58,7 +68,6 @@ export default function Gacha({ gameId, gameName, showToast, planReq = 0 }) {
   const [lcx, setLcx] = useState(null); // 離愁軒視窗：null | 'open' | 'reading'
   const [planning, setPlanning] = useState(Boolean(planReq)); // 「🎯 抽卡規劃」：不用先有紀錄也能算
   useEffect(() => { if (planReq) { setPlanning(true); setDetail(null); } }, [planReq]);
-  useEffect(() => { setLcx(null); }, [gameId]);
   const T = GAME_TEXT[gameId];
   const loggedIn = (logins || []).some((l) => l.loggedIn);
 
@@ -66,12 +75,22 @@ export default function Gacha({ gameId, gameName, showToast, planReq = 0 }) {
   useEffect(() => api.onGachaProgress((p) => p.gameId === gameId && setProgress(p)), [gameId]);
 
   const loadVisual = async (id) => {
+    const seq = ++loadSeq.current; // 快速切換帳號時，只採用最後一次選的
     setAccountId(id);
     setDetail(null);
-    if (!id) { setVis(null); return; }
-    const v = await api.gachaVisual(gameId, id);
-    setVis(v);
-    setGroupKey((k) => (k === SPEND || v?.groups.some((g) => g.key === k) ? k : v?.groups[0]?.key || ''));
+    if (!id) { setVis(null); setLoading(false); return; }
+    setLoading(true);
+    try {
+      const v = await api.gachaVisual(gameId, id);
+      if (seq !== loadSeq.current) return;
+      setVis(v);
+      setGroupKey((k) => (k === SPEND || v?.groups.some((g) => g.key === k) ? k : v?.groups[0]?.key || ''));
+    } catch (e) {
+      if (seq !== loadSeq.current) return;
+      setVis(null);
+      setError(`讀不出抽卡紀錄：${errText(e)}`);
+    }
+    setLoading(false);
   };
   const loadAccounts = async (preferId) => {
     const list = await api.gachaAccounts(gameId);
@@ -79,13 +98,11 @@ export default function Gacha({ gameId, gameName, showToast, planReq = 0 }) {
     await loadVisual(preferId || list[0]?.id || '');
   };
   const refreshLogins = async () => {
-    const g = gameId;
     setLogins(null);
-    try { const s = await api.gachaLoginStatus(g); if (g === gameId) setLogins(s); } catch { setLogins([]); }
+    try { setLogins(await api.gachaLoginStatus(gameId)); } catch { setLogins([]); }
   };
 
   useEffect(() => {
-    setVis(null); setAccounts([]); setAccountId(''); setError(''); setDetail(null); setGroupKey('');
     if (GAME_TEXT[gameId]) { loadAccounts(); refreshLogins(); }
   }, [gameId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -95,7 +112,7 @@ export default function Gacha({ gameId, gameName, showToast, planReq = 0 }) {
     setProgress({ stage: mode === 'account' ? '登入帳號' : '讀取連結' });
     try {
       const r = await api.gachaUpdate(gameId, mode ? { mode } : url ? { url } : {});
-      showToast(`${r.accounts > 1 ? `已更新 ${r.accounts} 個角色，` : ''}${r.added ? `新增 ${r.added} 筆紀錄` : '已是最新，沒有新紀錄'}`);
+      showToast(`${r.accounts > 1 ? `已更新 ${r.accounts} 個角色，` : ''}${r.added ? `新增 ${r.added} 筆紀錄` : '已是最新，沒有新紀錄'}${r.warning ? `。${r.warning}` : ''}`, r.warning ? 'error' : 'info');
       await loadAccounts(r.account.id);
       setPasting(false);
     } catch (e) {
@@ -184,7 +201,7 @@ export default function Gacha({ gameId, gameName, showToast, planReq = 0 }) {
             <span className="acct-name">{l.label}</span>
             {l.loggedIn
               ? <span className="card-meta">已登入{l.roles?.length ? `：${l.roles.map((r) => `${r.name || r.uid}${r.server ? `（${r.server}）` : ''}`).join('、')}` : '（沒有角色）'}</span>
-              : <span className="card-meta">未登入</span>}
+              : <span className="card-meta" title={l.error || ''}>{l.error ? '無法確認登入狀態（連線失敗？）' : '未登入'}</span>}
             {l.loggedIn
               ? <button className="link" disabled={!!loginBusy} onClick={() => doLogout(l.provider)}>登出</button>
               : <button className="btn small" disabled={!!loginBusy} onClick={() => doLogin(l.provider)}>{loginBusy === l.provider ? '登入視窗已開啟…' : '登入'}</button>}
@@ -203,7 +220,9 @@ export default function Gacha({ gameId, gameName, showToast, planReq = 0 }) {
 
         {planning && <PlanView gameId={gameId} vis={vis} T={T} onClose={() => setPlanning(false)} />}
 
-        {!planning && !vis && !error && <Intro gameId={gameId} gameName={gameName} T={T} />}
+        {!planning && !vis && loading && <div className="card-meta center">讀取紀錄中…</div>}
+
+        {!planning && !vis && !loading && !error && <Intro gameId={gameId} gameName={gameName} T={T} />}
 
         {!planning && vis && !detail && (
           <>
@@ -215,6 +234,11 @@ export default function Gacha({ gameId, gameName, showToast, planReq = 0 }) {
                 {vis.totals.history && <span className="g-src">含{vis.totals.history}補充的早期卡池（只有出貨摘要）</span>}
               </div>
             </div>
+
+            {HOYO(gameId) && staleNotice(vis.updatedAt) && <div className="warn-box">{staleNotice(vis.updatedAt)}</div>}
+            {vis.totals.officialStale && (
+              <div className="warn-box">HoYoLAB 官方統計停在 {fmtFull(vis.totals.officialStale.at)}，之後的 {vis.totals.officialStale.newer} 抽只算進抽數與已墊；出貨清單要登入 HoYoLAB 後按「用帳號更新」才會補上。</div>
+            )}
 
             <div className="g-stats">
               <div className="g-stat"><b>{vis.totals.pulls.toLocaleString()}{vis.totals.free ? <em>+{vis.totals.free}</em> : null}</b><span>總累計抽數</span></div>

@@ -51,6 +51,10 @@ export default function BackupSettings({ keep: keepInit = 0 }) {
         </label>
         <button className="btn small" onClick={() => setOpen((v) => !v)} disabled={!list?.length}>{open ? '收起' : '管理備份'}</button>
         <button className="link" onClick={() => api.backupsOpen()}>開啟資料夾</button>
+        <button className="link" disabled={busy || !list?.length} onClick={() => {
+          if (!window.confirm(`把全部 ${list.length} 份備份（${formatSize(total)}）移到資源回收筒？之後就不能在這裡退回舊版。`)) return;
+          run(async () => { const n = await api.backupsRemove(list.map((b) => b.id)); return `已把 ${n} 份備份移到資源回收筒；清空回收筒後才會真的空出空間`; });
+        }}>全部清除</button>
       </div>
       {msg && <div className={msg.kind === 'error' ? 'error-text' : 'card-meta ok-text'}>{msg.text}</div>}
       {open && list && (

@@ -6,7 +6,7 @@
 // 本機只記錄「這台電腦送出的任務」id，方便之後再查（服務端的任務清單是所有人共用的）。
 const path = require('node:path');
 const { readJson, writeJson } = require('./json-store.cjs');
-const { UA } = require('./net.cjs');
+const { UA, fetchWithTimeout } = require('./net.cjs');
 const { toTw } = require('./characters.cjs');
 
 const PAGE_URL = 'https://blueprint.akedata.wiki/';
@@ -76,7 +76,7 @@ function toPreview(bp) {
 }
 
 /** API 呼叫；fetchFn 可換成假的方便測試 */
-function makeClient(fetchFn = fetch) {
+function makeClient(fetchFn = (u, init) => fetchWithTimeout(u, init)) { // 預設 30 秒逾時，服務沒回應時不要一直轉
   const call = async (p, { method = 'GET', data } = {}) => {
     const headers = { Accept: 'application/json', 'User-Agent': UA };
     if (data) headers['Content-Type'] = 'application/json';

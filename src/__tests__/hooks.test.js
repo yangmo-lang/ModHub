@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { formatSize, ago } from '../hooks.js';
 
 describe('顯示用的小工具', () => {
@@ -22,14 +22,40 @@ import { renderHook, act } from '@testing-library/react';
 import { useToast } from '../hooks.js';
 
 describe('useToast', () => {
-  it('attach 把按鈕加到目前的訊息上，沒有訊息時不動作', () => {
+  it('attach 把按鈕加到最新的訊息上，沒有訊息時不動作', () => {
     const { result } = renderHook(() => useToast());
     const run = () => {};
     act(() => result.current[2]({ label: '復原', run }));
-    expect(result.current[0]).toBe(null);
+    expect(result.current[0]).toEqual([]);
     act(() => result.current[1]('已停用'));
-    const id = result.current[0].id;
+    const { id } = result.current[0][0];
     act(() => result.current[2]({ label: '復原', run }));
-    expect(result.current[0]).toMatchObject({ msg: '已停用', id, action: { label: '復原' } });
+    expect(result.current[0][0]).toMatchObject({ msg: '已停用', id, action: { label: '復原' } });
+  });
+});
+
+describe('useToast 多則訊息', () => {
+  it('後來的訊息不會蓋掉錯誤；錯誤停得比較久，可以手動關掉', () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useToast());
+    act(() => result.current[1]('啟動失敗', 'error'));
+    act(() => result.current[1]('已停用'));
+    expect(result.current[0].map((t) => t.msg)).toEqual(['啟動失敗', '已停用']);
+    act(() => { vi.advanceTimersByTime(4000); });
+    expect(result.current[0].map((t) => t.msg)).toEqual(['啟動失敗']);
+    act(() => result.current[3](result.current[0][0].id));
+    expect(result.current[0]).toEqual([]);
+    vi.useRealTimers();
+  });
+
+  it('超過三則先丟掉一般訊息；舊訊息的復原按鈕會拿掉', () => {
+    const { result } = renderHook(() => useToast());
+    act(() => result.current[1]('錯誤一', 'error'));
+    act(() => result.current[1]('甲'));
+    act(() => result.current[2]({ label: '復原', run: () => {} }));
+    act(() => result.current[1]('乙'));
+    expect(result.current[0][1].action).toBe(null);
+    act(() => result.current[1]('丙'));
+    expect(result.current[0].map((t) => t.msg)).toEqual(['錯誤一', '乙', '丙']);
   });
 });

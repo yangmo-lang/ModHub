@@ -6,7 +6,7 @@ import TagDialog from './TagDialog.jsx';
 import RandomDialog from './RandomDialog.jsx';
 import { api, errText } from '../common.jsx';
 import { ago } from '../hooks.js';
-import { UNCAT, nextSelection, pruneSelection, soloPlan } from '../lib/localMods.js';
+import { UNCAT, nextSelection, pruneSelection, followId, soloPlan } from '../lib/localMods.js';
 import { MOD_MIME, dragPaths } from '../lib/dragMods.js';
 import { moveFocus, columnsOf } from '../lib/kbNav.js';
 import ShotPicker from './ShotPicker.jsx';
@@ -22,10 +22,11 @@ export const DENSITIES = [
 const PAGE = 120; // 一次先畫這麼多張，捲到底再多畫一批（MOD 很多時不會一次建幾千個卡片）
 
 /** 多選時出現的操作列 */
-function BulkBar({ count, total, busy, isEff, onAll, onClear, onEnable, onDisable, onMove, onTrash, onUpdate, onTags, updatable }) {
+function BulkBar({ count, hidden, total, busy, isEff, onAll, onClear, onEnable, onDisable, onMove, onTrash, onUpdate, onTags, updatable }) {
   return (
     <div className="bulk-bar" role="toolbar" aria-label="多選操作">
       <b>已選 {count} 個</b>
+      {hidden > 0 && <span className="card-meta" title="換分類、搜尋或篩選後，先前選的仍然選著，批次操作也會套用到它們">其中 {hidden} 個不在目前清單</span>}
       {count < total && <button className="link" onClick={onAll}>全選目前清單（{total}）</button>}
       <button className="link" onClick={onClear}>取消選取</button>
       <div className="spacer" />
@@ -85,6 +86,7 @@ export default function LocalView({
   const [showHealth, setShowHealth] = useState(false);
   const [tagging, setTagging] = useState(null); // [mod]
   const [showRandom, setShowRandom] = useState(false);
+  const [focusId, setFocusId] = useState(null); // 鍵盤焦點所在的卡片
   const [shotFor, setShotFor] = useState(null); // 換預覽圖的 MOD
   const [healthKey, setHealthKey] = useState(0);
   const [density, setDensityState] = useState(() => localStorage.getItem(DENSITY_KEY) || 'large');
@@ -107,10 +109,18 @@ export default function LocalView({
 
   // 切遊戲 / 載入方式時清空；重新掃描後拿掉已不存在的
   useEffect(() => { setSelected(new Set()); setAnchor(null); }, [scanId]);
-  useEffect(() => { setSelected((s) => pruneSelection(s, data.mods)); }, [data.mods]);
+  useEffect(() => {
+    setSelected((s) => pruneSelection(s, data.mods));
+    setAnchor((a) => followId(a, data.mods));
+    setFocusId((f) => followId(f, data.mods)); // 用空白鍵啟用 / 停用後，鍵盤焦點留在同一張卡片
+  }, [data.mods]);
 
   const selecting = selected.size > 0;
   const selectedMods = useMemo(() => data.mods.filter((m) => selected.has(m.id)), [data.mods, selected]);
+  const hiddenCount = useMemo(() => {
+    const shownIds = new Set(visibleMods.map((m) => m.id));
+    return selectedMods.filter((m) => !shownIds.has(m.id)).length;
+  }, [selectedMods, visibleMods]);
   const updatable = selectedMods.filter((m) => updates.get(m.path)?.hasUpdate);
 
   // Esc 取消選取、Ctrl+A 全選目前清單（輸入框裡不攔）
@@ -128,7 +138,6 @@ export default function LocalView({
   }, [selected, visibleMods]);
 
   // 鍵盤操作：方向鍵移動焦點（Shift + 方向鍵一路選取）、空白鍵切換啟用、Enter 開資料夾、Delete 刪除、F2 改名
-  const [focusId, setFocusId] = useState(null);
   const [renameReq, setRenameReq] = useState({ id: null, n: 0 });
   const gridRef = useRef(null);
   const kbRef = useRef(null);
@@ -187,25 +196,47 @@ export default function LocalView({
     if (clear && !r.cancelled) setSelected(new Set());
   });
 
-  const startUpdate = async (m) => {
+  // quiet：批次更新時不逐個開網頁、跳提示，結果交給 updateMany 一次處理
+  const startUpdate = async (m, { quiet = false } = {}) => {
     try {
       const r = await api.updatesStart(gameId, m.path);
+      if (quiet) return r;
       if (r?.needsBrowser) {
         showToast('Nexus 免費會員要從網頁按「Mod Manager Download」，已開啟 MOD 頁面', 'error');
         if (r.pageUrl) api.openExternal(r.pageUrl);
       } else showToast(`開始下載「${m.name}」的新版，下載完會請你確認安裝`);
+      return r;
     } catch (e) {
-      showToast(String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'error');
+      showToast(`「${m.name}」更新失敗：${errText(e)}`, 'error');
+      return null;
     }
   };
-  const updateMany = async (list) => { for (const m of list) await startUpdate(m); };
+  // Nexus 免費會員每個都要開網頁：先問過再一次開，免得突然跳出一堆分頁
+  const updateMany = async (list) => {
+    if (list.length === 1) { await startUpdate(list[0]); return; }
+    const manual = [];
+    let started = 0;
+    for (const m of list) {
+      const r = await startUpdate(m, { quiet: true });
+      if (r?.needsBrowser) manual.push({ m, url: r.pageUrl });
+      else if (r) started++;
+    }
+    if (started) showToast(`開始下載 ${started} 個 MOD 的新版，下載完會請你確認安裝`);
+    if (!manual.length) return;
+    const names = manual.slice(0, 8).map((x) => `・${x.m.name}`).join('\n') + (manual.length > 8 ? `\n…等 ${manual.length} 個` : '');
+    if (window.confirm(`Nexus 免費會員要到網頁按「Mod Manager Download」，有 ${manual.length} 個：\n${names}\n\n要一次開啟 ${manual.length} 個網頁嗎？按「取消」的話，可以在各張卡片上按「更新」一個一個開。`)) {
+      for (const x of manual) if (x.url) api.openExternal(x.url);
+    }
+  };
 
   const solo = (m) => act(async () => {
     const plan = soloPlan(data.mods, m);
     const opts = { group: `solo-${Date.now()}`, label: `只啟用「${m.name}」` };
-    if (plan.disable.length) await api.setEnabledMany(scanId, plan.disable, false, opts);
-    if (plan.enable.length) await api.setEnabledMany(scanId, plan.enable, true, opts);
-    showToast(`「${m.categoryTw}」只啟用「${m.name}」，停用了 ${plan.disable.length} 個（遊戲內按 F10 重新載入）`);
+    const off = plan.disable.length ? await api.setEnabledMany(scanId, plan.disable, false, opts) : null;
+    const on = plan.enable.length ? await api.setEnabledMany(scanId, plan.enable, true, opts) : null;
+    const errors = [...(off?.errors || []), ...(on?.errors || [])];
+    if (errors.length) showToast(`「${m.name}」沒有完全切換成功，${errors.length} 個失敗：${errors[0]}`, 'error');
+    else showToast(`「${m.categoryTw}」只啟用「${m.name}」，停用了 ${plan.disable.length} 個（遊戲內按 F10 重新載入）`);
   });
 
   // 衝突清單顯示分類的繁中名稱
@@ -292,7 +323,7 @@ export default function LocalView({
       {isEff && <EffBar eff={data.eff} showToast={showToast} onChanged={rescan} onSettings={onShowSettings} />}
 
       {selecting && (
-        <BulkBar count={selected.size} total={visibleMods.length} busy={busy} isEff={isEff} updatable={updatable.length}
+        <BulkBar count={selected.size} hidden={hiddenCount} total={visibleMods.length} busy={busy} isEff={isEff} updatable={updatable.length}
           onAll={() => setSelected(new Set(visibleMods.map((m) => m.id)))}
           onClear={() => setSelected(new Set())}
           onEnable={() => bulk(() => api.setEnabledMany(scanId, paths(), true), '啟用')}

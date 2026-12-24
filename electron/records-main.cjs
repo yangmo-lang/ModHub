@@ -21,6 +21,24 @@ async function httpJson(url, { once = false, ...init } = {}) {
   try { return JSON.parse(text); } catch { throw new Error(`${new URL(url).hostname} 回應不是 JSON（HTTP ${r.status}）`); }
 }
 
+/** 分清楚「沒登入」和「連不上」：離線時不要叫使用者重新登入 */
+async function throwIfOffline(login, providers, label) {
+  for (const p of providers) {
+    const s = p ? await login.status?.(p) : null;
+    if (s?.error) throw new Error(`連不上${label}，請檢查網路後再試（${s.error}）`);
+  }
+}
+
+/** 某一部分讀取失敗（例如角色清單要求驗證）時，沿用上次同一個角色的資料，不要用空白蓋掉 */
+function keepPrevious(prev, next) {
+  if (!next.warnings?.length || !prev?.role?.uid || prev.role.uid !== next.role?.uid) return;
+  for (const [key, label] of [['characters', '角色清單'], ['challenges', '挑戰紀錄']]) {
+    if (next[key]?.length || !prev[key]?.length) continue;
+    next[key] = prev[key];
+    next.warnings.push(`${label}沿用上次查到的資料`);
+  }
+}
+
 function register(ipcMain, ctx) {
   // ctx: { userData(), emit(channel, payload) }
   const file = () => path.join(ctx.userData(), 'records.json');
@@ -43,6 +61,7 @@ function register(ipcMain, ctx) {
     if (HOYO_BIZ[gameId]) {
       const biz = HOYO_BIZ[gameId];
       const roles = await login.hoyoRoles(biz);
+      if (!roles) await throwIfOffline(login, [login.hoyoProviderFor?.(biz)], 'HoYoLAB');
       if (!roles) throw new Error('還沒登入 HoYoLAB：請先按上方「登入」');
       if (!roles.length) throw new Error('這個 HoYoLAB 帳號沒有綁定遊戲角色');
       const role = roles.find((r) => opts.uid && r.uid === String(opts.uid)) || roles[0];
@@ -64,10 +83,12 @@ function register(ipcMain, ctx) {
           break;
         } catch (e) { lastErr = e; }
       }
+      if (!result && !lastErr) await throwIfOffline(login, ['gryphline', 'hypergryph'], '鷹角通行證');
       if (!result) throw lastErr || new Error('還沒登入鷹角通行證：請先按上方「登入」');
     }
     result.fetchedAt = Date.now();
     const all = readAll();
+    keepPrevious(all[gameId], result);
     all[gameId] = result;
     writeAll(all);
     saveHist(gameId, result);
@@ -126,4 +147,4 @@ function register(ipcMain, ctx) {
   });
 }
 
-module.exports = { register, httpJson };
+module.exports = { register, httpJson, keepPrevious };

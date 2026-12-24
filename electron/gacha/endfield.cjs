@@ -90,7 +90,7 @@ async function pages(baseUrl, params, known, onPage) {
     const j = await getJson(`${baseUrl}?${q}`);
     if (j.code !== 0) {
       if (j.code === 40100 || j.code === 401 || /token is invalid|过期|失效/i.test(j.msg || '')) {
-        const e = new Error('抽卡連結已過期，請在遊戲內開啟「尋訪紀錄」頁面後，馬上回來按「更新」');
+        const e = new Error('抽卡連結已過期，請在遊戲內開啟「尋訪紀錄」頁面後，馬上回來按「從遊戲更新」');
         e.expired = true;
         throw e;
       }

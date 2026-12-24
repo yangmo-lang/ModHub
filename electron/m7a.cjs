@@ -59,6 +59,7 @@ const DEFAULTS = {
   m7aScheduleEnabled: false,
   m7aScheduleTime: '05:30',
   m7aLastRunDate: '',
+  m7aLastRunAt: 0,
   m7aLastScheduleKey: '',
 };
 

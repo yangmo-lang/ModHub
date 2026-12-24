@@ -68,11 +68,18 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
       if (j.status === 'succeeded') showToast(`轉換完成：${regionName(j.target)}的藍圖碼已產生`);
       return;
     }
+    poll(j, 0);
+  };
+  // 查進度偶爾失敗（斷線、服務忙）很常見：先自動重試幾次，不要一次就停止追蹤
+  const poll = (j, fails) => {
     timer.current = setTimeout(async () => {
       try { follow(await api().bpConvJob(j.id)); } catch (e) {
-        if (alive.current) setJob((cur) => (cur?.id === j.id ? { ...cur, progress: `${errText(e)}（可以在下面的紀錄裡再查一次）` } : cur));
+        if (!alive.current) return;
+        const again = fails < 4;
+        setJob((cur) => (cur?.id === j.id ? { ...cur, progress: `${errText(e)}（${again ? '自動重試中' : '可以在下面的紀錄裡按「更新」再查一次'}）` } : cur));
+        if (again) poll(j, fails + 1);
       }
-    }, 3000);
+    }, 3000 * (fails + 1));
   };
 
   useEffect(() => {

@@ -10,7 +10,8 @@ import { api, img, errText } from './common.jsx';
 import { useToast } from './hooks.js';
 import { useAppearance, BG_DEFAULTS } from './theme.js';
 import useDailyToasts from './useDailyToasts.js';
-import { ALL, EMPTY_FACET, facetIsActive, facetOptionsOf, splitCategories, missingCharsOf, filterMods } from './lib/localMods.js';
+import { SETTINGS_SECTIONS } from './lib/settingsSections.js';
+import { ALL, EMPTY_FACET, loadSidebarPrefs, saveSidebarPrefs, facetIsActive, facetOptionsOf, splitCategories, missingCharsOf, filterMods } from './lib/localMods.js';
 
 // 分頁：切到才載入
 const Online = lazyRetry(() => import('./Online.jsx'));
@@ -38,6 +39,22 @@ const VIEW_LABEL = {
 };
 
 const LOADER_KEY = 'modhub.efmiLoader';
+const VIEW_KEY = 'modhub.view'; // { gameId, view }：主視窗在系統匣被釋放後，重新建立時回到原處
+
+/**
+ * 回到上次的遊戲與分頁；格式不對就忽略。
+ * 一般重開也回去（常看總覽、自動每日的人不用每次再點兩下），但線上下載與互動地圖一開就要連網，
+ * 只有在系統匣被釋放後重建（網址帶 #restore，使用者以為視窗一直開著）才回到那兩頁
+ */
+function restoredView() {
+  const rebuilt = window.location.hash === '#restore';
+  try {
+    const v = JSON.parse(localStorage.getItem(VIEW_KEY));
+    if (!v || typeof v !== 'object') return null;
+    const known = v.view === 'home' || Object.hasOwn(VIEW_LABEL, v.view);
+    return { gameId: v.gameId, view: known && (rebuilt || (v.view !== 'online' && v.view !== 'map')) ? v.view : null };
+  } catch { return null; }
+}
 const DAILY_GAMES = new Set(['SRMI', 'ZZMI', 'EFMI']);
 const RECORD_GAMES = new Set(['SRMI', 'ZZMI', 'EFMI', 'GIMI']); // 戰績（角色狀況與深淵類挑戰）
 const GACHA_PLAN_GAMES = new Set(['SRMI', 'ZZMI', 'EFMI', 'GIMI']); // Ctrl+K「抽卡規劃」
@@ -53,15 +70,18 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showMissing, setShowMissing] = useState(false);
   const [showPresets, setShowPresets] = useState(false);
-  const [xxmiOk, setXxmiOk] = useState(false);
-  const [launching, setLaunching] = useState(false);
+  const [xxmiOk, setXxmiOk] = useState(null); // null = 還沒查完
+  const [launching, setLaunching] = useState(null); // 正在啟動的遊戲 id
   const [syncing, setSyncing] = useState(null);
-  const [sort, setSort] = useState('release');
-  const [facet, setFacet] = useState(EMPTY_FACET);
+  const [sort, setSort] = useState(() => loadSidebarPrefs().sort);
+  const [facet, setFacet] = useState(() => ({ ...EMPTY_FACET, hasMods: loadSidebarPrefs().hasMods }));
+  useEffect(() => { saveSidebarPrefs({ sort, hasMods: facet.hasMods }); }, [sort, facet.hasMods]);
   const [keysFor, setKeysFor] = useState(null); // 顯示按鍵設定的 MOD
   const [picker, setPicker] = useState(null); // { mode: 'map', category } | { mode: 'move', mod }
   const [gachaPlanReq, setGachaPlanReq] = useState(0); // Ctrl+K「抽卡規劃」直接打開規劃
-  const [view, setView] = useState('local'); // 'home'（總覽）| 'local' | 'online' | 'codex' | 'planner' | 'gacha' | 'records' | 'blueprint' | 'map' | 'daily'
+  const [restored] = useState(restoredView);
+  const [view, setView] = useState(restored?.view || 'local'); // 'home'（總覽）| 'local' | 'online' | 'codex' | 'planner' | 'gacha' | 'records' | 'blueprint' | 'map' | 'daily'
+  useEffect(() => { if (gameId) localStorage.setItem(VIEW_KEY, JSON.stringify({ gameId, view })); }, [gameId, view]);
   const pendingOpen = useRef(null); // 從總覽切到別的遊戲時，等切換完再套用的篩選（{ filter, category, checkUpdates }）
   const [mapOpened, setMapOpened] = useState(false); // 開過地圖後保留 <webview>，切分頁回來不用重新載入
   useEffect(() => { if (view === 'map') setMapOpened(true); }, [view]);
@@ -72,7 +92,7 @@ export default function App() {
   const [installing, setInstalling] = useState(null); // job
   const [dragOver, setDragOver] = useState(false);
   const [showAdult, setShowAdultState] = useState(false);
-  const [toast, showToast, attachToast] = useToast();
+  const [toasts, showToast, attachToast, dismissToast] = useToast();
   const update = useUpdate();
   const [updateHidden, setUpdateHidden] = useState(false);
 
@@ -84,7 +104,12 @@ export default function App() {
   const installingRef = useRef(null);
   installingRef.current = installing;
   useEffect(() => {
-    api.listJobs().then(setJobs);
+    api.listJobs().then((list) => {
+      setJobs(list);
+      // 視窗被釋放（或重新載入）期間解壓好的：照平常一樣跳出安裝確認，不然只剩右下角一行很容易漏掉
+      const ready = list.find((j) => j.status === 'ready' && !j.error);
+      if (ready && !installingRef.current) openInstall(ready);
+    });
     const offU = api.onJobUpdate((j) => {
       setJobs((prev) => {
         const i = prev.findIndex((x) => x.id === j.id);
@@ -128,8 +153,9 @@ export default function App() {
     setState(s);
     api.xxmiAvailable().then(setXxmiOk).catch(() => setXxmiOk(false));
     setShowAdultState(Boolean(s.settings.showAdult));
-    setGameId((cur) => cur || s.settings.lastGame || s.games[0].id);
-  }, []);
+    const back = s.games.some((g) => g.id === restored?.gameId) ? restored.gameId : null;
+    setGameId((cur) => cur || back || s.settings.lastGame || s.games[0].id);
+  }, [restored]);
   useEffect(() => { loadState(); }, [loadState]);
 
   // 一律掃描「目前」選中的遊戲；切換遊戲後才回來的舊結果直接丟掉
@@ -173,7 +199,7 @@ export default function App() {
     setQuery('');
     setSyncing(null);
     setBusy(false);
-    setFacet(EMPTY_FACET);
+    setFacet((f) => ({ ...EMPTY_FACET, hasMods: f.hasMods }));
     setData({ categories: [], mods: [] });
     setShowPresets(false);
     rescan();
@@ -288,7 +314,13 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [view]);
 
-  const toggle = (m) => act(() => api.setEnabled(scanId, m.path, !m.enabled), `${m.enabled ? '已停用' : '已啟用'}：${m.name}（遊戲內按 F10 重新載入）`);
+  const toggle = (m) => {
+    // 同一個角色同時開兩個造型通常會打架：啟用時直接講。UI、NPC 這類分類本來就會開很多個，不提
+    const others = !m.enabled && data.categories.find((c) => c.name === m.category)?.character
+      ? data.mods.filter((x) => x.enabled && x.category === m.category && x.path !== m.path) : [];
+    const also = others.length ? `。同角色另有啟用中：${others.slice(0, 2).map((x) => x.name).join('、')}${others.length > 2 ? ` 等 ${others.length} 個` : ''}` : '';
+    return act(() => api.setEnabled(scanId, m.path, !m.enabled), `${m.enabled ? '已停用' : '已啟用'}：${m.name}（遊戲內按 F10 重新載入）${also}`);
+  };
   // 刪除 = 移到資源回收筒（主程序會先跳確認視窗）；按取消就不顯示訊息
   const trash = async (m) => {
     let ok = false;
@@ -336,7 +368,7 @@ export default function App() {
   const launchGame = async (gui, { skipCheck = false, randomDone = false } = {}) => {
     let rnd = randomDone;
     if (!gui && !skipCheck && state?.settings?.prelaunchCheck !== false && !isEff) {
-      setLaunching(true);
+      setLaunching(gameId);
       // 設定成「每次啟動前自動換」的遊戲：先換好再檢查，檢查的才是這次真的會載入的 MOD（換過就不在啟動時再換）
       const auto = state?.settings?.randomOnLaunch?.[gameId];
       if (auto?.on && !rnd) {
@@ -344,17 +376,20 @@ export default function App() {
         rnd = true;
       }
       const r = await api.prelaunchCheck(gameId).catch(() => null);
-      setLaunching(false);
+      setLaunching(null);
       if (r?.total) { setPrelaunch({ ...r, randomDone: rnd }); return; }
     }
-    setLaunching(true);
+    setLaunching(gameId);
+    let hold = 3000; // 避免連點重複啟動
     try {
       await api.xxmiLaunch(gameId, { gui, randomDone: rnd });
-      showToast(gui ? `已開啟 XXMI Launcher（${game?.short}）` : `正在透過 XXMI 啟動「${game?.name}」…`);
+      // XXMI 開起來到遊戲視窗出現要一陣子，按鈕多鎖一下，免得以為沒反應又按一次
+      if (!gui) hold = 15000;
+      showToast(gui ? `已開啟 XXMI Launcher（${game?.short}）` : `已交給 XXMI 啟動「${game?.name}」，遊戲視窗出現前要等一下`);
     } catch (e) {
       showToast(errText(e), 'error');
     } finally {
-      setTimeout(() => setLaunching(false), 3000); // 避免連點重複啟動
+      setTimeout(() => setLaunching(null), hold);
     }
   };
   // Ctrl+K 指令面板（任何畫面都能開；再按一次關掉）
@@ -409,6 +444,10 @@ export default function App() {
     A('conflict', '只看有衝突的 MOD', () => showLocal({ filter: 'conflict' }), 'conflict 衝突');
     A('enabled', '只看啟用中的 MOD', () => showLocal({ filter: 'on' }), 'enabled on');
     A('settings', '設定', () => setShowSettings(true), 'settings 主題 字體 背景');
+    for (const s of SETTINGS_SECTIONS) {
+      out.push({ id: `s:${s.title}`, group: '設定', label: `設定：${s.label}`, keywords: `${s.title} ${s.keywords}`, hideWhenEmpty: true, run: () => setShowSettings(s.title) });
+    }
+    A('install', '從壓縮檔安裝 MOD', async () => { const r = await api.pickArchives(gameId); if (r.length) showToast(`準備安裝 ${r.length} 個壓縮檔`); }, 'install zip 7z rar 安裝', game?.short);
     for (const c of data.categories || []) {
       if (c.virtual) continue;
       out.push({
@@ -419,7 +458,7 @@ export default function App() {
     for (const m of data.mods || []) {
       out.push({
         id: `m:${m.path}`, group: 'MOD', label: m.name, hint: `${m.categoryTw || m.category}${m.enabled ? ' · 啟用中' : ''}`, hideWhenEmpty: true,
-        keywords: `${m.category} ${(m.tags || []).map((t) => `#${t}`).join(' ')} ${m.note || ''}`, run: () => showLocal({ category: m.category, query: m.name }),
+        keywords: `${m.category} ${(m.tags || []).map((t) => `#${t}`).join(' ')} ${m.note || ''} ${m.searchText || ''}`, run: () => showLocal({ category: m.category, query: m.name }),
       });
     }
     return out;
@@ -517,11 +556,14 @@ export default function App() {
           {DAILY_GAMES.has(gameId) && <button className={view === 'daily' ? 'active' : ''} onClick={() => setView('daily')}>自動每日</button>}
           <div className="spacer" />
           <button className="btn small" onClick={async () => { const r = await api.pickArchives(gameId); if (r.length) showToast(`準備安裝 ${r.length} 個壓縮檔`); }}>📦 從壓縮檔安裝</button>
+          {xxmiOk === false && (
+            <button className="btn small" onClick={() => setShowSettings(true)} title="找不到 XXMI Launcher.exe，所以不能從這裡啟動遊戲。請確認「XXMI Launcher 資料夾」">找不到 XXMI · 去設定</button>
+          )}
           {xxmiOk && (
             <span className="launch-group">
-              <button className="btn small primary" onClick={() => launchGame(false)} disabled={launching}
-                title="與 XXMI 的 Quick Start 捷徑相同：載入 MOD 並啟動遊戲">{launching ? '啟動中…' : `▶ 啟動${game?.short || ''}`}</button>
-              <button className="btn small" onClick={() => launchGame(true)} disabled={launching} title="開啟 XXMI Launcher 視窗">XXMI</button>
+              <button className="btn small primary" onClick={() => launchGame(false)} disabled={Boolean(launching)}
+                title="與 XXMI 的 Quick Start 捷徑相同：載入 MOD 並啟動遊戲">{launching === gameId ? '啟動中…' : `▶ 啟動${game?.short || ''}`}</button>
+              <button className="btn small" onClick={() => launchGame(true)} disabled={Boolean(launching)} title="開啟 XXMI Launcher 視窗">XXMI</button>
             </span>
           )}
         </div>
@@ -634,7 +676,7 @@ export default function App() {
       )}
 
       {showSettings && (
-        <Settings settings={state.settings} onClose={() => setShowSettings(false)}
+        <Settings settings={state.settings} onClose={() => setShowSettings(false)} section={typeof showSettings === 'string' ? showSettings : null}
           onShowWelcome={() => { setShowSettings(false); setWelcome(true); }}
           onBgChange={(ns) => setState((s) => ({ ...s, settings: ns }))}
           onSave={async (patch) => { await api.saveSettings(patch); await loadState(); setShowSettings(false); rescan(); }} />
@@ -672,18 +714,21 @@ export default function App() {
           }} />
       )}
 
-      {showPalette && <CommandPalette commands={paletteCommands()} onClose={() => setShowPalette(false)} />}
+      {showPalette && <CommandPalette commands={paletteCommands()} onClose={() => setShowPalette(false)} note={game ? `角色與 MOD 只搜目前的遊戲（${game.short}）` : ''} />}
       </Suspense>
       </PageBoundary>
 
       {!updateHidden && <UpdateBar update={update} onHide={() => setUpdateHidden(true)} />}
 
-      {toast && (
-        <div key={toast.id} className={`toast ${toast.kind}`}>
-          {toast.msg}
-          {toast.action && <button className="toast-action" onClick={() => { const a = toast.action; showToast('復原中…'); a.run(); }}>{toast.action.label}（Ctrl+Z）</button>}
-        </div>
-      )}
+      <div className="toasts" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className={`toast ${t.kind}`} role={t.kind === 'error' ? 'alert' : undefined}>
+            {t.msg}
+            {t.action && <button className="toast-action" onClick={() => { dismissToast(t.id); showToast('復原中…'); t.action.run(); }}>{t.action.label}（Ctrl+Z）</button>}
+            {t.kind === 'error' && <button className="toast-close" onClick={() => dismissToast(t.id)} title="關閉這則訊息" aria-label="關閉這則訊息">✕</button>}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

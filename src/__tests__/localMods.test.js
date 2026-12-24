@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { moveFocus } from '../lib/kbNav.js';
-import { ALL, EMPTY_FACET, sortChars, splitCategories, missingCharsOf, filterMods, nextSelection, pruneSelection, soloPlan, facetOptionsOf, passFacet } from '../lib/localMods.js';
+import { ALL, EMPTY_FACET, sortChars, splitCategories, missingCharsOf, filterMods, nextSelection, pruneSelection, followId, soloPlan, facetOptionsOf, passFacet, loadSidebarPrefs, saveSidebarPrefs } from '../lib/localMods.js';
 
 const cat = (name, o = {}) => ({ name, displayName: o.displayName || name, total: o.total ?? 1, enabled: o.enabled ?? 0, character: o.character || null, virtual: o.virtual });
 const mod = (id, category, o = {}) => ({ id, path: id, name: o.name || id, category, categoryTw: category, enabled: o.enabled ?? true });
@@ -101,5 +101,36 @@ describe('moveFocus', () => {
     expect(moveFocus(5, 'Home', 4, 10)).toBe(0);
     expect(moveFocus(5, 'End', 4, 10)).toBe(9);
     expect(moveFocus(0, 'ArrowLeft', 4, 0)).toBe(-1);
+  });
+});
+
+describe('側欄偏好', () => {
+  it('記住排序與「只看有 MOD」；壞掉或不認得的值用預設', () => {
+    localStorage.removeItem('modhub.sidebar');
+    expect(loadSidebarPrefs()).toEqual({ sort: 'release', hasMods: false });
+    saveSidebarPrefs({ sort: 'mods', hasMods: true });
+    expect(loadSidebarPrefs()).toEqual({ sort: 'mods', hasMods: true });
+    localStorage.setItem('modhub.sidebar', '{"sort":"xx","hasMods":"1"}');
+    expect(loadSidebarPrefs()).toEqual({ sort: 'release', hasMods: false });
+    localStorage.setItem('modhub.sidebar', '{');
+    expect(loadSidebarPrefs()).toEqual({ sort: 'release', hasMods: false });
+  });
+});
+
+describe('啟用 / 停用後的選取與搜尋', () => {
+  const at = (p) => ({ id: p, path: p });
+
+  it('改了 DISABLED_ 前綴或搬到 mods_disabled，仍認得同一個 MOD', () => {
+    const now = [at('D:\\Mods\\流萤\\DISABLED_A'), at('D:\\Mods\\流萤\\B')];
+    const sel = pruneSelection(new Set(['D:\\Mods\\流萤\\A', 'D:\\Mods\\流萤\\DISABLED_B', 'D:\\Mods\\流萤\\Gone']), now);
+    expect([...sel]).toEqual(now.map((m) => m.id));
+    expect(followId('D:\\g\\plugin\\mods\\A', [at('D:\\g\\plugin\\mods_disabled\\A')])).toBe('D:\\g\\plugin\\mods_disabled\\A');
+    expect(followId(null, now)).toBeNull();
+  });
+
+  it('搜尋會比對主程序給的英文名與繁簡寫法', () => {
+    const list = [{ id: 'a', name: '泳装', category: '流萤', searchText: '泳装 流萤 流螢 firefly 泳裝' }];
+    expect(filterMods(list, { q: 'firefly' })).toHaveLength(1);
+    expect(filterMods(list, { q: '泳裝' })).toHaveLength(1);
   });
 });

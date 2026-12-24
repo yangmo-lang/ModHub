@@ -43,3 +43,8 @@ test('dailyBrief：各遊戲的定時設定', () => {
   assert.equal(dailyBrief('SRMI', {}).time, '05:30');
   assert.equal(dailyBrief('GIMI', {}), null);
 });
+
+test('dailyBrief：帶上這次執行的結果數字', () => {
+  const r = dailyBrief('ZZMI', {}, { startedAt: 5, ok: 1, fail: 2, tasks: [{ status: 'ok' }, { status: 'fail' }, { status: 'fail' }, { status: 'notrun' }] }).result;
+  assert.deepEqual(r, { startedAt: 5, ok: 1, fail: 2, notrun: 1, none: false, running: false });
+});

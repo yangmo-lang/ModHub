@@ -40,7 +40,7 @@ function menuTemplate({ hotkey, games = [], presets = [], onShow, onOverlay, onL
 }
 
 /**
- * @param ctx { Tray, Menu, icon, getWindow(), getSettings(), getHotkey(), games?, onLaunch?(gameId, { gui }) → Promise,
+ * @param ctx { Tray, Menu, icon, getWindow(), showWindow?(), getSettings(), getHotkey(), games?, onLaunch?(gameId, { gui }) → Promise,
  *   getPresets?() → [{ gameId, name, items }], onApplyPreset?(gameId, id) → Promise<{ enabled, disabled, missing }>, onOverlay(), onQuit() }
  */
 function createTray(ctx) {
@@ -49,6 +49,8 @@ function createTray(ctx) {
   let hintShown = false;
 
   function showWindow() {
+    // 主視窗可能已釋放，由呼叫端負責重新建立
+    if (ctx.showWindow) { ctx.showWindow(); return; }
     const w = ctx.getWindow();
     if (!w || w.isDestroyed()) return;
     if (w.isMinimized()) w.restore();
@@ -122,9 +124,10 @@ function createTray(ctx) {
 
   tray.on('click', showWindow);
   tray.on('double-click', showWindow);
+  tray.on('balloon-click', showWindow);
   refreshMenu();
 
-  return { attach, refreshMenu, showWindow, launch, applyPreset, destroy: () => tray.destroy() };
+  return { attach, refreshMenu, showWindow, balloon, launch, applyPreset, destroy: () => tray.destroy() };
 }
 
 module.exports = { createTray, menuTemplate, trayOptions, DEFAULTS };

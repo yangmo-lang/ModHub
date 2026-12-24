@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const fix = require('../electron/maaend-ocrfix.cjs');
+const { parseJsonc } = require('../electron/maaend.cjs');
 
 // MaaEnd nodes.json 的片段（CRLF，和實際檔案一樣）
 const NODES = [
@@ -100,4 +101,68 @@ test('OCR 補丁：沒有這個比對字或找不到 MaaEnd 時不改', () => {
   assert.equal(fix.apply(root), 0);
   assert.equal(fs.readFileSync(path.join(root, 'resource', 'pipeline', 'nodes.json'), 'utf8'), plain);
   assert.deepEqual(fix.status(path.join(root, 'nope')), { found: false, pending: 0 });
+});
+
+// tasks\*.json 的片段：JSONC（註解、結尾逗號）、CRLF、最後一個元素沒有逗號
+const TASK = [
+  '{',
+  '    // 註解裡的 "expected": [',
+  '    "A": {',
+  '        "label": "员养成",',
+  '        "expected": [',
+  '            "员养成",',
+  '            "Operator Progression"',
+  '        ],',
+  '    },',
+  '    "B": {',
+  '        "expected": [',
+  '            // 剩余时间',
+  '            "^(\\\\d+小时|[1-7]天)"',
+  '        ]',
+  '    },',
+  '    "C": {',
+  '        "desc": "武器养成",',
+  '        "expected": [',
+  '            "武器养成",',
+  '            "武器養成"',
+  '        ]',
+  '    },',
+  '}',
+  '',
+].join('\r\n');
+
+test('OCR 補丁：tasks（含子資料夾）補繁體寫法，保持 JSONC 合法、不重複，移除後逐位元組相同', () => {
+  const root = fixture();
+  fs.mkdirSync(path.join(root, 'tasks', 'Sub'), { recursive: true });
+  const a = path.join(root, 'tasks', 'P.json');
+  const b = path.join(root, 'tasks', 'Sub', 'Q.json');
+  fs.writeFileSync(a, TASK);
+  fs.writeFileSync(b, TASK);
+  assert.equal(fix.status(root).pending, 2 + 4);
+  assert.equal(fix.apply(root), 6);
+  const text = fs.readFileSync(a, 'utf8');
+  const j = parseJsonc(text);
+  assert.deepEqual(j.A.expected, ['員養成', '员养成', 'Operator Progression']);
+  assert.deepEqual(j.B.expected, ['^(\\d+小時|[1-7]天)', '^(\\d+小时|[1-7]天)'], '最後一個元素沒有逗號也可以');
+  assert.deepEqual(j.C.expected, ['武器养成', '武器養成'], '已經有繁體就不補');
+  assert.equal(j.A.label, '员养成');
+  assert.equal(j.C.desc, '武器养成');
+  assert.ok(!/[^\r]\n/.test(text), '維持 CRLF');
+  assert.equal(fix.apply(root), 0);
+  assert.equal(fix.status(root).pending, 0);
+  assert.equal(fix.remove(root), 6);
+  assert.equal(fs.readFileSync(a, 'utf8'), TASK);
+  assert.equal(fs.readFileSync(b, 'utf8'), TASK);
+});
+
+test('OCR 補丁：讀不懂的 tasks 檔跳過，其他照常', (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const root = fixture();
+  fs.mkdirSync(path.join(root, 'tasks'));
+  const broken = '{\n  "expected": [\n    "员养成"\n  ]\n';
+  fs.writeFileSync(path.join(root, 'tasks', 'bad.json'), broken);
+  fs.writeFileSync(path.join(root, 'tasks', 'good.json'), TASK);
+  assert.equal(fix.apply(root), 2 + 2);
+  assert.equal(fs.readFileSync(path.join(root, 'tasks', 'bad.json'), 'utf8'), broken);
+  assert.equal(console.warn.mock.callCount(), 1);
 });

@@ -337,14 +337,17 @@ function giCharacterProgress(model, level, detail) {
  * 把一次 batch_compute 的結果併進背包：缺的素材 持有 = num - lack_num；
  * 不缺的（lack_num 0）只知道持有 ≥ num，記成 num（計算時用的是全滿需求，所以夠用的判斷不會錯）
  * 多次計算取最大
+ * atLeast：只知道下限的 id（之後某次計算缺料、得到確切數量就移除）
  */
-function addGiOwned(inventory, data) {
+function addGiOwned(inventory, data, atLeast = new Set(), exact = new Set()) {
   for (const m of data?.overall_consume || []) {
     const id = m?.id;
     if (id == null) continue;
     const num = Number(m.num) || 0;
     const lack = Number(m.lack_num) || 0;
     const owned = Math.max(0, num - lack);
+    if (lack > 0) { exact.add(String(id)); atLeast.delete(String(id)); }
+    else if (!exact.has(String(id))) atLeast.add(String(id));
     inventory[String(id)] = Math.max(inventory[String(id)] || 0, owned);
   }
 }
@@ -411,6 +414,8 @@ async function giSync({ roles, fetchJson, entries, modelOf, onProgress }) {
 
   // 背包：養成目標的角色（含還沒擁有的；旅行者略過）與武器，算全滿需求，從缺少數量推回持有數
   const inventory = {};
+  const atLeast = new Set();
+  const exact = new Set();
   const errors = [];
   try {
     const ids = [...new Set(charEntries.map((e) => giAvatarId(e.id)).filter((id) => !isGiTraveler(id)))];
@@ -438,13 +443,13 @@ async function giSync({ roles, fetchJson, entries, modelOf, onProgress }) {
       try {
         const d = await post('/v3/batch_compute', { items: items.slice(i, i + GI_BATCH) }, '素材計算');
         if (d && d.has_user_info === false) { errors.push('HoYoLAB 沒有回傳背包資料（請確認養成計算器已開啟同步）'); continue; }
-        addGiOwned(inventory, d);
+        addGiOwned(inventory, d, atLeast, exact);
       } catch (err) { errors.push(err.message); }
     }
   } catch (err) {
     errors.push(err.message);
   }
-  return { results: out, inventory, inventoryError: errors[0] || '', role: { uid: role.uid, name: role.name, server: role.server } };
+  return { results: out, inventory, atLeast: [...atLeast], inventoryError: errors[0] || '', role: { uid: role.uid, name: role.name, server: role.server } };
 }
 
 module.exports = { giSync, giCharacterProgress, addGiOwned, giCalcItem, giAvatarId, GI_CALC_PAGE, hsrSync, zzzSync, zzzInventory, zzzCalcBody, addZzzOwned, hsrCharacterProgress, zzzCharacterProgress, weaponProgress, applyProgress, ZZZ_SKILL, ZZZ_CULT_PAGE };
