@@ -1,6 +1,6 @@
 {
   "name": "modhub",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "description": "一體式 3DMigoto/XXMI MOD 整合管理器（星穹鐵道 / 鳴潮 / 絕區零 / 終末地 / 原神）",
   "license": "MIT",
   "author": "yangmo-lang",
@@ -41,7 +41,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "@vitest/coverage-v8": "^3.2.7",
     "concurrently": "^9.1.0",
-    "electron": "^45.5.0",
+    "electron": "^45.8.2",
     "electron-builder": "^25.1.8",
     "eslint": "^9.39.5",
     "eslint-plugin-react": "^7.37.5",
@@ -77,7 +77,6 @@
       "zh-CN",
       "en-US"
     ],
-    "electronVersion": "45.5.0",
     "win": {
       "icon": "electron/assets/icon.png",
       "target": [
