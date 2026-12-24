@@ -26,9 +26,13 @@ describe('總覽：今天還沒做', () => {
     expect(todayTodos([game('ZZMI', daily())], {}, now).todos[0].text).toBe('一條龍還沒跑（定時 04:30）');
     expect(todayTodos([game('ZZMI', daily({ result: { startedAt: now.getTime(), fail: 2 } }))], {}, now).todos[0].text).toBe('一條龍有沒完成的項目');
     expect(todayTodos([game('ZZMI', daily({ result: { startedAt: now.getTime(), ok: 5, fail: 0, notrun: 0 } }))], {}, now).todos).toEqual([]);
-    expect(todayTodos([game('ZZMI', daily({ lastRunDate: '2026-12-24' }))], {}, now).todos).toEqual([]);
+    expect(todayTodos([game('ZZMI', daily({ lastRunAt: now.getTime() - 3600000 }))], {}, now).todos).toEqual([]);
     // 定時到過、但排隊時被關掉而沒跑成：還是沒跑
-    expect(todayTodos([game('ZZMI', daily({ lastKey: '2026-12-24 04:30', lastRunDate: '2026-12-23' }))], {}, now).todos[0].text).toBe('一條龍還沒跑（定時 04:30）');
+    expect(todayTodos([game('ZZMI', daily({ lastKey: '2026-12-24 04:30', lastRunAt: now.getTime() - 86400000 }))], {}, now).todos[0].text).toBe('一條龍還沒跑（定時 04:30）');
+    // 凌晨 1 點跑的算前一天（遊戲 4 點換日），早上還是沒跑；換日後跑的到隔天 4 點前都算今天
+    const at = (d, h) => new Date(2026, 11, d, h).getTime();
+    const ran = (t, when) => todayTodos([game('ZZMI', daily({ result: { startedAt: t, ok: 5, fail: 0, notrun: 0 }, lastRunAt: t }))], {}, new Date(when)).todos.length;
+    expect([ran(at(24, 1), at(24, 10)), ran(at(24, 5), at(25, 2)), ran(at(24, 5), at(25, 5))]).toEqual([1, 0, 1]);
   });
 
   it('沒登入、讀取失敗、昨天的舊便籤都不猜', () => {

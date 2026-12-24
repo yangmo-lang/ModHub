@@ -24,15 +24,32 @@ test('星鐵：有對照看對照，沒有時排除別人的常駐光錐；開�
   assert.strictEqual(sig.isSignature('SRMI', { id: 1001, rarity: 4 }, { id: 23001, rarity: 5 }), false);
 });
 
-test('原神：排除常駐 5★ 武器與旅行者；終末地看稀有度', () => {
+test('原神：只有對照表確定的才算專武', () => {
   const G = (cid, wid, rarity = 5) => sig.isSignature('GIMI', { id: cid, rarity }, { id: wid, rarity: 5 });
   assert.strictEqual(G('10000052', '13509'), true);
   assert.strictEqual(G('10000052', '13505'), false); // 和璞鳶
   assert.strictEqual(G('10000007', '11509'), false); // 旅行者
   assert.strictEqual(G('10000031', '11509', 4), false);
-  assert.strictEqual(sig.isSignature('EFMI', { rarity: 6 }, { rarity: 6 }), true);
-  assert.strictEqual(sig.isSignature('EFMI', { rarity: 5 }, { rarity: 6 }), false);
-  assert.strictEqual(sig.isSignature('EFMI', { rarity: 6 }, { rarity: 5 }), false);
+  assert.strictEqual(G('10000096', '13509'), false); // 阿蕾奇諾拿雷電將軍的薙草之稻光
+  assert.strictEqual(G('10000096', '13512'), true); // 赤月之形
+  assert.strictEqual(G('10000022', '15515'), true); // 溫迪有兩把
+  assert.strictEqual(G('10009999', '13509'), false); // 還沒收錄的角色不標
+  assert.strictEqual(sig.isSignature('GIMI', { id: '10000052', rarity: 5 }, { rarity: 5 }), false); // 沒有武器 id
+});
+
+test('終末地：依名稱對照，簡繁都通；常駐武器、別人的專武、未收錄的都不標', () => {
+  const E = (name, weapon, cr = 6, wr = 6) => sig.isSignature('EFMI', { name, rarity: cr }, { name: weapon, rarity: wr });
+  assert.strictEqual(E('小刻', '甜美交易'), true);
+  assert.strictEqual(E('洛西', '狼之緋'), true);
+  assert.strictEqual(E('洛茜', '狼之绯'), true); // 國服
+  assert.strictEqual(E('訣', '四二式·肅陣'), true);
+  assert.strictEqual(E('別禮', '昔日精品'), false); // 常駐武器
+  assert.strictEqual(E('別禮', '赫拉芬格'), true);
+  assert.strictEqual(E('小刻', '曜夜的首演'), false);
+  assert.strictEqual(E('新幹員', '新武器'), false);
+  assert.strictEqual(E('', ''), false);
+  assert.strictEqual(E('小刻', '甜美交易', 5), false);
+  assert.strictEqual(E('小刻', '甜美交易', 6, 5), false);
 });
 
 test('星鐵專武對照：只查沒查過的，存回快取；連不上時回傳已知的', async () => {

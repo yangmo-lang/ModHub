@@ -138,3 +138,55 @@ test('終末地武器卡池清單讀不到：角色紀錄照回傳，並講明�
   const r = await ef.fetchRecords({ provider: 'gryphline', token: 't', serverId: '2', lang: 'zh-tw' });
   assert.match(r.warning, /只更新了角色紀錄/);
 });
+
+test('markUpGuess：只有官方統計或對得到當期卡池的角色池，「是 UP」才算確定', () => {
+  const { markUpGuess } = require('../electron/gacha/visual.cjs');
+  const run = (source, groups, bh) => markUpGuess({ totals: { source }, groups }, bh).groups.map((g) => g.upGuess);
+  assert.deepEqual(run('official', [{ key: 'A' }, { key: 'B', lastUp: true }, { key: 'C', lastUp: false }], []), [false, true, false]);
+  assert.deepEqual(run('records', [{ key: 'zzz:2' }, { key: 'zzz:3' }], [{ kind: '' }]), [false, true]);
+  assert.deepEqual(run('records', [{ key: 'hsr:11' }], []), [true]);
+});
+
+test('抽卡紀錄檔損毀：用上一份備份還原再合併，沒有備份也保留壞檔，不會只剩新匯入的', async () => {
+  const { userData, importFile } = setup();
+  const old = { app: 'ModHub', game: 'ZZMI', account: { id: '1000009', uid: '1000009' }, updatedAt: 1, records: Array.from({ length: 30 }, (_, i) => rec(i + 1, 1000 + i)) };
+  const dir = path.join(userData, 'gacha', 'ZZMI');
+  const file = path.join(dir, '1000009.json');
+  const one = { ...old, records: [rec(99, 9000)] };
+  await importFile('ZZMI', old);
+  await importFile('ZZMI', { ...old, records: [rec(31, 2000)] }); // 第二次存檔才有 .bak
+  fs.writeFileSync(file, '{"account":');
+  await importFile('ZZMI', one);
+  const ids = JSON.parse(fs.readFileSync(file, 'utf8')).records.map((r) => r.id);
+  assert.ok(ids.length >= 31 && ids.includes('99') && ids.includes('1'), String(ids.length));
+  fs.rmSync(`${file}.bak`);
+  fs.writeFileSync(file, '');
+  await importFile('ZZMI', one);
+  assert.ok(fs.readdirSync(dir).filter((n) => n.includes('.corrupt-')).length >= 2);
+});
+
+test('抽卡紀錄檔被占用：匯入失敗並說明，原本的紀錄不動', async (t) => {
+  const { userData, importFile } = setup();
+  const old = { app: 'ModHub', game: 'ZZMI', account: { id: '1000010', uid: '1000010' }, updatedAt: 1, records: [rec(1, 1000), rec(2, 1001)] };
+  await importFile('ZZMI', old);
+  const file = path.join(userData, 'gacha', 'ZZMI', '1000010.json');
+  const real = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (p, ...r) => { if (p === file) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return real(p, ...r); });
+  await assert.rejects(importFile('ZZMI', { ...old, records: [rec(9, 9000)] }), /暫時讀不到/);
+  assert.equal(JSON.parse(real(file, 'utf8')).records.length, 2);
+});
+
+test('upGuess：看最近那一隻對不對得到當期卡池，卡池資料只到上個月時仍算猜的（三款遊戲）', () => {
+  const v = require('../electron/gacha/visual.cjs');
+  const D = 86400000;
+  const now = Date.now();
+  const pools = (from, to) => [{ start: now - from * D, end: now - to * D, kind: '', characters: [{ name: '甲角色' }] }];
+  const top = (pool) => [{ id: '1', name: '甲角色', time: now - 2 * D, pool, tier: 'top', rarity: 5, bannerId: '9' }];
+  for (const [build, char, weapon] of [[v.buildHsr, 'hsr:11', 'hsr:12'], [v.buildZzzFromRecords, 'zzz:2', 'zzz:3'], [v.buildGi, 'gi:301', 'gi:302']]) {
+    const guess = (pool, bh) => v.markUpGuess(build(top(pool), {}, { bhPools: bh }), bh).groups.find((g) => g.key === pool).upGuess;
+    assert.equal(guess(char, pools(10, -10)), false, char);
+    assert.equal(guess(char, pools(60, 40)), true, `${char} 舊資料`);
+    assert.equal(guess(char, []), true);
+    assert.equal(guess(weapon, pools(10, -10)), true, weapon);
+  }
+});

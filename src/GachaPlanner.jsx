@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { MODELS, modelKeyFor, plan } from './lib/gachaOdds.js';
+import { bannerGoneDays } from './lib/gachaStale.js';
 
 const PLAN_KEY = (g) => `modhub.gachaPlan.${g}`;
 const pct = (x) => `${(x * 100).toFixed(x > 0.995 && x < 1 ? 1 : 0)}%`;
@@ -9,7 +10,8 @@ const CURRENCY = { GIMI: '原石', SRMI: '星瓊', ZZMI: '菲林' };
 export const PLAN_POOLS = {
   GIMI: [{ key: 'gi:301', label: '角色活動祈願' }, { key: 'gi:302', label: '武器活動祈願' }],
   SRMI: [{ key: 'hsr:11', label: '角色活動躍遷' }, { key: 'hsr:12', label: '光錐活動躍遷' }],
-  ZZMI: [{ key: 'zzz:2', label: '獨家頻段' }, { key: 'zzz:3', label: '音擎頻段' }],
+  // 復刻頻段的 key 和抽卡紀錄的分組相同（visual.cjs ZZZ_GROUP_KEY）
+  ZZMI: [{ key: 'zzz:2', label: '獨家頻段' }, { key: 'zzz:3', label: '音擎頻段' }, { key: 'GACHA_TYPE_CHARACTER_RETURN', label: '獨家重映' }, { key: 'GACHA_TYPE_WEAPON_RETURN', label: '音擎回響' }],
   EFMI: [{ key: 'Special', label: '限定角色' }, { key: 'weapon', label: '武器' }],
 };
 
@@ -17,18 +19,28 @@ export const PLAN_POOLS = {
 export function groupForPool(gameId, pool, groups = []) {
   const mk = modelKeyFor(gameId, pool.key);
   const list = groups || [];
-  // 星鐵聯動池（21 / 22）的機率模型相同，但保底和一般活動躍遷分開算，不能拿來代替
-  return list.find((g) => g.key === pool.key) || list.find((g) => modelKeyFor(gameId, g.key) === mk && !/^hsr:2[12]$/.test(g.key)) || { key: pool.key };
+  // 星鐵聯動池（21 / 22）、絕區零復刻頻段的機率模型相同，但保底和一般限定池分開算，不能互相代替
+  const apart = (key) => /^hsr:2[12]$|_RETURN$/.test(key);
+  return list.find((g) => g.key === pool.key) || (!apart(pool.key) && list.find((g) => modelKeyFor(gameId, g.key) === mk && !apart(g.key))) || { key: pool.key };
 }
 
-/** 終末地角色卡池大約兩到三週就換：這麼久沒抽過，紀錄裡的「本期」已經不是現在這期 */
-const BANNER_GONE_MS = 21 * 86400000;
-
-/** 紀錄裡最後抽的那期角色卡池多半已經結束時，回傳距今天數；否則 0 */
+/** 終末地：紀錄裡最後抽的那期限定卡池多半已經結束時，回傳距今天數；否則 0（判斷見 gachaStale.js） */
 export function endedBannerDays(group, now = Date.now()) {
-  if (!group?.bigPity || !/Special|Rerun/.test(group.key || '')) return 0;
-  const last = group.banners?.[0]?.end;
-  return last && now - last > BANNER_GONE_MS ? Math.floor((now - last) / 86400000) : 0;
+  return group?.bigPity ? bannerGoneDays(group.key, group.banners?.[0]?.end, now) : 0;
+}
+
+/** 最近一隻最高星是不是 UP；沒抽到過、或判斷不了時回 null（startFromGroup 在這種情況是當成沒有大保底，畫面上不能照著寫） */
+export function lastTopUp(group) {
+  // upGuess：「是 UP」只是照名單猜的（見 visual.cjs markUpGuess），歪的才確定
+  const sure = (up) => (up === true && group.upGuess ? null : up);
+  if (group?.lastUp != null) return sure(Boolean(group.lastUp));
+  let last = null;
+  for (const b of group?.banners || []) {
+    for (const e of b.entries || []) {
+      if (e.type === 'top' && !e.free && (!last || (e.time || 0) > (last.time || 0))) last = e;
+    }
+  }
+  return sure(last?.isUp ?? null);
 }
 
 /** 這個卡池目前的狀態：已墊、是否大保底（最近一次出最高星是歪的）、終末地本期已付費 */
@@ -39,13 +51,15 @@ export function startFromGroup(group, now = Date.now()) {
       if (e.type === 'top' && !e.free && e.isUp != null && (!last || (e.time || 0) > (last.time || 0))) last = e;
     }
   }
+  const ended = endedBannerDays(group, now) > 0;
   return {
-    pity: group?.pityNow || 0,
+    // 終末地武器每池各自保底：那池結束了，墊的抽數也不會帶到新的
+    pity: ended && group.key === 'weapon' ? 0 : group?.pityNow || 0,
     // lastUp：最近一隻不在出貨清單裡時（官方統計比逐抽紀錄舊）由主程序直接告知
     guaranteed: group?.lastUp != null ? !group.lastUp : last ? last.isUp === false : false,
     // 上一期的付費抽數不會帶到新卡池：照舊帶入會把機率算得太高
-    bannerPaid: endedBannerDays(group, now) ? 0 : group?.bigPity?.paid || 0,
-    gotUp: endedBannerDays(group, now) ? false : Boolean(group?.bigPity?.gotUp),
+    bannerPaid: ended ? 0 : group?.bigPity?.paid || 0,
+    gotUp: ended ? false : Boolean(group?.bigPity?.gotUp),
   };
 }
 

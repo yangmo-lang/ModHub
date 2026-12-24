@@ -8,7 +8,10 @@
 //   森空島 —— wiki 標記為「前瞻」的項目，加上目前的 UP 卡池、活動、情報資訊
 const fs = require('node:fs');
 const path = require('node:path');
-const { fetchJson } = require('./net.cjs');
+const net = require('./net.cjs');
+// 斷線時底層丟的是英文「fetch failed」：換成看得懂的話
+const readable = (e) => (!e.timeout && net.isTransient(e) && !e.status ? new Error(`連不上伺服器，請檢查網路後再試（${e.message}）`) : e);
+const fetchJson = (url) => net.fetchJson(url).catch((e) => { throw readable(e); });
 const { META, toTw, toTwText, giDate } = require('./characters.cjs');
 const schedule = require('./schedule.cjs');
 

@@ -4,7 +4,7 @@ const { isTransient } = require('./net.cjs');
 
 /** file：JSON 檔；max：最多留幾筆（最舊的先丟） */
 function createCache(file, { max = 40 } = {}) {
-  const read = () => readJson(file, () => ({}), { validate: isObject });
+  const read = () => readJson(file, () => ({}), { validate: isObject, soft: true });
   return {
     get(key) { return read()[key] || null; },
     put(key, value, at = Date.now()) {

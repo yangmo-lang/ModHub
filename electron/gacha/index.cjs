@@ -1,6 +1,7 @@
 // 抽卡紀錄：IPC、帳號與紀錄存檔（不保存任何 token / authkey）
 const fs = require('node:fs');
 const path = require('node:path');
+const { readJson, writeJson, isObject } = require('../json-store.cjs');
 const { dialog, shell } = require('electron');
 const stats = require('./stats.cjs');
 const ef = require('./endfield.cjs');
@@ -26,16 +27,17 @@ const HOYO = {
   SRMI: { mod: hsr, game: '星穹鐵道', biz: 'hkrpg_global', host: 'public-operation-hkrpg-sg.hoyoverse.com', official: null, account: false, open: '遊戲內開啟「躍遷 → 查看詳情 → 紀錄」頁面', label: '躍遷紀錄' },
 };
 
+const joinWarn = (a, b) => [...new Set([a, b].filter(Boolean))].join('；');
+
 function register(ipcMain, ctx) {
   // ctx: { userData(), xxmiRoot(), emit(channel, payload) }
   const dir = (gameId) => path.join(ctx.userData(), 'gacha', gameId);
   const file = (gameId, accountId) => path.join(dir(gameId), `${String(accountId).replace(/[^\w.-]/g, '_')}.json`);
-  const load = (gameId, accountId) => { try { return JSON.parse(fs.readFileSync(file(gameId, accountId), 'utf8')); } catch { return null; } };
+  // 官方只保留約 6 個月（終末地約 90 天），這份蓋掉就救不回來：壞檔先用 .bak 還原，讀不到就丟錯，不能當成沒有紀錄
+  const readAccount = (f, opts) => readJson(f, null, { validate: (d) => isObject(d) && isObject(d.account) && Array.isArray(d.records), ...opts });
+  const load = (gameId, accountId) => readAccount(file(gameId, accountId));
   const save = (gameId, data) => {
-    fs.mkdirSync(dir(gameId), { recursive: true });
-    const f = file(gameId, data.account.id);
-    fs.writeFileSync(f + '.tmp', JSON.stringify(data));
-    fs.renameSync(f + '.tmp', f);
+    writeJson(file(gameId, data.account.id), data, { backup: true });
   };
   const rulesOf = (gameId, records) => (gameId === 'EFMI' ? ef.rulesFor(records) : HOYO[gameId].mod.rulesFor());
 
@@ -43,14 +45,25 @@ function register(ipcMain, ctx) {
     if (!fs.existsSync(dir(gameId))) return [];
     return fs.readdirSync(dir(gameId)).filter((f) => f.endsWith('.json')).map((f) => {
       try {
-        const d = JSON.parse(fs.readFileSync(path.join(dir(gameId), f), 'utf8'));
+        const d = readAccount(path.join(dir(gameId), f), { soft: true });
+        if (!d) return null;
         return { ...d.account, updatedAt: d.updatedAt, count: d.records.length };
       } catch { return null; }
     }).filter(Boolean).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   }
 
+  /** 逐抽統計；終末地有離愁軒摘要時，把摘要最後的墊抽接到還沒出貨的卡池，總覽和抽卡頁的已墊才會一樣 */
+  function summaryOf(gameId, data) {
+    const s = stats.summary(data.records, rulesOf(gameId, data.records));
+    if (gameId === 'EFMI' && data.history?.groups) {
+      const carry = visual.historyCarry(data.history, data.records);
+      for (const p of s.pools) if (carry[p.pool] && !p.tops.some((t) => !t.free)) p.pity += carry[p.pool];
+    }
+    return s;
+  }
+
   function view(gameId, data) {
-    return { account: data.account, updatedAt: data.updatedAt, records: data.records, summary: stats.summary(data.records, rulesOf(gameId, data.records)) };
+    return { account: data.account, updatedAt: data.updatedAt, records: data.records, summary: summaryOf(gameId, data) };
   }
 
   ipcMain.handle('gacha:supported', () => Object.keys(SUPPORTED));
@@ -58,7 +71,7 @@ function register(ipcMain, ctx) {
   ipcMain.handle('gacha:overview', () => Object.fromEntries(Object.keys(SUPPORTED).map((gameId) => {
     const acc = accounts(gameId)[0];
     const d = acc ? load(gameId, acc.id) : null;
-    return [gameId, d ? { account: d.account, updatedAt: d.updatedAt, summary: stats.summary(d.records, rulesOf(gameId, d.records)) } : null];
+    return [gameId, d ? { account: d.account, updatedAt: d.updatedAt, summary: summaryOf(gameId, d) } : null];
   })));
   ipcMain.handle('gacha:accounts', (_e, gameId) => accounts(gameId));
   ipcMain.handle('gacha:get', (_e, gameId, accountId) => {
@@ -104,11 +117,13 @@ function register(ipcMain, ctx) {
   async function pullHoyo(gameId, auth, account, progress) {
     const old = load(gameId, account.id);
     const known = new Set((old?.records || []).map((r) => r.id));
-    const { records } = await HOYO[gameId].mod.fetchRecords(auth, known, progress);
+    // 哪些池本機已經有紀錄：沒有的池（例如後來才支援的復刻頻段）要抓到底，不能碰到別池已有的紀錄就停
+    const knownPools = new Set((old?.records || []).map((r) => r.pool));
+    const { records, warning } = await HOYO[gameId].mod.fetchRecords(auth, known, progress, { knownPools });
     const now = load(gameId, account.id); // 同上：重讀才不會蓋掉下載期間匯入的紀錄
     const data = { ...now, account: { ...now?.account, ...account }, updatedAt: Date.now(), records: stats.mergeRecords(now?.records, records) };
     save(gameId, data);
-    return { data, added: records.length };
+    return { data, added: records.length, warning };
   }
 
   /** 用已登入的官方帳號更新：帳號底下每個角色都更新 */
@@ -144,13 +159,14 @@ function register(ipcMain, ctx) {
         const account = { id: role.uid, uid: role.uid, name: role.name, server: role.server, region: role.region, via: 'account' };
         const res = await pullHoyo(gameId, auth, account, (p) => progress({ ...p, stage: `${role.name}｜${p.stage}` }));
         // HoYoLAB 官方統計：全部版本的出貨紀錄、UP 判定、目前卡池
+        if (res.warning) warning = joinWarn(warning, res.warning);
         progress({ stage: `${role.name}｜讀取官方統計` });
         try {
           const official = await H.official(role);
           res.data = { ...load(gameId, account.id), official };
           save(gameId, res.data);
         } catch (e) {
-          warning = `官方統計讀取失敗（逐抽紀錄已存好）：${e.message}`;
+          warning = joinWarn(warning, `官方統計讀取失敗（逐抽紀錄已存好）：${e.message}`);
         }
         results.push(res);
       }
@@ -223,10 +239,9 @@ function register(ipcMain, ctx) {
       // 近 6 個月沒抽過就查不到任何一筆，也不知道是哪個帳號：不要另存一個空帳號把原本的紀錄蓋到後面
       if (!uid) throw new Error(`官方目前沒有任何${H.label}可下載（只保留約 6 個月）。已經存下來的紀錄不受影響`);
       const old = load(gameId, uid);
-      let { data, added } = await pullHoyo(gameId, auth, { id: uid, uid, server: old?.account?.server || auth.region || auth.game_biz }, progress);
+      let { data, added, warning = '' } = await pullHoyo(gameId, auth, { id: uid, uid, server: old?.account?.server || auth.region || auth.game_biz }, progress);
       // 有登入 HoYoLAB 且是同一個 uid：順便更新官方統計（每期卡池、UP 判定、全部版本）
       const role = H.official ? (await login.hoyoRoles(H.biz).catch(() => null))?.find((r) => r.uid === uid) : null;
-      let warning = '';
       if (role) {
         progress({ stage: '讀取 HoYoLAB 官方統計' });
         try {
@@ -235,7 +250,7 @@ function register(ipcMain, ctx) {
           data.account = { ...data.account, name: data.account.name || role.name };
           save(gameId, data);
         } catch (e) {
-          warning = `官方統計讀取失敗（逐抽紀錄已存好）：${e.message}`;
+          warning = joinWarn(warning, `官方統計讀取失敗（逐抽紀錄已存好）：${e.message}`);
         }
       }
       return { ...view(gameId, data), added, ...(warning ? { warning } : {}) };
@@ -262,19 +277,20 @@ function register(ipcMain, ctx) {
   const bannerFailedAt = new Map();
 
   // ---- bannerhistory 的卡池歷史（星鐵 / 絕區零）：用來對照每一抽當時的 UP，快取 12 小時，失敗就用舊的 ----
+  // 舊版快取沒有 kind（分不出贈送、自選名單）：不管多新都重抓；抓不到才沿用，由 visual.markUpGuess 標成不確定
   async function bannerPools(gameId) {
     if (gameId !== 'SRMI' && gameId !== 'ZZMI' && gameId !== 'GIMI') return [];
     const f = path.join(dir(gameId), '_meta', 'bannerhistory.json');
     let cache = null;
     try { cache = JSON.parse(fs.readFileSync(f, 'utf8')); } catch {}
-    if (cache && Date.now() - cache.fetchedAt < 12 * 3600 * 1000) return cache.pools;
+    if (cache && visual.hasPoolKinds(cache.pools) && Date.now() - cache.fetchedAt < 12 * 3600 * 1000) return cache.pools;
     // 剛失敗過就直接用舊的：離線時不要每切一次帳號都再等一輪逾時
     if (Date.now() - (bannerFailedAt.get(gameId) || 0) < 10 * 60 * 1000) return cache?.pools || [];
     try {
       const html = await require('../net.cjs').getText(schedule.bhUrl(gameId), { headers: { Accept: 'text/html' }, timeoutMs: 8000 });
       const pools = schedule.parseBannerHistory(html)
         .filter((p) => p.start)
-        .map((p) => ({ start: p.start, end: p.end, version: p.version, phase: p.phase, characters: p.characters.map((c) => ({ name: c.name })) }));
+        .map((p) => ({ start: p.start, end: p.end, version: p.version, phase: p.phase, kind: p.kind || '', characters: p.characters.map((c) => ({ name: c.name })) }));
       if (!pools.length) throw new Error('沒有卡池資料');
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, JSON.stringify({ fetchedAt: Date.now(), pools }));
@@ -316,13 +332,14 @@ function register(ipcMain, ctx) {
     if (gameId === 'EFMI') {
       const pools = loadPools();
       v = visual.mergeHistory(visual.buildEndfield(d.records, pools, icons), d.history, d.records, icons);
-      // 沒有官方 UP 資料的卡池：依常駐名單與角色實裝順序推斷 UP / 歪（包含歪出以前的限定角色）
-      v = visual.refineEndfieldUps(v, { standard: pools.standard?.all6 || [], order: endfieldOrder() });
+      // 沒有官方 UP 資料的卡池：依常駐名單與角色實裝順序推斷 UP / 歪（包含歪出以前的限定角色）；武器池共用常駐武器名單
+      v = visual.refineEndfieldUps(v, { standard: pools.standard?.all6 || [], order: endfieldOrder(), poolInfo: pools });
     } else {
       const bhPools = await bannerPools(gameId);
       v = gameId === 'SRMI' ? visual.buildHsr(d.records, icons, { bhPools })
         : gameId === 'GIMI' ? visual.buildGi(d.records, icons, { bhPools })
           : visual.buildZzz(d.records, d.official, icons, { bhPools });
+      visual.markUpGuess(v, bhPools);
     }
     v = visual.addUpAverages(v);
     return {
@@ -340,7 +357,9 @@ function register(ipcMain, ctx) {
     const d = load(gameId, accountId);
     if (!d) return [];
     const icons = await iconMap(gameId);
-    return visual.pullGrid(d.records, icons, opts);
+    // 終末地：離愁軒摘要最後的墊抽接到第一隻 6★，逐抽格子和卡池欄位的抽數才會一樣
+    const carry = gameId === 'EFMI' && d.history?.groups && !opts?.isWeaponGroup ? visual.historyCarry(d.history, d.records)[opts?.pool] : 0;
+    return visual.pullGrid(d.records, icons, { ...opts, carry });
   });
 
 

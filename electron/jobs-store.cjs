@@ -53,11 +53,14 @@ function sanitize(r) {
 
 /**
  * 讀清單。readable = false 代表檔案在、但這次讀不出來：
- * 這時不能把暫存當成沒人要的刪掉
+ * 這時不能把暫存當成沒人要的刪掉。busy = true 是暫時讀不到（被占用），清單還在，不能拿新的蓋過去
  */
-function load(file, now = Date.now()) {
+function load(file, now = Date.now(), { tries } = {}) {
   const exists = fs.existsSync(file);
-  const data = readJson(file, null, { validate: (d) => isObject(d) && Array.isArray(d.jobs) });
+  let data = null;
+  try {
+    data = readJson(file, null, { validate: (d) => isObject(d) && Array.isArray(d.jobs), tries });
+  } catch { return { records: [], readable: false, busy: true }; }
   if (!data) return { records: [], readable: !exists };
   const records = data.jobs.map(sanitize).filter(Boolean)
     .filter((r) => now - (Number(r.updatedAt) || Number(r.createdAt) || 0) < MAX_AGE_MS);

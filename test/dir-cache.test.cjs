@@ -108,10 +108,10 @@ test('掃描快取後，在檔案總管換預覽圖、加 ini、改子資料夾�
   const mod = path.join(root, 'Kafka', 'Dress');
   write(path.join(root, 'Kafka', '_cover.png'));
   write(path.join(mod, 'mod.ini'), '[KeyA]\nkey = 1\n');
-  write(path.join(mod, 'Textures', 'body.png'));
+  write(path.join(mod, 'Textures', 'cover.png')); // Textures 裡只有明確取名的才算預覽圖
   settled(t);
   const scan = () => scanner.scanMods(root).mods[0];
-  assert.strictEqual(scan().preview, path.join(mod, 'Textures', 'body.png'));
+  assert.strictEqual(scan().preview, path.join(mod, 'Textures', 'cover.png'));
   assert.strictEqual(scan().iniCount, 1);
   assert.strictEqual(keybinds.modKeyBinds(mod).length, 1);
 

@@ -3,6 +3,7 @@
 .update-settings { display: flex; flex-direction: column; gap: 6px; font-size: 13px; border-top: 1px solid var(--line); padding-top: 12px; }
 .update-settings .row { gap: 10px; align-items: center; }
 .dt-import { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255,255,255,.03); }
+.dt-auto { margin: 0 0 4px 24px; padding: 6px 8px; border-left: 2px solid var(--warn, #d9a441); overflow-wrap: anywhere; }
 .data-transfer .card-meta { word-break: break-all; }
 
 /* 終末地 AIC 藍圖 */
@@ -49,6 +50,8 @@ body.overlay-body { overflow: hidden; }
 .ov { display: flex; flex-direction: column; height: 100vh; border: 1px solid var(--accent); border-radius: 12px; overflow: hidden; background: var(--bg); }
 /* 首頁總覽也用 ov-head / ov-grid / ov-card（local-enhancements.css，載入順序在後）：面板的規則要加 .overlay-body 才不會被蓋掉 */
 .overlay-body .ov-head { display: flex; align-items: center; justify-content: flex-start; gap: 8px; margin-bottom: 0; padding: 10px 12px; background: var(--panel); border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
+.overlay-body .ov-head { flex-wrap: wrap; }
+.overlay-body .ov-head button, .overlay-body .ov-badge, .overlay-body .ov-count { white-space: nowrap; }
 .ov-head select, .ov-head button { -webkit-app-region: no-drag; }
 .ov-head select { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
 .ov-head .spacer { flex: 1; }
@@ -170,4 +173,27 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .lcx-bar .spacer { flex: 1; }
 .lcx-bar .btn.small { margin-bottom: 0; flex: none; }
 .g-avg { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
-.g-avg b { color: var(--accent-2); font-size: 15px; }
+.g-avg b { color: #4f46e5; font-size: 15px; } /* 抽卡頁固定是淺色底，不跟主題 */
+
+/* 面板：停用卡片上的「只啟用這個」。平常淡、滑過或鍵盤選到才明顯，但一直可以按 */
+.ov-solo { font-size: 11px; line-height: 16px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; flex: none; white-space: nowrap; opacity: 0.55; }
+.ov-card:hover .ov-solo, .ov-mod:hover .ov-solo, .ov-sel .ov-solo, .ov-solo:focus-visible { opacity: 1; border-color: var(--accent); }
+/* 圖片模式：貼在縮圖右下角，名稱列（約 26px）與上方兩個標記都不會被蓋到；底固定深色，字不跟主題 */
+.ov-card .ov-solo { position: absolute; right: 5px; bottom: 31px; background: rgba(0, 0, 0, 0.78); color: #fff; }
+.ov-mod { user-select: none; }
+/* 面板的「⌨ 按鍵」頁 */
+.ov-keymod { margin: 4px 0 10px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.ov-keymod-name { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.ov-keymod .keys-item:last-of-type { border-bottom: none; }
+.ov-keymod section h4 { margin: 8px 0 0; font-size: 12px; color: var(--muted); font-weight: normal; }
+
+/* 線上下載：詳細資料看圖、收藏頁的檢查狀態、Nexus 說明 */
+.gallery-main.next { cursor: pointer; }
+.gallery-count { text-align: center; font-size: 12px; color: var(--muted); }
+.fav-meta { align-items: center; }
+.file-row + .nexus-hint { margin-top: 0; flex: none; }
+
+/* 養成：資源彙總的「全部目標／只看某角色」，名稱太長要截掉不能撐寬右欄 */
+.pl-scope { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px 0; }
+.pl-scope .seg button { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pl-scope .seg button:disabled { opacity: 0.45; }

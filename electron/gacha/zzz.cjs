@@ -10,9 +10,12 @@ const { toTw } = require('../characters.cjs');
 
 const POOLS = [
   { real: 2, gacha: 2001, key: 'zzz:2', label: '獨家頻段', order: 1, pityMax: 90 },
-  { real: 3, gacha: 3001, key: 'zzz:3', label: '音擎頻段', order: 2, pityMax: 80 },
-  { real: 1, gacha: 1001, key: 'zzz:1', label: '常駐頻段', order: 3, pityMax: 90 },
-  { real: 5, gacha: 5001, key: 'zzz:5', label: '邦布頻段', order: 4, pityMax: 80 },
+  { real: 3, gacha: 3001, key: 'zzz:3', label: '音擎頻段', order: 3, pityMax: 80 },
+  { real: 1, gacha: 1001, key: 'zzz:1', label: '常駐頻段', order: 5, pityMax: 90 },
+  { real: 5, gacha: 5001, key: 'zzz:5', label: '邦布頻段', order: 6, pityMax: 80 },
+  // 復刻頻段：各自獨立保底。編號來自社群工具、沒有官方文件，所以標成 optional：查不到時只略過這一池並講明
+  { real: 102, gacha: 102001, key: 'zzz:102', label: '獨家重映', order: 2, pityMax: 90, optional: true },
+  { real: 103, gacha: 103001, key: 'zzz:103', label: '音擎回響', order: 4, pityMax: 80, optional: true },
 ];
 const API_HOST = { nap_global: 'public-operation-nap-sg.hoyoverse.com', nap_cn: 'public-operation-nap.mihoyo.com' };
 const OFFICIAL_PAGE = 'https://act.hoyolab.com/zzz/event/gacha-record/index.html';
@@ -163,30 +166,58 @@ function norm(x, pool) {
   };
 }
 
-async function fetchRecords(auth, known = new Set(), onProgress) {
+/** 回傳的紀錄是不是這一池的；沒有 gacha_type 就分不出來，當作是 */
+const isOfPool = (x, pool) => !x.gacha_type || [String(pool.real), String(pool.gacha)].includes(String(x.gacha_type));
+
+/**
+ * @param opts.knownPools Set<池 key>：本機已經有哪些池的紀錄。沒有的池是第一次抓，要一路抓到底
+ */
+async function fetchRecords(auth, known = new Set(), onProgress, { knownPools } = {}) {
   const out = [];
+  const warnings = [];
+  const seen = new Set(); // 這次已經歸到某一池的 id
   let uid = '';
-  for (const pool of POOLS) {
+  const fetchPool = async (pool) => {
+    const got = [];
+    const first = Boolean(knownPools) && !knownPools.has(pool.key);
     let endId = 0;
     for (let guard = 0; guard < 1000; guard++) {
-      onProgress?.({ stage: pool.label, count: out.length });
+      onProgress?.({ stage: pool.label, count: out.length + got.length });
       const data = await call(auth, pool, endId);
       const list = data.list || [];
       if (!list.length) break;
-      const fresh = list.filter((x) => !known.has(String(x.id)));
-      out.push(...fresh.map((x) => norm(x, pool)));
+      // 官方不認得這個類型時可能回別池的紀錄：照收會把那些紀錄改歸到這一池，兩邊的保底都會錯
+      if (pool.optional && list.some((x) => !isOfPool(x, pool))) throw new Error('官方回傳了其他類型的紀錄');
+      const fresh = list.filter((x) => !known.has(String(x.id)) && !(pool.optional && seen.has(String(x.id))));
+      got.push(...fresh.map((x) => norm(x, pool)));
       uid = uid || String(list[0].uid || '');
-      if (fresh.length < list.length) break;
+      if (first ? !fresh.length : fresh.length < list.length) break;
       endId = list[list.length - 1].id;
     }
+    return got;
+  };
+  // 一定有的池先抓完，沒驗證過的復刻頻段放最後
+  for (const pool of [...POOLS].sort((a, b) => Boolean(a.optional) - Boolean(b.optional))) {
+    let got;
+    try {
+      got = await fetchPool(pool);
+    } catch (e) {
+      if (!pool.optional) throw e;
+      // 這一池抓到一半的也不留：下次遇到已有的紀錄就會停，更早的那幾頁會永遠漏掉
+      warnings.push(`${pool.label}讀取失敗，這次沒有更新這一池，其他頻段已更新（${e.message}）`);
+      continue;
+    }
+    for (const r of got) seen.add(r.id);
+    out.push(...got);
   }
-  return { records: out, uid, region: auth.region };
+  return { records: out, uid, region: auth.region, ...(warnings.length ? { warning: warnings.join('；') } : {}) };
 }
 
 /** 用每個池 1 筆的請求找出 uid（沒有任何紀錄就回傳空字串） */
 async function probeUid(auth) {
   for (const pool of POOLS) {
-    const data = await call(auth, pool, 0, 1);
+    let data;
+    try { data = await call(auth, pool, 0, 1); } catch (e) { if (pool.optional) continue; throw e; }
     if (data.list?.length) return String(data.list[0].uid || '');
   }
   return '';

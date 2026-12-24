@@ -133,8 +133,10 @@ function register(ipcMain, ctx) {
   const client = makeClient();
   const file = () => path.join(ctx.userData(), 'blueprints', 'conversions.json');
   const load = () => readJson(file(), () => [], { validate: Array.isArray });
-  const save = (list) => writeJson(file(), list);
-  const remember = (job) => { if (job?.id) save(mergeHistory(load(), job)); return job; };
+  const save = (list) => writeJson(file(), list, { backup: true });
+  // 移除時可能剛好有一次查進度還沒回來，回來後不能又把它寫回紀錄
+  const forgotten = new Set();
+  const remember = (job) => { if (job?.id && !forgotten.has(job.id)) save(mergeHistory(load(), job)); return job; };
   const checked = (req) => {
     const r = { source: req?.source, target: req?.target, code: String(req?.code || '').trim() };
     const err = validate(r);
@@ -155,7 +157,7 @@ function register(ipcMain, ctx) {
   ipcMain.handle('bpconv:jobPreview', (_e, id) => client.jobPreview(id));
   ipcMain.handle('bpconv:startPreview', (_e, req) => client.startPreview(checked(req)));
   ipcMain.handle('bpconv:preview', (_e, id) => client.preview(id));
-  ipcMain.handle('bpconv:forget', (_e, id) => { save(load().filter((x) => x.id !== id)); return true; });
+  ipcMain.handle('bpconv:forget', (_e, id) => { forgotten.add(id); save(load().filter((x) => x.id !== id)); return true; });
 }
 
 module.exports = { register, makeClient, validate, guessSource, codePrefix, toJob, toPreview, mergeHistory, isDone, PAGE_URL, API_BASE, REGIONS };

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useDialog } from './lib/useDialog.js';
+import { presetDiff } from './lib/localMods.js';
 
 const api = window.modhub;
 const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -20,7 +21,7 @@ function KeyList({ title, keys, kind }) {
 }
 
 /** 預設組合：把目前「哪些 MOD 啟用」存起來，之後一鍵切換 */
-export default function Presets({ gameId, gameName, enabledCount, onClose, onApplied, showToast }) {
+export default function Presets({ gameId, gameName, enabledCount, mods = [], onClose, onApplied, showToast }) {
   const dlg = useDialog({ onClose, label: `${gameName} 的組合` });
   const [list, setList] = useState(null);
   const [name, setName] = useState('');
@@ -90,6 +91,13 @@ export default function Presets({ gameId, gameName, enabledCount, onClose, onApp
     showToast(fails.length ? `開始下載 ${ok} 個，${fails.length} 個失敗：${fails[0]}` : `開始下載 ${ok} 個 MOD，下載完會請你確認安裝位置`, fails.length ? 'error' : 'info');
   });
 
+  /** 和目前狀態比：是不是現在這一組、差幾個 */
+  const now = (p) => {
+    const d = presetDiff(p, mods);
+    if (!d) return null;
+    const gone = d.missing ? `，${d.missing} 個已經找不到` : '';
+    return d.diff ? <span className="card-meta"> · 和目前差 {d.diff} 個{gone}</span> : <span className="ps-now"> · ✓ 目前{gone}</span>;
+  };
   const nothingToDo = confirm && !confirm.plan.toEnable.length && !confirm.plan.toDisable.length;
 
   return (
@@ -111,7 +119,7 @@ export default function Presets({ gameId, gameName, enabledCount, onClose, onApp
               </div>
             )}
             <KeyList title="找不到（已刪除或改名，會略過）" keys={confirm.plan.missing} kind="missing" />
-            {!nothingToDo && !confirm.preset.auto && <small className="card-meta">套用前會自動記下目前狀態，存成「套用前的狀態」。</small>}
+            {!nothingToDo && !confirm.preset.auto && <small className="card-meta">套用前會自動記下目前狀態，存成「套用前的狀態」（目前就是某個存好的組合時不另外記）。</small>}
             {err && <div className="error-text">{err}</div>}
             <div className="row end">
               <button className="btn ghost" onClick={() => setConfirm(null)} disabled={busy}>返回</button>
@@ -143,7 +151,7 @@ export default function Presets({ gameId, gameName, enabledCount, onClose, onApp
                         ) : (
                           <b>{p.name}{p.auto && <span className="badge manual">自動</span>}</b>
                         )}
-                        <small>{p.count} 個 MOD · {p.auto ? '上次套用組合前' : '更新於'} {when(p.updatedAt)}</small>
+                        <small>{p.count} 個 MOD · {p.auto ? '上次套用組合前' : '更新於'} {when(p.updatedAt)}{now(p)}</small>
                       </div>
                       <div className="ps-actions">
                         <button className="btn small primary" onClick={() => preview(p)} disabled={busy}>套用…</button>

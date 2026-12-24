@@ -1,6 +1,6 @@
 /**
  * 抽卡花費統計：每個月抽了幾抽（限定角色 / 限定武器 / 常駐 / 其他），換算成遊戲貨幣與台幣
- * 只算付費抽（終末地的加急尋訪、gift 獎勵不算）；終末地武器用武庫配額（從角色抽數來），不換算台幣
+ * 只算付費抽（終末地的加急尋訪、gift 獎勵不算）；終末地武器用武庫配額（從角色抽數來）、絕區零邦布用邦布券，不換算貨幣與台幣
  */
 export const CURRENCY = {
   GIMI: { name: '原石', perPull: 160, twd: 81 },
@@ -14,7 +14,7 @@ export function poolKind(gameId, pool = '') {
   const p = String(pool);
   if (gameId === 'GIMI') return { 'gi:301': 'char', 'gi:400': 'char', 'gi:302': 'weapon', 'gi:500': 'char', 'gi:200': 'standard' }[p] || 'other';
   if (gameId === 'SRMI') return { 'hsr:11': 'char', 'hsr:21': 'char', 'hsr:12': 'weapon', 'hsr:22': 'weapon', 'hsr:1': 'standard' }[p] || 'other';
-  if (gameId === 'ZZMI') return { 'zzz:2': 'char', 'zzz:3': 'weapon', 'zzz:1': 'standard' }[p] || 'other';
+  if (gameId === 'ZZMI') return { 'zzz:2': 'char', 'zzz:102': 'char', 'zzz:3': 'weapon', 'zzz:103': 'weapon', 'zzz:1': 'standard' }[p] || 'other';
   if (gameId === 'EFMI') {
     if (p.startsWith('weapon:')) return 'weapon';
     if (/Special|Rerun|Joint/.test(p)) return 'char';
@@ -40,8 +40,8 @@ export function spendByMonth(records, gameId) {
     const kind = poolKind(gameId, r.pool);
     m.total++; m[kind]++; totals.paid++; totals[kind]++;
     if (r.tier === 'top') { m.tops++; totals.tops++; }
-    // 終末地武器池用武庫配額，不是花錢買的
-    if (!(gameId === 'EFMI' && kind === 'weapon')) totals.moneyPulls++;
+    // 終末地武器池用武庫配額、絕區零邦布頻段用邦布券，都不是用抽卡貨幣換的
+    if (!(gameId === 'EFMI' && kind === 'weapon') && r.pool !== 'zzz:5') totals.moneyPulls++;
   }
   const keys = [...map.keys()].sort();
   const months = [];

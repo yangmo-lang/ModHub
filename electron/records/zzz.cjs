@@ -2,7 +2,8 @@
 const { isSignature } = require('../signature.cjs');
 const { ZZZ_RECORD, fmtTime, fmtSecs, fmtPercent, stat, compact, STARS, byRarityLevel, badgeOf, hoyoHeaders, hoyoError } = require('./shared.cjs');
 
-const ZZZ_ELEMENT = { 200: '物理', 201: '火', 202: '冰', 203: '電', 204: '風', 205: '以太', 300: '玄墨' };
+// 玄墨、烈霜、燎源是特殊屬性，element_type 仍是以太 / 冰 / 火（儀玄 205、雅 202、挽晝 201）；300 是流明（蕾米埃爾）
+const ZZZ_ELEMENT = { 200: '物理', 201: '火', 202: '冰', 203: '電', 204: '風', 205: '以太', 300: '流明' };
 
 const zzzMember = (a) => ({ id: String(a.id), name: a.name_mi18n || a.name || '', icon: a.role_square_url || a.icon || '', level: Number(a.level) || 0, rank: `影畫 ${Number(a.rank) || 0}`, rarity: a.rarity || '', element: ZZZ_ELEMENT[a.element_type] || '' });
 
@@ -24,11 +25,26 @@ function zzzCharacters(basic, infos) {
 
 const zzzTeam = (label, avatars, buddy) => ({ label: `${label}${buddy?.name ? ` · 邦布 ${buddy.name}` : ''}`, members: (avatars || []).map(zzzMember) });
 
+const shiyuInfo = (raw) => raw[`hadal_info_${raw.hadal_ver}`] || raw.hadal_info_v2 || raw.hadal_info_v1 || raw;
+
+/**
+ * 概況的「式輿防衛戰 N 防線」。改版後官方的概況一直回 0，但挑戰資料裡明明有打：由本期的各層推算，推不出來就不顯示
+ * @param count 概況給的數字
+ * @param raw 本期的 hadal_info_v2
+ */
+function shiyuLayers(count, raw) {
+  if (count == null) return null;
+  if (Number(count) > 0 || !zzzShiyu(raw, '')?.hasData) return `${count} 防線`;
+  const d = shiyuInfo(raw);
+  const n = Number(d.max_layer) || (d.pass_fifth_floor ? 5 : d.fourth_layer_detail?.rating ? 4 : 0);
+  return n ? `${n} 防線` : null;
+}
+
 /** 式輿防衛戰（hadal_info_v2 回傳的 v1 或 v2 格式） */
 function zzzShiyu(raw, period) {
   if (!raw) return null;
   const ver = raw.hadal_ver;
-  const d = raw[`hadal_info_${ver}`] || raw.hadal_info_v2 || raw.hadal_info_v1 || raw;
+  const d = shiyuInfo(raw);
   if (ver === 'v1' || d.all_floor_detail) {
     const floors = (d.all_floor_detail || []).map((f) => ({
       name: f.zone_name || `第 ${f.layer_index} 防線`,
@@ -109,7 +125,7 @@ function normalizeZzz({ role, index, basic, infos, shiyu, assault }) {
     role: { uid: role.uid, name: role.name || '', server: role.server || '', level: role.level || null },
     stats: compact([
       stat('活躍天數', s.active_days), stat('代理人', s.avatar_num), stat('繩網聲望', s.world_level_name),
-      stat('式輿防衛戰', s.cur_period_zone_layer_count != null ? `${s.cur_period_zone_layer_count} 防線` : null),
+      stat('式輿防衛戰', shiyuLayers(s.cur_period_zone_layer_count, shiyu?.[0])),
       stat('邦布', s.buddy_num), stat('成就', s.achievement_count),
     ]),
     characters: zzzCharacters(basic?.avatar_list || index?.avatar_list, infos),

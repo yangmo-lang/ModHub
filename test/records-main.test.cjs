@@ -86,3 +86,32 @@ test('查到一半斷線：錯誤訊息講連不上，不是 TypeError', async (
   records.fetchHsr = async () => { throw new TypeError('fetch failed'); };
   try { await assert.rejects(call('records:refresh', 'SRMI'), /連不上伺服器，請檢查網路/); } finally { records.fetchHsr = orig; }
 });
+
+test('離線訊息不要重複包兩層', async () => {
+  const { call } = setup();
+  fakeLogin.roles = null;
+  fakeLogin.hoyoProviderFor = () => 'hoyolab';
+  fakeLogin.status = async () => ({ loggedIn: false, error: 'net::ERR_INTERNET_DISCONNECTED' });
+  try {
+    await assert.rejects(call('records:refresh', 'SRMI'), (e) => {
+      assert.strictEqual(e.message.match(/連不上/g).length, 1, e.message);
+      return true;
+    });
+  } finally { delete fakeLogin.status; delete fakeLogin.hoyoProviderFor; }
+});
+
+test('records.json 被占用：不洗掉其他遊戲的戰績，查到的結果照樣回給畫面並註明沒存到', async (t) => {
+  const { dir, call } = setup();
+  const file = path.join(dir, 'records.json');
+  const before = JSON.stringify({ GIMI: { role: { uid: '9' } } });
+  fs.writeFileSync(file, before);
+  fakeLogin.roles = [{ uid: '1', name: 'A', server: 'asia' }];
+  t.mock.method(records, 'fetchHsr', async ({ role }) => ({ role: { uid: role.uid }, challenges: [], characters: [] }));
+  t.mock.method(console, 'warn', () => {});
+  const real = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (p, ...r) => { if (p === file) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return real(p, ...r); });
+  const r = await call('records:refresh', 'SRMI');
+  assert.strictEqual(r.role.uid, '1');
+  assert.match(r.warnings.at(-1), /沒有存到/);
+  assert.strictEqual(real(file, 'utf8'), before);
+});

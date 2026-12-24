@@ -8,14 +8,19 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
 
-const EXEC_EXT = new Set(['.exe', '.dll', '.bat', '.cmd', '.ps1', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.scr', '.msi', '.com', '.lnk', '.reg', '.hta', '.cpl', '.jar', '.sys']);
+const EXEC_EXT = new Set(['.exe', '.dll', '.bat', '.cmd', '.ps1', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.scr', '.msi', '.com', '.lnk', '.reg', '.hta', '.cpl', '.jar', '.sys',
+  '.pif', '.msc', '.chm', '.settingcontent-ms', '.appref-ms', '.application', '.appinstaller', '.appx', '.msix', '.msp', '.jnlp', '.diagcab',
+  '.wsh', '.ws', '.sct', '.psm1', '.py', '.pyw', '.ocx', '.asi', '.xll', '.inf', '.rdp', '.iso', '.img', '.vhd', '.vhdx']);
+// 一律不裝：檔案總管只要打開資料夾就會去讀，裡面可以指到別人的主機。常見的「作者網站.url」也算，來源頁 ModHub 另外有記
+const SHELL_EXT = new Set(['.url', '.scf', '.library-ms', '.searchconnector-ms']);
+const isShellFile = (rel) => SHELL_EXT.has(path.extname(rel).toLowerCase()) || path.basename(rel).toLowerCase() === 'desktop.ini';
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
 const JUNK = new Set(['__macosx', '.ds_store', 'thumbs.db', 'desktop.ini']);
 const ARCHIVE_EXT = new Set(['.zip', '.7z', '.rar', '.tar', '.gz', '.tgz', '.bz2', '.xz']);
 
 function sevenZipPath() {
   // 打包成 asar 時要改用 app.asar.unpacked 裡的路徑
-  return require('7zip-bin').path7za.replace('app.asar', 'app.asar.unpacked');
+  return path.join(__dirname, '..', 'vendor', '7zip', '7za.exe').replace('app.asar', 'app.asar.unpacked');
 }
 
 /** 把壓縮檔內的路徑整理成安全的相對路徑（去掉磁碟代號、開頭斜線、.. 與非法字元） */
@@ -213,6 +218,7 @@ function analyze(stagingDir) {
     iniCount: inis.length,
     inis: inis.slice(0, 20).map((f) => f.rel),
     executables: executables.map((f) => f.rel),
+    shellFiles: files.map((f) => f.rel).filter(isShellFile),
     nestedArchives: archives.map((f) => f.rel),
     hasImage: images.length > 0,
     variants: hasDirectIni(root) ? [] : variants,
@@ -293,6 +299,7 @@ function install(o) {
     throw new Error('裡面只有可執行檔，排除後就沒有東西可以安裝了（這通常是工具程式而不是 MOD）');
   }
   if (o.excludeExecutables && analysis.executables.length) removeFiles(analysis.root, analysis.executables);
+  if (analysis.shellFiles?.length) removeFiles(analysis.root, analysis.shellFiles);
 
   const folderName = sanitizeEntryPath(o.folderName || analysis.rootName).split(path.sep).pop();
   let target;
@@ -360,4 +367,4 @@ function md5File(file) {
   });
 }
 
-module.exports = { extractArchive, analyze, install, sanitizeEntryPath, newStagingDir, md5File, isInside, hardenTree, moveDir, copyTree, removeTree, partialPath, uniqueTarget, ARCHIVE_EXT, run7z, decodeOutput, isDiskFull };
+module.exports = { sevenZipPath, extractArchive, analyze, install, sanitizeEntryPath, newStagingDir, md5File, isInside, hardenTree, moveDir, copyTree, removeTree, partialPath, uniqueTarget, ARCHIVE_EXT, run7z, decodeOutput, isDiskFull };

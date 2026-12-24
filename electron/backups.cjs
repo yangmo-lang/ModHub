@@ -55,8 +55,8 @@ function list(root, { withSize = true } = {}) {
       const m = MOD_RE.exec(e.name);
       let createdAt = m ? Number(m[2]) : 0;
       if (!createdAt) { try { createdAt = fs.statSync(full).mtimeMs; } catch {} }
-      const note = readJson(`${full}.json`) || {};
-      const origin = readJson(path.join(full, '.modhub.json'));
+      const note = readJson(`${full}.json`, null, { soft: true }) || {};
+      const origin = readJson(path.join(full, '.modhub.json'), null, { soft: true });
       const folder = m ? m[1] : e.name;
       const gameId = /^eff$/i.test(g.name) ? 'EFF' : g.name.toUpperCase();
       out.push({

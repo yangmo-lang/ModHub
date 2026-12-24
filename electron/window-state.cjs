@@ -32,7 +32,7 @@ function fit(state, workAreas = []) {
   };
 }
 
-const load = (file, workAreas) => fit(readJson(file, null, { validate: isObject }), workAreas);
+const load = (file, workAreas) => fit(readJson(file, null, { validate: isObject, soft: true }), workAreas);
 
 /** 接上視窗：移動、縮放、最大化、隱藏、關閉時記下來 */
 function track(win, file, { maximized = false, delayMs = SAVE_DELAY } = {}) {

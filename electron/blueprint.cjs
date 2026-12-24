@@ -5,7 +5,7 @@
 // 快取在使用者自己的 %APPDATA%\modhub\blueprints\，畫面上標示來源、授權與原頁連結。
 const fs = require('node:fs');
 const path = require('node:path');
-const { getText } = require('./net.cjs');
+const { getText, isTransient } = require('./net.cjs');
 const { toTw } = require('./characters.cjs');
 
 const PAGE_URL = 'https://ef.yituliu.cn/aic/blueprint';
@@ -155,20 +155,28 @@ function rankCandidates(paths) {
 async function locateSource(fetchText, fetchJson, lastUrl) {
   const tried = new Set();
   const errors = [];
+  let netError = ''; // 目前為止失敗的原因全是連不上時，記下原文
+  let reached = false; // 有任何一次拿到回應（解析不出來、404…）
   const tryUrl = async (url) => {
     if (tried.has(url)) return null;
     tried.add(url);
     try {
       const parsed = parse(await fetchText(url));
       if (parsed.regions.length) return parsed;
+      reached = true;
       errors.push(`${url.replace(RAW_BASE, '')}：讀不到藍圖碼`);
-    } catch (e) { errors.push(`${url.replace(RAW_BASE, '')}：${e.message}`); }
+    } catch (e) {
+      if (isTransient(e)) netError = e.message; else reached = true;
+      errors.push(`${url.replace(RAW_BASE, '')}：${e.message}`);
+    }
     return null;
   };
   for (const url of [lastUrl, SOURCE_URL].filter((u) => u && u.startsWith(RAW_BASE))) {
     const parsed = await tryUrl(url);
     if (parsed) return { url, parsed, relocated: url !== SOURCE_URL };
   }
+  // 只是沒網路：不要說成「來源格式改變」，也不必再去翻 repo 的檔案清單
+  if (netError && !reached) throw new Error(`連不上 GitHub，請檢查網路後再試（${netError}）`);
   for (const branch of ['dev', 'main', 'master']) {
     let tree;
     try { tree = await fetchJson(`https://api.github.com/repos/${REPO}/git/trees/${branch}?recursive=1`); } catch { continue; }

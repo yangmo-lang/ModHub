@@ -138,6 +138,23 @@ test('overview:get：每個遊戲的數量（輕量掃描）', async () => {
   assert.equal(list.find((g) => g.id === 'ZZMI').available, false);
 });
 
+test('overview:get：帶上戰績快取的本期挑戰，不帶 UID；records.json 壞掉也不影響總覽', async () => {
+  const { call } = setup();
+  const file = path.join(userData, 'records.json');
+  try {
+    fs.writeFileSync(file, JSON.stringify({ SRMI: { role: { uid: '800000001', name: '開拓者' }, fetchedAt: 5, challenges: [{ key: 'moc', title: '忘卻之庭', period: '本期', end: '2999/01/01 04:00', hasData: false }] } }));
+    const list = await call('overview:get');
+    const sr = list.find((g) => g.id === 'SRMI').challenges;
+    assert.equal(sr.items[0].state, 'todo');
+    assert.doesNotMatch(JSON.stringify(sr), /800000001|開拓者/);
+    assert.equal(list.find((g) => g.id === 'ZZMI').challenges, null);
+    for (const bad of ['{壞掉', 'null', '[1]']) {
+      fs.writeFileSync(file, bad);
+      assert.equal((await call('overview:get')).find((g) => g.id === 'SRMI').challenges, null);
+    }
+  } finally { fs.rmSync(file, { force: true }); }
+});
+
 test('組合：建立 → 改狀態 → 套用回原本', async () => {
   const { call, mods } = setup();
   const p = await call('presets:create', 'SRMI', '日常');
@@ -224,4 +241,56 @@ test('依建議分批移入只算一筆復原；背景讀按鍵和直接讀的�
   const spy = cache.size;
   assert.deepEqual(kb.modKeyBinds(path.join(mods, 'Loose'), cache), kb.modKeyBinds(path.join(mods, 'Loose')));
   assert.equal(spy, 1);
+});
+
+test('套錯組合兩次：「套用前的狀態」仍是原本沒存過的那份', async () => {
+  const { call, mods } = setup();
+  const a = await call('presets:create', 'SRMI', '甲');
+  await call('mods:setEnabled', 'SRMI', path.join(mods, 'Kafka', 'SkinA'), false);
+  const b = await call('presets:create', 'SRMI', '乙');
+  await call('mods:setEnabled', 'SRMI', path.join(mods, 'Loose'), false); // 沒存過的狀態
+  await call('presets:apply', 'SRMI', a.id);
+  await call('presets:apply', 'SRMI', b.id);
+  const auto = (await call('presets:list', 'SRMI')).find((p) => p.auto);
+  assert.deepEqual(auto.keys, []);
+});
+
+test('組合裡有已刪掉的 MOD：套用後畫面算「目前」，再套別組也不會蓋掉更早的那份', async () => {
+  const { call, mods } = setup();
+  mk(mods, 'Kafka/Gone/mod.ini');
+  mk(mods, 'Kafka/Only/mod.ini'); // 前面測試留下的組合都沒有它，才不會剛好相同
+  const a = await call('presets:create', 'SRMI', '有刪掉的甲');
+  await call('mods:setEnabled', 'SRMI', path.join(mods, 'Kafka', 'SkinA'), false);
+  const b = await call('presets:create', 'SRMI', '有刪掉的乙');
+  mk(mods, 'Kafka/Extra/mod.ini'); // 沒存過的狀態：多一個啟用的
+  fs.rmSync(path.join(mods, 'Kafka', 'Gone'), { recursive: true });
+  await call('presets:apply', 'SRMI', a.id);
+  await call('presets:apply', 'SRMI', b.id);
+  assert.ok((await call('presets:list', 'SRMI')).find((p) => p.auto).keys.includes('Kafka/Extra'));
+});
+
+test('停用紀錄被占用：批次停用、套用組合、復原都照做，整批只試一次，紀錄不會被洗掉', async (t) => {
+  const { call, mods } = setup();
+  for (let i = 0; i < 12; i++) mk(mods, `Kafka/Many${i}/mod.ini`);
+  const file = path.join(userData, 'mod-usage.json');
+  const kept = { ZZMI: { z: 1 }, SRMI: { other: 2 } };
+  fs.writeFileSync(file, JSON.stringify(kept));
+  const p = await call('presets:create', 'SRMI', '占用測試');
+  const paths = (await call('mods:scan', 'SRMI')).mods.filter((m) => m.enabled).map((m) => m.path);
+  const real = fs.readFileSync;
+  let reads = 0;
+  t.mock.method(fs, 'readFileSync', (f, ...r) => { if (f === file) { reads++; throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); } return real(f, ...r); });
+  const off = await call('mods:setEnabledMany', 'SRMI', paths, false);
+  assert.deepEqual([off.done, off.errors.length], [paths.length, 0]);
+  assert.equal(reads, 1, '批次停用');
+  reads = 0;
+  assert.equal((await call('presets:apply', 'SRMI', p.id)).enabled, paths.length);
+  assert.equal(reads, 2, '套用組合：看原本的停用時間一次、存一次');
+  reads = 0;
+  assert.deepEqual((await call('mods:undo', 'SRMI')).errors, []);
+  assert.equal(reads, 1, '復原');
+  reads = 0;
+  await call('mods:random', 'SRMI', {});
+  assert.ok(reads <= 2, '隨機換裝');
+  assert.deepEqual(JSON.parse(real(file, 'utf8')), kept);
 });

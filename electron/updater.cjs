@@ -38,7 +38,15 @@ function mode() {
   return 'installer';
 }
 
-function register(ipcMain, { emit }) {
+/** 更新套件的錯誤是英文技術訊息：常見的兩種換成看得懂的話 */
+function errText(e) {
+  const msg = String(e?.message || e).split('\n')[0];
+  if (e?.code === 'ERR_CHECKSUM_MISMATCH' || /checksum mismatch/i.test(msg)) return '下載的更新檔不完整，請重新下載';
+  if (/net::ERR_|ENOTFOUND|EAI_AGAIN|ECONNRE|ETIMEDOUT/.test(msg)) return `連不上 GitHub，請檢查網路後再試（${msg.slice(0, 80)}）`;
+  return msg;
+}
+
+function register(ipcMain, { emit, beforeInstall }) {
   const { app, shell } = electron();
   let state = { mode: mode(), version: app.getVersion(), status: 'idle' };
   const set = (patch) => { state = { ...state, ...patch }; emit('update:status', state); return state; };
@@ -49,19 +57,20 @@ function register(ipcMain, { emit }) {
     ({ autoUpdater: updater } = require('electron-updater'));
     updater.autoDownload = false;          // 使用者同意才下載
     updater.autoInstallOnAppQuit = true;   // 已下載的更新在關閉程式時安裝
+    updater.disableWebInstaller = true;    // 只發完整安裝檔；不設的話每次檢查都會記一筆警告
     updater.on('checking-for-update', () => set({ status: 'checking', error: null, downloadFailed: false }));
     updater.on('update-available', (info) => done({ status: 'available', latest: info.version, notes: info.releaseNotes || null }));
     updater.on('update-not-available', (info) => done({ status: 'latest', latest: info.version }));
     updater.on('download-progress', (p) => set({ status: 'downloading', percent: Math.round(p.percent || 0) }));
     updater.on('update-downloaded', (info) => set({ status: 'downloaded', latest: info.version, percent: 100 }));
-    updater.on('error', (e) => done({ status: 'error', error: String(e?.message || e).split('\n')[0], downloadFailed: state.status === 'downloading' || state.downloadFailed }));
+    updater.on('error', (e) => done({ status: 'error', error: errText(e), downloadFailed: state.status === 'downloading' || state.downloadFailed }));
   }
 
   async function check() {
     if (state.mode === 'dev') return set({ status: 'dev' });
     if (state.mode === 'installer') {
       if (['downloading', 'downloaded'].includes(state.status)) return state;
-      try { await updater.checkForUpdates(); } catch (e) { done({ status: 'error', error: String(e?.message || e).split('\n')[0] }); }
+      try { await updater.checkForUpdates(); } catch (e) { done({ status: 'error', error: errText(e) }); }
       return state;
     }
     // portable：只查最新版號
@@ -83,11 +92,12 @@ function register(ipcMain, { emit }) {
     if (state.mode !== 'installer') { shell.openExternal(RELEASES_PAGE); return state; }
     if (state.status !== 'available') return state;
     set({ status: 'downloading', percent: 0, downloadFailed: false });
-    try { await updater.downloadUpdate(); } catch (e) { set({ status: 'error', error: String(e?.message || e).split('\n')[0], downloadFailed: true }); }
+    try { await updater.downloadUpdate(); } catch (e) { set({ status: 'error', error: errText(e), downloadFailed: true }); }
     return state;
   });
   ipcMain.handle('update:install', () => {
     if (state.mode === 'installer' && state.status === 'downloaded') {
+      if (beforeInstall && !beforeInstall()) return false; // 依序執行還沒跑完時先問
       // isSilent=true：不顯示安裝精靈；isForceRunAfter=true：裝完自動重開
       setImmediate(() => updater.quitAndInstall(true, true));
       return true;

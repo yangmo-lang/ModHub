@@ -139,7 +139,11 @@ function createTray(ctx) {
       hintOnce();
     });
     win.on('close', (e) => {
-      if (isQuitting() || !trayOptions(ctx.getSettings()).trayOnClose) return;
+      if (isQuitting()) return;
+      if (!trayOptions(ctx.getSettings()).trayOnClose) {
+        if (ctx.canQuit && !ctx.canQuit()) e.preventDefault(); // 依序執行還沒跑完：視窗關掉後才問就來不及了
+        return;
+      }
       e.preventDefault();
       win.hide();
       hintOnce();

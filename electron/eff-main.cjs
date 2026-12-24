@@ -26,6 +26,8 @@ function sha256File(file) {
   });
 }
 
+const ERROR_TTL = 60 * 1000; // 失敗的結果不要記一小時：網路恢復後切回來就該重查
+
 /**
  * @param ctx { getSettings(), userData(), dialog, BrowserWindow, emit(channel, payload) }
  */
@@ -33,10 +35,12 @@ function register(ipcMain, ctx) {
   let latest = null; // { at, data, error }
 
   async function getLatest(force) {
-    if (!force && latest && Date.now() - latest.at < LATEST_TTL) return latest;
+    if (!force && latest && Date.now() - latest.at < (latest.error ? ERROR_TTL : LATEST_TTL)) return latest;
     try {
       const r = await net.fetchJson(`https://api.github.com/repos/${eff.REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
-      latest = { at: Date.now(), data: eff.pickRelease(r), error: '' };
+      const data = eff.pickRelease(r);
+      // 沒有說明的話，「安裝 EFF」只會一直是灰的
+      latest = { at: Date.now(), data, error: data ? '' : '最新版沒有可以自動安裝的 DLL 套件，請到「EFF 說明」手動下載' };
     } catch (e) {
       latest = { at: Date.now(), data: latest?.data || null, error: e.message };
     }

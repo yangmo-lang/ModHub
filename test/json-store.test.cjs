@@ -76,3 +76,54 @@ test('writeJsonQuiet 失敗不丟錯', () => {
   fs.writeFileSync(blocker, 'x');
   assert.equal(store.writeJsonQuiet(path.join(blocker, 'a.json'), {}), false);
 });
+
+test('暫時讀不到（被占用）：重試後仍不行就丟錯，不當成沒有資料；soft 才回預設值', (t) => {
+  const f = path.join(tmpDir(), 'presets.json');
+  store.writeJson(f, { a: 1 });
+  const real = fs.readFileSync;
+  let left = 3;
+  t.mock.method(fs, 'readFileSync', (p, ...r) => { if (p === f && left-- > 0) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return real(p, ...r); });
+  assert.deepEqual(store.readJson(f, {}), { a: 1 }, '短暫占用等一下就好');
+  left = Infinity;
+  assert.throws(() => store.readJson(f, {}), (e) => e.code === 'EBUSY' && /presets\.json.*暫時讀不到.*沒有動到/.test(e.message));
+  assert.deepEqual(store.readJson(f, { d: 1 }, { soft: true }), { d: 1 });
+});
+
+test('磁碟滿、唯讀：訊息看得懂，原檔與 .tmp 都不受影響', (t) => {
+  const f = path.join(tmpDir(), 's.json');
+  store.writeJson(f, { a: 1 });
+  const real = fs.writeFileSync;
+  t.mock.method(fs, 'writeFileSync', (p, ...r) => { if (String(p).endsWith('.tmp')) throw Object.assign(new Error('ENOSPC: no space'), { code: 'ENOSPC' }); return real(p, ...r); });
+  assert.throws(() => store.writeJson(f, { a: 2 }), (e) => e.code === 'ENOSPC' && /磁碟空間不足/.test(e.message));
+  assert.deepEqual(JSON.parse(fs.readFileSync(f, 'utf8')), { a: 1 });
+  assert.equal(fs.existsSync(`${f}.tmp`), false);
+});
+
+test('損毀時通知；紀錄檔裡不寫出 UID', () => {
+  const f = path.join(tmpDir(), '1234567890.json');
+  fs.writeFileSync(f, '{');
+  const seen = [];
+  store.setOnCorrupt((x) => seen.push(x));
+  warnings.length = 0;
+  store.readJson(f, null);
+  store.setOnCorrupt(null);
+  assert.equal(seen[0].file, f);
+  assert.equal(seen[0].restored, false);
+  assert.ok(fs.existsSync(seen[0].kept));
+  assert.ok(warnings.length && !/1234567890/.test(warnings.join()));
+});
+
+test('主檔壞掉而 .bak 同時被占用：短暫的等一下，等不到就丟錯，不改名壞檔', (t) => {
+  const f = path.join(tmpDir(), 'plans.json');
+  store.writeJson(f, { v: 1 });
+  store.writeJson(f, { v: 2 }, { backup: true });
+  fs.writeFileSync(f, '{壞');
+  const real = fs.readFileSync;
+  let left = Infinity;
+  t.mock.method(fs, 'readFileSync', (p, ...r) => { if (p === `${f}.bak` && left-- > 0) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return real(p, ...r); });
+  assert.throws(() => store.readJson(f, {}), (e) => e.code === 'EBUSY' && /暫時讀不到/.test(e.message));
+  assert.deepEqual(store.readJson(f, { d: 1 }, { soft: true }), { d: 1 });
+  assert.deepEqual(fs.readdirSync(path.dirname(f)).sort(), ['plans.json', 'plans.json.bak'], '壞檔沒有被改名');
+  left = 3;
+  assert.deepEqual(store.readJson(f, {}), { v: 1 }, '備份放開後照樣還原');
+});

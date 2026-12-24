@@ -97,3 +97,14 @@ test('標題沒有「]」時不會把 hash 算到前一段', () => {
   const r = parseOverrideHashes('[TextureOverrideA]\nhash = aaaaaaaa\nib = ResourceA\n[TextureOverrideB\nhash = bbbbbbbb\nib = ResourceB\n');
   assert.deepStrictEqual(r.map((x) => [x.section, x.hash]), [['TextureOverrideA', 'aaaaaaaa'], ['TextureOverrideB', 'bbbbbbbb']]);
 });
+
+test('findConflicts：一邊沒寫 match_index_count / match_first_index 時和有寫的也算會搶', () => {
+  const run = (h) => findConflicts(Object.keys(h).map((p) => ({ path: p, name: p, category: 'C', enabled: true })), (p) => new Set(h[p])).pairs.map((p) => [p.a.name + p.b.name, p.shared, p.major]);
+  assert.deepStrictEqual(run({ A: ['aaaaaaaa||'], B: ['aaaaaaaa||120'] }), [['AB', 1, true]]);
+  assert.deepStrictEqual(run({ A: ['aaaaaaaa|0|120'], B: ['aaaaaaaa||120'] }), [['AB', 1, true]]);
+  assert.deepStrictEqual(run({ A: ['aaaaaaaa|0|120'], B: ['aaaaaaaa||240'] }), [], '兩邊都寫而且不同：不同部位');
+  // 只寫 hash 的一段對上拆成 5 個部位的：只算重疊 1 個，比例小就仍是小重疊
+  const other = (p) => Array.from({ length: 9 }, (_, i) => `${p}000000${i}||`);
+  const parts = Array.from({ length: 5 }, (_, i) => `aaaaaaaa|${i * 10}|10`);
+  assert.deepStrictEqual(run({ A: ['aaaaaaaa||', ...other('b')], B: [...parts, ...other('c')] }), [['AB', 1, false]]);
+});

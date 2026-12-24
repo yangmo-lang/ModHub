@@ -93,3 +93,11 @@ test('快取剛過期時先給舊的並在背景更新，force 接上同一次�
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('圖鑑：斷線時的錯誤用中文說明', async (t) => {
+  const { nanokaDetail } = require('../electron/codex.cjs');
+  const realFetch = global.fetch;
+  t.after(() => { global.fetch = realFetch; });
+  global.fetch = async () => { throw new TypeError('fetch failed'); };
+  await assert.rejects(nanokaDetail('SRMI', 'character', '1310', '9.9'), /連不上伺服器/);
+});

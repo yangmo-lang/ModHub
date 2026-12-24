@@ -175,3 +175,41 @@ test('終末地：舊快取讀取時補上對照表裡的英文名', () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('絕區零新屬性 / 特性：同步時對得到，舊快取讀取時補上，不用重新同步', () => {
+  const chars = require('../electron/characters.cjs');
+  const raw = { 1561: { zh: '甲', en: 'A', rank: 4, element: 204, type: 3 }, 1581: { zh: '乙', en: 'B', rank: 4, element: 300, type: 3 }, 1601: { zh: '丙', en: 'C', rank: 4, element: 201, type: 7 }, 1999: { zh: '丁', en: 'D', rank: 4, element: 999, type: 1 } };
+  const list = chars.buildCharacterList('zzz', raw);
+  const meta = (l) => l.filter((c) => /^\d+$/.test(c.id)).map((c) => [c.meta.element, c.meta.role]);
+  assert.deepStrictEqual(meta(list), [['風', '異常'], ['流明', '異常'], ['火', '鋒御'], [null, '強攻']]);
+  assert.strictEqual(list.find((c) => c.id === '1999').meta.elementCode, 999, '還不認得的代碼留著，之後補得回來');
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-zzz-'));
+  const write = (game, characters) => {
+    fs.mkdirSync(chars.cacheDir(tmp, game), { recursive: true });
+    fs.writeFileSync(path.join(chars.cacheDir(tmp, game), 'characters.json'), JSON.stringify({ gameId: game, characters }));
+  };
+  write('ZZMI', [
+    { id: '1561', name: '甲', meta: { element: null, role: '異常' } }, { id: '1581', name: '乙', meta: { element: null, role: '異常' } },
+    { id: '1601', name: '丙', meta: { element: '火', role: null } }, { id: '1700', name: '戊', meta: { element: null, elementCode: 204, role: '強攻' } },
+    { id: 'tb-男主', name: '男主', meta: { order: 0 } },
+  ]);
+  assert.deepStrictEqual(meta(chars.loadCache(tmp, 'ZZMI').characters), [['風', '異常'], ['流明', '異常'], ['火', '鋒御'], ['風', '強攻']]);
+  // 星鐵的命途以前對不到時直接存英文
+  write('SRMI', [{ id: '1601', name: '己', meta: { element: '火', role: 'Finality' } }]);
+  assert.strictEqual(chars.loadCache(tmp, 'SRMI').characters[0].meta.role, '終末');
+});
+
+test('終末地：官方繁中用字不同的幹員，兩種寫法都對得到（含舊快取）', () => {
+  const chars = require('../electron/characters.cjs');
+  const check = (list) => {
+    const idx = chars.buildIndex(list);
+    assert.strictEqual(chars.matchCharacter(idx, '洛西').nameTw, '洛西');
+    assert.strictEqual(chars.matchCharacter(idx, '洛茜').name, '洛茜', '資料夾仍用原本的名稱');
+  };
+  check(chars.buildEndfieldList([{ itemId: '8', name: '洛茜', tagIds: [] }], []));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-ef-'));
+  fs.mkdirSync(chars.cacheDir(tmp, 'EFMI'), { recursive: true });
+  fs.writeFileSync(path.join(chars.cacheDir(tmp, 'EFMI'), 'characters.json'), JSON.stringify({ characters: [{ id: '8', name: '洛茜', zh: '洛茜', en: 'Rossi', nameTw: '洛茜', aliases: ['洛茜', 'rossi'] }] }));
+  check(chars.loadCache(tmp, 'EFMI').characters);
+});

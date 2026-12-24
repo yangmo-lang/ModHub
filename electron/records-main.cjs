@@ -23,7 +23,7 @@ async function httpJson(url, { once = false, ...init } = {}) {
 
 /** 查到一半斷線時，底層丟的是「TypeError: fetch failed」「net::ERR_…」：換成看得懂的話 */
 function networkText(e) {
-  return !e.timeout && /fetch failed|net::ERR_|ECONNRESET|ENOTFOUND|EAI_AGAIN/.test(`${e.message} ${e.cause?.message || ''}`)
+  return !e.timeout && !e.message.startsWith('連不上') && /fetch failed|net::ERR_|ECONNRESET|ENOTFOUND|EAI_AGAIN/.test(`${e.message} ${e.cause?.message || ''}`)
     ? new Error(`連不上伺服器，請檢查網路後再試（${e.message}）`) : e;
 }
 
@@ -48,14 +48,27 @@ function keepPrevious(prev, next) {
 function register(ipcMain, ctx) {
   // ctx: { userData(), emit(channel, payload) }
   const file = () => path.join(ctx.userData(), 'records.json');
-  const readAll = () => readJson(file(), () => ({}), { validate: isObject });
-  const writeAll = (all) => writeJson(file(), all);
+  const readAll = () => readJson(file(), () => ({}), { validate: isObject, soft: true }); // 只給顯示用，要寫回去的不能用這個
+  /** 存這個遊戲的結果；檔案被占用就不存：拿空的存回去會把其他遊戲的戰績洗掉。查到的結果照樣給畫面 */
+  const saveResult = (gameId, result) => {
+    try {
+      const all = readJson(file(), () => ({}), { validate: isObject });
+      keepPrevious(all[gameId], result);
+      all[gameId] = result;
+      writeJson(file(), all);
+    } catch (e) {
+      console.warn('戰績沒有存到：', e);
+      result.warnings = [...(result.warnings || []), `這次的結果沒有存到，關掉 ModHub 後要重新查詢（${e.message}）`];
+    }
+  };
   const running = new Map();
   const histFile = () => path.join(ctx.userData(), 'records-history.json');
   const readHist = () => readJson(histFile(), () => ({}), { validate: isObject });
   const saveHist = (gameId, result) => {
     const uid = String(result?.role?.uid || '');
     if (!uid || !result.challenges?.length) return;
+    // 歷史暫時讀不到就先不存：蓋掉的話，官方已經查不到的舊期數就沒了
+    try { readHist(); } catch (e) { console.warn('戰績歷史沒有存到：', e); return; }
     writeJsonQuiet(histFile(), history.merge(readHist(), gameId, uid, result.challenges, result.fetchedAt), { backup: true });
   };
 
@@ -93,10 +106,7 @@ function register(ipcMain, ctx) {
       if (!result) throw lastErr || new Error('還沒登入鷹角通行證：請先按上方「登入」');
     }
     result.fetchedAt = Date.now();
-    const all = readAll();
-    keepPrevious(all[gameId], result);
-    all[gameId] = result;
-    writeAll(all);
+    saveResult(gameId, result);
     saveHist(gameId, result);
     return result;
   }

@@ -1,17 +1,48 @@
 // 設定與資料的匯出 / 匯入：換電腦或重灌時，一個 JSON 檔帶走設定、預設組合、角色手動對應、抽卡紀錄、養成計畫、
-// 戰績歷史、線上收藏與追蹤作者、兌換碼紀錄、MOD 停用時間、藍圖轉換紀錄
+// 戰績歷史、線上收藏與追蹤作者、兌換碼紀錄、MOD 停用時間、藍圖轉換紀錄，以及介面存在 localStorage 的藍圖收藏與抽卡規劃
 // 不帶走：Nexus 金鑰（用 Windows 加密，只在這台電腦解得開）、背景圖、登入狀態、各種快取（見 NOT_TRANSFERRED）
 // 匯入前先把會被改到的檔案複製到 <userData>/import-backups/<時間>/，匯入是「合併」不是整個取代
 const fs = require('node:fs');
 const path = require('node:path');
+const store = require('./json-store.cjs');
 const stats = require('./gacha/stats.cjs');
+const { copyTree } = require('./installer.cjs');
 
 const FORMAT = 1;
-const SECTIONS = ['settings', 'presets', 'manualMap', 'tags', 'gacha', 'planner', 'recordsHistory', 'onlineFavs', 'hoyoCodes', 'modUsage', 'bpHistory'];
+const SECTIONS = ['settings', 'automation', 'presets', 'manualMap', 'tags', 'gacha', 'planner', 'recordsHistory', 'onlineFavs', 'hoyoCodes', 'modUsage', 'bpHistory', 'localData'];
 const SECTION_LABEL = {
-  settings: '設定', presets: '預設組合', manualMap: '角色手動對應', tags: 'MOD 標籤與備註', gacha: '抽卡紀錄', planner: '養成計畫',
-  recordsHistory: '戰績歷史', onlineFavs: '線上收藏與追蹤作者', hoyoCodes: '兌換碼紀錄', modUsage: 'MOD 停用時間（封存用）', bpHistory: '藍圖轉換紀錄',
+  settings: '設定', automation: '工具位置與定時', presets: '預設組合', manualMap: '角色手動對應', tags: 'MOD 標籤與備註', gacha: '抽卡紀錄', planner: '養成計畫',
+  recordsHistory: '戰績歷史', onlineFavs: '線上收藏與追蹤作者', hoyoCodes: '兌換碼紀錄', modUsage: 'MOD 停用時間（封存用）', bpHistory: '藍圖轉換紀錄', localData: '藍圖收藏與抽卡規劃',
 };
+// 介面的 localStorage：只帶使用者自己累積或輸入的資料（白名單）。新增鍵時兩邊要選一邊，測試會掃 src/
+const BP_FAVS = 'modhub.blueprint.favs';
+const LOCAL_CARRIED = [
+  BP_FAVS, // 一個個按 ☆ 收藏的藍圖
+  /^modhub\.gachaPlan\.[A-Z]{4}$/, // 抽卡規劃自己填的抽數、貨幣、目標數（鍵名只有遊戲代號，沒有 UID）
+  /^modhub\.gachaTwd\.[A-Z]{4}$/, // 自己填的每抽台幣單價
+];
+// 不帶走：都是介面狀態，重按一次就回來，有些還綁這台電腦
+const LOCAL_NOT_CARRIED = {
+  'modhub.view': '上次停在哪個分頁',
+  'modhub.installLater': '這台電腦下載清單裡按過稍後的工作',
+  'modhub.efmiLoader': '終末地用哪個載入器，看這台電腦裝了什麼',
+  'modhub.sidebar': '側欄排序與篩選',
+  'modhub.cardDensity': 'MOD 卡片大小',
+  'modhub.autoTranslate': '線上頁自動翻譯開關',
+  'modhub.hideInstalled': '線上頁隱藏已安裝開關',
+  'modhub.redeemGame': '兌換碼視窗上次選的遊戲',
+  'modhub.overlayView': '遊戲內面板的檢視方式',
+  'modhub.overlayMode': '遊戲內面板停在 MOD 或地圖',
+  'modhub.blueprint.server': '藍圖庫停在哪個伺服器',
+  'modhub.blueprint.mode': '藍圖分頁停在哪一邊',
+  'modhub.bpconv.route': '跨服轉換上次選的方向',
+  'modhub.recordsBanner': '角色圖的顯示選項',
+  'modhub.recordsSort': '戰績角色排序方式',
+  'modhub.prelaunchSeen': '這台電腦上已經提醒過的啟動前問題',
+};
+const carried = (key) => LOCAL_CARRIED.some((p) => (typeof p === 'string' ? p === key : p.test(key)));
+const LOCAL_VALUE_MAX = 200 * 1024;
+const LOCAL_TOTAL_MAX = 512 * 1024;
 // userData 裡的 JSON 檔：要嘛會被匯出（TRANSFERRED），要嘛刻意不帶走（NOT_TRANSFERRED）。
 // 新增存檔時兩邊都要想一下（test/data-transfer.test.cjs 會掃描 electron/ 裡的檔名，沒歸類就失敗）
 const TRANSFERRED = ['settings.json', 'presets.json', 'mod-tags.json', 'plans.json', 'records-history.json', 'online-favs.json', 'hoyo-daily.json', 'mod-usage.json', 'conversions.json'];
@@ -35,13 +66,20 @@ const IGNORED_NAMES = ['character-config.json', 'installs.json'];
 const GAME_ID = /^[A-Z]{4}$/;
 // 存資料夾路徑的設定鍵：xxmiRoot、qaqRoot、effGameDir、odRoot、meRoot、m7aRoot、screenshotDir
 const PATH_KEY = /(Root|Dir)$/;
-
-const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } };
-const writeJson = (file, data, space) => {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(`${file}.tmp`, JSON.stringify(data, null, space));
-  fs.renameSync(`${file}.tmp`, file);
+// 決定「會自動執行哪個程式」的設定：從設定裡分出來單獨勾選，並把內容列給使用者看。
+// 別人給的檔案可以把資料夾指到另一個程式再打開定時，時間到就會用系統管理員權限執行
+const AUTOMATION_LABEL = {
+  xxmiRoot: 'XXMI Launcher 資料夾', qaqRoot: 'QAQ Manager 資料夾', effGameDir: '終末地遊戲資料夾', screenshotDir: '截圖資料夾',
+  m7aRoot: '三月七小助手資料夾', odRoot: '絕區零一條龍資料夾', meRoot: 'MaaEnd 資料夾',
+  m7aScheduleEnabled: '三月七小助手定時', odScheduleEnabled: '絕區零一條龍定時', meScheduleEnabled: '終末地 MaaEnd 定時',
+  openAtLogin: '開機自動啟動 ModHub', dailyCatchUp: '錯過定時會補跑',
 };
+const isAutomation = (k) => PATH_KEY.test(k) || k in AUTOMATION_LABEL;
+const isNetworkPath = (p) => /^[\\/]{2}/.test(String(p).trim());
+
+// 和各功能用同一套讀寫：壞檔會另存並用備份，暫時讀不到就丟錯（當成空的會匯出漏資料、匯入時蓋掉原本的）
+const readJson = (file, fallback) => store.readJson(file, fallback);
+const writeJson = (file, data, space) => store.writeJson(file, data, { space, backup: true });
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 const accountFile = (id) => `${String(id).replace(/[^\w.-]/g, '_')}.json`;
 
@@ -60,6 +98,37 @@ const files = (ud) => ({
 const asObj = (v) => (isObj(v) ? v : {});
 const asArr = (v) => (Array.isArray(v) ? v : []);
 
+/** 一個鍵的內容整理成介面讀得懂的樣子；格式不對回傳 null */
+function cleanLocalValue(key, value) {
+  let v;
+  try { v = JSON.parse(value); } catch { return null; }
+  if (key === BP_FAVS) return Array.isArray(v) ? JSON.stringify([...new Set(v.filter((x) => typeof x === 'string'))]) : null;
+  if (key.startsWith('modhub.gachaTwd.')) return typeof v === 'number' && v >= 0 ? value : null;
+  if (!isObj(v)) return null;
+  // 抽卡規劃只有數字和開關：字串混進來會讓抽數被接成文字
+  return JSON.stringify(Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === 'number' || typeof x === 'boolean')));
+}
+
+/** localStorage 內容的過濾：匯入檔可能被改過，只收白名單的鍵、字串值、大小有限、格式正確的 */
+function cleanLocal(raw) {
+  const out = {};
+  let total = 0;
+  for (const [k, value] of Object.entries(asObj(raw))) {
+    if (!carried(k) || typeof value !== 'string' || value.length > LOCAL_VALUE_MAX) continue;
+    const clean = cleanLocalValue(k, value);
+    if (clean === null || total + clean.length > LOCAL_TOTAL_MAX) continue;
+    total += clean.length;
+    out[k] = clean;
+  }
+  return out;
+}
+
+// localStorage 只有介面讀得到：匯出前介面先交過來放著。在這裡註冊是因為只有匯出會用到
+let stashedLocal = {};
+let ipcMain;
+try { ({ ipcMain } = require('electron')); } catch { /* 單元測試沒有 Electron */ }
+if (ipcMain) ipcMain.handle('data:stashLocal', (_e, raw) => { stashedLocal = cleanLocal(raw); });
+
 function readGacha(dir) {
   const out = {};
   let games = [];
@@ -77,7 +146,7 @@ function readGacha(dir) {
  * 產生匯出內容
  * @param settingKeys 可以帶走的設定鍵（和介面能改的設定相同）
  */
-function buildExport(userDataDir, settings, { settingKeys, version = '', now = Date.now() } = {}) {
+function buildExport(userDataDir, settings, { settingKeys, version = '', now = Date.now(), localData = stashedLocal } = {}) {
   const f = files(userDataDir);
   const keys = new Set(settingKeys || []);
   return {
@@ -96,6 +165,7 @@ function buildExport(userDataDir, settings, { settingKeys, version = '', now = D
     hoyoCodes: asObj(asObj(readJson(f.hoyo, {})).codes),
     modUsage: asObj(readJson(f.modUsage, {})),
     bpHistory: asArr(readJson(f.bpHistory, [])),
+    localData: cleanLocal(localData),
   };
 }
 
@@ -106,6 +176,23 @@ function validate(data) {
   return data;
 }
 
+/** 每款遊戲「啟動前自動隨機換裝」的設定 { SRMI: { on, tag } }：唯一不是單純值的設定 */
+function cleanRandom(v) {
+  return Object.fromEntries(Object.entries(asObj(v)).filter(([g, x]) => GAME_ID.test(g) && isObj(x))
+    .map(([g, x]) => [g, { on: x.on === true, tag: typeof x.tag === 'string' ? x.tag : '' }]));
+}
+
+/** 匯入檔裡可以用的設定：只收 settingKeys 的鍵，值要是單純的文字、數字或開關，型別也要和預設值一樣 */
+function usableSettings(raw, settingKeys, defaults = {}) {
+  const keys = new Set(settingKeys || []);
+  return Object.entries(asObj(raw)).map(([k, v]) => [k, k === 'randomOnLaunch' && isObj(v) ? cleanRandom(v) : v]).filter(([k, v]) => {
+    if (k === 'randomOnLaunch') return keys.has(k) && isObj(v);
+    if (!keys.has(k) || !['string', 'number', 'boolean'].includes(typeof v)) return false;
+    if (PATH_KEY.test(k)) return typeof v === 'string';
+    return defaults[k] === undefined || defaults[k] === null || typeof defaults[k] === typeof v;
+  });
+}
+
 /** 巢狀物件第 depth 層有幾個鍵（例如 { game: { uid: { id: x } } } 第 3 層） */
 function nested(o, depth) {
   if (!isObj(o)) return 0;
@@ -114,12 +201,17 @@ function nested(o, depth) {
 }
 
 /** 每一區有多少東西（給匯入前的確認畫面） */
-function summarize(data) {
+function summarize(data, { settingKeys = Object.keys(asObj(data.settings)) } = {}) {
   const count = (o) => Object.values(o || {}).reduce((s, v) => s + (Array.isArray(v) ? v.length : isObj(v) ? Object.keys(v).length : 0), 0);
   const gacha = Object.values(data.gacha || {}).flat();
   const plans = Object.values(data.planner || {}).reduce((s, p) => s + (Array.isArray(p?.entries) ? p.entries.length : 0), 0);
+  const usable = usableSettings(data.settings, settingKeys);
+  const plain = usable.filter(([k]) => !isAutomation(k)).length;
+  // 沒設定的資料夾、沒打開的開關不用列
+  const auto = usable.filter(([k, v]) => isAutomation(k) && v);
   return {
-    settings: { count: Object.keys(data.settings || {}).length, text: `${Object.keys(data.settings || {}).length} 項` },
+    settings: { count: plain, text: `${plain} 項` },
+    automation: { count: auto.length, text: `${auto.length} 項`, items: auto.map(([k, v]) => `${AUTOMATION_LABEL[k] || k}：${v === true ? '開' : v}`) },
     presets: { count: count(data.presets), text: `${count(data.presets)} 個組合` },
     manualMap: { count: count(data.manualMap), text: `${count(data.manualMap)} 筆` },
     tags: { count: count(data.tags), text: `${count(data.tags)} 個 MOD` },
@@ -133,6 +225,13 @@ function summarize(data) {
     hoyoCodes: (() => { const n = nested(data.hoyoCodes, 2); return { count: n, text: `${n} 個兌換碼` }; })(),
     modUsage: (() => { const n = nested(data.modUsage, 2); return { count: n, text: `${n} 個 MOD` }; })(),
     bpHistory: { count: asArr(data.bpHistory).length, text: `${asArr(data.bpHistory).length} 筆` },
+    // values：過濾後的內容，匯入時由介面寫回 localStorage
+    localData: (() => {
+      const values = cleanLocal(data.localData);
+      const favs = values[BP_FAVS] ? JSON.parse(values[BP_FAVS]).length : 0;
+      const others = Object.keys(values).filter((k) => k !== BP_FAVS).length;
+      return { count: favs + others, text: `${favs} 個收藏藍圖、${others} 項規劃設定`, values };
+    })(),
   };
 }
 
@@ -142,7 +241,8 @@ function backupBeforeImport(userDataDir, now) {
   const dir = path.join(userDataDir, 'import-backups', stamp);
   const copy = (src, rel) => {
     if (!fs.existsSync(src)) return;
-    fs.cpSync(src, path.join(dir, rel), { recursive: true });
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    copyTree(src, path.join(dir, rel));
   };
   copy(f.settings, 'settings.json');
   copy(f.presets, 'presets.json');
@@ -159,7 +259,7 @@ function backupBeforeImport(userDataDir, now) {
 
 /**
  * 匯入（合併）：
- * - 設定：只收 settingKeys 裡的鍵，覆蓋目前的值
+ * - 設定：只收 settingKeys 裡的鍵，覆蓋目前的值；資料夾與定時（automation）要另外勾才會匯入
  * - 預設組合：依組合 id 合併（同 id 用匯入的）
  * - 角色手動對應、MOD 標籤：依資料夾 / MOD 合併（同一個用匯入的）
  * - 抽卡紀錄：同帳號依紀錄 id 合併，不會少紀錄
@@ -168,9 +268,10 @@ function backupBeforeImport(userDataDir, now) {
  * - 線上收藏：依 MOD（遊戲＋來源＋id）、作者 id 合併，這台電腦已有的保留
  * - MOD 停用時間：同一個 MOD 留比較早的時間
  * - 藍圖轉換紀錄：依轉換 id 合併，新的在前
+ * - 藍圖收藏與抽卡規劃：這裡只回報有匯入，實際由介面寫回 localStorage
  * @returns { settings: 新設定, backupDir, done: [區塊], skipped: [這台電腦上不存在、沒有匯入的路徑設定] }
  */
-function applyImport(userDataDir, settings, data, sections, { settingKeys, now = Date.now(), pathExists = fs.existsSync } = {}) {
+function applyImport(userDataDir, settings, data, sections, { settingKeys, defaults, now = Date.now(), pathExists = fs.existsSync } = {}) {
   validate(data);
   const want = new Set((sections || SECTIONS).filter((s) => SECTIONS.includes(s)));
   const f = files(userDataDir);
@@ -179,23 +280,24 @@ function applyImport(userDataDir, settings, data, sections, { settingKeys, now =
   const done = [];
 
   const skipped = [];
-  if (want.has('settings') && isObj(data.settings)) {
-    const keys = new Set(settingKeys || []);
-    const incoming = Object.entries(data.settings).filter(([k]) => keys.has(k)).filter(([k, v]) => {
+  for (const section of ['settings', 'automation']) {
+    if (!want.has(section) || !isObj(data.settings)) continue;
+    const incoming = usableSettings(data.settings, settingKeys, defaults).filter(([k]) => isAutomation(k) === (section === 'automation')).filter(([k, v]) => {
       // 資料夾路徑（xxmiRoot、odRoot、screenshotDir…）是舊電腦的：這台電腦上不存在就不帶過來，
       // 不然使用者名稱或磁碟不同時會蓋掉這台電腦正確的設定、找不到 Mods
       if (!PATH_KEY.test(k) || !v) return true;
-      if (pathExists(String(v))) return true;
+      // 網路位置連檢查存不存在都不行：一碰 Windows 就會拿登入資訊去連對方的主機
+      if (!isNetworkPath(v) && pathExists(v)) return true;
       skipped.push(k);
       return false;
     });
     next = { ...next, ...Object.fromEntries(incoming) };
-    done.push('settings');
+    done.push(section);
   }
   if (want.has('manualMap') && isObj(data.manualMap)) {
     const all = { ...(next.manualMap || {}) };
     for (const [g, map] of Object.entries(data.manualMap)) {
-      if (GAME_ID.test(g) && isObj(map)) all[g] = { ...(all[g] || {}), ...map };
+      if (GAME_ID.test(g) && isObj(map)) all[g] = { ...(all[g] || {}), ...Object.fromEntries(Object.entries(map).filter(([, v]) => typeof v === 'string')) };
     }
     next.manualMap = all;
     done.push('manualMap');
@@ -214,7 +316,9 @@ function applyImport(userDataDir, settings, data, sections, { settingKeys, now =
   if (want.has('tags') && isObj(data.tags)) {
     const all = readJson(f.tags, {}) || {};
     for (const [g, map] of Object.entries(data.tags)) {
-      if (GAME_ID.test(g) && isObj(map)) all[g] = { ...(all[g] || {}), ...map };
+      // 格式不對的那幾筆跳過：混進來一筆，整個遊戲的 MOD 清單就會顯示不出來
+      const ok = Object.entries(asObj(map)).filter(([, v]) => isObj(v) && (v.tags === undefined || (Array.isArray(v.tags) && v.tags.every((x) => typeof x === 'string'))));
+      if (GAME_ID.test(g) && isObj(map)) all[g] = { ...(all[g] || {}), ...Object.fromEntries(ok) };
     }
     writeJson(f.tags, all, 1);
     done.push('tags');
@@ -294,7 +398,8 @@ function applyImport(userDataDir, settings, data, sections, { settingKeys, now =
     writeJson(f.bpHistory, merged.slice(0, 50));
     done.push('bpHistory');
   }
+  if (want.has('localData') && isObj(data.localData)) done.push('localData');
   return { settings: next, backupDir, done, skipped };
 }
 
-module.exports = { FORMAT, SECTIONS, SECTION_LABEL, TRANSFERRED, NOT_TRANSFERRED, IGNORED_NAMES, buildExport, validate, summarize, applyImport };
+module.exports = { FORMAT, SECTIONS, SECTION_LABEL, TRANSFERRED, NOT_TRANSFERRED, IGNORED_NAMES, LOCAL_CARRIED, LOCAL_NOT_CARRIED, cleanLocal, buildExport, validate, summarize, applyImport };

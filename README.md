@@ -1110,7 +1110,7 @@ npm run release -- --notes changes.md --publish  # 另外建立 GitHub Release�
 ModHub 以 [MIT 授權](LICENSE) 釋出。
 
 - March7thAssistant（GPL-3.0）、OneDragon（GPL-3.0）、MaaEnd / MXU（AGPL-3.0）、EFF（AGPL-3.0）都是使用者自己安裝的獨立程式：ModHub 只啟動它們、讀寫它們的設定檔，**不含**也不散布它們的程式碼
-- 打包的第三方套件各自依其授權：React、electron-updater、js-yaml、node-unrar-js、7zip-bin（MIT）、opencc-js（MIT 與 Apache-2.0）
-  - 7zip-bin 內含的 `7za.exe` 屬於 7-Zip（GNU LGPL 與 unRAR 授權限制）
+- 打包的第三方套件各自依其授權：React、electron-updater、js-yaml、node-unrar-js（MIT）、opencc-js（MIT 與 Apache-2.0）
+  - `vendor/7zip/7za.exe` 是 7-Zip 26.06（GNU LGPL，部分 BSD；授權全文在同一個資料夾的 `License.txt`）
 - 遊戲名稱、角色名稱與圖片屬於各自的權利人（HoYoverse、庫洛、鷹角網路等）；ModHub 是非官方工具，與上述公司無關
 - 圖鑑、卡池等資料於執行時從 nanoka.cc、森空島 wiki、BannerHistory、BWiki、akedata 與官方 API 讀取；互動地圖是內嵌 zmdmap.com 的網頁，不隨程式散布

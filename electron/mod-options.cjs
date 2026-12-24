@@ -6,7 +6,7 @@
 // 第一次改某個 ini 前，先把原檔複製成 <檔名>.modhub-orig（3DMigoto 只讀 .ini，不會載入它），可以一鍵還原。
 const fs = require('node:fs');
 const path = require('node:path');
-const { listInis, parseKeyBinds, decodeIni } = require('./keybinds.cjs');
+const { listInis, parseKeyBinds, distinctLabels, decodeIni } = require('./keybinds.cjs');
 
 const ORIG_EXT = '.modhub-orig';
 const DECL_RE = /^(\s*)((?:global\s+)?(?:persist\s+)?)(\$[\w.]+)(\s*=\s*)([^\s;]+)(.*)$/i;
@@ -68,22 +68,30 @@ function readUserIni(file) {
 function modOptions(modDir, importerDir) {
   const user = importerDir ? readUserIni(path.join(importerDir, 'd3dx_user.ini')) : { map: new Map(), exists: false };
   const out = [];
+  const inis = [];
   for (const ini of listInis(modDir)) {
-    let text;
-    try { text = decodeIni(fs.readFileSync(ini)); } catch { continue; }
+    try { const text = decodeIni(fs.readFileSync(ini)); inis.push({ ini, text, binds: parseKeyBinds(text) }); } catch { /* 讀不到就略過 */ }
+  }
+  // 說明的重複次數要看整個 MOD，和按鍵清單顯示的名稱一致
+  const labelled = distinctLabels(inis.flatMap((f) => f.binds.map((b) => ({ ...b, ini: f.ini }))));
+  for (const { ini, text } of inis) {
     const consts = parseConstants(text);
     if (!consts.length) continue;
-    const binds = parseKeyBinds(text);
+    const binds = labelled.filter((b) => b.ini === ini);
     const rel = path.relative(modDir, ini);
     for (const c of consts) {
       const lc = c.name.toLowerCase();
       const using = binds.filter((b) => b.vars.some((v) => v.name.toLowerCase() === lc));
       if (!using.length) continue;
+      // 只有「按住時」會用到的是暫存狀態（滑鼠有沒有按著、顯示說明圖…），放開就變回去，改預設值只會卡在按住的樣子
+      if (using.every((b) => b.type === 'hold')) continue;
       const values = [];
       const push = (v) => { if (v !== '' && !values.includes(v)) values.push(v); };
       push(c.value);
       for (const b of using) for (const v of b.vars.filter((x) => x.name.toLowerCase() === lc)) v.values.forEach(push);
       if (values.length === 1 && using.some((b) => b.type === 'toggle')) push(values[0] === '0' ? '1' : '0');
+      const choices = values.filter((v) => NUM_RE.test(v)).sort((a, b) => Number(a) - Number(b));
+      if (choices.length < 2) continue; // 只有一個值，沒有東西可以選
       const saved = c.persist && importerDir ? user.map.get(userKey(importerDir, ini, text, c.name)) : undefined;
       out.push({
         file: rel,
@@ -91,7 +99,7 @@ function modOptions(modDir, importerDir) {
         label: using.map((b) => b.label).filter(Boolean)[0] || c.name.replace(/^\$/, ''),
         keys: using.flatMap((b) => b.keys.filter((k) => !k.gamepad).map((k) => k.text)).slice(0, 3),
         type: using[0].type,
-        values: values.filter((v) => NUM_RE.test(v)).sort((a, b) => Number(a) - Number(b)),
+        values: choices,
         default: c.value,
         current: saved ?? c.value,
         persist: c.persist,

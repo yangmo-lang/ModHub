@@ -1,6 +1,6 @@
 {
   "name": "modhub",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "description": "一體式 3DMigoto/XXMI MOD 整合管理器（星穹鐵道 / 鳴潮 / 絕區零 / 終末地 / 原神）",
   "license": "MIT",
   "author": "yangmo-lang",
@@ -25,13 +25,10 @@
     "pack:check": "vite build && electron-builder --win --x64 --dir --publish never && node scripts/check-pack.cjs"
   },
   "dependencies": {
-    "7zip-bin": "^5.2.0",
     "electron-updater": "^6.8.11",
     "js-yaml": "^4.3.2",
     "node-unrar-js": "^2.0.2",
-    "opencc-js": "^1.4.2",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "opencc-js": "^1.4.2"
   },
   "devDependencies": {
     "@electron/fuses": "^1.8.0",
@@ -49,6 +46,8 @@
     "globals": "^17.15.0",
     "jsdom": "^26.1.0",
     "playwright-core": "^1.66.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "vite": "^6.0.7",
     "vitest": "^3.2.7",
     "wait-on": "^8.0.1"
@@ -64,11 +63,12 @@
       "electron/**/*",
       "dist/**/*",
       "package.json",
-      "!node_modules/7zip-bin/{linux,mac}/**",
-      "!node_modules/7zip-bin/win/{arm64,ia32}/**"
+      "vendor/**/*",
+      "!node_modules/opencc-js/dist/{esm,esm-lib}/**",
+      "!node_modules/opencc-js/dist/umd/{cn2t,t2cn}.js"
     ],
     "asarUnpack": [
-      "node_modules/7zip-bin/**"
+      "vendor/7zip/**"
     ],
     "npmRebuild": false,
     "afterPack": "scripts/fuses.cjs",

@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useFindKey } from './lib/useFindKey.js';
 import { useDialog } from './lib/useDialog.js';
 
 const api = window.modhub;
@@ -101,6 +102,14 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
       && (!facet.role || i.role === facet.role));
   }, [section, q, facet]);
 
+  // 「前瞻」沒有搜尋框：Ctrl+F 先切到角色
+  const searchRef = useRef(null);
+  useFindKey(searchRef, () => {
+    const chars = codex?.sections.find((s) => s.kind === 'character');
+    if (chars) setView({ tab: chars.kind, facet: BLANK_VIEW.facet });
+    return Boolean(chars);
+  });
+
   const previewCount = codex ? codex.preview.groups.reduce((n, g) => n + g.items.length, 0) : 0;
 
   return (
@@ -118,7 +127,7 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
         </div>
         {tab !== PREVIEW && (
           <>
-            <input className="search" placeholder="搜尋名稱（中 / 英）" value={q} onChange={(e) => setView({ q: e.target.value })} />
+            <input ref={searchRef} className="search" title="Ctrl+F" placeholder="搜尋名稱（中 / 英）" value={q} onChange={(e) => setView({ q: e.target.value })} />
             {options.rarity.length > 1 && (
               <select className="sel" value={facet.rarity} onChange={(e) => setView({ facet: { ...facet, rarity: e.target.value } })}>
                 <option value="">全部稀有度</option>

@@ -70,3 +70,18 @@ describe('HoyoDaily', () => {
     expect(document.querySelector('.modal-bg').parentElement).toBe(document.body);
   });
 });
+
+describe('兌換碼對話框', () => {
+  it('很快切遊戲時，較慢回來的上一款角色清單不會蓋掉目前這款', async () => {
+    let slow;
+    api.hoyoRoles.mockImplementation((g) => (g === 'SRMI' ? new Promise((r) => { slow = r; }) : Promise.resolve([{ uid: '13', name: '繩匠' }])));
+    localStorage.removeItem('modhub.redeemGame');
+    render(<M.RedeemDialog onClose={() => {}} />);
+    fireEvent.click(screen.getByText('絕區零'));
+    await screen.findByText(/繩匠/);
+    slow([{ uid: '80', name: '開拓者' }]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByText(/開拓者/)).toBeNull();
+    expect(screen.getByText(/繩匠/)).toBeTruthy();
+  });
+});

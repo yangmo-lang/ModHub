@@ -52,17 +52,28 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
   const [copied, setCopied] = useState('');
   const timer = useRef(null);
   const previewToken = useRef(0);
+  const watching = useRef(null); // 正在追進度的任務 id（同時只追一個）
+  const viewing = useRef(null); // 進度卡片目前顯示的任務 id：看舊紀錄時，追蹤中的任務不能把畫面搶回去
   const alive = useRef(true);
 
-  const setR = (next) => { setRoute(next); localStorage.setItem(PREF_KEY, JSON.stringify(next)); setFormErr(''); };
+  // 換了藍圖碼或伺服器，舊的預覽就收掉：留著的話「轉換到…」按下去轉的是舊的那張
+  const dropPreview = () => { previewToken.current++; setPreview((p) => (p?.req ? null : p)); };
+  const setR = (next) => { setRoute(next); localStorage.setItem(PREF_KEY, JSON.stringify(next)); setFormErr(''); dropPreview(); };
   const loadStatus = () => api().bpConvStatus().then(setAccounts).catch(() => setAccounts(null));
   const loadHistory = () => api().bpConvHistory().then((h) => alive.current && setHistory(h || [])).catch(() => {});
 
   const follow = (j) => {
-    clearTimeout(timer.current);
     if (!alive.current || !j) return;
+    clearTimeout(timer.current);
+    watching.current = j.id;
+    viewing.current = j.id;
     setJob(j);
+    update(j);
+  };
+  const update = (j) => {
+    if (viewing.current === j.id) setJob(j);
     if (isDone(j)) {
+      watching.current = null;
       loadHistory();
       loadStatus();
       if (j.status === 'succeeded') showToast(`轉換完成：${regionName(j.target)}的藍圖碼已產生`);
@@ -73,8 +84,10 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
   // 查進度偶爾失敗（斷線、服務忙）很常見：先自動重試幾次，不要一次就停止追蹤
   const poll = (j, fails) => {
     timer.current = setTimeout(async () => {
-      try { follow(await api().bpConvJob(j.id)); } catch (e) {
-        if (!alive.current) return;
+      // 回應回來時可能已經改追別的任務或被移除了：舊的結果丟掉
+      const stale = () => !alive.current || watching.current !== j.id;
+      try { const next = await api().bpConvJob(j.id); if (!stale()) update(next); } catch (e) {
+        if (stale()) return;
         const again = fails < 4;
         setJob((cur) => (cur?.id === j.id ? { ...cur, progress: `${errText(e)}（${again ? '自動重試中' : '可以在下面的紀錄裡按「更新」再查一次'}）` } : cur));
         if (again) poll(j, fails + 1);
@@ -99,6 +112,7 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
   const onCode = (v) => {
     setCode(v);
     setFormErr('');
+    dropPreview();
     const c = v.trim();
     // 貼上的碼開頭和來源伺服器對不上時，自動改來源
     if (c.startsWith('EF01') && route.source !== 'cn') setR({ source: 'cn', target: route.target === 'cn' ? 'asia' : route.target });
@@ -160,14 +174,16 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
       setTimeout(() => setCopied((c) => (c === text ? '' : c)), 1500);
     } catch (e) { showToast(`複製失敗：${errText(e)}`, 'error'); }
   };
-  const view = async (h) => {
-    if (isDone(h)) { setJob(h); return; }
-    follow(h);
+  const view = (h) => {
+    if (!isDone(h) && watching.current !== h.id) { follow(h); return; } // 還沒完成、又沒在追的：接著查進度
+    viewing.current = h.id;
+    setJob(h);
   };
   const refreshOne = async (h) => {
     try { follow(await api().bpConvJob(h.id)); } catch (e) { showToast(errText(e), 'error'); loadHistory(); }
   };
   const forget = async (h) => {
+    if (watching.current === h.id) { watching.current = null; clearTimeout(timer.current); }
     await api().bpConvForget(h.id).catch(() => {});
     if (job?.id === h.id) setJob(null);
     loadHistory();

@@ -86,3 +86,15 @@ test('絕區零：技能花費是「從 n 升到 n+1」', () => {
   const core = m.skills.find((s) => s.id === 'core');
   assert.equal(core.maxLevel, 2);
 });
+
+test('終末地圖示：官方繁中和 wiki 用字不同、男女管理員同名時也找得到', () => {
+  const { efIconFor } = require('../electron/planner/index.cjs');
+  const icons = { 洛茜: 'a', 高級作戰記錄: 'b', 管理員男: 'm', 管理員女: 'f', 佩麗卡: 'p' };
+  assert.equal(efIconFor(icons, '洛西', 'x'), 'a');
+  assert.equal(efIconFor(icons, '高級作戰紀錄', 'x'), 'b');
+  assert.equal(efIconFor(icons, '管理員', 'chr_0002_endminm'), 'm');
+  assert.equal(efIconFor(icons, '管理員', 'chr_0003_endminf'), 'f');
+  assert.equal(efIconFor(icons, '佩麗卡', 'x'), 'p');
+  assert.equal(efIconFor(icons, '沒有的東西', 'x'), null);
+  assert.equal(efIconFor({ 洛西: 'new', 洛茜: 'a' }, '洛西', 'x'), 'new', 'wiki 之後改成官方用字也照樣對得到');
+});

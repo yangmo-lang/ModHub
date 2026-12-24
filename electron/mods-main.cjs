@@ -4,7 +4,6 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const { app, BrowserWindow, dialog, shell } = require('electron');
-const OpenCC = require('opencc-js');
 const scanner = require('./scanner.cjs');
 const dirCache = require('./dir-cache.cjs');
 const config = require('./config.cjs');
@@ -43,8 +42,7 @@ function coreOf(importerDir) {
   return names;
 }
 const hashCache = new Map(); // ini 路徑 → TextureOverride hash（衝突偵測用，同樣依大小 + 修改時間失效）
-let twToCn = null; // 第一次掃描才建立，不拖慢啟動
-const toCn = (s) => { twToCn ??= OpenCC.Converter({ from: 'tw', to: 'cn' }); return twToCn(s); };
+const { toCn } = chars;
 
 /**
  * 介面搜尋用的額外文字：角色的中英文名，加上名稱 / 標籤 / 備註的繁簡兩種寫法
@@ -172,7 +170,8 @@ function register(ipcMain, ctx) {
     const deadline = Date.now() + KEY_BUDGET_MS;
     const cold = [];
     for (const m of result.mods) {
-      const t = tagMap[presets.modKey(modsDir, m.path)];
+      m.key = presets.modKey(modsDir, m.path); // 和預設組合存的識別鍵相同，畫面用來比對目前是哪一組
+      const t = tagMap[m.key];
       m.tags = t?.tags || [];
       m.note = t?.note || '';
       // 卡片上的分類名稱要和左側一致（英文資料夾對應到角色時顯示中文名）
@@ -288,24 +287,40 @@ function register(ipcMain, ctx) {
   });
 
   /** @param who 做這件事的視窗（webContents id）：它自己會重新掃描，監看不用再通知它；系統匣做的不給 */
-  const setEnabledRaw = (gameId, modPath, enabled, who = null) => {
+  const setEnabledRaw = (gameId, modPath, enabled, who, usage) => {
     if (gameId === eff.EFF_ID) return eff.setEnabled(effGameDir(), modPath, Boolean(enabled));
     const root = config.modsDirFor(S(), gameById(gameId).id);
     const to = scanner.setModEnabled(root, modPath, enabled);
     watcherOf(gameId).own([modPath, to], who);
-    try { usageStore().mark(gameId, presets.modKey(root, to || modPath), Boolean(enabled)); } catch (e) { console.warn('記錄停用時間失敗：', e); }
+    usage.mark(presets.modKey(root, to || modPath), Boolean(enabled));
     return to;
   };
-  /** 啟用 / 停用並做成復原用的一步；啟用時記下原本的停用時間，復原後才不會變成「剛剛停用」 */
-  const enableStep = (gameId, modPath, enabled, who) => {
+  /**
+   * 停用時間先收著，全部做完再 save() 一次：一次動很多個時不要每個都讀寫檔案，
+   * 檔案剛好被占用時會一個一個卡住畫面。save 失敗只是少記時間，不影響已經做完的啟用 / 停用
+   */
+  const usageBatch = (gameId) => {
+    const marks = [];
+    let before = null;
+    return {
+      offAt: (key) => { before = before || usageStore().get(gameId); return before[key]; },
+      mark: (key, enabled, at) => marks.push({ key, enabled, at }),
+      save: () => {
+        if (!marks.length) return;
+        try { usageStore().markMany(gameId, marks); } catch (e) { console.warn('記錄停用時間失敗：', e); }
+      },
+    };
+  };
+  /** 啟用 / 停用並做成復原用的一步；啟用時記下原本的停用時間，復原後才不會變成「剛剛停用」。usage 由呼叫端 save() */
+  const enableStep = (gameId, modPath, enabled, who, usage) => {
     let offAt;
-    if (enabled && gameId !== eff.EFF_ID) {
-      try { offAt = usageStore().get(gameId)[presets.modKey(config.modsDirFor(S(), gameById(gameId).id), modPath)]; } catch { /* 沒有紀錄 */ }
-    }
-    return { from: modPath, to: setEnabledRaw(gameId, modPath, enabled, who), offAt };
+    if (enabled && gameId !== eff.EFF_ID) offAt = usage.offAt(presets.modKey(config.modsDirFor(S(), gameById(gameId).id), modPath));
+    return { from: modPath, to: setEnabledRaw(gameId, modPath, enabled, who, usage), offAt };
   };
   ipcMain.handle('mods:setEnabled', (e, gameId, modPath, enabled) => {
-    const step = enableStep(gameId, modPath, enabled, e.sender?.id);
+    const usage = usageBatch(gameId);
+    const step = enableStep(gameId, modPath, enabled, e.sender?.id, usage);
+    usage.save();
     undo.record(gameId, `${enabled ? '啟用' : '停用'}「${nameOf(modPath)}」`, [step]);
     return step.to;
   });
@@ -325,7 +340,7 @@ function register(ipcMain, ctx) {
     if (!fs.existsSync(root)) throw new Error(`找不到 Mods 資料夾：${root}`);
     return root;
   };
-  const presetSummary = (p) => ({ id: p.id, name: p.name, count: p.enabled.length, createdAt: p.createdAt, updatedAt: p.updatedAt, auto: Boolean(p.auto) });
+  const presetSummary = (p) => ({ id: p.id, name: p.name, count: p.enabled.length, keys: p.enabled, createdAt: p.createdAt, updatedAt: p.updatedAt, auto: Boolean(p.auto) });
   const planSummary = (plan) => ({
     toEnable: plan.toEnable.map((m) => m.key),
     toDisable: plan.toDisable.map((m) => m.key),
@@ -413,9 +428,17 @@ function register(ipcMain, ctx) {
     const plan = presets.planApply(root, p.enabled, opts);
     if (!plan.toEnable.length && !plan.toDisable.length) return { enabled: 0, disabled: 0, missing: plan.missing, errors: [] };
     // 套用前先記下目前狀態，套錯了可以用「套用前的狀態」切回來
-    if (id !== presets.BACKUP_ID) store.backup(gameId, presets.snapshot(root, opts));
+    // 目前就是某個存過的組合時不用記：本來就切得回去，記了反而蓋掉更早、沒存過的那份
+    const nowKeys = presets.snapshot(root, opts);
+    // 組合裡已經刪掉的 MOD 不算（畫面標「✓ 目前」也是這樣比）
+    const saved = store.list(gameId).filter((x) => !x.auto);
+    const gone = new Set(presets.planApply(root, saved.flatMap((x) => x.enabled), opts).missing);
+    const same = (x) => { const keys = x.enabled.filter((k) => !gone.has(k)); return keys.length === nowKeys.length && keys.every((k) => nowKeys.includes(k)); };
+    if (id !== presets.BACKUP_ID && !saved.some(same)) store.backup(gameId, nowKeys);
     const steps = [];
-    const { steps: _paths, ...r } = presets.applyPlan(root, plan, (from, on) => { const s = enableStep(gameId, from, on, who); steps.push(s); return s.to; });
+    const usage = usageBatch(gameId);
+    const { steps: _paths, ...r } = presets.applyPlan(root, plan, (from, on) => { const s = enableStep(gameId, from, on, who, usage); steps.push(s); return s.to; });
+    usage.save();
     undo.record(gameId, `套用組合「${p.name}」`, steps);
     changed();
     return r;
@@ -533,7 +556,9 @@ ${modPath}`,
   ipcMain.handle('mods:setEnabledMany', async (e, gameId, paths, enabled, opts = {}) => {
     const who = e.sender?.id;
     const steps = [];
-    const r = await eachMod(paths, (p) => steps.push(enableStep(gameId, p, enabled, who)));
+    const usage = usageBatch(gameId);
+    const r = await eachMod(paths, (p) => steps.push(enableStep(gameId, p, enabled, who, usage)));
+    usage.save();
     undo.record(gameId, opts.label || `${enabled ? '啟用' : '停用'} ${steps.length} 個 MOD`, steps, opts.group);
     return r;
   });
@@ -546,15 +571,20 @@ ${modPath}`,
 
   // ---------- 復原 ----------
   ipcMain.handle('mods:undoPeek', (_e, gameId) => undo.peek(gameId));
-  ipcMain.handle('mods:undo', (e, gameId) => undo.undo(gameId, (from, to, step) => {
-    if (gameId === eff.EFF_ID) return;
-    watcherOf(gameId).own([from, to], e.sender?.id);
-    const root = config.modsDirFor(S(), gameById(gameId).id);
-    followPresets(gameId, root, from, to);
-    const on = !scanner.isDisabledName(path.basename(to));
-    // 停用時間也要跟著改，不然復原後再停用會被當成很久以前就停用了
-    if (on === scanner.isDisabledName(path.basename(from))) try { usageStore().mark(gameId, presets.modKey(root, to), on, step.offAt || Date.now()); } catch (e) { console.warn('記錄停用時間失敗：', e); }
-  }));
+  ipcMain.handle('mods:undo', (e, gameId) => {
+    const usage = usageBatch(gameId);
+    const r = undo.undo(gameId, (from, to, step) => {
+      if (gameId === eff.EFF_ID) return;
+      watcherOf(gameId).own([from, to], e.sender?.id);
+      const root = config.modsDirFor(S(), gameById(gameId).id);
+      followPresets(gameId, root, from, to);
+      const on = !scanner.isDisabledName(path.basename(to));
+      // 停用時間也要跟著改，不然復原後再停用會被當成很久以前就停用了
+      if (on === scanner.isDisabledName(path.basename(from))) usage.mark(presets.modKey(root, to), on, step.offAt || Date.now());
+    });
+    usage.save();
+    return r;
+  });
   ipcMain.handle('mods:trashMany', async (e, gameId, paths) => {
     const list = Array.isArray(paths) ? paths : [];
     for (const p of list) {
@@ -639,11 +669,13 @@ ${modPath}`,
       .map((c) => c.name);
     const steps = [];
     const errors = [];
+    const usage = usageBatch(id);
     for (const [list, on] of [[plan.disable, false], [plan.enable, true]]) {
       for (const p of list) {
-        try { steps.push(enableStep(id, p, on, who)); } catch (e) { errors.push(`${nameOf(p)}：${e.message}`); }
+        try { steps.push(enableStep(id, p, on, who, usage)); } catch (e) { errors.push(`${nameOf(p)}：${e.message}`); }
       }
     }
+    usage.save();
     undo.record(id, `${category ? `隨機換裝「${chars.toTw(category)}」` : '隨機換裝'}${tag ? `（#${tag.replace(/^#/, '')}）` : ''}`, steps);
     const picked = plan.categories.map((c) => nameOf(c.picked));
     return { categories: plan.categories.length, enabled: plan.enable.length, disabled: plan.disable.length, errors, picked, skipped };
@@ -744,6 +776,7 @@ ${modPath}`,
   ipcMain.handle('overview:get', async () => {
     const ud = app.getPath('userData');
     const out = [];
+    const records = overviewLib.readRecords(ud);
     for (const g of config.GAMES) {
       await yieldToLoop();
       const modsDir = config.modsDirFor(S(), g.id);
@@ -770,6 +803,7 @@ ${modPath}`,
         updatesCheckedAt: upd.checkedAt || null,
         pools: cx ? overviewLib.currentPools(cx.preview) : [],
         poolsFetchedAt: cx?.fetchedAt || null,
+        challenges: overviewLib.challengeBrief(records[g.id]),
         daily: config.hasFeature(g.id, 'daily') ? overviewLib.dailyBrief(g.id, S(), ctx.dailyResult?.(g.id), Boolean(ctx.dailyReady?.(g.id))) : null,
       });
     }

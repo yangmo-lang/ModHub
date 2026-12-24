@@ -1,13 +1,15 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useDialog } from './lib/useDialog.js';
 
 /**
  * 開遊戲前的提醒：啟用中的 MOD 有衝突、缺檔、有新版
  * 「仍然啟動」照常開遊戲；「先處理」回到本機 MOD；可以勾「以後不要檢查」（設定裡也能改回來）
+ * 勾「先不提醒」時，兩顆按鈕會帶 true，由呼叫端記住這次的問題
  */
 export default function PrelaunchDialog({ result, gameName, onLaunch, onFix, onClose, onDisableCheck }) {
   const dlg = useDialog({ onClose, label: '開遊戲前的檢查' });
   const { conflicts = [], issues = [], updates = [] } = result;
+  const [remember, setRemember] = useState(false);
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal prelaunch" onClick={(e) => e.stopPropagation()} {...dlg}>
@@ -37,11 +39,15 @@ export default function PrelaunchDialog({ result, gameName, onLaunch, onFix, onC
             </section>
           )}
         </div>
+        <label className="pl-remember">
+          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+          這些問題先不提醒（有新的才跳）
+        </label>
         <div className="row end">
           <button className="link" onClick={onDisableCheck} title="可以在「設定 → 啟動遊戲」再打開">以後不要檢查</button>
           <span className="spacer" />
-          <button className="btn" onClick={onFix}>先處理</button>
-          <button className="btn primary" onClick={onLaunch} autoFocus>仍然啟動</button>
+          <button className="btn" onClick={() => onFix(remember)}>先處理</button>
+          <button className="btn primary" onClick={() => onLaunch(remember)} autoFocus>仍然啟動</button>
         </div>
       </div>
     </div>

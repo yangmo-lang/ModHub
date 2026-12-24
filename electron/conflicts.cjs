@@ -2,7 +2,7 @@
 // 3DMigoto 同一個 hash 只會套用一個（或互相覆蓋），兩個 MOD 改到同一個模型 / 貼圖時就會打架。
 // 只看 TextureOverride：ShaderOverride 常是共用的修正，算進來會誤報太多。
 // 只算「會搶」的區段（見 parseOverrideHashes 的 exclusive）：設了 match_priority 的、只設變數的偵測區段不算，
-// 同一個 hash 但 match_first_index / match_index_count 不同（不同部位）也不算。
+// 同一個 hash 但 match_first_index / match_index_count 不同（不同部位）也不算；其中一邊沒寫就是整個 hash 都套用，和每個部位都會搶。
 // 略過 DISABLED 開頭的 ini 與資料夾（3DMigoto 也略過），依檔案大小 + 修改時間快取。只讀不寫。
 const fs = require('node:fs');
 const { decodeIni, listAllInis } = require('./keybinds.cjs');
@@ -72,40 +72,62 @@ function modHashes(modDir, cache = new Map()) {
   return set;
 }
 
+/** 兩個 key（同一個 hash）會不會套到同一次繪製：match_first_index、match_index_count 各自相同，或有一邊沒寫 */
+function overlaps(a, b) {
+  const [, fa = '', ca = ''] = a.split('|');
+  const [, fb = '', cb = ''] = b.split('|');
+  return (!fa || !fb || fa === fb) && (!ca || !cb || ca === cb);
+}
+
 /**
  * 找衝突
  * @param mods [{ path, name, category, enabled }]
  * @param hashesOf (modPath) => Set<hash>
  * @returns { pairs: [{ a, b, shared, major }], byMod: { [path]: [{ path, name, category, shared, major }] } }
- *   a / b 是 { path, name, category }；shared 是共用的 hash 數
+ *   a / b 是 { path, name, category }；shared 是互相搶到的部位數：兩邊各自被搶的取少的那邊
+ *   （一邊只寫 hash、另一邊把它拆成 5 個部位時算 1 個，不會因為拆得細就變成嚴重）
  *   major：其中一個 MOD 有相當一部分被蓋掉（同一個角色的兩套衣服）；否則只是少數部位重疊（例如兩個角色共用的小零件）
  */
 function findConflicts(mods, hashesOf) {
   const enabled = mods.filter((m) => m.enabled);
-  const owners = new Map(); // hash → [mod index]
+  const owners = new Map(); // hash → Map(key → [mod index])
   const sizes = [];
   enabled.forEach((m, i) => {
     const hashes = hashesOf(m.path);
     sizes[i] = hashes.size ?? hashes.length;
-    for (const h of hashes) {
-      if (!owners.has(h)) owners.set(h, []);
-      owners.get(h).push(i);
+    for (const key of hashes) {
+      const hash = key.split('|')[0];
+      if (!owners.has(hash)) owners.set(hash, new Map());
+      const keys = owners.get(hash);
+      if (!keys.has(key)) keys.set(key, []);
+      keys.get(key).push(i);
     }
   });
-  const shared = new Map(); // "i:j" → 數量
-  for (const list of owners.values()) {
-    if (list.length < 2 || list.length > 30) continue; // 30 個以上都用到的通常是共用資源，不算
+  const hits = new Map(); // "i:j"（i < j）→ [i 被搶的 key, j 被搶的 key]
+  const hit = (i, ki, j, kj) => {
+    if (i === j) return;
+    const [a, ka, b, kb] = i < j ? [i, ki, j, kj] : [j, kj, i, ki];
+    const id = `${a}:${b}`;
+    if (!hits.has(id)) hits.set(id, [new Set(), new Set()]);
+    hits.get(id)[0].add(ka);
+    hits.get(id)[1].add(kb);
+  };
+  for (const keys of owners.values()) {
+    const list = [...keys];
     for (let x = 0; x < list.length; x++) {
-      for (let y = x + 1; y < list.length; y++) {
-        const k = `${list[x]}:${list[y]}`;
-        shared.set(k, (shared.get(k) || 0) + 1);
+      for (let y = x; y < list.length; y++) {
+        const [kx, ix] = list[x];
+        const [ky, iy] = list[y];
+        if (new Set([...ix, ...iy]).size > 30 || !overlaps(kx, ky)) continue; // 30 個以上都用到的通常是共用資源，不算
+        for (const i of ix) for (const j of iy) if (x !== y || i < j) hit(i, kx, j, ky);
       }
     }
   }
   const brief = (m) => ({ path: m.path, name: m.name, category: m.category });
   const pairs = [];
   const byMod = {};
-  for (const [k, n] of shared) {
+  for (const [k, [ha, hb]] of hits) {
+    const n = Math.min(ha.size, hb.size);
     const [i, j] = k.split(':').map(Number);
     const a = enabled[i];
     const b = enabled[j];

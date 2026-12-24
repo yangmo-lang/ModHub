@@ -280,10 +280,10 @@ test('角標：命座＋專武精煉（專武才加）', () => {
   const z = rec.normalizeZzz({ role: { uid: '1' }, basic: { avatar_list: [{ id: 1191, rank: 0, rarity: 'S' }, { id: 1211, rank: 2, rarity: 'S' }] },
     infos: new Map([['1191', { weapon: { id: 14119, star: 1, rarity: 'S' } }], ['1211', { weapon: { id: 14104, star: 3, rarity: 'S' } }]]) });
   assert.deepStrictEqual(z.characters.map((c) => [c.id, c.badge]).sort(), [['1191', '0+1'], ['1211', '2']]);
-  const ef = rec.normalizeEndfield({ role: {}, detail: { chars: [{ charData: { name: 'E', rarity: { key: 'rarity_6' } }, potentialLevel: 3, weapon: { weaponData: { name: 'W', rarity: { key: 'rarity_6' } }, refineLevel: 2 } }] } });
+  const ef = rec.normalizeEndfield({ role: {}, detail: { chars: [{ charData: { name: '萊萬汀', rarity: { key: 'rarity_6' } }, potentialLevel: 3, weapon: { weaponData: { name: '熔鑄火焰', rarity: { key: 'rarity_6' } }, refineLevel: 2 } }] } });
   assert.strictEqual(ef.characters[0].badge, '3+3'); // 終末地武器從 1 起算
-  const efMax = rec.normalizeEndfield({ role: {}, detail: { chars: [{ charData: { name: 'M', rarity: { key: 'rarity_6' } }, potentialLevel: 5, weapon: { weaponData: { name: 'W', rarity: { key: 'rarity_6' } }, refineLevel: 5 } },
-    { charData: { name: 'N', rarity: { key: 'rarity_6' } }, potentialLevel: 0, weapon: { weaponData: { name: 'W', rarity: { key: 'rarity_6' } }, refineLevel: 0 } }] } });
+  const efMax = rec.normalizeEndfield({ role: {}, detail: { chars: [{ charData: { name: '小刻', rarity: { key: 'rarity_6' } }, potentialLevel: 5, weapon: { weaponData: { name: '甜美交易', rarity: { key: 'rarity_6' } }, refineLevel: 5 } },
+    { charData: { name: '庄方宜', rarity: { key: 'rarity_6' } }, potentialLevel: 0, weapon: { weaponData: { name: '孤舟', rarity: { key: 'rarity_6' } }, refineLevel: 0 } }] } });
   assert.deepStrictEqual(efMax.characters.map((c) => c.badge).sort(), ['0+1', '5+6']);
 });
 
@@ -293,7 +293,7 @@ test('原神：角色、深境螺旋、幻想真境劇詩、幽境危戰', () =>
     role: { uid: '800000000', name: '旅行者', server: 'Asia' },
     index: { stats: { active_day_number: 1000, avatar_number: 80, achievement_number: 1200, spiral_abyss: '12-3' } },
     chars: { list: [
-      av(1, { actived_constellation_num: 6, weapon: { name: '護摩之杖', rarity: 5, level: 90, affix_level: 1 } }),
+      av(10000046, { actived_constellation_num: 6, weapon: { id: 13501, name: '護摩之杖', rarity: 5, level: 90, affix_level: 1 } }),
       av(2, { rarity: 4, actived_constellation_num: 6, weapon: { name: '西風', rarity: 4, level: 90, affix_level: 5 } }),
     ] },
     abyss: [{ start_time: '1700000000', end_time: '1701000000', total_star: 36, max_floor: '12-3', total_battle_times: 12, total_win_times: 12,
@@ -413,4 +413,47 @@ test('終末地簽到：今天簽過就不再送出；簽到失敗會丟錯', as
   assert.ok(!done.calls.some((c) => c.init.method === 'POST' && c.url.includes('/attendance')));
   const bad = efHttp({ claimCode: 10001 });
   await assert.rejects(rec.endfieldAttendance({ provider: 'gryphline', accountToken: 'ACC', http: bad.http, claim: true }), /attendance：10001/);
+});
+
+test('星鐵屬性：HoYoLAB 回英文，顯示成中文', () => {
+  const records = require('../electron/records.cjs');
+  const r = records.normalizeHsr({ role: { uid: '1' }, avatars: { avatar_list: [{ id: 1, name: 'A', element: 'ice' }, { id: 2, name: 'B', element: 'imaginary' }] } });
+  assert.deepStrictEqual(r.characters.map((c) => c.element).sort(), ['冰', '虛數'].sort());
+});
+
+test('角色圖：一開始就載入失敗的圖片也要藏起來', async () => {
+  const { renderBanner } = require('../electron/records-banner.cjs');
+  const broken = { complete: true, naturalWidth: 0, style: {} };
+  const fine = { complete: true, naturalWidth: 10, style: {} };
+  const document = { images: [broken, fine], documentElement: { scrollHeight: 100 } };
+  class Win {
+    constructor() {
+      this.webContents = {
+        setZoomFactor() {},
+        executeJavaScript: (code) => new Function('document', `return ${code}`)(document),
+        capturePage: async () => ({ toPNG: () => Buffer.from('png') }),
+      };
+    }
+    async loadURL() {}
+    setContentSize() {}
+    isDestroyed() { return true; }
+  }
+  await renderBanner('<html></html>', { BrowserWindow: Win });
+  assert.strictEqual(broken.style.visibility, 'hidden');
+  assert.strictEqual(fine.style.visibility, undefined);
+});
+
+test('絕區零：300 是流明；式輿防衛戰概況回 0 但有挑戰資料時由各層推算', () => {
+  const run = (count, shiyu) => rec.normalizeZzz({ role: { uid: '1' }, index: { stats: { cur_period_zone_layer_count: count } }, basic: { avatar_list: [{ id: 1, rarity: 'S', element_type: 300 }, { id: 2, rarity: 'A', element_type: 205 }] }, shiyu: [shiyu, null] });
+  const count = (...a) => run(...a).stats.find((s) => s.label === '式輿防衛戰')?.value;
+  assert.deepStrictEqual(run(0, null).characters.map((c) => c.element), ['流明', '以太']);
+  const team = { avatar_list: [{ id: 1, rarity: 'S' }], battle_time: 60 };
+  const v2 = (d) => ({ hadal_ver: 'v2', hadal_info_v2: d });
+  const f4 = { rating: 'S', layer_challenge_info_list: [team] };
+  assert.strictEqual(count(0, v2({ pass_fifth_floor: true, fitfh_layer_detail: { layer_challenge_info_list: [team] }, fourth_layer_detail: f4 })), '5 防線');
+  assert.strictEqual(count(0, v2({ pass_fifth_floor: false, fourth_layer_detail: f4 })), '4 防線');
+  assert.strictEqual(count(0, v2({ fourth_layer_detail: { layer_challenge_info_list: [team] } })), undefined, '有資料但推不出來：不顯示');
+  assert.strictEqual(count(0, { hadal_ver: 'v1', hadal_info_v1: { has_data: true, max_layer: 7, all_floor_detail: [{ layer_index: 7, rating: 'S' }] } }), '7 防線');
+  assert.strictEqual(count(0, null), '0 防線', '真的沒打');
+  assert.strictEqual(count(3, null), '3 防線');
 });

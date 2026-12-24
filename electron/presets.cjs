@@ -69,7 +69,8 @@ function createStore(file) {
   const writeAll = (all) => {
     writeJson(file, all, { space: 1, backup: true });
   };
-  const list = (gameId) => (readAll()[gameId] || []).filter((p) => p && p.id && Array.isArray(p.enabled));
+  const pick = (all, gameId) => (all[gameId] || []).filter((p) => p && p.id && Array.isArray(p.enabled));
+  const list = (gameId) => pick(readAll(), gameId); // 要改動時用：讀不到就丟錯，不能拿空的蓋掉
   const save = (gameId, items) => { const all = readAll(); all[gameId] = items; writeAll(all); };
   const cleanTitle = (name) => {
     const n = String(name || '').trim().slice(0, 60);
@@ -78,7 +79,8 @@ function createStore(file) {
   };
 
   return {
-    list,
+    /** 顯示用（組合清單、系統匣選單）：暫時讀不到就先不列 */
+    list: (gameId) => pick(readJson(file, () => ({}), { validate: isObject, soft: true }), gameId),
     create(gameId, name, enabled) {
       const items = list(gameId);
       const title = cleanTitle(name);

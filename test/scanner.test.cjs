@@ -102,3 +102,20 @@ test('light 掃描：結果的名稱 / 啟用 / 分類一樣，但不找預覽�
   assert.equal(al.iniCount, undefined);
   assert.equal(al.preview, null);
 });
+
+test('預覽圖：貼圖與選單素材不當封面，一張都沒有就當沒有；明確取名的預覽圖照用', () => {
+  const s = require('../electron/scanner.cjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cover-'));
+  const mod = (name, files) => {
+    for (const f of files) { fs.mkdirSync(path.dirname(path.join(root, name, f)), { recursive: true }); fs.writeFileSync(path.join(root, name, f), 'x'); }
+    const dir = path.join(root, name);
+    const cover = s.findPreviewDeep(dir);
+    const rel = (p) => path.relative(dir, p).split(path.sep).join('/');
+    return [cover && rel(cover), s.findPreviews(dir, cover)?.map(rel)];
+  };
+  assert.deepStrictEqual(mod('A', ['ABodyDiffuse.png', 'ABodyNormalMap.jpg', 'ABodyLightMap.png', 'ABodyMaterialMap.png', 'res/Arrow.png', 'res/icons/Icon1.png', 'x/Menu/Slot.png']), [null, undefined]);
+  assert.deepStrictEqual(mod('B', ['ABodyDiffuse.png', 'photo.png', 'show/2.jpg', 'res/1.png']), ['photo.png', ['photo.png', 'show/2.jpg']]);
+  assert.deepStrictEqual(mod('C', ['res/1.png', 'res/preview.png']), ['res/preview.png', undefined]);
+  assert.deepStrictEqual(mod('D', ['preview_normalmap_fix.png']), ['preview_normalmap_fix.png', undefined]);
+  assert.deepStrictEqual(mod('Menu', ['1.png']), ['1.png', undefined], 'MOD 自己叫 Menu 不算素材資料夾');
+});

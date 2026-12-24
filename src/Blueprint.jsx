@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import BlueprintConvert from './BlueprintConvert.jsx';
+import { useFindKey } from './lib/useFindKey.js';
 
 const api = window.modhub;
 const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -76,6 +77,8 @@ function BlueprintLibrary({ showToast, modeSwitch, onConvert }) {
     try { setData(await api.blueprintGet(force)); } catch (e) { setError(errText(e)); } finally { setBusy(false); }
   };
   useEffect(() => { load(false); }, []);
+  const searchRef = useRef(null);
+  useFindKey(searchRef);
 
   const pick = (k) => { setServer(k); localStorage.setItem(SERVER_KEY, k); };
   const copy = async (code, label) => {
@@ -127,7 +130,7 @@ function BlueprintLibrary({ showToast, modeSwitch, onConvert }) {
 
             {region && (
               <div className="row">
-                <input className="search" placeholder="搜尋藍圖名稱或分類" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜尋藍圖" />
+                <input ref={searchRef} className="search" title="Ctrl+F" placeholder="搜尋藍圖名稱或分類" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜尋藍圖" />
                 <label><input type="checkbox" checked={onlyFav} onChange={(e) => setOnlyFav(e.target.checked)} /> 只看收藏</label>
               </div>
             )}

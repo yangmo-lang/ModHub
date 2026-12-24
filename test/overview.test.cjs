@@ -1,6 +1,53 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { currentPools, gachaBrief, dailyBrief } = require('../electron/overview.cjs');
+const { currentPools, gachaBrief, dailyBrief, challengeBrief } = require('../electron/overview.cjs');
+
+// 戰績的時間字串是當地時間
+const at = (ms) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+const ch = (key, more) => ({ key, title: key, period: '本期', hasData: false, summary: [], floors: [], ...more });
+
+test('challengeBrief：已打、沒打、已換期；只取本期', () => {
+  const t = new Date(2026, 11, 5, 12).getTime();
+  const r = challengeBrief({
+    fetchedAt: 7, role: { uid: '800000001', name: '開拓者' },
+    challenges: [
+      ch('moc', { end: at(t + 5 * 86400000), hasData: true, summary: [{ label: '空', value: '' }, { label: '星數', value: '33' }] }),
+      ch('moc', { period: '上期', end: at(t - 86400000), hasData: true }),
+      ch('pf', { end: at(t + 3600000 * 30) }),
+      ch('as', { end: at(t - 60000), hasData: true }),
+    ],
+  }, t);
+  assert.equal(r.fetchedAt, 7);
+  assert.deepEqual(r.items.map((x) => [x.key, x.state, x.daysLeft, x.highlight]), [
+    ['moc', 'done', 5, '星數 33'], ['pf', 'todo', 2, ''], ['as', 'ended', 0, ''],
+  ]);
+  assert.equal(r.items[0].end, t + 5 * 86400000);
+  assert.doesNotMatch(JSON.stringify(r), /800000001|開拓者/);
+});
+
+test('challengeBrief：剩餘時間邊界', () => {
+  const t = new Date(2026, 11, 5, 12).getTime();
+  const one = (ms) => challengeBrief({ challenges: [ch('a', { end: at(t + ms) })] }, t).items[0];
+  assert.equal(one(86400000).daysLeft, 1);
+  assert.equal(one(86400000).hoursLeft, undefined);
+  assert.equal(one(86400000 - 60000).hoursLeft, 24);
+  assert.equal(one(60000).hoursLeft, 1);
+  assert.equal(one(86400000 + 60000).daysLeft, 2);
+  assert.equal(one(0).state, 'ended');
+});
+
+test('challengeBrief：壞資料略過，沒有本期項目回 null', () => {
+  assert.equal(challengeBrief(undefined), null);
+  assert.equal(challengeBrief({ challenges: 'x' }), null);
+  assert.equal(challengeBrief({ challenges: [] }), null);
+  assert.equal(challengeBrief({ challenges: [null, ch('a', { end: '' }), ch('b', { end: '不知道' }), ch('c', { period: '上期', end: '2999/1/1' })] }), null);
+  const r = challengeBrief({ challenges: [ch('a', { end: '2999-01-01', summary: null })] });
+  assert.equal(r.items[0].highlight, '');
+  assert.equal(r.fetchedAt, null);
+});
 
 const DAY = 86400000;
 const now = Date.UTC(2026, 11, 5);

@@ -102,7 +102,7 @@ test('uniqueTarget：已有停用版 DISABLED_<名稱> 時換下一個名稱，�
 test('有密碼的壓縮檔：不會卡住，回報要密碼；密碼對了就解得開', { timeout: 20000 }, async () => {
   const dir = tmp('pw');
   fs.writeFileSync(path.join(dir, 'mod.ini'), '[x]');
-  const sevenZip = require('7zip-bin').path7za;
+  const sevenZip = require('../electron/installer.cjs').sevenZipPath();
   for (const [name, extra] of [['a.zip', []], ['b.7z', ['-mhe=on']]]) {
     const file = path.join(dir, name);
     execFileSync(sevenZip, ['a', file, path.join(dir, 'mod.ini'), '-psecret', '-bso0', ...extra]);

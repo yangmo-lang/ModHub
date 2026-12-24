@@ -105,3 +105,30 @@ test('停用中的 MOD（DISABLED_）用啟用後的路徑比對 d3dx_user.ini�
 test('namespace = … 優先於路徑', () => {
   assert.strictEqual(o.userKey('C:\\imp', 'C:\\imp\\Mods\\a\\m.ini', 'namespace = My\\NS\n[Constants]', '$v'), '$\\my\\ns\\v');
 });
+
+test('按住時才有的暫存變數、只有一個值的變數不列成選項', () => {
+  const mod = fs.mkdtempSync(path.join(os.tmpdir(), 'opt-'));
+  fs.writeFileSync(path.join(mod, 'mod.ini'), `[Constants]
+global $mouse_down = 0
+global persist $coat = 0
+global persist $mixed = 0
+global $info = 0
+global persist $hat = 1
+[KeyMouse]
+key = VK_LBUTTON
+type = hold
+$mouse_down = 1
+$mixed = 1
+[KeyCoat]
+key = 1
+type = cycle
+$coat = 0,1
+$mixed = 0,1
+$info = 0
+[KeyHat]
+key = 2
+type = toggle
+$hat = 1
+`);
+  assert.deepStrictEqual(o.modOptions(mod, null).map((x) => [x.name, x.values]), [['$coat', ['0', '1']], ['$mixed', ['0', '1']], ['$hat', ['0', '1']]]);
+});

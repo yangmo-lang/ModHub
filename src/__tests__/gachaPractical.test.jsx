@@ -9,7 +9,7 @@ const api = new Proxy({
 }, { get: (t, k) => t[k] ?? (/^on[A-Z]/.test(String(k)) ? () => () => {} : async () => null), set: (t, k, v) => { t[k] = v; return true; } });
 window.modhub = api;
 const { default: Gacha, staleNotice } = await import('../Gacha.jsx');
-const { startFromGroup } = await import('../GachaPlanner.jsx');
+const { startFromGroup, lastTopUp } = await import('../GachaPlanner.jsx');
 
 const DAY = 86400000;
 
@@ -67,5 +67,21 @@ describe('終末地抽卡規劃：本期已付費', () => {
     const s = startFromGroup(group, 140 * DAY);
     expect(s.bannerPaid).toBe(0);
     expect(s.pity).toBe(30);
+  });
+});
+
+describe('大保底提示', () => {
+  const top = (isUp, time) => ({ type: 'top', isUp, time, pity: 1, name: 'x' });
+  it('最近一隻歪 / UP / 不知道要分得出來', () => {
+    expect(lastTopUp({ banners: [{ entries: [top(false, 2), top(true, 1)] }] })).toBe(false);
+    expect(lastTopUp({ banners: [{ entries: [top(true, 2), top(false, 1)] }] })).toBe(true);
+    expect(lastTopUp({ banners: [{ entries: [top(null, 2), top(false, 1)] }] })).toBeNull();
+    expect(lastTopUp({ banners: [{ entries: [] }] })).toBeNull();
+    expect(lastTopUp({ lastUp: false, banners: [] })).toBe(false);
+    // 只是照名單猜的：歪的確定，「是 UP」不能講
+    expect(lastTopUp({ upGuess: true, lastUp: true })).toBeNull();
+    expect(lastTopUp({ upGuess: true, lastUp: false })).toBe(false);
+    expect(lastTopUp({ upGuess: true, banners: [{ entries: [top(true, 2)] }] })).toBeNull();
+    expect(startFromGroup({ banners: [] }).guaranteed).toBe(false);
   });
 });

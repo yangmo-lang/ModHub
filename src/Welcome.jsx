@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api, errText } from './common.jsx';
 import { useDialog } from './lib/useDialog.js';
+import DataTransfer from './DataTransfer.jsx';
 
 const GAME_NAME = { SRMI: '星鐵', WWMI: '鳴潮', ZZMI: '絕區零', EFMI: '終末地', GIMI: '原神' };
 const TOUR = [
@@ -20,7 +21,7 @@ const overlayText = (hotkey) => (hotkey
  * 第一次使用的導引：先確認 XXMI 的位置（自動找常見位置），再帶一遍主要功能
  * onDone(patch)：存設定（onboarded，以及選了別的 XXMI 資料夾時的 xxmiRoot）
  */
-export default function Welcome({ onDone, onClose }) {
+export default function Welcome({ onDone, onClose, reload = () => window.location.reload() }) {
   const dlg = useDialog({ onClose, label: '歡迎使用 ModHub' });
   const [step, setStep] = useState(0);
   const [det, setDet] = useState(null);
@@ -49,6 +50,16 @@ export default function Welcome({ onDone, onClose }) {
     const r = info?.root || p; // 選到裡面或外面一層時，用找到的那一層
     setRoot(r);
     setPicked({ root: r, ok: Boolean(info && (info.exe || info.games.length)) });
+  };
+  const [importing, setImporting] = useState(false);
+  // 匯入的設定帶有「看過導引」，但舊電腦的 XXMI 路徑在這裡可能不存在（匯入時會略過）：
+  // 重新載入前先確認找不找得到 MOD，找不到就讓導引再出現一次，不然使用者沒有地方選資料夾
+  const afterImport = async () => {
+    try {
+      const d = await api.xxmiDetect();
+      if (!d.currentInfo?.games.length) await api.saveSettings({ onboarded: false });
+    } catch { /* 查不到就照設定裡匯入的行為 */ }
+    reload();
   };
   const wrong = picked?.root === root && !picked.ok;
   const next = () => { if (!wrong || window.confirm('這個資料夾裡沒有 XXMI Launcher，ModHub 會找不到 MOD。還是要用它嗎？')) setStep(1); };
@@ -91,6 +102,14 @@ export default function Welcome({ onDone, onClose }) {
                   <div className="info-box">還沒有任何遊戲的 Mods 資料夾：打開 XXMI Launcher，選你要玩的遊戲啟動一次（沒裝遊戲的話先裝遊戲），再回來按「重新尋找」。</div>
                 )}
               </div>
+            )}
+            {importing ? (
+              <>
+                <span className="card-meta">在舊電腦的 ModHub 到「設定 → 匯出 / 匯入設定與資料」按「匯出…」，把那個檔案拿到這台，再按下面的「匯入…」。檔案不含 MOD 本身，MOD 資料夾要自己搬。</span>
+                <DataTransfer onImported={afterImport} />
+              </>
+            ) : (
+              <button className="link wl-import" onClick={() => setImporting(true)}>換電腦？從舊電腦匯入設定與資料</button>
             )}
             <div className="row end">
               <button className="btn ghost" onClick={onClose}>之後再說</button>

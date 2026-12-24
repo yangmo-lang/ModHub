@@ -6,7 +6,7 @@ import TagDialog from './TagDialog.jsx';
 import RandomDialog from './RandomDialog.jsx';
 import { api, errText } from '../common.jsx';
 import { ago } from '../hooks.js';
-import { UNCAT, nextSelection, pruneSelection, followId, soloPlan, skippedNote } from '../lib/localMods.js';
+import { ALL, UNCAT, nextSelection, pruneSelection, followId, soloPlan, skippedNote } from '../lib/localMods.js';
 import { MOD_MIME, dragPaths } from '../lib/dragMods.js';
 import { moveFocus, columnsOf } from '../lib/kbNav.js';
 import ShotPicker from './ShotPicker.jsx';
@@ -41,7 +41,7 @@ function BulkBar({ count, hidden, total, busy, isEff, onAll, onClear, onEnable, 
 }
 
 /** 衝突清單：兩兩列出改到同一個模型的 MOD，各自可以停用 */
-function ConflictsDialog({ pairs, busy, catLabel = (x) => x, onDisable, onShow, onClose }) {
+function ConflictsDialog({ pairs, pending, busy, catLabel = (x) => x, onDisable, onShow, onClose }) {
   const dlg = useDialog({ onClose, label: 'MOD 衝突' });
   const major = pairs.filter((p) => p.major !== false);
   const minor = pairs.filter((p) => p.major === false);
@@ -62,8 +62,8 @@ function ConflictsDialog({ pairs, busy, catLabel = (x) => x, onDisable, onShow, 
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal conflicts" onClick={(e) => e.stopPropagation()} {...dlg}>
-        <h3>MOD 衝突（{major.length} 組）</h3>
-        {pairs.length === 0 && <div className="empty small">目前沒有偵測到衝突</div>}
+        <h3>MOD 衝突{pending ? '' : `（${major.length} 組）`}</h3>
+        {pairs.length === 0 && <div className="empty small">{pending ? '檢查中…' : '目前沒有偵測到衝突'}</div>}
         <div className="cf-list">
           {major.length > 0 && <span className="card-meta">下面每一組的兩個 MOD 改到同一個模型的大部分，同時啟用時遊戲裡通常只會看到其中一個，或互相蓋掉。停用不要的那個即可；按名稱可以在清單裡找到它。</span>}
           {major.map(row)}
@@ -84,6 +84,7 @@ export default function LocalView({
   gameId, scanId, isEff, data, busy, visibleMods, query, setQuery, filter, setFilter,
   rescan, setShowPresets, onShowSettings, showToast, act, setPicker, setKeysFor, setCategory,
   toggle, trash, moveMod, insights, settings = {}, gameName = '', onSaveSettings, onOpenOnline, onShowWelcome, findOnline = null, category = '',
+  facetActive = false, onClearFacet, fixRequest = null, onFixHandled,
 }) {
   const searchRef = useRef(null);
   const [selected, setSelected] = useState(() => new Set());
@@ -97,6 +98,26 @@ export default function LocalView({
   const [healthKey, setHealthKey] = useState(0);
   const [density, setDensityState] = useState(() => localStorage.getItem(DENSITY_KEY) || 'large');
   const setDensity = (d) => { setDensityState(d); localStorage.setItem(DENSITY_KEY, d); };
+
+  // 啟動前檢查按「先處理」：打開對應的視窗。換遊戲時等 gameId 對上才做
+  useEffect(() => {
+    if (!fixRequest || fixRequest.gameId !== gameId) return;
+    if (!isEff) {
+      if (fixRequest.open === 'health') setShowHealth(true);
+      else if (fixRequest.open === 'conflicts') setShowConflicts(true);
+    }
+    onFixHandled?.();
+  }, [fixRequest?.n, gameId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const clearSearch = () => { setQuery(''); searchRef.current?.focus(); };
+  // 輸入法組字中的 Esc 是取消選字，不能把整串清掉
+  const onSearchKey = (e) => {
+    if (e.key !== 'Escape' || !query || e.nativeEvent.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    setQuery('');
+  };
+  const narrowed = Boolean(query.trim() || filter !== 'all' || (category && category !== ALL) || facetActive);
+  const clearAll = () => { setQuery(''); setFilter('all'); setCategory(ALL); onClearFacet?.(); };
   const thumbWidth = (DENSITIES.find((x) => x[0] === density) || DENSITIES[0])[3];
 
   // 分批畫卡片：清單換了（篩選、切分類）就從頭開始
@@ -111,7 +132,7 @@ export default function LocalView({
     return () => io.disconnect();
   }, [limit, visibleMods.length]);
   const shown = visibleMods.length > limit ? visibleMods.slice(0, limit) : visibleMods;
-  const { updates, updateCount, checking, checkUpdates, conflicts, conflictPairs, libraries = [], updatesCheckedAt } = insights;
+  const { updates, updateCount, checking, checkUpdates, conflicts, conflictPairs, conflictsPending, libraries = [], updatesCheckedAt } = insights;
   const majorConflicts = conflictPairs.filter((p) => p.major !== false).length;
 
   // 切遊戲 / 載入方式時清空；重新掃描後拿掉已不存在的
@@ -324,7 +345,10 @@ export default function LocalView({
   return (
     <>
       <header className="toolbar">
-        <input ref={searchRef} className="search" title="Ctrl+F" placeholder="搜尋角色或 MOD 名稱（繁簡皆可）…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <div className="search-wrap">
+          <input ref={searchRef} className="search" title="Ctrl+F" placeholder="搜尋角色或 MOD 名稱（繁簡皆可）…" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={onSearchKey} />
+          {query && <button type="button" className="search-clear" onClick={clearSearch} title="清除搜尋（Esc）" aria-label="清除搜尋">✕</button>}
+        </div>
         <div className="seg">
           {filters.map(([k, label]) => (
             <button key={k} className={`${filter === k ? 'active' : ''} ${k === 'update' ? 'seg-update' : k === 'conflict' ? 'seg-conflict' : ''}`} onClick={() => setFilter(k)}>{label}</button>
@@ -422,6 +446,7 @@ export default function LocalView({
         </div>
       ) : visibleMods.length === 0 ? (
         <div className="empty">{busy ? '掃描中…' : filter === 'update' ? '沒有可以更新的 MOD' : filter === 'conflict' ? '沒有偵測到衝突' : '沒有符合條件的 MOD'}
+          {!busy && narrowed && filter !== 'update' && filter !== 'conflict' && <><br /><button className="btn" onClick={clearAll}>清除搜尋與篩選</button></>}
           {!busy && findOnline && filter === 'all' && !query && <><br /><button className="btn primary" onClick={findOnline.open}>去線上找「{findOnline.name}」的 MOD</button></>}
         </div>
       ) : (
@@ -497,7 +522,7 @@ export default function LocalView({
       )}
 
       {showConflicts && (
-        <ConflictsDialog pairs={conflictPairs} busy={busy} catLabel={catLabel}
+        <ConflictsDialog pending={conflictsPending} pairs={conflictPairs} busy={busy} catLabel={catLabel}
           onClose={() => setShowConflicts(false)}
           onShow={(m) => { setShowConflicts(false); setCategory(m.category); setQuery(''); setFilter('conflict'); }}
           onDisable={(m) => act(() => api.setEnabled(scanId, m.path, false), `已停用：${m.name}（遊戲內按 F10 重新載入）`)} />

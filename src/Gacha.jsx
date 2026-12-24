@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { staleNotice } from './lib/gachaStale.js';
-import GachaPlanner, { PLAN_POOLS, groupForPool } from './GachaPlanner.jsx';
+import { keepText, staleNotice } from './lib/gachaStale.js';
+import GachaPlanner, { PLAN_POOLS, endedBannerDays, groupForPool, lastTopUp } from './GachaPlanner.jsx';
+import { MODELS, modelKeyFor } from './lib/gachaOdds.js';
 import GachaSpend from './GachaSpend.jsx';
 import { useDialog } from './lib/useDialog.js';
 
@@ -253,7 +254,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
               </div>
             </div>
 
-            {HOYO(gameId) && staleNotice(vis.updatedAt) && <div className="warn-box">{staleNotice(vis.updatedAt)}</div>}
+            {staleNotice(vis.updatedAt, undefined, gameId) && <div className="warn-box">{staleNotice(vis.updatedAt, undefined, gameId)}</div>}
             {vis.totals.officialStale && (
               <div className="warn-box">HoYoLAB 官方統計停在 {fmtFull(vis.totals.officialStale.at)}，之後的 {vis.totals.officialStale.newer} 抽只算進抽數與已墊；出貨清單要登入 HoYoLAB 後按「用帳號更新」才會補上。</div>
             )}
@@ -286,8 +287,8 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
             {groupKey === SPEND && <GachaSpend gameId={gameId} accountId={accountId} T={T} />}
             {group && groupKey !== SPEND && <GroupView gameId={gameId} group={group} T={T} onOpen={(banner) => setDetail({ group, banner })} />}
 
-            {vis.totals.source === 'records' && HOYO(gameId) && (
-              <p className="card-meta center">{gameId === 'ZZMI' ? '提示：登入 HoYoLAB 後按「用帳號更新」，可取得官方統計（全部版本、UP 判定與每期卡池）。' : '提示：'}逐抽紀錄 API 只保留約 6 個月，請定期更新。</p>
+            {vis.totals.source === 'records' && (
+              <p className="card-meta center">{gameId === 'ZZMI' ? '提示：登入 HoYoLAB 後按「用帳號更新」，可取得官方統計（全部版本、UP 判定與每期卡池）。' : '提示：'}逐抽紀錄 API 只保留{keepText(gameId)}，請定期更新。</p>
             )}
           </>
         )}
@@ -359,6 +360,11 @@ function Intro({ gameId, gameName, T }) {
 function GroupView({ gameId, group, T, onOpen }) {
   const main = group.banners.slice(0, 3);
   const past = group.banners.slice(3);
+  // 有大保底的卡池才講；最近一隻是不是 UP 判斷不了就不講
+  const lastUp = MODELS[modelKeyFor(gameId, group.key)]?.guarantee ? lastTopUp(group) : null;
+  const ended = endedBannerDays(group); // 和抽卡規劃同一個判斷，兩邊才不會一個說進行中、一個說換過了
+  // 最新一期上方的「距下一次」：角色池結束了保底仍會帶到下一期，照樣顯示；武器池結束就沒用了
+  const showNext = (b, i) => i === 0 && Boolean(b.current || b.over) && !(ended && group.key === 'weapon');
   return (
     <>
       <GachaPlanner key={`${gameId}|${group.key}`} gameId={gameId} group={group} T={T} />
@@ -374,12 +380,12 @@ function GroupView({ gameId, group, T, onOpen }) {
               <b>{b.name}{b.version ? <small> {b.version}</small> : null}</b>
               <span>
                 {b.pulls != null ? <>總計 <b>{b.pulls - (b.free || 0)}</b>{b.free ? <> + <em>{b.free}</em></> : null} 抽</> : `${b.tops.reduce((s, t) => s + t.count, 0)} 個 ${T.top}`}
-                {b.current ? <span className="g-live">進行中</span> : null}
+                {b.current && !ended ? <span className="g-live">進行中</span> : null}
                 {b.history ? <span className="g-src" title={b.note || ''}>{b.history}{b.note ? ' ⚠' : ''}</span> : <span className="g-more">逐抽 ›</span>}
               </span>
             </div>
 
-            {i === 0 && b.current && (
+            {showNext(b, i) && (
               <div className="g-next">
                 <div className="g-q">?</div>
                 <div>
@@ -387,16 +393,19 @@ function GroupView({ gameId, group, T, onOpen }) {
                   <b>剩餘 {Math.max(0, group.pityMax - group.pityNow)} 抽必得</b>
                   {group.bigPity && (
                     <small className="g-big">
-                      {group.bigPity.gotUp ? `本期已獲得 UP` : `本期已付費 ${group.bigPity.paid} 抽，剩餘 ${group.bigPity.remaining} 抽可獲得${T.bigText}`}
+                      {ended ? `最後一次抽是 ${ended} 天前，這期應該已經結束，付費抽數不會帶到新卡池` : group.bigPity.gotUp ? `本期已獲得 UP` : `本期已付費 ${group.bigPity.paid} 抽，剩餘 ${group.bigPity.remaining} 抽可獲得${T.bigText}`}
                     </small>
                   )}
                   <small>目前已墊 {group.pityNow} 抽</small>
+                  {lastUp != null && <small className="g-big">{lastUp ? '上一個是 UP，這次可能歪' : '大保底：下一個必定是 UP'}</small>}
                 </div>
               </div>
             )}
-            {!(i === 0 && b.current) && b.pad > 0 && (
+            {!showNext(b, i) && b.pad > 0 && (
               <div className="g-pad"><span>已墊 {b.pad} 抽</span><small>{fmtShort(b.end)}</small></div>
             )}
+            {/* 存抽好幾週時，上面那塊不顯示，大保底還是要看得到 */}
+            {!showNext(b, i) && i === 0 && lastUp != null && <div className="g-pad"><span>{lastUp ? '上一個是 UP，下次可能歪' : '大保底：下一個必定是 UP'}</span></div>}
 
             {b.entries.map((e, k) => (e.type === 'top' ? (
               <div key={k} className={`g-hit ${e.isUp === false ? 'off' : ''}`}>
@@ -511,7 +520,7 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack }) {
         <div className="seg small">
           {[['', '全部'], ['top', T.top], ['mid', T.mid], ['low', T.low]].map(([k, l]) => <button key={k} className={tier === k ? 'active' : ''} onClick={() => setTier(k)}>{l}</button>)}
         </div>
-        {HOYO(gameId) && <span className="card-meta">（官方逐抽紀錄只保留約 6 個月）</span>}
+        <span className="card-meta">（官方逐抽紀錄只保留{keepText(gameId)}）</span>
       </div>
       {grid && !shown.length && <div className="g-empty">{banner.history ? `這期來自${banner.history}，只有出貨摘要，沒有逐抽紀錄` : "沒有可顯示的逐抽紀錄"}</div>}
       <div className="g-grid">

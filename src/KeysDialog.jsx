@@ -41,6 +41,44 @@ export function OptionsSection({ gameId, mod }) {
   );
 }
 
+// 手把按鍵預設收起來；整組只有手把時還是要顯示，不然那一列是空的
+const keyChips = (keys, showPad) => keys
+  .filter((k) => showPad || !k.gamepad || keys.every((x) => x.gamepad))
+  .map((k, i) => <kbd key={i} className={k.gamepad ? 'pad' : ''} title={k.raw}>{k.text}</kbd>);
+
+// 依 ini 檔分組；只有一個檔時不顯示檔名
+const byFile = (binds) => {
+  const m = new Map();
+  for (const b of binds) {
+    if (!m.has(b.file)) m.set(b.file, []);
+    m.get(b.file).push(b);
+  }
+  return [...m.entries()];
+};
+
+/** 疊加介面（窄）：一個按鍵一張小卡。按鍵視窗與面板的「⌨ 按鍵」頁共用 */
+export function KeyCards({ binds, showPad = false }) {
+  const groups = byFile(binds);
+  return groups.map(([file, list]) => (
+    <section key={file}>
+      {groups.length > 1 && <h4 title={file}>{file}</h4>}
+      {list.map((b) => (
+        <div key={`${b.section}:${b.line}`} className="keys-item">
+          <div className="keys-cell">
+            {keyChips(b.keys, showPad)}
+            {b.back.length > 0 && <span className="keys-back">反向 {keyChips(b.back, showPad)}</span>}
+          </div>
+          <div><b>{b.label}</b> <small className="muted">{b.typeLabel}</small></div>
+          {b.vars.map((v) => (
+            <div key={v.name} className="keys-vals"><code>{v.name.replace(/^\$/, '')}</code>{v.values.length ? `：${v.values.join(' → ')}` : ''}</div>
+          ))}
+          {b.condition && <div className="keys-cond" title={b.condition}>條件：{b.condition}</div>}
+        </div>
+      ))}
+    </section>
+  ));
+}
+
 /** 一個 MOD 的按鍵設定（ini 的 [Key…] 區段）：哪個鍵會切換什麼 */
 export default function KeysDialog({ gameId, mod, onClose, compact = false }) {
   const dlg = useDialog({ onClose, label: `按鍵設定：${mod.name}` });
@@ -54,21 +92,10 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false }) {
 
   // EFF 的滑桿（[ControlN]）另外列
   const controls = useMemo(() => (list || []).filter((b) => b.kind === 'control'), [list]);
-  // 依 ini 檔分組；只有一個檔時不顯示檔名
-  const groups = useMemo(() => {
-    const m = new Map();
-    for (const b of (list || []).filter((x) => x.kind !== 'control')) {
-      if (!m.has(b.file)) m.set(b.file, []);
-      m.get(b.file).push(b);
-    }
-    return [...m.entries()];
-  }, [list]);
+  const binds = useMemo(() => (list || []).filter((b) => b.kind !== 'control'), [list]);
+  const groups = useMemo(() => byFile(binds), [binds]);
   const hasPad = (list || []).some((b) => b.keys?.some((k) => k.gamepad));
   const fmt = (v) => (v === null || v === undefined ? '—' : Number.isInteger(v) ? String(v) : v.toFixed(2));
-
-  const keyChips = (keys) => keys
-    .filter((k) => showPad || !k.gamepad || keys.every((x) => x.gamepad))
-    .map((k, i) => <kbd key={i} className={k.gamepad ? 'pad' : ''} title={k.raw}>{k.text}</kbd>);
 
   return (
     <div className="modal-bg" onClick={onClose}>
@@ -104,31 +131,17 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false }) {
               })}
             </section>
           )}
-          {groups.map(([file, binds]) => (
+          {compact ? <KeyCards binds={binds} showPad={showPad} /> : groups.map(([file, rows]) => (
             <section key={file}>
               {groups.length > 1 && <h4 title={file}>{file}</h4>}
-              {compact ? binds.map((b) => (
-                // 疊加介面（窄）：一個按鍵一張小卡
-                <div key={`${b.section}:${b.line}`} className="keys-item">
-                  <div className="keys-cell">
-                    {keyChips(b.keys)}
-                    {b.back.length > 0 && <span className="keys-back">反向 {keyChips(b.back)}</span>}
-                  </div>
-                  <div><b>{b.label}</b> <small className="muted">{b.typeLabel}</small></div>
-                  {b.vars.map((v) => (
-                    <div key={v.name} className="keys-vals"><code>{v.name.replace(/^\$/, '')}</code>{v.values.length ? `：${v.values.join(' → ')}` : ''}</div>
-                  ))}
-                  {b.condition && <div className="keys-cond" title={b.condition}>條件：{b.condition}</div>}
-                </div>
-              )) : (
               <table className="keys-table">
                 <thead><tr><th>按鍵</th><th>功能</th><th>方式</th><th>切換的值</th></tr></thead>
                 <tbody>
-                  {binds.map((b) => (
+                  {rows.map((b) => (
                     <tr key={`${b.section}:${b.line}`}>
                       <td className="keys-cell">
-                        {keyChips(b.keys)}
-                        {b.back.length > 0 && <span className="keys-back">反向 {keyChips(b.back)}</span>}
+                        {keyChips(b.keys, showPad)}
+                        {b.back.length > 0 && <span className="keys-back">反向 {keyChips(b.back, showPad)}</span>}
                       </td>
                       <td>
                         <b>{b.label}</b>
@@ -147,7 +160,6 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false }) {
                   ))}
                 </tbody>
               </table>
-              )}
             </section>
           ))}
         </div>

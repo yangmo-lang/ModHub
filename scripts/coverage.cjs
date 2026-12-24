@@ -20,7 +20,7 @@ function parseNodeTable(text) {
   const rows = [];
   const dirs = []; // dirs[深度] = 資料夾名稱
   for (const raw of text.split('\n')) {
-    const line = raw.replace(/^# ?/, '');
+    const line = raw.replace(/^[#ℹ] ?/, '');
     const cells = line.split('|');
     if (cells.length < 4) continue;
     const name = cells[0].trimEnd();

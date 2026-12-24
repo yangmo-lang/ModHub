@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import FarmDays from './FarmDays.jsx';
 import { BookDay } from './GiToday.jsx';
 import { useDialog } from './lib/useDialog.js';
+import { completeEntry, restoreEntry, sameSide, singleView, targetCosts } from './lib/plannerOps.js';
 
 const api = window.modhub;
 const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -66,6 +67,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
   const [summaryTab, setSummaryTabState] = useState(lastTab);
   const setSummaryTab = (t) => { lastTab = t; setSummaryTabState(t); };
   const [openMat, setOpenMat] = useState(null);
+  const [onlyOne, setOnlyOne] = useState(false); // 右側彙總只看選取的目標
   const gameRef = useRef(gameId);
   gameRef.current = gameId;
   const planRef = useRef(plan);
@@ -84,12 +86,14 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
   // 換遊戲：讀存檔與清單
   useEffect(() => {
     let alive = true;
-    setLoadedFor(null); setPlan({ entries: [], inventory: {} }); setEntities(null); setEntErr(''); setModels({}); setSelected(null); setResult(null); setProgress(null);
+    setLoadedFor(null); setPlan({ entries: [], inventory: {} }); setEntities(null); setEntErr(''); setModels({}); setSelected(null); setResult(null); setProgress(null); setOnlyOne(false);
     api.plannerGet(gameId).then((p) => { if (alive) { setPlan(p); 
       // 從圖鑑「去調整」過來：選剛加的那個；用過就清掉，下次進來照舊選第一個
       const want = focusKey?.current;
       if (focusKey) focusKey.current = null;
-      setSelected((p.entries.find((e) => e.key === want) || p.entries[0])?.key || null); setLoadedFor(gameId); } });
+      setSelected((p.entries.find((e) => e.key === want) || p.entries[0])?.key || null); setLoadedFor(gameId); } })
+      // 存檔暫時讀不到：不能當成空的（馬上會自動存檔蓋掉），停在這裡讓使用者重試
+      .catch((e) => alive && showToast(`養成目標讀取失敗：${errText(e)}。請切到別的分頁再回來`, 'error'));
     const off = api.onPlannerProgress((p) => p.gameId === gameRef.current && setProgress(p.done >= p.total ? null : p));
     return () => { alive = false; off(); };
   }, [gameId]);
@@ -176,9 +180,72 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
       adding.current.delete(k);
     }
   };
+  const nameOf = (e) => entityMap.get(`${e.kind}:${e.id}`)?.name || models[`${e.kind}:${e.id}`]?.name || e.id;
+  // 復原按鈕按下時可能已經切到別的遊戲或分頁：只能寫回原本那一款
+  const undo = async (g, change) => {
+    try {
+      if (live.current?.gameId === g) live.current.apply((p) => restoreEntry(p, change));
+      // 讀不到存檔就會丟錯，不會把空的計畫存回去
+      else await api.plannerSave(g, restoreEntry(await api.plannerGet(g), change));
+    } catch (e) {
+      showToast(`復原失敗：${errText(e)}`, 'error');
+    }
+  };
+  const offerUndo = (msg, change) => {
+    const g = gameId;
+    showToast(msg, 'info', { label: '復原', plain: true, run: () => undo(g, change) });
+  };
+  /** 會一次改掉很多東西的按鈕：改完給復原；什麼都沒變就不提示 */
+  const bigChange = (key, what, mutate, restore) => {
+    const entries = planRef.current.entries;
+    const index = entries.findIndex((e) => e.key === key);
+    const entry = entries[index];
+    if (!entry) return;
+    const next = mutate(entry);
+    if (sameSide(next.cur, entry.cur) && sameSide(next.tgt, entry.tgt)) return;
+    updateEntry(key, mutate);
+    offerUndo(`「${nameOf(entry)}」${what}`, { entry, index, restore });
+  };
   const removeEntry = (key) => {
+    const index = planRef.current.entries.findIndex((e) => e.key === key);
+    const entry = planRef.current.entries[index];
+    if (!entry) return;
     setPlan((p) => ({ ...p, entries: p.entries.filter((e) => e.key !== key) }));
     if (selected === key) setSelected(null);
+    offerUndo(`已移除「${nameOf(entry)}」`, { entry, index });
+  };
+  const finishing = useRef(false); // 連點兩下不要扣兩次
+  const finishEntry = async (key, currencyId) => {
+    if (finishing.current) return;
+    finishing.current = true;
+    const g = gameId;
+    try {
+      const before = planRef.current;
+      const clicked = before.entries.find((e) => e.key === key);
+      if (!clicked) return;
+      // 畫面上的結果可能還是改之前的，扣材料一定要用現在的設定重算；暫不計入的也要算得到經驗道具的花費
+      const r = await api.plannerCalc(g, { ...before, entries: before.entries.map((e) => (e.key === key ? { ...e, off: false } : e)) });
+      const pe = r.perEntry.find((x) => x.key === key);
+      if (!pe) throw new Error(r.failed?.find((f) => f.key === key)?.error || '讀不到這個目標的資料');
+      if (!mounted.current || g !== gameRef.current) { showToast('畫面已經切走，「養好了」沒有記錄', 'error'); return; }
+      const now = planRef.current;
+      const index = now.entries.findIndex((e) => e.key === key);
+      const entry = now.entries[index];
+      const unchanged = entry && [clicked, pe.cfg].some((c) => sameSide(c.cur, entry.cur) && sameSide(c.tgt, entry.tgt));
+      if (!unchanged) { showToast('目標剛剛有改動，請再按一次「養好了」', 'error'); return; }
+      const costs = targetCosts(r, key, currencyId);
+      const done = completeEntry(now, key, pe.cfg.tgt, costs);
+      setPlan((p) => completeEntry(p, key, pe.cfg.tgt, costs).plan);
+      offerUndo([
+        `「${nameOf(entry)}」記為養好了`,
+        Object.keys(done.refund).length ? '，背包已扣掉它的材料' : '，背包沒有填它的材料，所以沒有扣',
+        Object.keys(pe.exp || {}).length ? '。經驗道具沒有扣，請自己改' : '',
+      ].join(''), { entry, index, refund: done.refund, restore: (e, old) => ({ ...e, cur: old.cur }) });
+    } catch (e) {
+      showToast(`沒有記錄「養好了」：${errText(e)}`, 'error');
+    } finally {
+      finishing.current = false;
+    }
   };
   // 清單順序就是背包分配的優先順序
   const moveEntry = (key, to) => setPlan((p) => {
@@ -277,6 +344,11 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
   const perEntry = result?.perEntry.find((p) => p.key === selected);
   const resultByKey = new Map((result?.perEntry || []).map((p) => [p.key, p]));
   const allOff = plan.entries.length > 0 && plan.entries.every((e) => e.off);
+  const oneView = useMemo(() => singleView(result, selected, selModel?.currencyId), [result, selected, selModel]);
+  const canOne = Boolean(sel && !sel.off && oneView);
+  const showOne = onlyOne && canOne && plan.entries.length > 1;
+  const view = showOne ? oneView : result;
+  const shownMaterials = useMemo(() => (view ? view.materials.filter((m) => !result.expItemIds.includes(m.id)) : []), [view, result]);
 
   return (
     <div className="planner">
@@ -361,7 +433,8 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
         {sel && selModel === 'loading' && <div className="empty">讀取養成資料…</div>}
         {sel && selModel?.error && <div className="empty">讀取失敗：{selModel.error} <button className="btn small" onClick={retry}>重試</button></div>}
         {sel && selModel && selModel !== 'loading' && !selModel.error && (
-          <Editor key={sel.key} gameId={gameId} model={selModel} cfg={sel} onChange={(fn) => updateEntry(sel.key, fn)} perEntry={perEntry} />
+          <Editor key={sel.key} gameId={gameId} model={selModel} cfg={sel} onChange={(fn) => updateEntry(sel.key, fn)} perEntry={perEntry}
+            onBigChange={(what, mutate, restore) => bigChange(sel.key, what, mutate, restore)} onFinish={() => finishEntry(sel.key, selModel.currencyId)} />
         )}
       </section>
 
@@ -375,6 +448,18 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
             <button className={summaryTab === 'farm' ? 'active' : ''} onClick={() => setSummaryTab('farm')} title="缺的材料要刷多少體力、幾天">天數</button>
           </div>
         </div>
+        {plan.entries.length > 1 && result && (
+          <div className="pl-scope">
+            <div className="seg small">
+              <button className={showOne ? '' : 'active'} onClick={() => setOnlyOne(false)}>全部目標</button>
+              <button className={showOne ? 'active' : ''} disabled={!canOne} onClick={() => setOnlyOne(true)}
+                title={canOne ? '只列左邊選取的這個目標' : sel?.off ? '這個目標暫不計入，打勾後才能單獨看' : '先在左邊選一個有算出結果的目標'}>
+                {sel ? `只看 ${nameOf(sel)}` : '只看選取的目標'}
+              </button>
+            </div>
+            {showOne && <small className="card-meta">缺口已扣掉排前面的目標用掉的。</small>}
+          </div>
+        )}
         {!result && <div className="card-meta pad">加入目標後會在這裡顯示所需材料</div>}
         {result?.failed?.length > 0 && (
           <div className="warn-box" role="alert">
@@ -384,14 +469,15 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
         )}
         {result && summaryTab === 'farm' && (
           <div className="pl-sum-body">
-            <FarmDays gameId={gameId} materials={result.materials.filter((m) => !result.expItemIds.includes(m.id))} exp={result.exp} farm={plan.farm || {}}
+            <FarmDays gameId={gameId} materials={shownMaterials} exp={view.exp} farm={plan.farm || {}}
               onChange={(farm) => setPlan((p) => ({ ...p, farm }))} />
           </div>
         )}
         {result && summaryTab !== 'farm' && (
           <div className="pl-sum-body">
             {allOff && <div className="card-meta pad">所有目標都暫不計入。在左邊打勾就會算進來。</div>}
-            {result.exp.map((x) => (
+            {showOne && !view.materials.length && !view.exp.length && <div className="card-meta pad">這個目標不需要材料了。</div>}
+            {view.exp.map((x) => (
               <div key={x.pool} className="exp-box">
                 <div className="exp-title"><b>{x.label}</b><span>{fmt(x.need)} EXP</span></div>
                 <div className="exp-items">
@@ -412,8 +498,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
               </div>
             ))}
             <div className="mat-list">
-              {result.materials
-                .filter((m) => !result.expItemIds.includes(m.id))
+              {shownMaterials
                 .filter((m) => summaryTab === 'all' || m.short > 0)
                 .map((m) => (
                   <div key={m.id} className={`mat ${m.short > 0 ? 'short' : 'done'}`}>
@@ -440,7 +525,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
                     )}
                   </div>
                 ))}
-              {summaryTab === 'short' && result.materials.filter((m) => !result.expItemIds.includes(m.id)).every((m) => m.short === 0) && result.materials.length > 0 && (
+              {summaryTab === 'short' && shownMaterials.every((m) => m.short === 0) && view.materials.length > 0 && (
                 <div className="card-meta pad">材料都夠了 🎉（切到「全部」可看總需求）</div>
               )}
             </div>
@@ -463,7 +548,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
   );
 }
 
-function Editor({ gameId, model, cfg, onChange, perEntry }) {
+function Editor({ gameId, model, cfg, onChange, perEntry, onBigChange, onFinish }) {
   const maxStage = model.stages.reduce((m, s) => Math.max(m, s.stage), 0);
   const capOf = (stage) => model.stages.find((s) => s.stage === stage + 1)?.level ?? model.maxLevel;
   // 改等級時突破階段跟著調到合理範圍；不調的話，原本的高階突破會把等級拉回去，等級就降不下來
@@ -475,8 +560,16 @@ function Editor({ gameId, model, cfg, onChange, perEntry }) {
     const has = e[side].nodes.includes(id);
     return { ...e, [side]: { ...e[side], nodes: has ? e[side].nodes.filter((x) => x !== id) : [...e[side].nodes, id] } };
   });
-  const maxAll = () => onChange((e) => ({ ...e, tgt: { level: model.maxLevel, stage: maxStage, skills: Object.fromEntries(model.skills.map((s) => [s.id, s.maxLevel])), nodes: model.nodes.map((n) => n.id) } }));
-  const tgtEqCur = () => onChange((e) => ({ ...e, tgt: JSON.parse(JSON.stringify(e.cur)) }));
+  const restoreTgt = (e, old) => ({ ...e, tgt: old.tgt });
+  const maxAll = () => onBigChange('的目標已設成全滿', (e) => ({ ...e, tgt: { level: model.maxLevel, stage: maxStage, skills: Object.fromEntries(model.skills.map((s) => [s.id, s.maxLevel])), nodes: model.nodes.map((n) => n.id) } }), restoreTgt);
+  const tgtEqCur = () => onBigChange('的目標已改回目前進度', (e) => ({ ...e, tgt: JSON.parse(JSON.stringify(e.cur)) }), restoreTgt);
+  const clearHave = (group, nodes) => {
+    const ids = new Set(nodes.map((n) => n.id));
+    const had = cfg.cur.nodes.filter((x) => ids.has(x));
+    onBigChange(`的「${group}」已有項目已清掉`, (e) => ({ ...e, cur: { ...e.cur, nodes: e.cur.nodes.filter((x) => !ids.has(x)) } }),
+      // 只把清掉的加回去：之後又勾的其他節點要保留
+      (e) => ({ ...e, cur: { ...e.cur, nodes: [...new Set([...e.cur.nodes, ...had])] } }));
+  };
   const groups = useMemo(() => {
     const g = new Map();
     for (const n of model.nodes) { if (!g.has(n.group)) g.set(n.group, []); g.get(n.group).push(n); }
@@ -484,6 +577,7 @@ function Editor({ gameId, model, cfg, onChange, perEntry }) {
   }, [model]);
   // 畫面上顯示的是後端整理過的設定（perEntry.cfg），避免輸入不合法的組合
   const c = perEntry?.cfg || cfg;
+  const reached = sameSide(c.cur, c.tgt);
 
   return (
     <div className="editor">
@@ -494,7 +588,9 @@ function Editor({ gameId, model, cfg, onChange, perEntry }) {
           <div className="card-meta">{model.kind === 'character' ? '角色' : WEAPON_LABEL[gameId]}{model.rarity ? ` · ${model.rarity}★` : ''} · 最高 Lv.{model.maxLevel}</div>
         </div>
         <div className="spacer" />
-        <button className="btn small" onClick={tgtEqCur}>目標＝目前</button>
+        <button className="btn small" disabled={reached} onClick={onFinish}
+          title={reached ? '目前進度已經等於目標' : '練完了按這裡：目前進度改成目標，並從背包扣掉這個目標的材料（可復原）'}>養好了</button>
+        <button className="btn small" onClick={tgtEqCur} title="只把目標改成和目前一樣，不扣材料；練完了請按「養好了」">目標改回目前</button>
         <button className="btn small primary" onClick={maxAll}>目標全滿</button>
       </div>
 
@@ -539,7 +635,7 @@ function Editor({ gameId, model, cfg, onChange, perEntry }) {
           <div className="ed-group">
             <b>{group}</b>
             <button className="link" onClick={() => onChange((e) => ({ ...e, tgt: { ...e.tgt, nodes: [...new Set([...e.tgt.nodes, ...nodes.map((n) => n.id)])] } }))}>目標全選</button>
-            <button className="link" onClick={() => onChange((e) => ({ ...e, cur: { ...e.cur, nodes: e.cur.nodes.filter((x) => !nodes.some((n) => n.id === x)) } }))}>已有全清</button>
+            <button className="link" onClick={() => clearHave(group, nodes)}>已有全清</button>
           </div>
           <div className="node-grid">
             {nodes.map((n) => {

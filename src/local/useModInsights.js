@@ -9,7 +9,7 @@ import { api, errText } from '../common.jsx';
 export default function useModInsights({ gameId, scanId, data, showToast, attachToast }) {
   const [updates, setUpdates] = useState({ checkedAt: 0, results: {} });
   const [checking, setChecking] = useState(null); // { done, total } | null
-  const [conflicts, setConflicts] = useState({ pairs: [], byMod: {} });
+  const [conflicts, setConflicts] = useState({ pairs: [], byMod: {}, pending: true });
   const gameRef = useRef(gameId);
   gameRef.current = gameId;
 
@@ -39,11 +39,12 @@ export default function useModInsights({ gameId, scanId, data, showToast, attach
       const list = Object.values(r.results);
       const n = list.filter((x) => x.hasUpdate).length;
       found = n;
-      const failed = list.filter((x) => x.error).length;
+      const failed = list.filter((x) => x.error && !x.offline).length;
+      const offline = list.filter((x) => x.offline).length;
       if (!list.length) showToast('沒有可以檢查的 MOD：只有從 ModHub「線上下載」安裝的 MOD 會記錄來源');
       else {
-        const parts = [n ? `${n} 個有更新` : '', failed ? `${failed} 個查不到（可能已下架）` : '', !n && failed < list.length ? `${failed ? '其他' : ''}都是最新版` : ''].filter(Boolean);
-        showToast(`檢查了 ${list.length} 個 MOD：${parts.join('，')}`, failed && !n ? 'error' : 'info');
+        const parts = [n ? `${n} 個有更新` : '', failed ? `${failed} 個查不到（可能已下架）` : '', offline ? `${offline} 個連不上，請稍後再查` : '', !n && failed + offline < list.length ? `${failed + offline ? '其他' : ''}都是最新版` : ''].filter(Boolean);
+        showToast(`檢查了 ${list.length} 個 MOD：${parts.join('，')}`, failed + offline && !n ? 'error' : 'info');
       }
     } catch (e) {
       showToast(`檢查更新失敗：${errText(e)}`, 'error');
@@ -66,7 +67,7 @@ export default function useModInsights({ gameId, scanId, data, showToast, attach
 
   // 衝突偵測：掃描結果出來後再算（讀 ini 比較慢，不擋住清單顯示）
   useEffect(() => {
-    if (!scanId || data.gameId !== gameId || data.missing) { setConflicts({ pairs: [], byMod: {} }); return undefined; }
+    if (!scanId || data.gameId !== gameId || data.missing) { setConflicts({ pairs: [], byMod: {}, pending: !data.missing }); return undefined; }
     let alive = true;
     const t = setTimeout(() => {
       api.modConflicts(scanId).then((r) => { if (alive) setConflicts(r); }).catch(() => { if (alive) setConflicts({ pairs: [], byMod: {} }); });
@@ -94,6 +95,7 @@ export default function useModInsights({ gameId, scanId, data, showToast, attach
     skipUpdate,
     conflicts: conflictMap,
     conflictPairs: conflicts.pairs || [],
+    conflictsPending: Boolean(conflicts.pending), // 第一次還沒算完：不能說成「沒有衝突」
     libraries: conflicts.libraries || [], // 缺少的前置 MOD（見 mod-health.cjs checkLibraries）
     conflictsByCat,
   };

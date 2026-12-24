@@ -3,6 +3,7 @@ import Overview from './Overview.jsx';
 import { JobsPanel, InstallDialog, quickUpdates } from './Jobs.jsx';
 import Sidebar from './local/Sidebar.jsx';
 import LocalView from './local/LocalView.jsx';
+import { allSeen, problemKeys, saveSeen } from './lib/prelaunchSeen.js';
 import useModInsights from './local/useModInsights.js';
 import { useUpdate, UpdateBar } from './UpdateBar.jsx';
 import PageBoundary, { lazyRetry } from './PageBoundary.jsx';
@@ -11,6 +12,7 @@ import { useToast } from './hooks.js';
 import { useAppearance, BG_DEFAULTS } from './theme.js';
 import useDailyToasts from './useDailyToasts.js';
 import { SETTINGS_SECTIONS } from './lib/settingsSections.js';
+import { setRecordsTab } from './lib/recordsTab.js';
 import { ALL, UNCAT, EMPTY_FACET, loadSidebarPrefs, saveSidebarPrefs, facetIsActive, facetOptionsOf, splitCategories, missingCharsOf, filterMods, skippedNote } from './lib/localMods.js';
 
 // 分頁：切到才載入
@@ -232,6 +234,8 @@ export default function App() {
     window.addEventListener('focus', again);
     return () => window.removeEventListener('focus', again);
   }, [data.missing, rescan]);
+  // 主程序的提醒：存檔損毀、設定存不進去…
+  useEffect(() => api.onAppWarn?.(({ message }) => showToast(message, 'error')), [showToast]);
   // 正在看的分類不見了（最後一個 MOD 移走、資料夾在外面改名）：回到「全部」，不然右邊一片空白像 MOD 都沒了
   useEffect(() => {
     if (category !== ALL && data.gameId === gameId && !data.missing && !data.categories.some((c) => c.name === category)) setCategory(ALL);
@@ -330,6 +334,7 @@ export default function App() {
   }, [data, gameId, busy]); // eslint-disable-line react-hooks/exhaustive-deps
   const openFromOverview = (g, v, opts = {}) => {
     pendingOpen.current = { filter: opts.filter || (v === 'local' ? 'all' : undefined), category: opts.category, checkUpdates: opts.checkUpdates };
+    if (opts.recordsTab) setRecordsTab(opts.recordsTab);
     setView(v);
     if (g === gameId && v === 'local') {
       // 點「15 MOD」就要看到 15 個：之前留著的分類、搜尋、屬性篩選先清掉（換遊戲時本來就會清）
@@ -496,6 +501,9 @@ export default function App() {
   const dismissJob = (j) => api.cancelJob(j.id);
   // 開遊戲前先檢查（設定 prelaunchCheck 可以關掉）；XXMI 視窗（gui）不檢查
   const [prelaunch, setPrelaunch] = useState(null);
+  // 「先處理」要 LocalView 打開哪個視窗：{ n, gameId, open }，處理過就清掉，切分頁回來才不會又跳出來
+  const [fixRequest, setFixRequest] = useState(null);
+  const fixSeq = useRef(0);
   const launchGame = async (gui, { skipCheck = false, randomDone = false } = {}) => {
     // 已經在執行就先問，不要默默再開一次（開遊戲前檢查的對話框接著按的，前面已經問過）
     if (!gui && !skipCheck && await Promise.resolve(api.gameRunning?.(gameId)).catch(() => false)
@@ -512,7 +520,10 @@ export default function App() {
       }
       const r = await api.prelaunchCheck(gameId).catch(() => null);
       setLaunching(null);
-      if (r?.total) { setPrelaunch({ ...r, randomDone: rnd }); return; }
+      // 檢查失敗（null）時不動記住的清單
+      const skip = r ? allSeen(gameId, r) : false;
+      if (r?.total && !skip) { setPrelaunch({ ...r, gameId, randomDone: rnd }); return; }
+      if (skip) showToast(`略過 ${r.total} 個先前選擇不提醒的問題`);
     }
     setLaunching(gameId);
     let hold = 3000; // 避免連點重複啟動
@@ -730,7 +741,7 @@ export default function App() {
         ) : view === 'blueprint' && gameId === 'EFMI' ? (
           <Blueprint showToast={showToast} />
         ) : view === 'records' && RECORD_GAMES.has(gameId) ? (
-          <Records key={gameId} gameId={gameId} gameName={game?.name || ''} showToast={showToast} />
+          <Records key={gameId} gameId={gameId} gameName={game?.name || ''} showToast={showToast} onOpenPlanner={(key) => { plannerFocus.current = key; setView('planner'); }} />
         ) : view === 'gacha' ? (
           <Gacha gameId={gameId} gameName={game?.name || ''} showToast={showToast} planReq={gachaPlanReq} />
         ) : view === 'planner' ? (
@@ -745,7 +756,7 @@ export default function App() {
             onOpenPlanner={(key) => { plannerFocus.current = key; setView('planner'); }}
           />
         ) : view === 'online' ? (
-          <Online gameId={gameId} characters={data.allCharacters || []} showAdult={showAdult} setShowAdult={setShowAdult} showToast={showToast} seed={onlineSeed} memo={onlineMemo} onShowInstalled={showInstalled} />
+          <Online gameId={gameId} characters={data.allCharacters || []} showAdult={showAdult} setShowAdult={setShowAdult} showToast={showToast} seed={onlineSeed} memo={onlineMemo} onShowInstalled={showInstalled} onOpenSettings={(s) => setShowSettings(s)} />
         ) : (
           <LocalView
             gameId={gameId} scanId={scanId} isEff={isEff} data={data} busy={busy} visibleMods={shownMods}
@@ -756,6 +767,8 @@ export default function App() {
             settings={state?.settings || {}} gameName={game?.short || ''}
             onSaveSettings={async (patch) => { await api.saveSettings(patch); await loadState(); }}
             category={category} findOnline={catChar && { name: catChar.nameTw, open: () => findOnline(catChar) }}
+            facetActive={facetActive} onClearFacet={() => setFacet((f) => ({ ...EMPTY_FACET, hasMods: f.hasMods }))}
+            fixRequest={fixRequest} onFixHandled={() => setFixRequest(null)}
             onOpenOnline={() => setView('online')} onShowWelcome={() => setWelcome(true)}
           />
         )}
@@ -813,6 +826,7 @@ export default function App() {
           gameId={gameId}
           gameName={game?.name || ''}
           enabledCount={totalOn}
+          mods={data.gameId === gameId ? data.mods : []}
           showToast={showToast}
           onClose={() => setShowPresets(false)}
           onApplied={(p, r) => {
@@ -838,13 +852,20 @@ export default function App() {
       {prelaunch && (
         <PrelaunchDialog result={prelaunch} gameName={game?.short || ''}
           onClose={() => setPrelaunch(null)}
-          onLaunch={() => { const done = prelaunch.randomDone; setPrelaunch(null); launchGame(false, { skipCheck: true, randomDone: done }); }}
-          onFix={() => {
+          onLaunch={(remember) => {
             const r = prelaunch;
+            if (remember) saveSeen(r.gameId, problemKeys(r));
             setPrelaunch(null);
-            setView('local');
-            if (r.conflicts.length && !r.issues.length && !r.updates.length) setFilter('conflict');
-            else if (r.updates.length && !r.issues.length && !r.conflicts.length) setFilter('update');
+            launchGame(false, { skipCheck: true, randomDone: r.randomDone });
+          }}
+          onFix={(remember) => {
+            const r = prelaunch;
+            if (remember) saveSeen(r.gameId, problemKeys(r));
+            setPrelaunch(null);
+            const open = r.issues.length ? 'health' : r.conflicts.length ? 'conflicts' : null;
+            // 和總覽跳過來一樣：分類、搜尋、篩選清掉，不然要處理的 MOD 可能被濾掉看不到
+            openFromOverview(r.gameId, 'local', { filter: open ? 'all' : 'update' });
+            if (open) setFixRequest({ n: ++fixSeq.current, gameId: r.gameId, open });
           }}
           onDisableCheck={async () => {
             const done = prelaunch.randomDone;

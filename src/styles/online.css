@@ -19,7 +19,8 @@
 .installed-note { margin-top: 6px; font-size: 12px; color: var(--on); }
 .installed-note.update { color: #fbbf24; }
 .detail-body { display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; min-height: 0; overflow: hidden; }
-.gallery { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+/* min-width: 0：縮圖很多時不能把右邊的檔案清單（下載鈕）擠出視窗 */
+.gallery { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; }
 .gallery-main { width: 100%; max-height: 56vh; object-fit: contain; background: #0b0c10; border-radius: 10px; }
 .gallery-strip { display: flex; gap: 6px; overflow-x: auto; }
 .gallery-strip img { width: 72px; height: 48px; object-fit: cover; border-radius: 6px; opacity: 0.55; cursor: pointer; flex: none; }

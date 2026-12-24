@@ -20,7 +20,14 @@ export default function EffBar({ eff, showToast, onChanged, onSettings }) {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(null);
 
-  const load = (force) => api.effStatus({ checkLatest: true, force }).then(setInfo).catch(() => {});
+  const load = (force) => api.effStatus({ checkLatest: true, force }).then((r) => { setInfo(r); return r; }).catch(() => null);
+  // 手動按「檢查更新」要有回應：已是最新時畫面不會變，連不上時還會沿用上次查到的版本號
+  const check = async () => {
+    const r = await load(true);
+    if (!r) return;
+    if (r.latestError) showToast(`檢查 EFF 更新失敗：${r.latestError}`, 'error');
+    else if (r.latest) showToast(newer(r.latest.version, r.version) ? `EFF 有新版 v${r.latest.version}` : `EFF 已是最新（v${r.latest.version}）`);
+  };
   useEffect(() => { load(false); }, [eff?.version, eff?.installed]);
   useEffect(() => api.onEffProgress(setProgress), []);
 
@@ -71,9 +78,10 @@ export default function EffBar({ eff, showToast, onChanged, onSettings }) {
         </button>
       )}
       {st.gameFound && st.installed && !canUpdate && latest && (
-        <button className="link" disabled={busy} onClick={() => load(true)} title="重新檢查 GitHub 上的最新版">檢查更新</button>
+        <button className="link" disabled={busy} onClick={check} title="重新檢查 GitHub 上的最新版">檢查更新</button>
       )}
       {info?.latestError && !latest && <span className="error-text">讀不到最新版：{info.latestError}</span>}
+      {info?.latestError && !latest && <button className="link" disabled={busy} onClick={check}>重試</button>}
       <button className="link" onClick={() => api.openExternal(st.pages?.github || 'https://github.com/ssice-a/EFF')}>EFF 說明</button>
       <button className="link" onClick={() => api.openExternal(st.pages?.gamebanana || 'https://gamebanana.com/tools/24565')}>GameBanana</button>
     </div>

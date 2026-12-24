@@ -40,7 +40,7 @@ test('候選：停用超過天數的，大的排前面；沒紀錄時看修改�
 });
 
 test('封存 → 列出 → 還原（7z 實際壓縮與解壓）', async (t) => {
-  const bin = require('7zip-bin').path7za;
+  const bin = require('../electron/installer.cjs').sevenZipPath();
   try { fs.accessSync(bin, fs.constants.X_OK); } catch { t.skip('7za 不能執行'); return; }
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-arch-'));
   const mods = path.join(root, 'Mods');
@@ -71,4 +71,25 @@ test('封存失敗不刪原資料夾；id 不能跑出封存資料夾', async ()
   await assert.rejects(archive.archiveMod({ gameId: 'G', modsRoot: mods, modPath, archiveRoot: path.join(root, 'ar'), run7z: async () => { throw new Error('壞了'); } }), /壞了/);
   assert.ok(fs.existsSync(modPath));
   await assert.rejects(archive.restore({ archiveRoot: path.join(root, 'ar'), id: '../../x.7z', modsRoot: mods, run7z }), /找不到/);
+});
+
+test('停用紀錄：一批只讀寫一次；被占用時只試一次就放棄，不洗掉別的紀錄', (t) => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mh-usage-')), 'mod-usage.json');
+  fs.writeFileSync(file, JSON.stringify({ SRMI: { old: 5 }, ZZMI: { z: 1 } }));
+  const u = archive.createUsage(file);
+  const real = fs.readFileSync;
+  let reads = 0;
+  let locked = false;
+  t.mock.method(fs, 'readFileSync', (p, ...r) => { if (p === file) { reads++; if (locked) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); } return real(p, ...r); });
+  u.markMany('SRMI', [...Array.from({ length: 39 }, (_, i) => ({ key: `k${i}`, enabled: false, at: 9 })), { key: 'old', enabled: false, at: 9 }, { key: 'k0', enabled: true }]);
+  assert.equal(reads, 1);
+  const saved = JSON.parse(real(file, 'utf8'));
+  assert.equal(Object.keys(saved.SRMI).length, 39);
+  assert.equal(saved.SRMI.old, 5, '已經記過的不覆蓋');
+  locked = true;
+  reads = 0;
+  assert.throws(() => u.mark('SRMI', 'x', false), /暫時讀不到/);
+  u.renameKey('SRMI', 'old', 'old');
+  assert.equal(reads, 1);
+  assert.deepEqual(JSON.parse(real(file, 'utf8')), saved);
 });

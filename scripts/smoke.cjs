@@ -33,7 +33,8 @@ async function main() {
   const { base, userData } = fixture();
   const env = { ...process.env, MODHUB_USER_DATA: userData };
   delete env.ELECTRON_RUN_AS_NODE;
-  const app = await electron.launch({ executablePath: require('electron'), args: [ROOT], env });
+  // 視窗開在螢幕外，使用者同時在用電腦也不會互相干擾（原因見 smoke-window.cjs）
+  const app = await electron.launch({ executablePath: require('electron'), args: ['-r', path.join(__dirname, 'smoke-window.cjs'), ROOT], env });
 
   const problems = [];
   const visited = [];

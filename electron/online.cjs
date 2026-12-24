@@ -30,8 +30,26 @@ function register(ipcMain, ctx) {
   const controllers = new Map();
   const storeFile = () => path.join(ud(), 'download-jobs.json');
   let saved = ''; // 上次寫進檔案的內容：進度回報很頻繁，內容沒變就不寫
+  // 啟動時清單被占用、讀不到：上次的工作還在檔案裡，讀到之前不能寫，讀到後和這次的合在一起存，下次開啟再接回來
+  let unread = false;
+  let carried = [];
+  let retryTimer = null;
+  let retryMs = 2000;
   function persist() {
-    const records = [...jobs.values()].filter(store.keepable).map(store.toRecord);
+    if (unread) {
+      if (retryTimer) return;
+      const old = store.load(storeFile(), Date.now(), { tries: 1 });
+      if (old.busy) {
+        // 進度回報很頻繁，不要每次都去讀；沒有新的回報時也要記得補存
+        retryTimer = setTimeout(() => { retryTimer = null; persist(); }, retryMs);
+        retryTimer.unref?.();
+        retryMs = Math.min(retryMs * 2, 60000);
+        return;
+      }
+      unread = false;
+      carried = old.records;
+    }
+    const records = [...carried, ...[...jobs.values()].filter(store.keepable).map(store.toRecord)];
     const text = JSON.stringify(records);
     if (text !== saved && store.save(storeFile(), records)) saved = text;
   }
@@ -167,7 +185,13 @@ function register(ipcMain, ctx) {
   ipcMain.handle('favs:keys', (_e, gameId) => favKeys(gameId));
   ipcMain.handle('favs:toggleMod', (_e, gameId, item) => favStore().toggleMod(gameId, item));
   ipcMain.handle('favs:toggleAuthor', (_e, author) => favStore().toggleAuthor(author));
-  ipcMain.handle('favs:mods', async (_e, gameId) => favs.refreshMods(favStore(), gameId, (id) => gb.info(id)));
+  // cachedOnly：只讀存檔，讓收藏頁先畫出來
+  ipcMain.handle('favs:mods', async (_e, gameId, cachedOnly) => {
+    // 還沒存分級的舊收藏改抓完整資料（info 沒有分級欄位），補過一次就走輕量的查詢
+    const fetchInfo = (id, m) => (m.adult === undefined ? gb.details(id) : gb.info(id));
+    const list = cachedOnly ? favs.storedMods(favStore(), gameId) : await favs.refreshMods(favStore(), gameId, fetchInfo);
+    return annotate(gameId, list);
+  });
   ipcMain.handle('favs:feed', async (_e, gameId) => {
     const r = await favs.authorFeed(favStore(), gameId, async (id) => (await gb.byAuthor(gameId, id)).items);
     return { ...r, items: annotate(gameId, r.items) };
@@ -307,7 +331,11 @@ function register(ipcMain, ctx) {
   }
 
   /** 安裝後補一張線上預覽圖：只是錦上添花，圖床卡住不能讓「安裝中」跟著卡住 */
-  const saveThumb = (url, dest) => net.download(url, dest, { signal: AbortSignal.timeout(10000), retries: 1 });
+  /** 預覽圖存成 preview.*；副檔名來自網址，只收圖片的 */
+  const saveThumb = (url, dir) => {
+    const ext = path.extname(new URL(url).pathname).toLowerCase();
+    return net.download(url, path.join(dir, `preview${scanner.IMAGE_EXT.has(ext) ? ext : '.jpg'}`), { signal: AbortSignal.timeout(10000), retries: 1 });
+  };
 
   const stagedSize = (a) => `${a.fileCount}:${a.totalSize}`;
 
@@ -420,8 +448,8 @@ function register(ipcMain, ctx) {
         const results = await modUpdates.checkAll(list, remoteInfo(gameId), {
           onProgress: (p) => { if (!e.sender.isDestroyed()) e.sender.send('updates:progress', { gameId, ...p }); },
         });
-        modUpdates.saveResult(ud(), gameId, results);
-        return modUpdates.currentResult(ud(), gameId, list);
+        // 沒存到（檔案被占用）也把這次查到的回給畫面
+        return modUpdates.currentResult(ud(), gameId, list, modUpdates.saveResult(ud(), gameId, results));
       })().finally(() => checking.delete(gameId));
       checking.set(gameId, run);
     }
@@ -633,7 +661,7 @@ function register(ipcMain, ctx) {
       backups.autoPrune(dirs().backups, ctx.getSettings().backupKeep, shell.trashItem).catch(() => {});
       // 壓縮檔裡沒有圖片時，存一張線上預覽圖
       if (!analysis.hasImage && j.thumb) {
-        try { await saveThumb(j.thumb, path.join(target, `preview${path.extname(new URL(j.thumb).pathname) || '.jpg'}`)); } catch (e) { console.warn('下載預覽圖失敗：', e); }
+        try { await saveThumb(j.thumb, target); } catch (e) { console.warn('下載預覽圖失敗：', e); }
       }
       cleanup(j);
       j._plan = undefined;
@@ -676,7 +704,7 @@ function register(ipcMain, ctx) {
       });
       backups.autoPrune(dirs().backups, ctx.getSettings().backupKeep, shell.trashItem).catch(() => {});
       if (!analysis.hasImage && j.thumb) {
-        try { await saveThumb(j.thumb, path.join(target, `preview${path.extname(new URL(j.thumb).pathname) || '.jpg'}`)); } catch (e) { console.warn('下載預覽圖失敗：', e); }
+        try { await saveThumb(j.thumb, target); } catch (e) { console.warn('下載預覽圖失敗：', e); }
       }
       cleanup(j);
       j._plan = undefined;
@@ -697,7 +725,8 @@ function register(ipcMain, ctx) {
 
   // ---- 上次沒做完的工作：讀回清單。下載不自動開始；解壓好的回到可安裝 ----
   function restore() {
-    const { records, readable } = store.load(storeFile());
+    const { records, readable, busy } = store.load(storeFile());
+    unread = Boolean(busy);
     const extract = []; // 要重新解壓的，排隊一個一個來
     for (const r of records) {
       const { archiveName, stagingName, md5, staged, plan: installPlan, ...fields } = r;

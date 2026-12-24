@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, errText } from './common.jsx';
 import { useDialog } from './lib/useDialog.js';
+import { useFindKey } from './lib/useFindKey.js';
 import { pressable } from './lib/a11y.js';
+import { getRecordsTab, setRecordsTab } from './lib/recordsTab.js';
+import { addCharacterToPlan, findTarget, matchCharacter } from './lib/plannerAdd.js';
 
 // 戰績：角色狀況與深淵類挑戰（星鐵、絕區零、終末地）
 const TEXT = {
@@ -13,6 +16,8 @@ const TEXT = {
 const pad2 = (n) => String(n).padStart(2, '0');
 const fmtAt = (t) => { if (!t) return ''; const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
 const rarityClass = (r) => `r-${String(r || '').toLowerCase()}`;
+const SORT_KEY = 'modhub.recordsSort';
+const savedSort = () => { try { return localStorage.getItem(SORT_KEY) === 'level' ? 'level' : 'rarity'; } catch { return 'rarity'; } };
 
 function Face({ m, size = 44, badge }) {
   const [bad, setBad] = useState(false);
@@ -25,10 +30,17 @@ function Face({ m, size = 44, badge }) {
   );
 }
 
-function CharCard({ c }) {
+/** plan：null 表示這款不顯示「加入養成」；否則是按鈕的狀態 */
+function CharCard({ c, plan }) {
   return (
     <div className="rec-char">
-      <Face m={c} size={56} badge={c.badge} />
+      <div className="rec-char-side">
+        <Face m={c} size={56} badge={c.badge} />
+        {plan && (
+          <button type="button" className={`rec-plan ${plan.key ? 'had' : ''}`} disabled={plan.disabled} title={plan.title}
+            aria-label={`${plan.label}：${c.name}`} onClick={plan.onClick}>{plan.label}</button>
+        )}
+      </div>
       <div className="rec-char-text">
         <b>{c.name}</b>
         <span className="card-meta">Lv.{c.level} · {c.rank}{c.stage ? ` · ${c.stage}` : ''}</span>
@@ -305,9 +317,62 @@ export function History({ gameId, uid, charMap, reloadKey }) {
   );
 }
 
-let lastTab = 'chars'; // 上次看的子分頁：連看幾款的深淵時不用每款都再點一次
+/**
+ * 角色卡「加入養成」要用的資料。切到養成分頁會卸載戰績，回來時重新讀，不用自己同步。
+ * 回傳 (角色) => 按鈕狀態
+ */
+function usePlanButtons(gameId, active, onOpenPlanner, showToast) {
+  const on = Boolean(onOpenPlanner && window.modhub?.plannerGet);
+  const [plan, setPlan] = useState(null); // { gameId, value } | { gameId, error }
+  const [list, setList] = useState(null); // { gameId, value } | { gameId, error }
+  const [adding, setAdding] = useState(false);
+  const lock = useRef(false); // 一次只加一個：同時兩筆讀寫會互相蓋掉，連按兩下也不會變兩份
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => {
+    if (!on || !active) return undefined;
+    let alive = true;
+    const load = (fn, set) => fn(gameId).then((value) => alive && set({ gameId, value })).catch((e) => alive && set({ gameId, error: errText(e) }));
+    load(api.plannerGet, setPlan);
+    load(api.plannerEntities, setList);
+    return () => { alive = false; };
+  }, [gameId, active, on]);
 
-export default function Records({ gameId, gameName, showToast }) {
+  if (!on) return () => null;
+  const p = plan?.gameId === gameId ? plan : null;
+  const l = list?.gameId === gameId ? list : null;
+  return (c) => {
+    const off = (title) => ({ label: '加入養成', disabled: true, title });
+    if (p?.error) return off(`養成清單讀取失敗：${p.error}`);
+    if (l?.error) return off(`讀不到養成資料：${l.error}`);
+    if (!p || !l) return off('讀取養成資料中…');
+    const ent = matchCharacter(gameId, c, l.value);
+    if (!ent) return off('養成資料裡對不到這個角色，請到「養成計算」手動加入');
+    const had = findTarget(p.value, ent.id);
+    if (had) return { key: had.key, label: '已在養成', title: '到養成計算看這個角色', onClick: () => onOpenPlanner(had.key) };
+    return {
+      label: '加入養成', disabled: adding, title: '加進養成計算（帶入目前等級，目標預設全滿）',
+      onClick: async () => {
+        if (lock.current) return;
+        lock.current = true;
+        setAdding(true);
+        try {
+          const key = await addCharacterToPlan(api, gameId, ent.id, c);
+          // 下載資料時可能已經切走了：不要把使用者拉回來
+          if (mounted.current) onOpenPlanner(key);
+          else showToast(`已把「${c.name}」加進養成計算`);
+        } catch (e) {
+          showToast(`無法加入養成：${errText(e)}`, 'error');
+        } finally {
+          lock.current = false;
+          if (mounted.current) setAdding(false);
+        }
+      },
+    };
+  };
+}
+
+export default function Records({ gameId, gameName, showToast, onOpenPlanner }) {
   const T = TEXT[gameId];
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -315,11 +380,13 @@ export default function Records({ gameId, gameName, showToast }) {
   const [error, setError] = useState('');
   const [logins, setLogins] = useState(null);
   const [loginBusy, setLoginBusy] = useState('');
-  const [wantTab, setWantTab] = useState(lastTab);
-  const setTab = (t) => { lastTab = t; setWantTab(t); };
+  const [wantTab, setWantTab] = useState(getRecordsTab);
+  const setTab = (t) => { setRecordsTab(t); setWantTab(t); };
   const [chKey, setChKey] = useState('');
   const [q, setQ] = useState('');
   const [bannerFor, setBannerFor] = useState(null); // null = 關閉；[] = 全部；[id…] = 搜尋結果
+  const [sort, setSortState] = useState(savedSort);
+  const setSort = (v) => { setSortState(v); try { localStorage.setItem(SORT_KEY, v); } catch { /* 存不了就只記這一次 */ } };
 
   const refreshLogins = async () => { try { setLogins(await api.gachaLoginStatus(gameId)); } catch { setLogins([]); } };
   useEffect(() => {
@@ -359,8 +426,10 @@ export default function Records({ gameId, gameName, showToast }) {
   const chars = useMemo(() => {
     const list = data?.characters || [];
     const s = q.trim().toLowerCase();
-    return s ? list.filter((c) => `${c.name} ${c.element || ''} ${c.profession || ''} ${c.weapon?.name || ''}`.toLowerCase().includes(s)) : list;
-  }, [data, q]);
+    const found = s ? list.filter((c) => `${c.name} ${c.element || ''} ${c.profession || ''} ${c.weapon?.name || ''}`.toLowerCase().includes(s)) : list;
+    // 原本的順序就是稀有度；同等級的照原順序（sort 是穩定的）
+    return sort === 'level' ? [...found].sort((a, b) => (a.level || 0) - (b.level || 0)) : found;
+  }, [data, q, sort]);
   const challenges = data?.challenges || [];
   const chId = (c) => `${c.key}:${c.period}`;
   const current = challenges.find((c) => chId(c) === chKey) || challenges[0];
@@ -368,6 +437,16 @@ export default function Records({ gameId, gameName, showToast }) {
   const hasDomains = (data?.domains || []).length > 0;
   // 這款沒有那個子分頁就先看角色（不改記住的值）
   const tab = (wantTab === 'domains' && !hasDomains) || (['challenges', 'history'].includes(wantTab) && !challenges.length && gameId === 'EFMI') ? 'chars' : wantTab;
+
+  // 只有角色頁有搜尋框：在其他子分頁按 Ctrl+F 就切過去；還沒查過資料時沒有東西可搜
+  const searchRef = useRef(null);
+  useFindKey(searchRef, () => {
+    if (!T || !data || tab === 'chars') return false;
+    setTab('chars');
+    return true;
+  });
+
+  const planFor = usePlanButtons(gameId, Boolean(T && data) && tab === 'chars', onOpenPlanner, showToast);
 
   if (!T) return <div className="gacha"><div className="empty">{gameName}還沒有戰績查詢</div></div>;
 
@@ -446,11 +525,15 @@ export default function Records({ gameId, gameName, showToast }) {
             {tab === 'chars' && (
               <>
                 <div className="rec-chars-bar">
-                  <input className="search rec-search" placeholder={`搜尋${T.chars}、屬性、武器…`} value={q} onChange={(e) => setQ(e.target.value)} />
+                  <input ref={searchRef} className="search rec-search" title="Ctrl+F" placeholder={`搜尋${T.chars}、屬性、武器…`} value={q} onChange={(e) => setQ(e.target.value)} />
+                  <select className="sel" aria-label="排序" title="排序" value={sort} onChange={(e) => setSort(e.target.value)}>
+                    <option value="rarity">稀有度</option>
+                    <option value="level">等級低 → 高</option>
+                  </select>
                   <button className="btn" disabled={!chars.length} title={q ? `只用搜尋到的 ${chars.length} 位` : `全部 ${chars.length} 位`}
                     onClick={() => setBannerFor(q ? chars.map((c) => c.id || c.name) : [])}>🖼 角色圖{q ? '（搜尋結果）' : ''}</button>
                 </div>
-                {chars.length ? <div className="rec-chars">{chars.map((c) => <CharCard key={c.id || c.name} c={c} />)}</div> : <div className="card-meta">沒有符合的{T.chars}</div>}
+                {chars.length ? <div className="rec-chars">{chars.map((c) => <CharCard key={c.id || c.name} c={c} plan={planFor(c)} />)}</div> : <div className="card-meta">沒有符合的{T.chars}</div>}
               </>
             )}
 

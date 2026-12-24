@@ -86,3 +86,26 @@ test('讀 MOD 資料夾：含子資料夾，略過 DISABLED 開頭的 ini；GBK 
   assert.equal(cache.size, 2);
   assert.equal(kb.modKeyBinds(dir, cache).length, 4, '第二次用快取');
 });
+
+test('按鍵說明：略過 MARK: 標記、網址、整段標題與裝飾，有用的說明留著', () => {
+  const key = (name, k) => `[${name}]\nkey = ${k}\ntype = cycle\n$a = 0,1\n`;
+  const ini = [
+    ';MARK:Key-----', key('KeySwap_0', '1'),
+    '; 換鞋子', ';MARK:Key', key('KeySwap_1', '2'),
+    '; 作者連結 ----', '', '; GameBanana： https://gamebanana.com/members/1', '; https://afdian.com/a/someone', '', key('KeySwap_2', '3'),
+    '; Support me at https://www.patreon.com/someone', '', '; 外套開關 -----', '', key('KeyCoat', '4'),
+    ';=====★★爆發技能★★', key('KeyBurst', 'q'), ';=====★★爆發技能★★', '', key('KeyHair', 'up'), // 第二條是上一組的結尾
+    '; Some INI', '', '; Key Bindings -----', '', key('KeyLock', '5'),
+    '; 2. 圖片位置', key('KeyReset', '6'),
+  ].join('\n');
+  assert.deepEqual(kb.parseKeyBinds(ini).map((b) => b.label), ['Swap 0', '換鞋子', 'Swap 2', '外套開關', '爆發技能', 'Hair', 'Lock', '2. 圖片位置']);
+});
+
+test('按鍵說明：同一個 MOD 有 3 個以上的鍵說明都一樣時改用區段名；同一個區段在多個 ini 重複不算', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-'));
+  const key = (label, name) => `; ${label}\n[${name}]\nkey = 1\n`;
+  fs.writeFileSync(path.join(dir, 'a.ini'), key('切換', 'KeyHat') + key('切換', 'KeyShoe') + key('換髮型', 'KeyHair') + key('外觀', 'KeyA') + key('外觀', 'KeyB'));
+  fs.writeFileSync(path.join(dir, 'b.ini'), key('切換', 'KeyBag') + key('換髮型', 'KeyHair'));
+  fs.writeFileSync(path.join(dir, 'c.ini'), key('換髮型', 'KeyHair'));
+  assert.deepEqual(kb.modKeyBinds(dir).map((b) => b.label), ['Hat', 'Shoe', '換髮型', '外觀', '外觀', 'Bag', '換髮型', '換髮型']);
+});

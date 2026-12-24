@@ -119,7 +119,7 @@ export function nextSelection(selected, list, id, { shift = false, anchor = null
 }
 
 // 啟用 / 停用只是改資料夾的 DISABLED_ 前綴（EFF 是在 mods / mods_disabled 之間搬），id（路徑）會變但還是同一個 MOD
-const stableKey = (p) => String(p).replace(/([\\/])mods_disabled(?=[\\/])/i, '$1mods').replace(/([\\/])DISABLED_?(?=[^\\/]*$)/i, '$1');
+export const stableKey = (p) => String(p).replace(/([\\/])mods_disabled(?=[\\/])/i, '$1mods').replace(/([\\/])DISABLED_?(?=[^\\/]*$)/i, '$1');
 
 /** 重新掃描後找出同一個 MOD 現在的 id；找不到（刪掉或改名）回傳 null */
 export function followId(id, mods) {
@@ -147,3 +147,17 @@ export function soloPlan(mods, mod) {
 /** 隨機換裝沒動到的分類（新角色、自己取名的資料夾） */
 export const skippedNote = (r) => (r.skipped?.length
   ? `。${r.skipped.slice(0, 3).map((n) => `「${n}」`).join('、')}${r.skipped.length > 3 ? ` 等 ${r.skipped.length} 個` : ''}對不到圖鑑角色，沒有換；可以在側欄手動對應` : '');
+
+/**
+ * 預設組合和目前啟用狀態差多少
+ * @returns { diff: 要改動幾個, missing: 組合裡已經找不到幾個 } | null（資料不足，不要顯示）
+ */
+export function presetDiff(preset, mods = []) {
+  if (!Array.isArray(preset?.keys) || !mods.length || mods.some((m) => !m.key)) return null;
+  const want = new Set(preset.keys);
+  const have = new Set(mods.map((m) => m.key));
+  return {
+    diff: mods.filter((m) => m.enabled !== want.has(m.key)).length,
+    missing: preset.keys.filter((k) => !have.has(k)).length,
+  };
+}

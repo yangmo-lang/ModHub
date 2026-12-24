@@ -7,12 +7,11 @@ const MAX_MODS = 500;
 const MAX_AUTHORS = 200;
 
 function createStore(file) {
-  const read = () => {
-    try {
-      const j = readJson(file, () => ({}), { validate: isObject });
-      return { mods: Array.isArray(j.mods) ? j.mods : [], authors: Array.isArray(j.authors) ? j.authors : [] };
-    } catch { return { mods: [], authors: [] }; }
+  const load = (opts) => { // 要改動時用（不給 opts）：讀不到就丟錯，不能拿空的蓋掉
+    const j = readJson(file, () => ({}), { validate: isObject, ...opts });
+    return { mods: Array.isArray(j.mods) ? j.mods : [], authors: Array.isArray(j.authors) ? j.authors : [] };
   };
+  const read = () => load({ soft: true }); // 顯示用：讀不到就先當沒有，不要卡住畫面等它
   const write = (d) => {
     writeJson(file, d, { space: 1, backup: true });
   };
@@ -22,13 +21,14 @@ function createStore(file) {
     read,
     /** 收藏 / 取消收藏一個 MOD；回傳是否為收藏狀態 */
     toggleMod(gameId, item, now = Date.now()) {
-      const d = read();
+      const d = load();
       const key = modKey({ gameId, ...item });
       const i = d.mods.findIndex((m) => modKey(m) === key);
       if (i >= 0) { d.mods.splice(i, 1); write(d); return false; }
       d.mods.unshift({
         gameId, source: item.source, id: String(item.id), name: item.name || '', author: item.author || '', authorId: item.authorId || '',
         thumb: item.thumb || '', url: item.url || '', updatedAt: item.updatedAt || 0, seenUpdatedAt: item.updatedAt || 0, addedAt: now,
+        ...(typeof item.adult === 'boolean' && { adult: item.adult }), // 關掉「顯示成人內容」時收藏頁也要藏得起來
       });
       d.mods = d.mods.slice(0, MAX_MODS);
       write(d);
@@ -37,7 +37,7 @@ function createStore(file) {
     /** 追蹤 / 取消追蹤作者（GameBanana） */
     toggleAuthor(author, now = Date.now()) {
       if (!author?.id) throw new Error('這個作者沒有 id，不能追蹤');
-      const d = read();
+      const d = load();
       const i = d.authors.findIndex((a) => a.source === 'gamebanana' && a.id === String(author.id));
       if (i >= 0) { d.authors.splice(i, 1); write(d); return false; }
       d.authors.unshift({ source: 'gamebanana', id: String(author.id), name: author.name || '', avatar: author.avatar || '', addedAt: now, seenAt: {} });
@@ -47,11 +47,12 @@ function createStore(file) {
     },
     /** 收藏的 MOD 查到新的更新時間 */
     setModInfo(gameId, source, id, info) {
-      const d = read();
+      const d = load();
       const m = d.mods.find((x) => modKey(x) === modKey({ gameId, source, id: String(id) }));
       if (!m) return;
       if (info.updatedAt) m.updatedAt = info.updatedAt;
       if (info.name) m.name = info.name;
+      if (typeof info.adult === 'boolean') m.adult = info.adult; // 舊收藏沒存分級，查到就補上
       write(d);
     },
     /**
@@ -60,7 +61,7 @@ function createStore(file) {
      * 分開記，不然打開其中一頁就會把另一頁的「新」一起清掉
      */
     markSeen(gameId, kind, now = Date.now()) {
-      const d = read();
+      const d = load();
       if (kind !== 'authors') for (const m of d.mods) if (m.gameId === gameId) m.seenUpdatedAt = m.updatedAt;
       if (kind !== 'mods') for (const a of d.authors) a.seenAt = { ...(a.seenAt || {}), [gameId]: now };
       write(d);
@@ -89,15 +90,25 @@ async function authorFeed(store, gameId, fetchAuthor, { limit = 60 } = {}) {
   return { items: items.slice(0, limit), errors, authors };
 }
 
-/** 收藏的 MOD：查最新的更新時間，標出有更新的 */
-async function refreshMods(store, gameId, fetchInfo) {
-  const { mods } = store.read();
-  const mine = mods.filter((m) => m.gameId === gameId);
-  for (const m of mine) {
-    if (m.source !== 'gamebanana') continue; // Nexus 要金鑰，列表時再更新
-    try { store.setModInfo(gameId, m.source, m.id, await fetchInfo(m.id)); } catch {}
-  }
+/** 存好的收藏清單（不連網）：畫面先拿這份來畫 */
+function storedMods(store, gameId) {
   return store.read().mods.filter((m) => m.gameId === gameId).map((m) => ({ ...m, hasNew: m.updatedAt > (m.seenUpdatedAt || 0) + 60000 }));
 }
 
-module.exports = { createStore, authorFeed, refreshMods };
+/**
+ * 收藏的 MOD：查最新的更新時間，標出有更新的。
+ * 收藏多時一個一個等太久，但同時太多會被網站擋（429），所以最多同時 3 個
+ */
+async function refreshMods(store, gameId, fetchInfo, { concurrency = 3 } = {}) {
+  const queue = storedMods(store, gameId).filter((m) => m.source === 'gamebanana'); // Nexus 要金鑰，列表時再更新
+  const worker = async () => {
+    for (let m = queue.shift(); m; m = queue.shift()) {
+      // setModInfo 寫入前會重新讀檔：查詢期間取消的收藏不會被寫回來
+      try { store.setModInfo(gameId, m.source, m.id, await fetchInfo(m.id, m)); } catch {}
+    }
+  };
+  await Promise.all(Array.from({ length: concurrency }, worker));
+  return storedMods(store, gameId);
+}
+
+module.exports = { createStore, authorFeed, storedMods, refreshMods };

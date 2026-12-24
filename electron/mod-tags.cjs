@@ -18,11 +18,12 @@ function cleanTags(list) {
 
 function createStore(file) {
   const readAll = () => readJson(file, () => ({}), { validate: isObject });
+  const look = () => readJson(file, () => ({}), { validate: isObject, soft: true }); // 掃描顯示用：讀不到就先不顯示標籤
   const writeAll = (all) => writeJson(file, all, { space: 1, backup: true });
   const tidy = (e) => (e && (e.tags?.length || e.note) ? e : null);
 
   return {
-    get(gameId) { return readAll()[gameId] || {}; },
+    get(gameId) { return look()[gameId] || {}; },
     /** patch：{ tags } 取代、{ add, remove } 增減、{ note } 改備註；回傳改了幾個 */
     update(gameId, keys, patch = {}) {
       const all = readAll();
@@ -59,7 +60,7 @@ function createStore(file) {
     /** 這個遊戲用過的標籤，依使用次數排序 */
     allTags(gameId) {
       const count = new Map();
-      for (const e of Object.values(readAll()[gameId] || {})) for (const t of e.tags || []) count.set(t, (count.get(t) || 0) + 1);
+      for (const e of Object.values(look()[gameId] || {})) for (const t of e.tags || []) count.set(t, (count.get(t) || 0) + 1);
       return [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-Hant')).map(([t, n]) => ({ tag: t, count: n }));
     },
   };

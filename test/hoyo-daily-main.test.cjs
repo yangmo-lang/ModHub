@@ -210,3 +210,19 @@ test('以前登入過、現在斷線：簽到區講「連不上」，不說登�
   const r = await h.call('hoyo:signStatus');
   assert.match(r.games.SRMI.error, /連不上 HoYoLAB/);
 });
+
+test('兌換碼：分兩批貼也隔開約 5 秒；登入失效後其餘的不再送出', async (t) => {
+  const h = setup();
+  t.after(() => { h.api.stop(); fakeLogin.hoyoCookieFetchJson = orig; fakeLogin.roles = []; });
+  const orig = fakeLogin.hoyoCookieFetchJson;
+  const sent = [];
+  let retcode = 0;
+  fakeLogin.roles = [{ uid: '800', region: 'prod_asia' }];
+  fakeLogin.hoyoCookieFetchJson = async () => { sent.push(Date.now()); return { retcode }; };
+  await h.call('hoyo:redeem', 'SRMI', '800', 'GAPCODE01');
+  retcode = -1071;
+  const r = await h.call('hoyo:redeem', 'SRMI', '800', 'GAPCODE02 GAPCODE03 GAPCODE04');
+  assert.ok(sent[1] - sent[0] >= 5000, `兩批之間只隔了 ${sent[1] - sent[0]} ms`);
+  assert.equal(sent.length, 2, '登入失效後不再送出');
+  assert.deepEqual(r.results.map((x) => !!x.skipped), [false, true, true]);
+});

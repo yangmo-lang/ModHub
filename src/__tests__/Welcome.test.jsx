@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 
 const api = {
   xxmiDetect: vi.fn(async () => ({
@@ -11,6 +11,9 @@ const api = {
   pickFolder: vi.fn(async () => 'E:\\XXMI'),
   overlayGetHotkey: vi.fn(async () => ({ hotkey: 'Ctrl+M' })),
   openExternal: vi.fn(),
+  dataImportPick: vi.fn(async () => ({ file: 'D:\\modhub.json', summary: { settings: { count: 2, text: '2 項' } } })),
+  dataImportApply: vi.fn(async () => ({ done: ['settings'], skipped: ['xxmiRoot'], backupDir: 'C:\\b' })),
+  saveSettings: vi.fn(async () => {}),
 };
 let Welcome;
 beforeAll(async () => {
@@ -68,4 +71,44 @@ describe('Welcome', () => {
     expect(await screen.findByText('D:\\Games\\XXMI Launcher')).toBeTruthy();
     expect(screen.getByText('下一步')).toBeTruthy();
   });
+  it('換電腦：匯入取消或失敗都留在導引，可以照原步驟繼續', async () => {
+    const onDone = vi.fn();
+    render(<Welcome onDone={onDone} onClose={() => {}} />);
+    await screen.findByText('D:\\Games\\XXMI Launcher');
+    fireEvent.click(screen.getByText(/從舊電腦匯入/));
+    expect(screen.getByText(/不含 MOD 本身/)).toBeTruthy();
+    api.dataImportPick.mockResolvedValueOnce(null);
+    fireEvent.click(screen.getByText('匯入…'));
+    await vi.waitFor(() => expect(screen.getByText('匯入…').disabled).toBe(false));
+    api.dataImportPick.mockRejectedValueOnce(new Error('這不是 ModHub 匯出的檔案'));
+    fireEvent.click(screen.getByText('匯入…'));
+    expect(await screen.findByText('這不是 ModHub 匯出的檔案')).toBeTruthy();
+    fireEvent.click(screen.getByText('下一步'));
+    expect(screen.getByText('開始使用')).toBeTruthy();
+  });
+
+  it.each([
+    ['匯入後找不到 MOD：取消「看過導引」，重新載入後再讓使用者選', null, 1],
+    ['匯入後找得到 MOD：照匯入的設定', { root: 'C:\\X', exe: true, games: ['SRMI'] }, 0],
+  ])('%s', async (_name, currentInfo, saves) => {
+    const reload = vi.fn();
+    render(<Welcome onDone={() => {}} onClose={() => {}} reload={reload} />);
+    await screen.findByText('D:\\Games\\XXMI Launcher');
+    fireEvent.click(screen.getByText(/從舊電腦匯入/));
+    fireEvent.click(screen.getByText('匯入…'));
+    const apply = await screen.findByText('匯入選取的項目');
+    api.xxmiDetect.mockResolvedValueOnce({ current: 'C:\\X', currentInfo, found: [] });
+    vi.useFakeTimers();
+    try {
+      await act(async () => { fireEvent.click(apply); });
+      expect(screen.getByText(/即將重新載入介面/)).toBeTruthy();
+      // 和設定裡一樣：先顯示結果，過幾秒才重新載入
+      expect(reload).not.toHaveBeenCalled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(3500); });
+    } finally { vi.useRealTimers(); }
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(api.saveSettings).toHaveBeenCalledTimes(saves);
+    if (saves) expect(api.saveSettings).toHaveBeenCalledWith({ onboarded: false });
+  });
 });
+

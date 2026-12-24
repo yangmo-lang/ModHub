@@ -2,7 +2,9 @@
 const { isSignature } = require('../signature.cjs');
 const { HSR_RECORD, fmtTime, stat, compact, STARS, byRarityLevel, badgeOf, hoyoHeaders, hoyoError } = require('./shared.cjs');
 
-const hsrMember = (a) => ({ id: String(a.id), name: a.name || '', icon: a.icon || '', level: Number(a.level) || 0, rank: `${Number(a.rank) || 0} 魂`, rarity: Number(a.rarity) || 0, element: a.element || '' });
+// HoYoLAB 星鐵的屬性回的是英文小寫
+const HSR_ELEMENT = { physical: '物理', fire: '火', ice: '冰', lightning: '雷', wind: '風', quantum: '量子', imaginary: '虛數' };
+const hsrMember = (a) => ({ id: String(a.id), name: a.name || '', icon: a.icon || '', level: Number(a.level) || 0, rank: `${Number(a.rank) || 0} 魂`, rarity: Number(a.rarity) || 0, element: HSR_ELEMENT[a.element] || a.element || '' });
 
 function hsrCharacters(list, sig) {
   return (list || []).map((a) => {

@@ -28,7 +28,7 @@ for (const f of files) {
 }
 if (missing.length) die(`app.asar 裡找不到這些 require：\n  ${missing.join('\n  ')}`);
 
-const sevenZip = path.join(unpacked, 'resources', 'app.asar.unpacked', 'node_modules', '7zip-bin', 'win', 'x64', '7za.exe');
+const sevenZip = path.join(unpacked, 'resources', 'app.asar.unpacked', 'vendor', '7zip', '7za.exe');
 if (!fs.existsSync(sevenZip)) die('app.asar.unpacked 裡找不到 7za.exe（解壓縮會失敗）');
 const exe = path.join(unpacked, 'ModHub.exe');
 if (!fs.existsSync(exe)) die('找不到 ModHub.exe');

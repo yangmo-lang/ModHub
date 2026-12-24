@@ -148,3 +148,30 @@ test('重開後：沒下載完的顯示已暫停、保留 .part；Nexus 免費�
   assert.ok(!fs.existsSync(path.join(ud, 'downloads', gb.id)));
   assert.equal((await boot(ud, path.join(d, 'Mods'))('jobs:list')).length, 1);
 });
+
+test('啟動時清單被占用：暫存不刪；之後新增的工作和上次的合在一起存', async (t) => {
+  const d = tmp();
+  const ud = path.join(d, 'ud');
+  const old = rec({ status: 'paused' });
+  const file = path.join(ud, 'download-jobs.json');
+  const part = path.join(ud, 'downloads', old.id, 'a.zip.part');
+  write(part, '12345');
+  write(file, JSON.stringify({ jobs: [old] }));
+  const zip = path.join(d, 'm.zip');
+  makeZip(zip);
+  const real = fs.readFileSync;
+  let locked = true;
+  t.mock.method(fs, 'readFileSync', (p, ...r) => { if (locked && p === file) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return real(p, ...r); });
+  const ids = () => JSON.parse(real(file, 'utf8')).jobs.map((j) => j.id);
+  const call = boot(ud, path.join(d, 'Mods'));
+  assert.ok(fs.existsSync(part));
+  call('local:fromPaths', 'SRMI', [zip]);
+  await until(async () => (await call('jobs:list'))[0].status === 'ready');
+  assert.deepEqual(ids(), [old.id], '還讀不到就不寫');
+  locked = false;
+  await until(() => ids().length === 2); // 沒有新的進度也會自己補存
+  assert.equal(ids()[0], old.id);
+  const list = await boot(ud, path.join(d, 'Mods'))('jobs:list');
+  assert.deepEqual(list.map((j) => j.status).sort(), ['paused', 'ready']);
+  assert.ok(fs.existsSync(part));
+});

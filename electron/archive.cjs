@@ -12,22 +12,32 @@ const DAY = 86400000;
 
 /** 停用時間紀錄：{ [gameId]: { [modKey]: 停用時間 } }；modKey 跟預設組合一樣（去掉 DISABLED_） */
 function createUsage(file) {
-  const readAll = () => readJson(file, () => ({}), { validate: isObject });
-  const writeAll = (all) => writeJson(file, all);
+  // 只試一次：停用時間沒記到只是少一筆，不值得為它卡住畫面。讀不到就丟錯不寫，別的紀錄才不會被洗掉
+  const readAll = () => readJson(file, () => ({}), { validate: isObject, tries: 1 });
+  const writeAll = (all) => writeJson(file, all, { backup: true });
+  /** 一次改很多筆，只讀寫一次。marks: [{ key, enabled, at? }]，依序套用 */
+  function markMany(gameId, marks) {
+    if (!marks.some((m) => m.key)) return;
+    const all = readAll();
+    const g = all[gameId] || (all[gameId] = {});
+    let dirty = false;
+    for (const { key, enabled, at = Date.now() } of marks) {
+      if (!key || (enabled ? !(key in g) : g[key])) continue; // 停用過的不覆蓋原本的時間
+      if (enabled) delete g[key]; else g[key] = at;
+      dirty = true;
+    }
+    if (dirty) writeAll(all);
+  }
   return {
-    get(gameId) { return readAll()[gameId] || {}; },
+    get(gameId) { return readJson(file, () => ({}), { validate: isObject, soft: true })[gameId] || {}; },
     /** 啟用時清掉；停用時記下時間（已經記過的不覆蓋） */
-    mark(gameId, key, enabled, at = Date.now()) {
-      if (!key) return;
-      const all = readAll();
-      const g = all[gameId] || (all[gameId] = {});
-      if (enabled) { if (!(key in g)) return; delete g[key]; } else { if (g[key]) return; g[key] = at; }
-      writeAll(all);
-    },
+    mark: (gameId, key, enabled, at) => markMany(gameId, [{ key, enabled, at }]),
+    markMany,
     renameKey(gameId, from, to) {
+      if (from === to) return; // 啟用 / 停用不會改 key，復原一批時不用每個都讀檔
       const all = readAll();
       const g = all[gameId];
-      if (!g || !g[from] || from === to) return;
+      if (!g || !g[from]) return;
       g[to] = g[from];
       delete g[from];
       writeAll(all);
@@ -96,7 +106,7 @@ function list(archiveRoot, gameId) {
     for (const f of fs.readdirSync(path.join(archiveRoot, g.name))) {
       if (!/\.7z$/i.test(f)) continue;
       const file = path.join(archiveRoot, g.name, f);
-      const info = readJson(sidecar(file)) || { rel: f.replace(/-\d{13}\.7z$/i, ''), folder: f.replace(/-\d{13}\.7z$/i, '') };
+      const info = readJson(sidecar(file), null, { soft: true }) || { rel: f.replace(/-\d{13}\.7z$/i, ''), folder: f.replace(/-\d{13}\.7z$/i, '') };
       let archiveSize = info.archiveSize;
       if (!archiveSize) { try { archiveSize = fs.statSync(file).size; } catch {} }
       out.push({ id: `${g.name}/${f}`, gameId: g.name, file, ...info, name: info.name || info.folder, archiveSize });

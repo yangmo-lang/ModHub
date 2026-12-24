@@ -82,22 +82,121 @@ describe('Overlay 鍵盤操作', () => {
     const input = await open();
     await act(async () => { fireEvent.change(input, { target: { value: 'b' } }); });
     await key(input, 'Enter', { isComposing: true });
-    expect(api.setEnabled).not.toHaveBeenCalled();
+    expect(api.setEnabledMany).not.toHaveBeenCalled();
     await key(input, 'Enter');
-    expect(api.setEnabled).toHaveBeenCalledWith('SRMI', 'M/流萤/B', true);
+    expect(api.setEnabledMany).toHaveBeenCalledWith('SRMI', ['M/流萤/B'], true, expect.objectContaining({ label: '啟用「B」' }));
     expect(screen.getByText(/F10 重新載入才會生效。「流螢」還有 1 個啟用中（A）/)).toBeTruthy();
-    await act(async () => { fireEvent.click(screen.getByText('只啟用這個')); });
+    await act(async () => { fireEvent.click(screen.getByText('只啟用這個', { selector: '.ov-msg button' })); });
     expect(api.setEnabledMany).toHaveBeenCalledWith('SRMI', ['M/流萤/A'], false, expect.objectContaining({ label: '只啟用「B」' }));
   });
 
   it('沒搜尋時用方向鍵選，Enter 切換；沒選就不動作', async () => {
     const input = await open();
     await key(input, 'Enter');
-    expect(api.setEnabled).not.toHaveBeenCalled();
+    expect(api.setEnabledMany).not.toHaveBeenCalled();
     await key(input, 'ArrowDown');
     await key(input, 'ArrowDown');
     await key(input, 'ArrowUp');
     await key(input, 'Enter');
-    expect(api.setEnabled).toHaveBeenCalledWith('SRMI', 'M/流萤/A', false);
+    expect(api.setEnabledMany).toHaveBeenCalledWith('SRMI', ['M/流萤/A'], false, expect.anything());
+  });
+});
+
+describe('Overlay 只啟用這個', () => {
+  const open = async () => {
+    render(<Overlay />);
+    await act(async () => { showCb({ gameId: 'SRMI', detected: true }); });
+    await screen.findByText('流螢');
+  };
+  const solo = [
+    ['SRMI', ['M/流萤/A'], false, expect.objectContaining({ label: '只啟用「B」' })],
+    ['SRMI', ['M/流萤/B'], true, expect.objectContaining({ label: '只啟用「B」' })],
+  ];
+
+  it.each(['grid', 'list'])('%s：停用卡片上的小按鈕直接換過去，不觸發卡片本身', async (view) => {
+    localStorage.setItem('modhub.overlayView', view);
+    await open();
+    const btn = screen.getAllByText('只啟用這個');
+    expect(btn).toHaveLength(1); // 只有停用的那張有
+    await act(async () => { fireEvent.click(btn[0]); });
+    expect(api.setEnabledMany.mock.calls).toEqual(solo);
+    expect(api.setEnabledMany.mock.calls[0][3].group).toBe(api.setEnabledMany.mock.calls[1][3].group);
+    localStorage.clear();
+  });
+
+  it.each([['grid', 'B'], ['list', 'B'], ['list', 'checkbox']])('%s 模式 Shift＋點 %s 走只啟用這個', async (view, what) => {
+    localStorage.setItem('modhub.overlayView', view);
+    await open();
+    const el = what === 'checkbox' ? screen.getAllByRole('checkbox').at(-1) : screen.getByText('B', { selector: '.ov-card-name, .ov-name' });
+    await act(async () => { fireEvent.click(el, { shiftKey: true }); });
+    expect(api.setEnabledMany.mock.calls).toEqual(solo);
+    localStorage.clear();
+  });
+
+  it('啟用後再按訊息裡的「只啟用這個」用同一個 group（復原一次就回去）；失敗要顯示', async () => {
+    await open();
+    await act(async () => { fireEvent.click(screen.getByText('B', { selector: '.ov-card-name' })); });
+    await act(async () => { fireEvent.click(screen.getByText('只啟用這個', { selector: '.ov-msg button' })); });
+    const [on, off] = api.setEnabledMany.mock.calls;
+    expect(off[3].group).toBe(on[3].group);
+    api.setEnabledMany.mockResolvedValueOnce({ errors: ['B：檔案被占用'] });
+    await act(async () => { fireEvent.click(screen.getByText('B', { selector: '.ov-card-name' })); });
+    expect(screen.getByText('B：檔案被占用')).toBeTruthy();
+  });
+});
+
+describe('Overlay 按鍵頁', () => {
+  const bind = (i) => ({ file: 'mod.ini', section: `Key${i}`, line: i, keys: [{ text: `F${i}`, raw: `F${i}` }], back: [], vars: [], label: `功能${i}`, typeLabel: '切換', condition: '' });
+  const withKeys = [
+    { ...mods[0], keyCount: 10 },
+    { ...mods[1], keyCount: 3 }, // 停用中：不列
+    { id: 'c', path: 'M/三月七/C', name: 'C', folderName: 'C', category: '三月七', categoryTw: '三月七', enabled: true, keyCount: 1 },
+    { id: 'd', path: 'M/姬子/D', name: 'D', folderName: 'D', category: '姬子', categoryTw: '姬子', enabled: true, keyCount: 1 },
+  ];
+  const open = async () => {
+    render(<Overlay />);
+    await act(async () => { showCb({ gameId: 'SRMI', detected: true }); });
+    await screen.findByText('流螢');
+    await act(async () => { fireEvent.click(screen.getByText('⌨ 按鍵')); });
+  };
+
+  it('列啟用中的 MOD 按鍵、超過 8 個收合、可搜尋、說明讀取中 / 失敗 / 沒按鍵', async () => {
+    api.scan.mockResolvedValue({ mods: withKeys, categories: [] });
+    let done;
+    api.modKeys = vi.fn((_g, p) => {
+      if (p === 'M/三月七/C') return Promise.reject(new Error('讀不到 ini'));
+      if (p === 'M/姬子/D') return new Promise((r) => { done = r; });
+      return Promise.resolve(Array.from({ length: 10 }, (_, i) => bind(i + 1)));
+    });
+    await open();
+    expect(api.modKeys.mock.calls.map((c) => c[1]).sort()).toEqual(['M/三月七/C', 'M/姬子/D', 'M/流萤/A']);
+    expect(screen.getByText('功能8')).toBeTruthy();
+    expect(screen.queryByText('功能9')).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByText('再看 2 個按鍵')); });
+    expect(screen.getByText('功能10')).toBeTruthy();
+    expect(screen.getByText(/讀取按鍵失敗：.*讀不到 ini/)).toBeTruthy();
+    expect(screen.getByText('讀取按鍵中…')).toBeTruthy();
+    await act(async () => { done([]); });
+    expect(screen.getByText('沒有讀到按鍵設定')).toBeTruthy();
+    const input = screen.getByPlaceholderText('搜尋角色或 MOD…');
+    await act(async () => { fireEvent.change(input, { target: { value: '流螢' } }); });
+    expect(screen.queryByText('姬子')).toBeNull();
+    expect(screen.getByText('功能1')).toBeTruthy();
+    await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }); });
+    expect(api.setEnabledMany).not.toHaveBeenCalled();
+    // Esc 回清單，不收面板
+    await act(async () => { fireEvent.keyDown(input, { key: 'Escape' }); });
+    expect(api.overlayHide).not.toHaveBeenCalled();
+    expect(screen.queryByText('功能1')).toBeNull();
+    expect(screen.getByText('A', { selector: '.ov-card-name' })).toBeTruthy();
+    api.scan.mockResolvedValue({ mods, categories: [] });
+  });
+
+  it('沒有任何按鍵要說明；重新叫出面板回到清單', async () => {
+    await open();
+    expect(screen.getByText('啟用中的 MOD 都沒有設定按鍵')).toBeTruthy();
+    await act(async () => { showCb({ gameId: 'SRMI', detected: true }); });
+    expect(screen.queryByText('啟用中的 MOD 都沒有設定按鍵')).toBeNull();
+    expect(screen.getByText('A', { selector: '.ov-card-name' })).toBeTruthy();
   });
 });

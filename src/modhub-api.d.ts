@@ -16,6 +16,8 @@ interface ModhubApi {
   diagExport(): Promise<any>;
   /** diag:openLogs */
   diagOpenLogs(): Promise<any>;
+  /** data:stashLocal */
+  dataStashLocal(values?: any): Promise<any>;
   /** data:export */
   dataExport(): Promise<any>;
   /** data:importPick */
@@ -52,10 +54,22 @@ interface ModhubApi {
   odRun(): Promise<any>;
   /** daily:others */
   dailyOthers(id?: any): Promise<any>;
+  /** 事件 app:warn；回傳取消訂閱的函式 */
+  onAppWarn(cb: (payload: any) => void): () => void;
   /** 事件 daily:changed；回傳取消訂閱的函式 */
   onDailyChanged(cb: (payload: any) => void): () => void;
   /** 事件 daily:result；回傳取消訂閱的函式 */
   onDailyResult(cb: (payload: any) => void): () => void;
+  /** daily:chainPlan */
+  dailyChainPlan(ids?: any): Promise<any>;
+  /** daily:chainStart */
+  dailyChainStart(ids?: any): Promise<any>;
+  /** daily:chainStop */
+  dailyChainStop(): Promise<any>;
+  /** daily:chainStatus */
+  dailyChainStatus(): Promise<any>;
+  /** 事件 daily:chain；回傳取消訂閱的函式 */
+  onDailyChain(cb: (payload: any) => void): () => void;
   /** notices:take */
   noticesTake(): Promise<any>;
   /** od:zhtwInstall */
@@ -368,7 +382,7 @@ interface ModhubApi {
   /** favs:toggleAuthor */
   favToggleAuthor(author?: any): Promise<any>;
   /** favs:mods */
-  favMods(gameId?: any): Promise<any>;
+  favMods(gameId?: any, cachedOnly?: any): Promise<any>;
   /** favs:feed */
   favFeed(gameId?: any): Promise<any>;
   /** favs:markSeen */

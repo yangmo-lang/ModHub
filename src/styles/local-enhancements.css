@@ -61,6 +61,10 @@
 .ov-pool-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ov-pool-time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ov-pool-time.soon { color: #fbbf24; font-weight: 600; }
+:root[data-theme='light'] .ov-pool-time.soon { color: #b45309; } /* 亮黃色在白底上看不清楚 */
+.ov-challenge .ov-pool-name { flex: none; }
+.ov-ch-state { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-ch-state.todo { color: var(--text); }
 .ov-pity { display: grid; grid-template-columns: 96px 1fr auto; align-items: center; gap: 8px; font-size: 12px; }
 .ov-pity-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 .ov-bar { height: 6px; border-radius: 99px; background: var(--panel-2); overflow: hidden; }
@@ -85,6 +89,13 @@
 .ok-text { color: var(--on); }
 .toolbar { flex-wrap: wrap; row-gap: 8px; }
 .toolbar .search { min-width: 140px; flex: 1 1 160px; }
+.ps-now { color: var(--on); font-weight: 600; }
+:root[data-theme='light'] .ps-now { color: #15803d; }
+.search-wrap { position: relative; display: flex; min-width: 140px; flex: 1 1 160px; }
+.toolbar .search-wrap .search { min-width: 0; width: 100%; padding-right: 32px; }
+.search-clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); background: none; border: 0; border-radius: 6px; padding: 2px 7px; color: var(--muted); cursor: pointer; }
+.search-clear:hover, .search-clear:focus-visible { color: var(--text); background: var(--panel-2); }
+.pl-remember { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
 .seg button { white-space: nowrap; }
 .grid.selecting .card, .card.selected { user-select: none; }
 .ov-logo { aspect-ratio: auto; height: 72px; }

@@ -5,6 +5,7 @@ const { pathToFileURL } = require('node:url');
 const scanner = require('./scanner.cjs');
 const screenshots = require('./screenshots.cjs');
 const config = require('./config.cjs');
+const store = require('./json-store.cjs');
 const chars = require('./characters.cjs');
 const skland = require('./skland.cjs');
 const dataTransfer = require('./data-transfer.cjs');
@@ -52,12 +53,15 @@ const effMain = require('./eff-main.cjs');
 const onedragonMain = require('./onedragon-main.cjs');
 const maaendMain = require('./maaend-main.cjs');
 const m7aMain = require('./m7a-main.cjs');
+const dailyChainMod = require('./daily-chain.cjs');
 const elevated = require('./elevated.cjs');
 const elevatedMain = require('./elevated-main.cjs');
 const background = require('./background.cjs');
 const releaseMod = require('./window-release.cjs');
 const { createNotices } = require('./notices.cjs');
 const windowState = require('./window-state.cjs');
+const { trimCaches } = require('./cache-trim.cjs');
+const { restrictAllSessions } = require('./permissions.cjs');
 
 const isDev = process.argv.includes('--dev');
 // 冒煙測試（scripts/smoke.cjs）用另一個資料夾當 userData，不碰使用者真正的設定；要在單一實例鎖之前設定
@@ -69,6 +73,9 @@ const crashGuard = require('./crash-guard.cjs');
 logger.captureProcess();
 logger.captureConsole();
 logger.wrapIpc(ipcMain);
+// 用內建顯示卡畫：不然縮在系統匣時也一直佔著獨立顯示卡的記憶體，那是遊戲要用的
+app.commandLine.appendSwitch('force_low_power_gpu');
+restrictAllSessions(app);
 let settings;
 
 // 只允許一個 ModHub；第二次啟動（例如點 nxm:// 連結）把參數交給既有視窗
@@ -175,6 +182,10 @@ let restoreView = false; // 釋放過：重新建立時回到原本的遊戲與�
 const releasedWins = new WeakSet();
 const loadedWins = new WeakSet();
 
+/** 圖片快取太大就清掉（啟動後一會兒、釋放主視窗時各看一次） */
+const trimCache = () => trimCaches({ session, userDataDir: app.getPath('userData'), isOnline: () => net.isOnline() })
+  .then((n) => { if (n) logger.write('INFO', `圖片快取超過上限，已清理 ${Math.round(n / 1048576)} MB`); });
+
 const releaser = releaseMod.createReleaser({
   // 只有打包前的測試可以縮短等待時間
   delayMs: (!app.isPackaged && Number(process.env.MODHUB_RELEASE_MS)) || releaseMod.DEFAULT_DELAY_MS,
@@ -190,6 +201,7 @@ const releaser = releaseMod.createReleaser({
     if (win.isDestroyed() || win.isVisible() || quitting) return;
     if (editing) { releaser.schedule(win); return; }
     logger.write('INFO', '主視窗在系統匣閒置，釋放畫面以節省記憶體');
+    trimCache();
     windowless = true;
     restoreView = true;
     releasedWins.add(win);
@@ -260,6 +272,15 @@ function createWindow() {
 
 const APP_ICON = path.join(__dirname, 'assets', 'icon.png');
 let tray = null;
+let quitGuard = () => true; // 結束或安裝更新前確認（依序執行還沒跑完時）
+let quitOkAt = 0;
+/** 問過一次同意了，接下來一連串的關閉事件就不再問（安裝更新時第二次才按取消，安裝程式已經在跑了） */
+function confirmQuit() {
+  if (Date.now() - quitOkAt < 30000) return true;
+  if (!quitGuard()) return false;
+  quitOkAt = Date.now();
+  return true;
+}
 let quitting = false; // 真的要結束時（系統匣「結束」、更新安裝）主視窗才會關閉，否則縮到系統匣
 
 // 主視窗看不到時的通知（系統匣氣球 + 下次打開時補看）；tray 比較晚建立，用到才讀
@@ -268,10 +289,39 @@ const notices = createNotices({
   balloon: (title, body, level) => tray?.balloon(title, body, level === 'error' ? 'error' : level === 'warn' || level === 'warning' ? 'warning' : 'info'),
 });
 const notify = (n) => notices.notify(n);
+/** 看得到主視窗就跳提示，看不到就走系統匣通知（打開後補看） */
+function warnUser(title, body) {
+  notify({ title, body, level: 'error' });
+  if (mainWin && !mainWin.isDestroyed() && mainWin.isVisible()) emitAll('app:warn', { message: `${title}：${body}` });
+}
+
+/**
+ * 背景工作（定時、簽到、監看）用的存設定：存不進去不能中斷正在做的事，記憶體裡已經是新的；只提醒一次
+ */
+let saveFailedAt = 0;
+function saveQuiet(patch) {
+  settings = { ...settings, ...patch };
+  try { config.saveSettings(app.getPath('userData'), settings); } catch (e) {
+    logger.write('WARN', '存設定失敗', e);
+    if (Date.now() - saveFailedAt > 10 * 60000) warnUser('設定沒有存到', e.message);
+    saveFailedAt = Date.now();
+  }
+}
 
 app.whenReady().then(() => {
   if (!gotLock) return;
-  settings = config.loadSettings(app.getPath('userData'));
+  // 檔案損毀：另存保留、能用備份就還原，並講出來，不然只會看到東西突然不見
+  store.setOnCorrupt(({ file, kept, restored }) => {
+    const name = path.basename(file);
+    warnUser(`存檔損毀：${name}`, restored ? '已經用上一份備份還原，最後一次的修改可能不見了' : `沒有備份可以還原。損毀的檔案保留在 ${kept ? path.basename(kept) : '原處'}（設定 → 錯誤紀錄可以開啟資料夾）`);
+  });
+  for (;;) {
+    try { settings = config.loadSettings(app.getPath('userData')); break; } catch (e) {
+      // 不能用預設值開：之後一存檔就把原本的設定整份蓋掉
+      const r = dialog.showMessageBoxSync({ type: 'warning', title: 'ModHub', message: '暫時讀不到設定檔', detail: `${e.message}\n\n為了不蓋掉原本的設定，先不開啟 ModHub。`, buttons: ['重試', '結束'], defaultId: 0, cancelId: 1, noLink: true });
+      if (r === 1) { app.exit(0); return; }
+    }
+  }
   logger.init(path.join(app.getPath('userData'), 'logs'));
   logger.write('INFO', `ModHub ${app.getVersion()} 啟動`);
   app.on('render-process-gone', (_e, _wc, d) => logger.write('ERROR', 'render-process-gone', d));
@@ -376,6 +426,7 @@ app.whenReady().then(() => {
   // 介面可改的設定 + 背景樣式 + 三月七小助手設定；不帶「上次執行」這類每台電腦自己的狀態
   const TRANSFER_KEYS = [...RENDERER_KEYS, 'bgDim', 'bgBlur', 'overlayHotkey', ...Object.keys(require('./m7a.cjs').DEFAULTS)]
     .filter((k) => !/Last(RunDate|RunAt|ScheduleKey)$/.test(k));
+  const transferDefaults = Object.assign({}, ...['./config.cjs', './m7a.cjs', './onedragon.cjs', './maaend.cjs'].map((f) => { const m = require(f); return m.DEFAULT_SETTINGS || m.DEFAULTS; }));
   let pendingImport = null;
   ipcMain.handle('data:export', async () => {
     const d = new Date();
@@ -401,11 +452,11 @@ app.whenReady().then(() => {
     try { data = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); } catch { throw new Error('讀不到檔案或不是 JSON'); }
     dataTransfer.validate(data);
     pendingImport = data;
-    return { file: r.filePaths[0], version: data.version, exportedAt: data.exportedAt, summary: dataTransfer.summarize(data) };
+    return { file: r.filePaths[0], version: data.version, exportedAt: data.exportedAt, summary: dataTransfer.summarize(data, { settingKeys: TRANSFER_KEYS }) };
   });
   ipcMain.handle('data:importApply', (_e, sections) => {
     if (!pendingImport) throw new Error('請先選擇要匯入的檔案');
-    const r = dataTransfer.applyImport(app.getPath('userData'), settings, pendingImport, sections, { settingKeys: TRANSFER_KEYS });
+    const r = dataTransfer.applyImport(app.getPath('userData'), settings, pendingImport, sections, { settingKeys: TRANSFER_KEYS, defaults: transferDefaults });
     pendingImport = null;
     const before = settings;
     settings = { ...r.settings, ...require('./automation.cjs').skipToday(r.settings) };
@@ -473,6 +524,7 @@ app.whenReady().then(() => {
   // ---- 自動更新 ----
   updater.register(ipcMain, {
     emit: emitAll,
+    beforeInstall: confirmQuit,
   });
 
   // ---- 抽卡紀錄 ----
@@ -494,10 +546,7 @@ app.whenReady().then(() => {
   hoyoDailyMain.register(ipcMain, {
     userData: () => app.getPath('userData'),
     getSettings: () => settings,
-    saveSettings: (patch) => {
-      settings = { ...settings, ...patch };
-      config.saveSettings(app.getPath('userData'), settings);
-    },
+    saveSettings: saveQuiet,
     shell,
     // 定時簽到失敗而主視窗看不到時，改用系統匣氣球
     emit: (channel, payload) => {
@@ -516,10 +565,7 @@ app.whenReady().then(() => {
       ? { title: 'MOD 可以安裝了', body: `${j.title}：打開 ModHub 確認安裝`, level: 'info', replay: false }
       : { title: j.source === 'local' ? 'MOD 解壓失敗' : 'MOD 下載失敗', body: `${j.title}：${j.error}`, level: 'error' }),
     getSettings: () => settings,
-    saveSettings: (patch) => {
-      settings = { ...settings, ...patch };
-      config.saveSettings(app.getPath('userData'), settings);
-    },
+    saveSettings: saveQuiet,
     modsDirFor: (gameId) => config.modsDirFor(settings, gameById(gameId).id),
     // 和本機 MOD 頁相同的掃描選項（沒有 _cover 的角色資料夾也當成分類）；modsApi 在下面才建立
     scanOptions: (gameId) => { try { return modsApi.scanOptions(gameId); } catch { return {}; } },
@@ -531,6 +577,8 @@ app.whenReady().then(() => {
   let odApi = null;
   let meApi = null;
   let m7aApi = null;
+  let dailyChain = null; // 一鍵依序執行（三套都註冊完才建立）
+  const chainHooks = { chainBusy: () => Boolean(dailyChain?.active()), onRunEnd: (e) => dailyChain?.onRunEnd(e) };
   const elevApi = elevatedMain.register(ipcMain, {
     entries: () => {
       const list = [];
@@ -569,11 +617,9 @@ app.whenReady().then(() => {
 
   // ---- 絕區零一條龍（OneDragon）：啟動、定時、下載官方安裝程式 ----
   odApi = onedragonMain.register(ipcMain, {
+    ...chainHooks,
     getSettings: () => settings,
-    saveSettings: (patch) => {
-      settings = { ...settings, ...patch };
-      config.saveSettings(app.getPath('userData'), settings);
-    },
+    saveSettings: saveQuiet,
     dialog,
     shell,
     BrowserWindow,
@@ -595,11 +641,9 @@ app.whenReady().then(() => {
 
   // ---- 終末地自動每日（MaaEnd）：啟動、定時、下載官方壓縮檔 ----
   meApi = maaendMain.register(ipcMain, {
+    ...chainHooks,
     getSettings: () => settings,
-    saveSettings: (patch) => {
-      settings = { ...settings, ...patch };
-      config.saveSettings(app.getPath('userData'), settings);
-    },
+    saveSettings: saveQuiet,
     dialog,
     shell,
     BrowserWindow,
@@ -613,11 +657,9 @@ app.whenReady().then(() => {
 
   // ---- 星鐵自動每日（三月七小助手 March7thAssistant）：啟動、定時、下載官方壓縮檔 ----
   m7aApi = m7aMain.register(ipcMain, {
+    ...chainHooks,
     getSettings: () => settings,
-    saveSettings: (patch) => {
-      settings = { ...settings, ...patch };
-      config.saveSettings(app.getPath('userData'), settings);
-    },
+    saveSettings: saveQuiet,
     dialog,
     shell,
     BrowserWindow,
@@ -628,6 +670,20 @@ app.whenReady().then(() => {
     emit: emitAll,
     notify,
   });
+
+  // ---- 一鍵依序執行三套自動每日 ----
+  dailyChain = dailyChainMod.createChain({ tools: { m7a: m7aApi.chain, od: odApi.chain, me: meApi.chain }, emit: emitAll, notify, remember: (ids) => { if (ids.join() !== (settings.chainLeft || []).join()) saveQuiet({ chainLeft: ids }); } });
+  dailyChainMod.register(ipcMain, dailyChain);
+  if (settings.chainLeft?.length) {
+    const left = settings.chainLeft.map((id) => dailyChainMod.SHORT[id]).filter(Boolean).join('、');
+    saveQuiet({ chainLeft: [] });
+    if (left) setTimeout(() => warnUser('上次依序執行自動每日沒跑完', `ModHub 途中關掉了，${left}沒有執行；需要的話請再按一次`), 6000);
+  }
+  quitGuard = () => {
+    const left = dailyChain.active() ? dailyChain.status().queue.map((id) => dailyChainMod.SHORT[id]).join('、') : '';
+    if (!left) return true;
+    return dialog.showMessageBoxSync({ type: 'question', title: 'ModHub', message: '還在依序執行自動每日', detail: `${left}還沒跑。現在結束的話，正在跑的那一套會繼續，後面的不會執行。`, buttons: ['仍然結束', '取消'], defaultId: 1, cancelId: 1, noLink: true }) === 0;
+  };
 
   // ---- EFF 框架本體：狀態、一鍵安裝 / 更新 ----
   effMain.register(ipcMain, {
@@ -653,6 +709,7 @@ app.whenReady().then(() => {
 
   // ---------- 內嵌互動地圖 ----------
   maps.setupMapWebviews({ app, session, shell });
+  setTimeout(trimCache, 60000);
   ipcMain.handle('maps:list', () => maps.MAPS);
 
   // ---------- 遊戲內疊加介面（全域快捷鍵） ----------
@@ -700,7 +757,8 @@ app.whenReady().then(() => {
     getPresets: () => modsApi.presetMenu(),
     onApplyPreset: (gameId, id) => modsApi.applyPreset(gameId, id),
     onOverlay: () => overlay?.show(),
-    onQuit: () => { quitting = true; app.quit(); },
+    canQuit: confirmQuit,
+    onQuit: () => app.quit(), // quitting 在 before-quit 確認過才設
   });
   // 快捷鍵被別的程式佔用時，原本要打開設定才看得到；在遊戲裡按了沒反應會以為壞了
   if (hotkeyError) tray.balloon('遊戲內面板的快捷鍵無法使用', `${hotkeyError}。請到「設定 → 遊戲內疊加介面」換一組。`, 'warning');
@@ -723,6 +781,12 @@ app.on('window-all-closed', () => { if (!windowless || quitting) app.quit(); });
 // 關閉前把官方帳號登入分區的 cookie 寫回磁碟（Chromium 預設延遲寫入，太快關閉會遺失登入）
 let flushed = false;
 app.on('before-quit', (e) => {
+  if (!flushed && !confirmQuit()) {
+    e.preventDefault();
+    quitting = false;
+    return;
+  }
+  quitGuard = () => true;
   quitting = true;
   if (flushed) return;
   e.preventDefault();

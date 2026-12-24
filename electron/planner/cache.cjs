@@ -11,7 +11,7 @@ const SCHEMA = 1; // nanoka.cjs 轉出的模型格式有變時加 1，舊快取�
 function createCache(dirOf, { now = Date.now, freshMs = 7 * DAY, maxStaleMs = 90 * DAY, maxEntries = 300, maxBytes = 8 * 1024 * 1024 } = {}) {
   const fileOf = (gameId) => path.join(dirOf(), `${String(gameId).replace(/[^\w-]/g, '_')}.json`);
   const read = (gameId) => {
-    const data = readJson(fileOf(gameId), () => null, { validate: isObject });
+    const data = readJson(fileOf(gameId), () => null, { validate: isObject, soft: true });
     return data?.schema === SCHEMA && isObject(data.entries) ? data.entries : {};
   };
   // 超過上限時丟最舊的

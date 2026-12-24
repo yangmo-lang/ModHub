@@ -46,12 +46,13 @@ function register(ipcMain, ctx) {
     ctx.emit('od:error', { message, reason: 'early' });
     ctx.notify?.({ title: '絕區零一條龍：可能整輪都會失敗', body: message, level: 'error' });
   }
+  const report = daily.reporter(ctx, 'od', () => watched.since);
   const watcher = daily.createWatcher({
     read: (since) => daily.summarizeOd(root(), { since, odInstance: watched.odInstance }),
     check: daily.processCheck((n) => n.startsWith('onedragon'), auto.runningSet),
     isComplete: daily.odComplete,
     onTick: warnStuck,
-    onEnd: daily.reporter(ctx, 'od', () => watched.since),
+    onEnd: (summary, reason) => { ctx.onRunEnd?.({ tool: 'od', summary, reason }); report(summary, reason); },
   });
 
   {
@@ -85,14 +86,16 @@ function register(ipcMain, ctx) {
   }
 
   let busy = false;
-  async function run(reason = 'manual') {
+  /** @param opts { after? }：只覆寫這一次的跑完動作（依序執行時用），不改使用者存的設定 */
+  async function run(reason = 'manual', opts = {}) {
     const dir = root();
     if (!dir) throw new Error('找不到 OneDragon（OneDragon-Launcher.exe 或 OneDragon-RuntimeLauncher.exe）。請到「自動每日」指定資料夾，或先下載安裝。');
     if (busy) throw new Error('一條龍正在準備中');
     // 上一次由 ModHub 啟動的還沒跑完時再開一個，兩邊會搶滑鼠（只開著 OneDragon 設定畫面不擋）
     if (watcher.active() && (await oneDragonRunning())) throw new Error('上一次的一條龍還在執行：請等它跑完，或先關掉 OneDragon 再執行');
     const o = od.options(ctx.getSettings());
-    const args = od.launchArgs(o);
+    const override = Boolean(opts.after) && opts.after !== o.odAfter;
+    const args = od.launchArgs(override ? { ...o, odAfter: opts.after } : o);
     // 沒打開過 OneDragon 設定的人沒有遊戲路徑與區服（預設國服 → 找「绝区零」視窗，國際服的遊戲找不到）：沒設定過的才補上（OneDragon 開著時不寫，它會蓋掉）
     if (!(await oneDragonRunning())) {
       try {
@@ -115,7 +118,8 @@ function register(ipcMain, ctx) {
       since = Date.now();
       ctx.saveSettings({ odLastRunAt: since });
       try {
-        if (ctx.startElevated) await ctx.startElevated(TASK_NAME, exe, args, dir, () => shellStart(exe, args));
+        // 工作排程的命令列是照存檔設定固定的（會照樣關機）：覆寫時不能走它
+        if (ctx.startElevated && !override) await ctx.startElevated(TASK_NAME, exe, args, dir, () => shellStart(exe, args));
         else await shellStart(exe, args);
       } catch (err) {
         ctx.saveSettings({ odLastRunAt: o.odLastRunAt });
@@ -148,7 +152,7 @@ function register(ipcMain, ctx) {
     return status();
   });
   ipcMain.handle('od:run', async () => {
-    try { return await run('manual'); } catch (err) { ctx.emit('od:error', { message: err.message, reason: 'manual' }); ctx.notify?.({ title: '絕區零一條龍：沒有啟動', body: err.message, level: 'error', gameId: 'ZZMI' }); throw err; }
+    try { if (ctx.chainBusy?.()) throw new Error('正在依序執行自動每日：等它跑完，或在總覽按「跑完這個就停」'); return await run('manual'); } catch (err) { ctx.emit('od:error', { message: err.message, reason: 'manual' }); ctx.notify?.({ title: '絕區零一條龍：沒有啟動', body: err.message, level: 'error', gameId: 'ZZMI' }); throw err; }
   });
 
   // ---- 一條龍任務清單（讀寫 OneDragon 自己的 one_dragon\_group.yml） ----
@@ -227,7 +231,17 @@ function register(ipcMain, ctx) {
   }
 
   const stop = () => { scheduler.stop?.(); watcher.stop(); };
-  return { status, run, taskEntry, stop, lastResult: () => lastResult(root(), od.options(ctx.getSettings())) };
+  // 一鍵依序執行用（daily-chain.cjs）
+  const chain = {
+    id: 'od',
+    label: 'OneDragon 一條龍',
+    gameId: 'ZZMI',
+    ready: () => Boolean(taskEntry()),
+    preparing: () => busy,
+    run,
+    powerAfter: () => od.options(ctx.getSettings()).odAfter,
+  };
+  return { status, run, taskEntry, stop, chain, lastResult: () => lastResult(root(), od.options(ctx.getSettings())) };
 }
 
 // 舊的匯出名稱保留（工具函式已搬到 automation.cjs）

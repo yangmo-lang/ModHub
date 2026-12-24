@@ -8,6 +8,19 @@ const endfield = require('./endfield.cjs');
 const { createCache } = require('./cache.cjs');
 const { normalizeName, toTw } = require('../characters.cjs');
 
+// 官方繁中用字 → 森空島 wiki 由簡體轉出的用字（終末地圖示是用名稱對的，用字不同就沒有圖）
+const EF_WIKI_WORDS = [['洛西', '洛茜'], ['作戰紀錄', '作戰記錄'], ['螢光', '熒光'], ['岩天使', '巖天使'], ['奈米', '納米'], ['迅子', '快子']];
+// 男女管理員在遊戲資料裡同名，用 id 分
+const EF_WIKI_ID = { chr_0002_endminm: '管理員男', chr_0003_endminf: '管理員女' };
+
+/** 終末地圖示：先用官方名稱找，找不到再換成 wiki 的用字 */
+function efIconFor(icons, name, id) {
+  const hit = icons[normalizeName(EF_WIKI_ID[id] || name)];
+  if (hit) return hit;
+  const wiki = EF_WIKI_WORDS.reduce((s, [tw, w]) => s.replace(tw, w), String(name || ''));
+  return icons[normalizeName(wiki)] || null;
+}
+
 function register(ipcMain, ctx) {
   // ctx: { userData(), getCodex(gameId), loadWiki() }
   const plansFile = () => path.join(ctx.userData(), 'planner', 'plans.json');
@@ -65,14 +78,13 @@ function register(ipcMain, ctx) {
       return cached || {};
     }
   }
-  const iconFor = (icons, name) => icons[normalizeName(name)] || null;
 
   // ---------- 清單 / 模型 / 材料目錄 ----------
   async function entities(gameId) {
     if (gameId === 'EFMI') {
       const d = await ef();
       const icons = await efIcons();
-      const pick = (m) => ({ kind: m.kind, id: m.id, name: m.name, en: m.en, rarity: m.rarity, icon: iconFor(icons, m.name) });
+      const pick = (m) => ({ kind: m.kind, id: m.id, name: m.name, en: m.en, rarity: m.rarity, icon: efIconFor(icons, m.name, m.id) });
       return [...d.characters.map(pick), ...d.weapons.map(pick)];
     }
     const c = await ctx.getCodex(gameId);
@@ -96,7 +108,7 @@ function register(ipcMain, ctx) {
       const icons = await efIcons();
       m = (kind === 'character' ? d.characters : d.weapons).find((x) => x.id === id);
       if (!m) throw new Error('找不到這個養成目標');
-      m = { ...m, icon: iconFor(icons, m.name) };
+      m = { ...m, icon: efIconFor(icons, m.name, m.id) };
     } else {
       const c = await codexOrNull(gameId);
       const section = c?.sections.find((s) => (kind === 'character' ? s.kind === 'character' : ['lightcone', 'weapon'].includes(s.kind)));
@@ -125,7 +137,7 @@ function register(ipcMain, ctx) {
     if (gameId === 'EFMI') {
       const d = await ef();
       const icons = await efIcons();
-      items = Object.fromEntries(Object.entries(d.items).map(([id, it]) => [id, { name: it.name, rarity: it.rarity, icon: iconFor(icons, it.name) }]));
+      items = Object.fromEntries(Object.entries(d.items).map(([id, it]) => [id, { name: it.name, rarity: it.rarity, icon: efIconFor(icons, it.name, id) }]));
     } else {
       const version = (await codexOrNull(gameId))?.versions?.latest;
       try {
@@ -200,6 +212,13 @@ function register(ipcMain, ctx) {
   ipcMain.handle('planner:hoyoSync', async (_e, gameId, plan) => {
     const login = require('../gacha/login.cjs');
     const hoyosync = require('./hoyosync.cjs');
+    // 離線時帳號讀不到，但那不是沒登入：不要叫使用者重新登入
+    const offline = async (providers, label) => {
+      for (const provider of providers) {
+        const s = provider ? await login.status?.(provider) : null;
+        if (s?.error) throw new Error(`連不上${label}，請檢查網路後再試（${s.error}）`);
+      }
+    };
     // 終末地：用鷹角通行證登入 SKPORT（國服森空島），讀名片的幹員與武器進度
     if (gameId === 'EFMI') {
       const records = require('../records.cjs');
@@ -212,6 +231,7 @@ function register(ipcMain, ctx) {
         if (!accountToken) continue;
         try { card = await records.fetchEndfield({ provider, accountToken, http: httpJson, onProgress, keepRaw: true }); break; } catch (e) { lastErr = e; }
       }
+      if (!card && !lastErr) await offline(['gryphline', 'hypergryph'], '鷹角通行證');
       if (!card) throw lastErr || new Error('還沒登入鷹角通行證：請到終末地的「抽卡紀錄」或「戰績」登入');
       return require('./efsync.cjs').efSync({ chars: card.rawChars, entries: plan.entries || [], modelOf: (e) => model(gameId, e.kind, e.id) });
     }
@@ -220,6 +240,7 @@ function register(ipcMain, ctx) {
     const gameName = { SRMI: '星鐵', ZZMI: '絕區零', GIMI: '原神' }[gameId];
     const roles = await login.hoyoRoles(biz);
     if (!roles) {
+      await offline([login.hoyoProviderFor?.(biz)], ' HoYoLAB');
       throw new Error(gameId === 'GIMI'
         ? 'HoYoLAB 尚未登入：請按養成計算左上的「HoYoLAB 帳號 → 登入」'
         : 'HoYoLAB 尚未登入：請到這個遊戲的「抽卡紀錄」→「官方帳號」登入 HoYoLAB（星鐵、絕區零、原神分開登入）');
@@ -275,4 +296,4 @@ function register(ipcMain, ctx) {
   });
 }
 
-module.exports = { register };
+module.exports = { register, efIconFor };

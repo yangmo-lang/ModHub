@@ -27,7 +27,7 @@ function register(ipcMain, ctx) {
     read: (since) => daily.summarizeM7a(root(), { since }),
     check: daily.processCheck((n) => n === m7a.EXE.toLowerCase(), auto.runningSet),
     isComplete: (s) => Boolean(s?.finished),
-    onEnd: (summary, reason) => { if (summary) report(summary, reason); else { ctx.saveSettings({ m7aReportedAt: watchedSince }); ctx.emit('daily:changed'); } }, // 沒有紀錄不通知，但總覽的「執行中」要解除
+    onEnd: (summary, reason) => { ctx.onRunEnd?.({ tool: 'm7a', summary, reason }); if (summary) report(summary, reason); else { ctx.saveSettings({ m7aReportedAt: watchedSince }); ctx.emit('daily:changed'); } }, // 沒有紀錄不通知，但總覽的「執行中」要解除
   });
 
   auto.resumeWatch({
@@ -116,12 +116,18 @@ function register(ipcMain, ctx) {
       }
       ctx.emit('m7a:stage', { stage: 'm7a' });
       since = Date.now();
-      await ctx.startElevated(TASK_NAME, exe, args, found);
+      ctx.saveSettings({ m7aLastRunAt: since }); // 啟動後才存的話，存檔失敗會說成沒有啟動，也不會監看
+      try {
+        await ctx.startElevated(TASK_NAME, exe, args, found);
+      } catch (err) {
+        ctx.saveSettings({ m7aLastRunAt: o.m7aLastRunAt });
+        throw err;
+      }
     } finally {
       busy = false;
       ctx.emit('m7a:stage', null);
     }
-    ctx.saveSettings({ m7aLastRunDate: od.dateKey(new Date()), m7aLastRunAt: since });
+    ctx.saveSettings({ m7aLastRunDate: od.dateKey(new Date()) });
     ctx.emit('m7a:started', { reason, task: o.m7aTask });
     watchedSince = since;
     watcher.start(since);
@@ -136,7 +142,7 @@ function register(ipcMain, ctx) {
 
   ipcMain.handle('m7a:status', () => auto.withRunning(status(), m7a.EXE.toLowerCase()));
   ipcMain.handle('m7a:run', async () => {
-    try { return await run('manual'); } catch (err) { ctx.emit('m7a:error', { message: err.message, reason: 'manual' }); ctx.notify?.({ title: '三月七小助手：沒有啟動', body: err.message, level: 'error', gameId: 'SRMI' }); throw err; }
+    try { if (ctx.chainBusy?.()) throw new Error('正在依序執行自動每日：等它跑完，或在總覽按「跑完這個就停」'); return await run('manual'); } catch (err) { ctx.emit('m7a:error', { message: err.message, reason: 'manual' }); ctx.notify?.({ title: '三月七小助手：沒有啟動', body: err.message, level: 'error', gameId: 'SRMI' }); throw err; }
   });
   ipcMain.handle('m7a:openLauncher', async () => {
     const found = need();
@@ -174,7 +180,17 @@ function register(ipcMain, ctx) {
   const scheduler = auto.startSchedule({ ctx, id: 'm7a', options: m7a.options, run: () => run('schedule') });
 
   const stop = () => { scheduler.stop?.(); watcher.stop(); };
-  return { status, run, taskEntry, stop, lastResult: () => lastResult(root()) };
+  // 一鍵依序執行用（daily-chain.cjs）
+  const chain = {
+    id: 'm7a',
+    label: '三月七小助手',
+    gameId: 'SRMI',
+    ready: () => Boolean(taskEntry()),
+    preparing: () => busy,
+    run,
+    powerAfter: () => (root() ? String(m7aSettings.readAll(root()).values.after_finish || '') : ''),
+  };
+  return { status, run, taskEntry, stop, chain, lastResult: () => lastResult(root()) };
 }
 
 module.exports = { register, TASK_NAME };

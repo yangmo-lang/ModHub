@@ -2,8 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { api, errText, img } from './common.jsx';
 import { ago } from './hooks.js';
 import GiToday from './GiToday.jsx';
-import { staleNotice } from './lib/gachaStale.js';
+import ChallengeBrief from './ChallengeBrief.jsx';
+import { bannerGoneDays, staleNotice } from './lib/gachaStale.js';
 import { HoyoBar, HoyoSection, signGame, useHoyoDaily } from './HoyoDaily.jsx';
+import { sameGameDay } from './lib/gameDay.js';
+import DailyChain, { useDailyChain } from './DailyChain.jsx';
 
 /** 保底進度條 */
 function Pity({ p }) {
@@ -17,10 +20,18 @@ function Pity({ p }) {
   );
 }
 
-const sameDay = (ms) => new Date(ms).toDateString() === new Date().toDateString();
+/** 保底要列的卡池。終末地武器每池各自保底，結束的池墊多少都沒用：只留最近抽的那一池，太久沒抽就不列 */
+export function pityPools(pools, now = Date.now()) {
+  const list = (pools || []).filter((p) => p.pityMax && p.total > 0);
+  const isWeapon = (p) => /^weapon:/.test(p.pool || '');
+  const latest = list.filter(isWeapon).reduce((a, p) => (!a || (p.last || 0) > (a.last || 0) ? p : a), null);
+  return list.filter((p) => !isWeapon(p) || (p === latest && !bannerGoneDays(p.pool, p.last, now)))
+    .map((p) => (p.banner && bannerGoneDays(p.pool, p.last, now) ? { ...p, banner: null } : p)); // 「本期已抽」不帶到新卡池
+}
+
 /** 今天執行的結果；不是今天或沒有紀錄可讀的工具回傳 null */
 export function dailyResultText(r) {
-  if (!r || !sameDay(r.startedAt)) return null;
+  if (!r || !sameGameDay(r.startedAt)) return null;
   if (r.running) return { text: '執行中' };
   if (r.none) return { text: '今天啟動過，但沒有執行紀錄', bad: true };
   if (!r.fail && !r.notrun) return { text: r.ok ? `今天完成 ${r.ok} 項` : '今天的項目先前都已完成' };
@@ -30,9 +41,7 @@ export function dailyResultText(r) {
 function dailyText(d) {
   if (!d) return null;
   if (!d.scheduled) return `${d.tool}：沒有設定定時`;
-  const today = new Date();
-  const key = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-  const ranToday = d.lastRunDate === key; // lastKey 只代表定時到過，排隊後沒跑成也會有
+  const ranToday = sameGameDay(d.lastRunAt); // lastKey 只代表定時到過，排隊後沒跑成也會有
   return `${d.tool}：每天 ${d.time}${ranToday && !dailyResultText(d.result) ? ' · 今天已執行' : ''}`;
 }
 
@@ -47,8 +56,6 @@ const NOT_DAILY = /本週|每週|模擬宇宙|懸賞/;
 export function todayTodos(games, { sign, notes } = {}, now = new Date()) {
   const todos = [];
   let known = false;
-  const pad = (n) => String(n).padStart(2, '0');
-  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   for (const g of games || []) {
     const add = (id, text, view, more) => todos.push({ key: `${g.id}:${id}`, gameId: g.id, text, view, ...more });
     const s = sign?.games?.[g.id];
@@ -57,7 +64,7 @@ export function todayTodos(games, { sign, notes } = {}, now = new Date()) {
       if (!s.signed) add('sign', '簽到', undefined, { sign: true });
     }
     const n = notes?.[g.id];
-    if (n?.loggedIn && !n.error && (!n.stale || new Date(n.stale.at).toDateString() === now.toDateString())) {
+    if (n?.loggedIn && !n.error && (!n.stale || sameGameDay(n.stale.at, now))) {
       known = true;
       for (const it of n.items || []) if (!it.done && !NOT_DAILY.test(it.label)) add(it.label, `${it.label} ${it.value}`, g.daily ? 'daily' : undefined); // 有自動每日的可以直接去跑
       if (n.stamina?.max > 0 && !n.stamina.fullAt) add('stamina', `${n.stamina.label}已滿`);
@@ -65,10 +72,10 @@ export function todayTodos(games, { sign, notes } = {}, now = new Date()) {
     }
     const d = g.daily;
     if (d) {
-      const r = d.result && new Date(d.result.startedAt).toDateString() === now.toDateString() ? d.result : null;
+      const r = d.result && sameGameDay(d.result.startedAt, now) ? d.result : null;
       if (d.scheduled || r) known = true;
       if (r && !r.running && (r.none || r.fail || r.notrun)) add('daily', `${d.tool}有沒完成的項目`, 'daily');
-      else if (!r && d.scheduled && d.lastRunDate !== today) add('daily', `${d.tool}還沒跑（定時 ${d.time}）`, 'daily');
+      else if (!r && d.scheduled && !sameGameDay(d.lastRunAt, now)) add('daily', `${d.tool}還沒跑（定時 ${d.time}）`, 'daily');
     }
   }
   return { todos, known };
@@ -101,6 +108,57 @@ function TodayBar({ games, hoyo, onOpen, showToast }) {
       ))}
     </div>
   );
+}
+
+const POOLS_STALE_MS = 6 * 60 * 60000; // 和圖鑑快取的效期一樣：更新過的不用再抓
+/**
+ * 「重新整理」順便更新過期的卡池。一款一款來（不同時打圖鑑來源），終末地資料最大放最後
+ * @returns { updating: 正在更新的遊戲名, update(games) }
+ */
+function usePoolUpdate(load, showToast) {
+  const [updating, setUpdating] = useState('');
+  const busy = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+  const update = async (games) => {
+    if (busy.current) return;
+    const todo = (games || [])
+      .filter((g) => (!g.features || g.features.includes('codex')) && !(g.poolsFetchedAt && Date.now() - g.poolsFetchedAt <= POOLS_STALE_MS))
+      .sort((a, b) => (a.id === 'EFMI') - (b.id === 'EFMI'));
+    if (!todo.length) return;
+    busy.current = true;
+    const failed = [];
+    for (const g of todo) {
+      if (!alive.current) return;
+      const name = g.short || g.name;
+      setUpdating(name);
+      try {
+        let d = await api.codexGet(g.id, false);
+        // 和圖鑑分頁一樣：先拿到舊資料時再要一次，等背景更新完
+        if (d?.revalidating) d = await api.codexGet(g.id, true);
+        if (d?.stale) failed.push(`${name}：${d.error}`);
+      } catch (e) {
+        failed.push(`${name}：${errText(e)}`);
+      }
+      if (!alive.current) return;
+      await load();
+    }
+    busy.current = false;
+    if (!alive.current) return;
+    setUpdating('');
+    if (failed.length) showToast?.(`卡池更新失敗（${failed.join('；')}）`, 'error');
+  };
+  return { updating, update };
+}
+
+/** 有讀過圖鑑、但現在沒有卡池可列時要說什麼 */
+function noPoolsText(fetchedAt) {
+  if (!fetchedAt) return '還沒讀取過，打開「圖鑑 / 前瞻」後就會顯示';
+  const days = Math.floor((Date.now() - fetchedAt) / 86400000);
+  return days >= 1 ? `上次讀取是 ${days} 天前，當時的卡池都結束了，按「重新整理」更新` : '目前沒有卡池資料';
 }
 
 const RUN = { SRMI: ['m7aRun', 'onM7aStage', 'm7a'], ZZMI: ['odRun', 'onOdStage', 'od'], EFMI: ['meRun', 'onMeStage', 'me'] };
@@ -140,13 +198,19 @@ export default function Overview({ onOpen, showToast }) {
   const [games, setGames] = useState(null);
   const [gacha, setGacha] = useState({});
   const [err, setErr] = useState('');
+  const mounted = useRef(true);
   const load = () => {
     setErr('');
-    Promise.all([api.overviewGet(), api.gachaOverview().catch(() => ({}))])
-      .then(([g, gc]) => { setGames(g); setGacha(gc || {}); })
-      .catch((e) => setErr(errText(e)));
+    return Promise.all([api.overviewGet(), api.gachaOverview().catch(() => ({}))])
+      .then(([g, gc]) => { if (mounted.current) { setGames(g); setGacha(gc || {}); } })
+      .catch((e) => { if (mounted.current) setErr(errText(e)); });
   };
-  useEffect(load, []);
+  useEffect(() => {
+    mounted.current = true;
+    load();
+    return () => { mounted.current = false; };
+  }, []);
+  const pools = usePoolUpdate(load, showToast);
   const hoyo = useHoyoDaily();
   // 總覽常常開著放很久（或縮在系統匣）：回到視窗時資料超過 5 分鐘就重讀，不然看到的是昨天的「今天」
   const loadedAt = useRef(Date.now());
@@ -154,6 +218,7 @@ export default function Overview({ onOpen, showToast }) {
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
   const runner = useDailyRun(() => reloadRef.current(), showToast);
+  const [chain, setChain] = useDailyChain();
   useEffect(() => {
     const onFocus = () => { if (!document.hidden && Date.now() - loadedAt.current > 5 * 60000) reloadRef.current(); };
     window.addEventListener('focus', onFocus);
@@ -174,14 +239,17 @@ export default function Overview({ onOpen, showToast }) {
           <h2>總覽</h2>
           <span className="card-meta">{totalMods} 個 MOD{totalUpdates ? ` · ${totalUpdates} 個可以更新` : ''} · 卡池與抽卡資料來自各分頁上次讀取的結果</span>
         </div>
-        <button className="btn" onClick={reload}>↻ 重新整理</button>
+        <button className="btn" disabled={Boolean(pools.updating)} onClick={() => { reload(); pools.update(games); }}>
+          {pools.updating ? `更新卡池中…（${pools.updating}）` : '↻ 重新整理'}
+        </button>
       </header>
       <TodayBar games={games} hoyo={hoyo} onOpen={onOpen} showToast={showToast} />
       <HoyoBar sign={hoyo.sign} onChanged={hoyo.reload} showToast={showToast} onOpenRecords={(g) => onOpen(g, 'records')} />
+      <DailyChain games={games} chain={chain} setChain={setChain} showToast={showToast} />
       <div className="ov-grid">
         {games.map((g) => {
           const gc = gacha[g.id];
-          const pools = (gc?.summary?.pools || []).filter((p) => p.pityMax && p.total > 0);
+          const pools = pityPools(gc?.summary?.pools);
           const can = (f) => !g.features || g.features.includes(f);
           return (
             <section key={g.id} id={`ov-${g.id}`} className={`ov-card ${g.available ? '' : 'missing'}`}>
@@ -212,7 +280,7 @@ export default function Overview({ onOpen, showToast }) {
                           {p.upcoming ? `${new Date(p.start).toLocaleDateString([], { month: 'numeric', day: 'numeric' })} 開始` : p.daysLeft <= 0 ? '今天結束' : `剩 ${p.daysLeft} 天`}
                         </span>
                       </div>
-                    )) : <span className="card-meta">{g.poolsFetchedAt ? '目前沒有卡池資料' : '還沒讀取過，打開「圖鑑 / 前瞻」後就會顯示'}</span>}
+                    )) : <span className="card-meta">{noPoolsText(g.poolsFetchedAt)}</span>}
                   </div>
                 )}
 
@@ -221,10 +289,12 @@ export default function Overview({ onOpen, showToast }) {
                     <div className="ov-label">抽卡保底<button className="link" onClick={() => onOpen(g.id, 'gacha')}>{gc ? '看紀錄' : '匯入紀錄'}</button></div>
                     {pools.length ? pools.slice(0, 3).map((p) => <Pity key={p.pool || p.label} p={p} />)
                       : <span className="card-meta">{gc ? '沒有可以顯示的卡池' : '還沒有抽卡紀錄'}</span>}
-                    {g.id !== 'EFMI' && staleNotice(gc?.updatedAt) && <span className="card-meta warn-text">{staleNotice(gc.updatedAt)}</span>}
+                    {staleNotice(gc?.updatedAt, undefined, g.id) && <span className="card-meta warn-text">{staleNotice(gc.updatedAt, undefined, g.id)}</span>}
                     {gc?.updatedAt && <span className="card-meta">{gc.account?.name || gc.account?.uid || ''} · 更新於 {ago(gc.updatedAt)}</span>}
                   </div>
                 )}
+
+                {g.challenges && <ChallengeBrief brief={g.challenges} onOpen={() => onOpen(g.id, 'records', { recordsTab: 'challenges' })} />}
 
                 {['SRMI', 'ZZMI', 'GIMI', 'EFMI'].includes(g.id) && (
                   <HoyoSection gameId={g.id} note={hoyo.notes?.[g.id]} sign={hoyo.sign} onSigned={hoyo.reload} showToast={showToast} onLogin={() => onOpen(g.id, 'records')} />
@@ -236,8 +306,8 @@ export default function Overview({ onOpen, showToast }) {
                   <div className="ov-section">
                     <div className="ov-label">自動每日
                       {g.daily.ready && (
-                        <button className="link ov-run" disabled={Boolean(runner.starting) || Boolean(g.daily.result?.running)} onClick={() => runner.start(g.id)}
-                          title={`執行${g.daily.tool}（會模擬操作遊戲）`}>
+                        <button className="link ov-run" disabled={Boolean(runner.starting) || Boolean(g.daily.result?.running) || Boolean(chain?.running)} onClick={() => runner.start(g.id)}
+                          title={chain?.running ? '正在依序執行自動每日，跑完才能單獨執行' : `執行${g.daily.tool}（會模擬操作遊戲）`}>
                           {runner.starting === g.id ? '啟動中…' : g.daily.result?.running ? '執行中' : '▶ 執行'}
                         </button>
                       )}

@@ -64,8 +64,50 @@ function dailyBrief(gameId, settings = {}, result = null, ready = false) {
     scheduled: Boolean(settings[d.enabled]),
     time: settings[d.time] || d.defTime,
     lastRunDate: settings[d.ran] || '', // 最近一次由 ModHub 啟動的日期（含手動）
+    ...(Number(settings[d.ran.replace('Date', 'At')]) > 0 && { lastRunAt: Number(settings[d.ran.replace('Date', 'At')]) }), // 用時間才分得出凌晨 4 點前後
     lastKey: settings[d.last] || '', // 例如「2026-12-05 04:30」：上次依定時執行的日期與時間
   };
 }
 
-module.exports = { currentPools, readCodexCache, gachaBrief, dailyBrief, DAILY };
+/** 讀戰績快取 records.json（不存在或格式壞掉就當作沒有，不能讓總覽失敗） */
+function readRecords(userDataDir) {
+  try {
+    const all = JSON.parse(fs.readFileSync(path.join(userDataDir, 'records.json'), 'utf8'));
+    return all && typeof all === 'object' ? all : {};
+  } catch { return {}; }
+}
+
+/** 和 src/Records.jsx 的 parseWhen 相同：戰績裡的時間字串 → Date；看不懂回 null */
+function parseWhen(s) {
+  const m = String(s || '').match(/(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?/);
+  return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) : null;
+}
+
+/**
+ * 戰績快取 → 本期深淵類挑戰剩多久、打了沒
+ * 只挑總覽要顯示的欄位，UID、暱稱、隊伍都不帶出去
+ * @param record records.json 裡某款遊戲的物件
+ */
+function challengeBrief(record, now = Date.now()) {
+  const items = [];
+  for (const c of Array.isArray(record?.challenges) ? record.challenges : []) {
+    if (c?.period !== '本期' || items.some((x) => x.key === c.key)) continue;
+    const end = parseWhen(c.end)?.getTime();
+    if (!end) continue;
+    const left = end - now;
+    const first = (Array.isArray(c.summary) ? c.summary : []).find((s) => s?.value);
+    items.push({
+      key: c.key,
+      title: String(c.title || c.key || ''),
+      end,
+      daysLeft: Math.max(0, Math.ceil(left / DAY)),
+      // 不到一天改用小時，「剩 1 天」會讓人以為明天還打得到
+      ...(left > 0 && left < DAY && { hoursLeft: Math.ceil(left / 3600000) }),
+      state: left <= 0 ? 'ended' : c.hasData ? 'done' : 'todo',
+      highlight: first ? [first.label, first.value].filter(Boolean).join(' ') : '',
+    });
+  }
+  return items.length ? { fetchedAt: record.fetchedAt || null, items } : null;
+}
+
+module.exports = { currentPools, readCodexCache, gachaBrief, dailyBrief, readRecords, challengeBrief, DAILY };

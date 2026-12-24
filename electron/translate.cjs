@@ -5,7 +5,6 @@
 //   只送 MOD 網站上公開的說明文字，不含任何使用者資料
 // - 翻譯前把圖鑑裡的角色英文名換成中文名（例如 Firefly → 流螢），避免被直譯
 // - 結果快取在記憶體（同一段文字不重複翻譯）
-const OpenCC = require('opencc-js');
 const { UA } = require('./net.cjs');
 
 const ENDPOINT = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-TW&dt=t';
@@ -13,8 +12,8 @@ const CHUNK = 1800;
 const cache = new Map();
 
 // 說明文字用一般的簡→繁（台灣用字）；不用 characters.cjs 的 toTw（那個為了角色名把「裡」改成「里」）
-const s2tw = OpenCC.Converter({ from: 'cn', to: 'tw' });
-const tw2s = OpenCC.Converter({ from: 'tw', to: 'cn' });
+// 轉換器和 characters.cjs 共用：字典每建一組要常駐十幾 MB
+const { toTwText: s2tw, toCn: tw2s } = require('./characters.cjs');
 
 /**
  * 只轉「看起來是簡體」的行：行內沒有繁體專用字、轉換後會改變。

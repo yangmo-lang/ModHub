@@ -35,7 +35,9 @@ function settingsFile(userDataDir) {
 function loadSettings(userDataDir) {
   // 壞檔會先試 settings.json.bak，再另存成 .corrupt-* 保留，不會被預設值蓋掉
   const raw = readJson(settingsFile(userDataDir), {}, { validate: isObject });
-  return { ...DEFAULT_SETTINGS, ...raw };
+  // 資料夾設定一定要是文字：手動改壞或匯入奇怪的檔案時，不然會一直停在載入中，連設定都進不去
+  const ok = Object.fromEntries(Object.entries(raw).filter(([k, v]) => !/(Root|Dir)$/.test(k) || typeof v === 'string'));
+  return { ...DEFAULT_SETTINGS, ...ok };
 }
 
 function saveSettings(userDataDir, settings) {

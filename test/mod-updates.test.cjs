@@ -84,3 +84,45 @@ test('略過這一版：重新檢查仍不提醒，作者再更新才提醒；�
   u.skipUpdate(dir, 'SRMI', { source: 'gamebanana', modId: '1' }, false);
   assert.equal(has(), true);
 });
+
+test('檢查更新：整批連不上就報網路問題，不說成查不到', async () => {
+  const { checkAll } = require('../electron/mod-updates.cjs');
+  const mods = [1, 2].map((i) => ({ path: `p${i}`, name: `m${i}`, origin: { source: 'gamebanana', modId: i, updatedAt: 1 } }));
+  await assert.rejects(checkAll(mods, async () => { throw new TypeError('fetch failed'); }), /連不上伺服器/);
+});
+
+test('檢查更新：只有一部分連不上時，沿用上次的「有更新」', async () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const u = require('../electron/mod-updates.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mu-'));
+  const mods = [{ path: 'a', name: 'a', origin: { source: 'nexus', modId: '1', updatedAt: 1000 } }, { path: 'b', name: 'b', origin: { source: 'gamebanana', modId: '2', updatedAt: 1000 } }];
+  u.saveResult(dir, 'SRMI', await u.checkAll(mods, async () => ({ updatedAt: 999999 })));
+  u.saveResult(dir, 'SRMI', await u.checkAll(mods, async ({ source }) => { if (source === 'nexus') throw new TypeError('fetch failed'); return { updatedAt: 1000 }; }));
+  const r = u.currentResult(dir, 'SRMI', mods).results;
+  assert.strictEqual(r.a.hasUpdate, true);
+  assert.strictEqual(r.b.hasUpdate, false);
+});
+
+test('結果檔被占用：不存、不洗掉其他遊戲的結果，這次查到的照樣回傳；略過會說沒存到', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mu-busy-'));
+  const file = path.join(dir, 'mod-updates.json');
+  u.saveResult(dir, 'ZZMI', { z: { source: 'nexus', modId: '9', hasUpdate: true, remoteUpdatedAt: 500_000 } });
+  u.skipUpdate(dir, 'ZZMI', { source: 'nexus', modId: '9' });
+  const before = fs.readFileSync(file, 'utf8');
+  const real = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (p, ...r) => { if (p === file) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return real(p, ...r); });
+  t.mock.method(console, 'warn', () => {});
+  const mods = [{ path: 'P', origin: { source: 'gamebanana', modId: '1', updatedAt: 1000 } }];
+  const saved = u.saveResult(dir, 'SRMI', { P: { source: 'gamebanana', modId: '1', hasUpdate: true, remoteUpdatedAt: 500_000 } });
+  assert.equal(u.currentResult(dir, 'SRMI', mods, saved).results.P.hasUpdate, true);
+  assert.throws(() => u.skipUpdate(dir, 'ZZMI', { source: 'nexus', modId: '9' }, false), /暫時讀不到/);
+  assert.equal(real(file, 'utf8'), before);
+});
+
+test('檢查更新：全部回 429 / 503 是對方限流或忙線，不叫使用者檢查網路', async () => {
+  const mods = [1, 2].map((i) => ({ path: `p${i}`, name: `m${i}`, origin: { source: 'nexus', modId: i, updatedAt: 1 } }));
+  const run = (status, message = `HTTP ${status}`) => u.checkAll(mods, async () => { throw Object.assign(new Error(message), { status }); }).then(() => '', (e) => e.message);
+  assert.match(await run(429), /^查詢太頻繁.*HTTP 429/);
+  assert.match(await run(503), /^網站忙線中.*HTTP 503/);
+  assert.equal(await run(429, 'GameBanana 暫時限制請求次數'), 'GameBanana 暫時限制請求次數');
+});

@@ -63,3 +63,19 @@ test('離線又沒有圖鑑時，算過的目標用磁碟快取照樣算得出�
   assert.equal(r.exp[0].buy[0].name, '遊記');
   assert.match(r.notes.join(), /下載的養成資料/);
 });
+
+test('離線時按 HoYoLAB 同步，不要叫人重新登入', async (t) => {
+  const loginPath = require.resolve('../electron/gacha/login.cjs');
+  const before = require.cache[loginPath];
+  require.cache[loginPath] = { id: loginPath, filename: loginPath, loaded: true, exports: {
+    hoyoRoles: async () => null,
+    hoyoProviderFor: () => 'hoyolab',
+    status: async () => ({ loggedIn: false, error: 'net::ERR_INTERNET_DISCONNECTED' }),
+  } };
+  t.after(() => { if (before) require.cache[loginPath] = before; else delete require.cache[loginPath]; });
+  const { register } = require('../electron/planner/index.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-psync-'));
+  const handlers = {};
+  register({ handle: (k, fn) => { handlers[k] = fn; } }, { userData: () => dir, getCodex: offline, loadWiki: offline, emit: () => {} });
+  await assert.rejects(handlers['planner:hoyoSync']({}, 'SRMI', { entries: [] }), /連不上/);
+});

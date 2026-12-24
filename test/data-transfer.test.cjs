@@ -51,7 +51,7 @@ test('匯入：合併並先備份', () => {
   const cur = { xxmiRoot: 'C:\\X', manualMap: { SRMI: { keep: 'K' } }, nexusKeyEnc: 'mine' };
 
   write(path.join(dst, 'mod-tags.json'), { SRMI: { 'a/b': { tags: ['常駐'], note: 'n' } } });
-  const r = dt.applyImport(dst, cur, data, ['settings', 'presets', 'manualMap', 'tags', 'gacha', 'planner'], { settingKeys: KEYS, now: 1000, pathExists: () => true });
+  const r = dt.applyImport(dst, cur, data, ['settings', 'automation', 'presets', 'manualMap', 'tags', 'gacha', 'planner'], { settingKeys: KEYS, now: 1000, pathExists: () => true });
   assert.strictEqual(r.settings.xxmiRoot, 'D:\\XXMI');
   assert.strictEqual(r.settings.nexusKeyEnc, 'mine');
   assert.deepStrictEqual(r.settings.manualMap.SRMI, { keep: 'K', foo: 'Bar' });
@@ -73,7 +73,7 @@ test('匯入：舊電腦的資料夾路徑在這台電腦上不存在時不覆�
   settings.m7aRoot = 'E:\\Old\\March7th';
   const data = dt.buildExport(ud, settings, { settingKeys: KEYS, now: 0 });
   const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-dst-'));
-  const r = dt.applyImport(dst, { xxmiRoot: 'C:\\X', backupKeep: 0 }, data, ['settings'], { settingKeys: KEYS, now: 1, pathExists: (p) => p === 'E:\\Old\\March7th' });
+  const r = dt.applyImport(dst, { xxmiRoot: 'C:\\X', backupKeep: 0 }, data, ['settings', 'automation'], { settingKeys: KEYS, now: 1, pathExists: (p) => p === 'E:\\Old\\March7th' });
   assert.strictEqual(r.settings.xxmiRoot, 'C:\\X');
   assert.strictEqual(r.settings.m7aRoot, 'E:\\Old\\March7th');
   assert.strictEqual(r.settings.backupKeep, 3);
@@ -169,4 +169,109 @@ test('electron/ 裡存在 userData 的每個 JSON 檔都有歸類（匯出或刻
   const known = new Set([...dt.TRANSFERRED, ...Object.keys(dt.NOT_TRANSFERRED), ...dt.IGNORED_NAMES]);
   const missing = [...names].filter((n) => !known.has(n));
   assert.deepStrictEqual(missing, [], `新的存檔要加到 data-transfer.cjs 的 TRANSFERRED 或 NOT_TRANSFERRED：${missing.join(', ')}`);
+});
+
+test('localStorage：匯出只帶白名單，匯入檔動過手腳的內容略過', () => {
+  const { ud, settings } = source();
+  const localData = {
+    'modhub.blueprint.favs': '["EF01a","EF01a",5]',
+    'modhub.gachaPlan.SRMI': '{"pulls":10,"open":true,"currency":"9","x":{}}',
+    'modhub.gachaTwd.SRMI': '42',
+    'modhub.gachaTwd.GIMI': '"<b>"',
+    'modhub.gachaPlan.ZZMI': '{壞掉',
+    'modhub.gachaPlan.EFMI': 'x'.repeat(300 * 1024),
+    'modhub.view': '{"gameId":"SRMI"}',
+    'modhub.cookie': '"secret"',
+  };
+  const data = dt.buildExport(ud, settings, { settingKeys: KEYS, now: 0, localData });
+  const expected = { 'modhub.blueprint.favs': '["EF01a"]', 'modhub.gachaPlan.SRMI': '{"pulls":10,"open":true}', 'modhub.gachaTwd.SRMI': '42' };
+  assert.deepStrictEqual(data.localData, expected);
+  const sum = dt.summarize({ ...data, localData: { ...localData, 'modhub.gachaTwd.WWMI': 7 } });
+  assert.deepStrictEqual(sum.localData.values, expected);
+  assert.strictEqual(sum.localData.count, 3);
+  for (const bad of [undefined, null, 'x', [1]]) assert.strictEqual(dt.summarize({ ...data, localData: bad }).localData.count, 0);
+
+  const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-dst-'));
+  assert.deepStrictEqual(dt.applyImport(dst, {}, data, ['localData'], { settingKeys: KEYS, now: 1 }).done, ['localData']);
+  delete data.localData; // 舊版匯出檔沒有這一段
+  assert.deepStrictEqual(dt.applyImport(dst, {}, data, null, { settingKeys: KEYS, now: 2, pathExists: () => true }).done.includes('localData'), false);
+});
+
+test('src/ 裡的每個 localStorage 鍵都有歸類（帶走或刻意不帶走）', () => {
+  const files = [];
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) { if (e.name !== '__tests__') walk(p); } else if (/\.jsx?$/.test(e.name) && e.name !== 'test-setup.js') files.push(fs.readFileSync(p, 'utf8'));
+    }
+  };
+  walk(path.join(__dirname, '..', 'src'));
+  const src = files.join('\n');
+  // 鍵名一律 modhub. 開頭：帶遊戲代號的樣板用 SRMI 代入
+  const keys = [...new Set([...src.matchAll(/['"`](modhub\.[\w.]+(?:\$\{\w+\})?)['"`]/g)].map((m) => m[1].replace(/\$\{\w+\}/, 'SRMI')))];
+  assert.ok(keys.length > 10, `抓到 ${keys.length} 個`);
+  const isCarried = (k) => dt.LOCAL_CARRIED.some((p) => (typeof p === 'string' ? p === k : p.test(k)));
+  const missing = keys.filter((k) => !isCarried(k) && !(k in dt.LOCAL_NOT_CARRIED));
+  assert.deepStrictEqual(missing, [], `新的 localStorage 鍵要加到 data-transfer.cjs 的 LOCAL_CARRIED 或 LOCAL_NOT_CARRIED：${missing.join(', ')}`);
+  // 不用 modhub. 開頭的鍵上面掃不到，所以每個呼叫的鍵都要能追到這種寫法
+  for (const [, arg] of src.matchAll(/localStorage\.(?:get|set|remove)Item\(\s*([^,)]+)/g)) {
+    const name = /^[A-Za-z_]\w*/.exec(arg)?.[0];
+    const ok = /^['"`]modhub\./.test(arg) || arg === 'k' || (name && new RegExp(`\\b${name}\\s*=[^;\\n]*['"\`]modhub\\.`).test(src));
+    assert.ok(ok, `localStorage 的鍵要用 modhub. 開頭：${arg}`);
+  }
+});
+
+test('匯入別人的檔案：工具位置與定時要另外勾，畫面列得出內容；網路位置連碰都不碰', () => {
+  const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-dt-auto-'));
+  const keys = ['theme', 'm7aRoot', 'odRoot', 'm7aScheduleEnabled', 'm7aScheduleTime', 'openAtLogin'];
+  const data = { app: 'ModHub', format: 1, settings: { theme: 'light', m7aRoot: 'E:\\other', odRoot: '\\\\evil\\share', m7aScheduleEnabled: true, m7aScheduleTime: '05:00', openAtLogin: true } };
+  const touched = [];
+  const opt = { settingKeys: keys, now: 1, pathExists: (p) => { touched.push(p); return true; } };
+  const s = dt.summarize(data, { settingKeys: keys });
+  assert.equal(s.settings.count, 2);
+  assert.deepStrictEqual(s.automation.items, ['三月七小助手資料夾：E:\\other', '絕區零一條龍資料夾：\\\\evil\\share', '三月七小助手定時：開', '開機自動啟動 ModHub：開']);
+  const cur = { m7aRoot: 'C:\\mine', odRoot: 'C:\\od' };
+  const r = dt.applyImport(dst, cur, data, ['settings'], opt);
+  assert.deepStrictEqual(r.settings, { ...cur, theme: 'light', m7aScheduleTime: '05:00' });
+  assert.deepStrictEqual(touched, []);
+  const r2 = dt.applyImport(dst, cur, data, ['settings', 'automation'], opt);
+  assert.equal(r2.settings.m7aRoot, 'E:\\other');
+  assert.equal(r2.settings.odRoot, 'C:\\od');
+  assert.deepStrictEqual([touched, r2.skipped], [['E:\\other'], ['odRoot']]);
+  fs.rmSync(dst, { recursive: true, force: true });
+});
+
+test('匯入：型別不對的設定、標籤、手動對應跳過，不會弄到 ModHub 打不開', () => {
+  const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-dt-type-'));
+  const data = { app: 'ModHub', format: 1,
+    settings: { xxmiRoot: ['C:\\'], backupKeep: null, odScheduleTime: 5, theme: { a: 1 } },
+    tags: { SRMI: { bad: { tags: 5 }, bad2: 'x', ok: { tags: ['a'], note: 'n' } } }, manualMap: { SRMI: { a: 1, b: 'B' } } };
+  const r = dt.applyImport(dst, { xxmiRoot: 'C:\\X', backupKeep: 3 }, data, undefined, { settingKeys: ['xxmiRoot', 'backupKeep', 'odScheduleTime', 'theme'], defaults: { odScheduleTime: '04:30' }, now: 1, pathExists: () => true });
+  assert.deepStrictEqual(r.settings, { xxmiRoot: 'C:\\X', backupKeep: 3, manualMap: { SRMI: { b: 'B' } } });
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(dst, 'mod-tags.json'), 'utf8')), { SRMI: { ok: { tags: ['a'], note: 'n' } } });
+  // 設定檔裡已經是壞的：改回預設值，才進得了設定
+  fs.writeFileSync(path.join(dst, 'settings.json'), JSON.stringify({ xxmiRoot: null, m7aRoot: ['x'], theme: 'dark' }));
+  const st = require('../electron/config.cjs').loadSettings(dst);
+  assert.equal(typeof st.xxmiRoot, 'string');
+  assert.ok(!('m7aRoot' in st));
+  assert.equal(st.theme, 'dark');
+  fs.rmSync(dst, { recursive: true, force: true });
+});
+
+test('匯出再匯入：介面能改的每個設定都帶得過去（含自動隨機換裝），亂改的內容會清掉', () => {
+  // 鍵的清單直接從 main.cjs 讀：以後新增物件型設定而匯入會漏掉時，這裡就會失敗
+  const src = fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.cjs'), 'utf8');
+  const keys = [.../RENDERER_KEYS = new Set\(\[([\s\S]*?)\]\)/.exec(src)[1].matchAll(/'(\w+)'/g)].map((m) => m[1]);
+  assert.ok(keys.includes('randomOnLaunch') && keys.length > 25);
+  const objects = [...src.matchAll(/settings\.(\w+)\?\.\[/g)].map((m) => m[1]).filter((k) => keys.includes(k));
+  const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-dt-rt-'));
+  const random = { SRMI: { on: true, tag: '日常' }, ZZMI: { on: false, tag: '' } };
+  const settings = { ...Object.fromEntries(keys.map((k) => [k, /(Root|Dir)$/.test(k) ? `C:\\${k}` : 'x'])), randomOnLaunch: random };
+  const data = dt.buildExport(dst, settings, { settingKeys: keys, now: 0 });
+  const opt = { settingKeys: keys, now: 1, pathExists: () => true };
+  assert.deepStrictEqual(dt.applyImport(dst, {}, JSON.parse(JSON.stringify(data)), ['settings', 'automation'], opt).settings, settings);
+  for (const k of objects) assert.equal(k, 'randomOnLaunch', `${k} 是物件型設定，data-transfer.cjs 的 usableSettings 要處理`);
+  data.settings.randomOnLaunch = { SRMI: { on: 'yes', tag: { a: 1 }, x: 1 }, bad: { on: true }, ZZMI: 5 };
+  assert.deepStrictEqual(dt.applyImport(dst, {}, data, ['settings'], opt).settings.randomOnLaunch, { SRMI: { on: false, tag: '' } });
+  fs.rmSync(dst, { recursive: true, force: true });
 });

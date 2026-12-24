@@ -49,11 +49,12 @@ function register(ipcMain, ctx) {
 
   // 執行後監看 MaaEnd 的執行紀錄，跑完（或停掉）時回報結果
   let watchedSince = 0;
+  const report = daily.reporter(ctx, 'me', () => watchedSince);
   const watcher = daily.createWatcher({
     read: (since) => daily.summarizeMe(root(), { since }),
     check: daily.processCheck((n) => n === me.EXE.toLowerCase(), auto.runningSet),
     isComplete: daily.meComplete,
-    onEnd: daily.reporter(ctx, 'me', () => watchedSince),
+    onEnd: (summary, reason) => { ctx.onRunEnd?.({ tool: 'me', summary, reason }); report(summary, reason); },
   });
 
   auto.resumeWatch({
@@ -152,13 +153,15 @@ function register(ipcMain, ctx) {
   ipcMain.handle('me:status', () => auto.withRunning(status(), me.EXE.toLowerCase()));
   ipcMain.handle('me:setBypassModCheck', (_e, on) => {
     const dir = root();
+    // MaaEnd 的檢查格式變了時沒有東西可還原：關掉設定就好，不要報錯讓勾勾看起來還開著。
+    // 其他失敗（檔案被占用…）先改檔案再存設定，兩邊才不會不一致
+    if (dir && (on || bypass.status(dir) !== 'unknown')) bypass.apply(dir, Boolean(on));
     ctx.saveSettings({ meBypassModCheck: Boolean(on) });
-    if (dir) bypass.apply(dir, Boolean(on));
     if (on) { try { bypass.fixHudTitleMask(ctx.modsDir?.()); } catch (e) { console.warn('MaaEnd 修正 HUD 標題遮罩失敗：', e); } }
     return status();
   });
   ipcMain.handle('me:run', async () => {
-    try { return await run('manual'); } catch (err) { ctx.emit('me:error', { message: err.message, reason: 'manual' }); ctx.notify?.({ title: '終末地 MaaEnd：沒有啟動', body: err.message, level: 'error', gameId: 'EFMI' }); throw err; }
+    try { if (ctx.chainBusy?.()) throw new Error('正在依序執行自動每日：等它跑完，或在總覽按「跑完這個就停」'); return await run('manual'); } catch (err) { ctx.emit('me:error', { message: err.message, reason: 'manual' }); ctx.notify?.({ title: '終末地 MaaEnd：沒有啟動', body: err.message, level: 'error', gameId: 'EFMI' }); throw err; }
   });
   // ---- 任務清單與任務選項（讀寫 MaaEnd 的 config\mxu-MaaEnd.json） ----
   const need = () => {
@@ -198,7 +201,38 @@ function register(ipcMain, ctx) {
   const scheduler = auto.startSchedule({ ctx, id: 'me', options: me.options, run: () => run('schedule') });
 
   const stop = () => { scheduler.stop?.(); watcher.stop(); };
-  return { status, run, taskEntry, stop, lastResult: () => lastResult(root(), me.options(ctx.getSettings())) };
+  /**
+   * 要執行的實例裡啟用中的「電腦操作」任務會不會讓電腦不能接著用：'shutdown' | 'restart' | 'hibernate' | 'sleep' | ''
+   * 關螢幕、靜音不影響後面的工具；沒存選項或選項不認得時 MaaEnd 會用預設的關機
+   */
+  function powerAfter() {
+    const { found, instance } = info();
+    if (!found || !instance) return '';
+    const cfg = JSON.parse(fs.readFileSync(me.configFile(found), 'utf8').replace(/^\uFEFF/, ''));
+    const inst = cfg.instances.find((i) => String(i?.name) === instance);
+    const actions = (inst?.tasks || []).filter((t) => {
+      if (t?.taskName !== '__MXU_POWER__') return false;
+      const byController = inst.controllerName ? t.enabledByController?.[inst.controllerName] : undefined;
+      return Boolean(byController ?? t.enabled);
+    }).map((t) => {
+      const v = t.optionValues?.__MXU_POWER_OPTION__;
+      const name = v?.type === 'select' ? v.caseName : '';
+      return ['restart', 'hibernate', 'sleep', 'screenoff', 'mute', 'unmute'].includes(name) ? name : 'shutdown';
+    });
+    return ['shutdown', 'restart', 'hibernate', 'sleep'].find((a) => actions.includes(a)) || '';
+  }
+
+  // 一鍵依序執行用（daily-chain.cjs）
+  const chain = {
+    id: 'me',
+    label: 'MaaEnd',
+    gameId: 'EFMI',
+    ready: () => Boolean(taskEntry()),
+    preparing: () => busy,
+    run,
+    powerAfter,
+  };
+  return { status, run, taskEntry, stop, chain, lastResult: () => lastResult(root(), me.options(ctx.getSettings())) };
 }
 
 module.exports = { register, TASK_NAME, schedule };

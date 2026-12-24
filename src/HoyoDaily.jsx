@@ -166,8 +166,10 @@ export function RedeemDialog({ onClose, showToast, initialGame, onOpenRecords })
   const [prog, setProg] = useState(null);
   const [results, setResults] = useState(null);
   useEffect(() => {
+    let alive = true; // 很快切到別的遊戲時，較慢回來的上一款角色清單不能蓋掉現在這款
     setRoles(undefined); setResults(null);
-    api.hoyoRoles(gameId).then((r) => { setRoles(r); setUid(r?.[0]?.uid || ''); }).catch(() => setRoles(null));
+    api.hoyoRoles(gameId).then((r) => { if (alive) { setRoles(r); setUid(r?.[0]?.uid || ''); } }).catch(() => alive && setRoles(null));
+    return () => { alive = false; };
   }, [gameId]);
   useEffect(() => api.onHoyoRedeemProgress?.((p) => setProg(p)), []);
   const run = async () => {

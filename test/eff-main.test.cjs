@@ -31,3 +31,13 @@ test('安裝：找不到遊戲資料夾時直接說明，不下載', async () =>
   const h = setup({ effGameDir: '/nope/Endfield' });
   await assert.rejects(h.call('eff:installFramework'), /找不到終末地的遊戲資料夾/);
 });
+
+test('最新版沒有 DLL 套件時要說明，不能只是按鈕灰掉', async (t) => {
+  const realFetch = global.fetch;
+  t.after(() => { global.fetch = realFetch; });
+  global.fetch = async () => new Response(JSON.stringify({ tag_name: 'v9', assets: [] }), { status: 200 });
+  const h = setup({ effGameDir: '/nope/Endfield' });
+  const st = await h.call('eff:status', { checkLatest: true, force: true });
+  assert.equal(st.latest, null);
+  assert.match(st.latestError, /手動下載/);
+});

@@ -85,3 +85,20 @@ test('跨服轉換：本機紀錄新的在前、同 id 覆蓋', () => {
   for (let i = 0; i < 60; i++) list = mergeHistory(list, toJob({ id: `x${i}` }));
   assert.equal(list.length, 50);
 });
+
+test('移除紀錄後，晚回來的查進度不會把它寫回去', async () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { register } = require('../electron/bp-convert.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bpc-'));
+  const handlers = {};
+  const realFetch = global.fetch;
+  global.fetch = async () => new Response(JSON.stringify({ id: 'j9', status: 'running' }), { status: 200 });
+  try {
+    register({ handle: (ch, fn) => { handlers[ch] = fn; } }, { userData: () => dir });
+    await handlers['bpconv:job']({}, 'j9');
+    assert.strictEqual(handlers['bpconv:history']().length, 1);
+    handlers['bpconv:forget']({}, 'j9');
+    await handlers['bpconv:job']({}, 'j9');
+    assert.strictEqual(handlers['bpconv:history']().length, 0);
+  } finally { global.fetch = realFetch; }
+});

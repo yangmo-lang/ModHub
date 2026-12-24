@@ -31,6 +31,34 @@ export async function loadEnough(fetchPage, p, showAdult) {
   return { ...first, items, hasMore, page: last };
 }
 
+// 收藏的更新檢查結果在 App 開著時記 10 分鐘：切分頁再回來不重查，「有更新」也不會看一眼就沒了
+const FAV_TTL = 10 * 60000;
+const favCache = new Map(); // gameId → { at, news, unseen, running }
+export const resetFavCache = () => favCache.clear();
+const favKey = (x) => `${x.source}:${x.id}`;
+
+/** 同一款遊戲同時只跑一輪檢查，切走再回來接著等同一輪 */
+function checkFavs(gameId) {
+  let c = favCache.get(gameId);
+  if (!c) favCache.set(gameId, (c = { at: 0, news: new Set(), unseen: false, running: null }));
+  c.running ||= api.favMods(gameId).then((list) => {
+    // 10 分鐘內重查要留著之前標到的：那些已經記為看過，後端不會再說它是新的
+    if (Date.now() - c.at >= FAV_TTL) c.news.clear();
+    for (const x of list) if (x.hasNew) c.news.add(favKey(x));
+    c.at = Date.now();
+    c.unseen = true;
+  }).finally(() => { c.running = null; });
+  return c;
+}
+
+/** 已安裝且裝的就是最新版（或卡片已經標了「有更新」）時，不再另外掛一個「有更新」 */
+const newBadge = (x) => Boolean(x.hasNew && !(x.installed && (x.hasUpdate || x.installed.updatedAt >= x.updatedAt - 60000)));
+const needsLook = (x) => newBadge(x) || Boolean(x.installed && x.hasUpdate);
+/** 有更新的排最前面，其餘維持原順序 */
+const arrangeFavs = (list, news) => list
+  .map((x) => (news?.has(favKey(x)) ? { ...x, hasNew: true } : x))
+  .sort((a, b) => needsLook(b) - needsLook(a));
+
 /** 下載清單裡的工作裝好了：把列表 / 詳細資料上同一個 MOD 標成已安裝（不用重新整理） */
 export function markInstalled(it, job) {
   if (!it || job?.status !== 'done' || !job.meta || it.source !== job.source || String(it.id) !== String(job.modId)) return it;
@@ -62,7 +90,7 @@ export function toSearchTerm(text, characters = []) {
   return out.replace(/\s+/g, ' ').trim();
 }
 
-export default function Online({ gameId, characters, showAdult, setShowAdult, showToast, seed, memo, onShowInstalled }) {
+export default function Online({ gameId, characters, showAdult, setShowAdult, showToast, seed, memo, onShowInstalled, onOpenSettings }) {
   // memo：切到別的分頁再回來，搜尋條件還在（只記條件，列表重抓才會有最新的「已安裝」）
   const saved = useRef(memo?.current?.gameId === gameId ? memo.current : null).current;
   const [source, setSource] = useState(saved?.source || 'gamebanana');
@@ -83,7 +111,8 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
   const [view, setView] = useState(saved?.view || 'browse'); // browse | favs | authors
   useEffect(() => { if (memo) memo.current = { gameId, source, sort, search, query, charId, view }; });
   const [favKeys, setFavKeys] = useState({ mods: [], authors: [] });
-  const [favList, setFavList] = useState(null);
+  const [favState, setFavState] = useState(null); // { gameId, list, checking, error, checkError }
+  const favRun = useRef(0); // 換遊戲、離開收藏頁或按重新整理之後，較慢回來的舊回應丟掉
   const [feed, setFeed] = useState(null);
   const [author, setAuthor] = useState(null); // 正在看的作者 { id, name, avatar }
   const openAuthor = (a) => { if (a?.id) { setDetail(null); setAuthor({ id: String(a.id), name: a.name || '', avatar: a.avatar || '' }); } };
@@ -91,16 +120,47 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
   useInstalledJobs(gameId, (mark) => {
     setItems((l) => l.map(mark));
     setFeed((f) => (f ? { ...f, items: f.items.map(mark) } : f));
+    setFavState((f) => (f?.list ? { ...f, list: f.list.map(mark) } : f));
     setDetail((cur) => (cur ? { ...cur, item: mark(cur.item), data: cur.data && mark(cur.data) } : cur));
   });
   const refreshKeys = useCallback(() => api.favKeys?.(gameId).then(setFavKeys).catch(() => {}), [gameId]);
   useEffect(() => { refreshKeys(); }, [refreshKeys]);
+  /** 先畫存好的清單，再到背景查更新；查完才重排一次，卡片不會一直跳 */
+  const loadFavs = async (force) => {
+    const g = gameId;
+    const run = ++favRun.current;
+    const live = () => run === favRun.current;
+    const old = favCache.get(g);
+    const fresh = Boolean(old) && Date.now() - old.at < FAV_TTL;
+    const check = force || !fresh || Boolean(old.running);
+    try {
+      const list = await api.favMods(g, true);
+      if (!live()) return;
+      setFavState({ gameId: g, list: arrangeFavs(list, fresh ? old.news : null), checking: check && list.length > 0 });
+      if (!list.length) return;
+      const c = check ? checkFavs(g) : old;
+      if (check) {
+        try { await c.running; } catch (e) {
+          if (live()) setFavState((f) => (f ? { ...f, checking: false, checkError: errText(e) } : f));
+          return;
+        }
+        if (!live()) return;
+        const next = await api.favMods(g, true); // 重讀：查詢期間加入、移除的收藏以存檔為準
+        if (!live()) return;
+        setFavState({ gameId: g, list: arrangeFavs(next, c.news) });
+      }
+      // 畫面上真的看得到結果了才記為看過（下次啟動不再當新的）
+      if (c.unseen) { c.unseen = false; api.favMarkSeen(g, 'mods'); }
+    } catch (e) { if (live()) setFavState({ gameId: g, error: errText(e) }); }
+  };
+  useEffect(() => {
+    if (view !== 'favs') return undefined;
+    setFavState(null);
+    loadFavs(false);
+    return () => { favRun.current += 1; };
+  }, [view, gameId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let alive = true;
-    if (view === 'favs') {
-      setFavList(null);
-      api.favMods(gameId).then((r) => { if (alive) { setFavList(r); api.favMarkSeen(gameId, 'mods'); } }).catch((e) => alive && setFavList({ error: errText(e) }));
-    }
     if (view === 'authors') {
       setFeed(null);
       api.favFeed(gameId).then((r) => { if (alive) { setFeed(r); api.favMarkSeen(gameId, 'authors'); } }).catch((e) => alive && setFeed({ error: errText(e), items: [], authors: [] }));
@@ -113,7 +173,12 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
       const on = await api.favToggleMod(gameId, it);
       showToast(on ? `已收藏「${it.name}」` : `已取消收藏「${it.name}」`);
       refreshKeys();
-      if (view === 'favs' && !on) setFavList((l) => (Array.isArray(l) ? l.filter((x) => !(x.source === it.source && x.id === it.id)) : l));
+      if (!on) favCache.get(gameId)?.news.delete(favKey(it));
+      if (view !== 'favs') return;
+      if (!on) { setFavState((f) => (f?.list ? { ...f, list: f.list.filter((x) => favKey(x) !== favKey(it)) } : f)); return; }
+      const run = favRun.current;
+      const list = await api.favMods(gameId, true);
+      if (run === favRun.current) setFavState((f) => (f ? { ...f, list: arrangeFavs(list, favCache.get(gameId)?.news) } : f));
     } catch (e) { showToast(errText(e), 'error'); }
   };
   const toggleAuthor = async (a) => {
@@ -225,7 +290,13 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
     try {
       const r = await api.onlineDownload(gameId, d.source || source, d.id, f.id);
       if (r.needsBrowser) {
-        setDetail((cur) => ({ ...cur, nexusHint: { ...r, fileName: f.name } }));
+        // 金鑰和 nxm 都設好了就不用多按一下，直接開下載頁
+        const opened = Boolean(r.hasKey && r.nxmRegistered);
+        if (opened) {
+          api.openExternal(r.pageUrl);
+          showToast('已開啟 Nexus 下載頁，請按「Mod Manager Download」');
+        }
+        setDetail((cur) => (cur ? { ...cur, nexusHint: { ...r, fileId: f.id, opened } } : cur)); // 下載途中關掉詳細資料就不要再打開
         return;
       }
       showToast(r.existing ? `「${f.name}」已經在右下角的下載清單裡` : `開始下載：${f.name}`);
@@ -241,6 +312,8 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
   // 有新版的還是要看得到，不然會以為沒有更新
   const visible = hideInstalled ? allowed.filter((x) => !x.installed || x.hasUpdate) : allowed;
   const hiddenInstalled = allowed.length - visible.length;
+  const favs = favState?.gameId === gameId ? favState : null; // 剛換遊戲時不能閃出上一款的收藏
+  const favShown = favs?.list?.filter((x) => showAdult || !x.adult) || [];
 
   return (
     <div className="online">
@@ -277,16 +350,23 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
 
       {!author && view === 'favs' && (
         <div className="online-body">
-          {!favList && <div className="empty small">讀取中…</div>}
-          {favList?.error && <div className="empty">讀取失敗：{favList.error}</div>}
-          {Array.isArray(favList) && !favList.length && <div className="empty">還沒有收藏。在 MOD 卡片或詳細資料按 ☆ 收藏，之後這裡會標出有更新的。</div>}
-          {Array.isArray(favList) && favList.length > 0 && (
-            <div className="grid">
-              {favList.filter((x) => showAdult || !x.adult).map((it) => (
-                <OnlineCard key={`${it.source}:${it.id}`} it={{ ...it, likes: undefined }} fav onFav={() => toggleFav(it)} onOpen={() => openDetail(it)} onAuthor={openAuthor}
-                  badge={it.hasNew ? '有更新' : null} />
-              ))}
-            </div>
+          {!favs && <div className="empty small">讀取中…</div>}
+          {favs?.error && <div className="empty">讀取失敗：{favs.error}<br /><button className="btn" onClick={() => loadFavs(true)}>重試</button></div>}
+          {favs?.list && !favs.list.length && <div className="empty">還沒有收藏。在 MOD 卡片或詳細資料按 ☆ 收藏，之後這裡會標出有更新的。</div>}
+          {favs?.list?.length > 0 && (
+            <>
+              <div className="online-meta fav-meta">
+                {favs.checking ? <span role="status">檢查更新中…</span> : <button className="link" onClick={() => loadFavs(true)}>重新整理</button>}
+                {favs.checkError && <span className="error-text">檢查更新失敗：{favs.checkError}</span>}
+                {favs.list.length > favShown.length && <span>（已隱藏 {favs.list.length - favShown.length} 個成人內容）</span>}
+              </div>
+              <div className="grid">
+                {favShown.map((it) => (
+                  <OnlineCard key={favKey(it)} it={{ ...it, likes: undefined }} fav onFav={() => toggleFav(it)} onOpen={() => openDetail(it)} onAuthor={openAuthor}
+                    badge={newBadge(it) ? '有更新' : null} />
+                ))}
+              </div>
+            </>
           )}
         </div>
       )}
@@ -352,7 +432,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
         <Detail gameId={gameId} detail={detail} source={source} onClose={() => setDetail(null)} onDownload={download}
           onRetry={() => openDetail(detail.item)} onShowInstalled={onShowInstalled}
           fav={isFav(detail.data || detail.item)} onFav={() => toggleFav(detail.data || detail.item)}
-          following={favKeys.authors} onFollow={toggleAuthor} onAuthor={openAuthor} />
+          following={favKeys.authors} onFollow={toggleAuthor} onAuthor={openAuthor} onOpenSettings={onOpenSettings} />
       )}
     </div>
   );
@@ -429,13 +509,36 @@ function OnlineCard({ it, fav, onFav, onOpen, onAuthor, badge }) {
   );
 }
 
-function Detail({ gameId, detail, source, onClose, onDownload, onRetry, onShowInstalled, fav, onFav, following = [], onFollow, onAuthor }) {
+function Detail({ gameId, detail, source, onClose, onDownload, onRetry, onShowInstalled, fav, onFav, following = [], onFollow, onAuthor, onOpenSettings }) {
   const dlg = useDialog({ onClose, label: detail?.name || 'MOD 詳細資料' });
   const d = detail.data;
   const [img, setImg] = useState(0);
   const t = useTranslation(gameId, d);
   const it = d || detail.item;
   const images = d?.images?.length ? d.images : [it.thumb].filter(Boolean);
+  const count = images.length;
+  const shownImg = img < count ? img : 0;
+  const step = (n) => setImg((i) => ((i < count ? i : 0) + n + count) % count);
+  useEffect(() => { setImg(0); }, [detail.id]);
+  useEffect(() => {
+    if (count < 2) return undefined;
+    const onKey = (e) => {
+      const n = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+      if (!n || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (e.target.closest?.('input:not([type="checkbox"]), textarea, select, [contenteditable="true"]')) return;
+      if ([...document.querySelectorAll('[aria-modal="true"]')].some((m) => m !== dlg.ref.current)) return; // 上面還疊著別的對話框
+      e.preventDefault();
+      step(n);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [count]); // eslint-disable-line react-hooks/exhaustive-deps
+  const thumbRef = useRef(null);
+  useEffect(() => { thumbRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }, [shownImg]);
+  // 說明放在被按的那一列下面；檔案多時可能在畫面外，要捲過去
+  const hintRef = useRef(null);
+  useEffect(() => { hintRef.current?.scrollIntoView?.({ block: 'nearest' }); }, [detail.nexusHint]);
+  const hint = detail.nexusHint;
   // data-install-ok：從這裡按下載，解壓完照樣要跳出安裝確認（App.jsx autoInstall）
   return (
     <div className="modal-bg" data-install-ok onClick={onClose}>
@@ -469,11 +572,15 @@ function Detail({ gameId, detail, source, onClose, onDownload, onRetry, onShowIn
         </div>
         <div className="detail-body">
           <div className="gallery">
-            {images[img] && <img className="gallery-main" src={images[img]} alt="" referrerPolicy="no-referrer" />}
-            {images.length > 1 && (
-              <div className="gallery-strip">
-                {images.slice(0, 12).map((u, i) => <img key={u} src={u} alt="" className={i === img ? 'active' : ''} onClick={() => setImg(i)} {...pressable(() => setImg(i), `第 ${i + 1} 張圖`)} aria-pressed={i === img} referrerPolicy="no-referrer" />)}
-              </div>
+            {images[shownImg] && <img className={`gallery-main ${count > 1 ? 'next' : ''}`} src={images[shownImg]} alt="" referrerPolicy="no-referrer"
+              {...(count > 1 && { onClick: () => step(1), title: '點一下看下一張（也可以按 ← →）', ...pressable(() => step(1), '下一張圖') })} />}
+            {count > 1 && (
+              <>
+                <div className="gallery-count">{shownImg + 1} / {count}</div>
+                <div className="gallery-strip">
+                  {images.map((u, i) => <img key={u} ref={i === shownImg ? thumbRef : null} src={u} alt="" loading="lazy" className={i === shownImg ? 'active' : ''} onClick={() => setImg(i)} {...pressable(() => setImg(i), `第 ${i + 1} 張圖`)} aria-pressed={i === shownImg} referrerPolicy="no-referrer" />)}
+                </div>
+              </>
             )}
           </div>
           <div className="detail-side">
@@ -482,7 +589,8 @@ function Detail({ gameId, detail, source, onClose, onDownload, onRetry, onShowIn
             {detail.error && <div className="error-text">{detail.error} <button className="link" onClick={onRetry}>重試</button></div>}
             {d?.files?.length === 0 && <div className="card-meta">沒有可下載的檔案</div>}
             {d?.files?.map((f) => (
-              <div key={f.id} className="file-row">
+              <React.Fragment key={f.id}>
+              <div className="file-row">
                 <div className="file-info">
                   <b title={f.name}>{f.name}</b>
                   <small>
@@ -493,19 +601,23 @@ function Detail({ gameId, detail, source, onClose, onDownload, onRetry, onShowIn
                 </div>
                 <button className="btn primary" onClick={() => onDownload(d, f)}>下載安裝</button>
               </div>
+              {hint?.fileId === f.id && (
+                <div className="nexus-hint" ref={hintRef}>
+                  {!hint.hasKey ? (
+                    <p>Nexus 下載需要 API 金鑰。請到「⚙ 設定」貼上你的 Nexus API 金鑰。</p>
+                  ) : (
+                    <p>{hint.opened ? '已開啟下載頁。' : ''}Nexus 規定免費會員要從網頁下載。請在開啟的頁面按 <b>Mod Manager Download</b>
+                      {hint.nxmRegistered ? '，ModHub 會自動接手下載。' : '。（先到「⚙ 設定」開啟「處理 nxm:// 連結」，ModHub 才能自動接手；或下載後把壓縮檔拖進 ModHub。）'}
+                    </p>
+                  )}
+                  <div className="row">
+                    {onOpenSettings && !(hint.hasKey && hint.nxmRegistered) && <button className="btn primary" onClick={() => onOpenSettings('Nexus Mods')}>開啟設定</button>}
+                    <button className="btn" onClick={() => api.openExternal(hint.pageUrl)}>開啟 Nexus 下載頁</button>
+                  </div>
+                </div>
+              )}
+              </React.Fragment>
             ))}
-            {detail.nexusHint && (
-              <div className="nexus-hint">
-                {!detail.nexusHint.hasKey ? (
-                  <p>Nexus 下載需要 API 金鑰。請到「⚙ 設定」貼上你的 Nexus API 金鑰。</p>
-                ) : (
-                  <p>Nexus 規定免費會員要從網頁下載。請在開啟的頁面按 <b>Mod Manager Download</b>
-                    {detail.nexusHint.nxmRegistered ? '，ModHub 會自動接手下載。' : '。（先到「⚙ 設定」開啟「處理 nxm:// 連結」，ModHub 才能自動接手；或下載後把壓縮檔拖進 ModHub。）'}
-                  </p>
-                )}
-                <button className="btn" onClick={() => api.openExternal(detail.nexusHint.pageUrl)}>開啟 Nexus 下載頁</button>
-              </div>
-            )}
             {d?.description && (
               <>
                 <h4>說明</h4>

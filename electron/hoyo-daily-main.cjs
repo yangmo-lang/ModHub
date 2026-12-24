@@ -19,11 +19,13 @@ function register(ipcMain, ctx) {
   // ctx: { userData(), getSettings(), saveSettings(patch), emit(channel, payload), shell }
   const login = () => require('./gacha/login.cjs');
   const stateFile = () => path.join(ctx.userData(), 'hoyo-daily.json');
-  const readState = () => readJson(stateFile(), () => ({}), { validate: isObject });
+  const readState = () => readJson(stateFile(), () => ({}), { validate: isObject, soft: true });
+  /** patch 可以是函式（拿到確定讀得到的內容再改）；暫時讀不到就不寫，免得把兌換過的碼蓋掉 */
   const writeState = (patch) => {
-    const next = { ...readState(), ...patch };
-    writeJsonQuiet(stateFile(), next);
-    return next;
+    try {
+      const cur = readJson(stateFile(), () => ({}), { validate: isObject });
+      writeJsonQuiet(stateFile(), { ...cur, ...(typeof patch === 'function' ? patch(cur) : patch) }, { backup: true });
+    } catch (e) { console.warn('簽到狀態沒有存到：', e); }
   };
   let noteCache = null;
 
@@ -197,8 +199,10 @@ function register(ipcMain, ctx) {
     if (!due && !retrying) return;
     signing = true;
     // 先記下，其他失敗不在今天一直重試；只有連不上的才另外排重試
-    if (due) ctx.saveSettings({ signLastDate: hd.dateKey(now) });
-    try { await scheduled(due ? SIGN_GAMES : retry.games, due ? 0 : retry.attempt, now); } catch (e) { console.warn('定時簽到失敗：', e); } finally { signing = false; }
+    try {
+      if (due) ctx.saveSettings({ signLastDate: hd.dateKey(now) });
+      await scheduled(due ? SIGN_GAMES : retry.games, due ? 0 : retry.attempt, now);
+    } catch (e) { console.warn('定時簽到失敗：', e); } finally { signing = false; }
   }
   const first = setTimeout(() => tick(), 15000); // 開程式 15 秒後先看一次
   const timer = setInterval(() => tick(), CHECK_MS);
@@ -210,7 +214,8 @@ function register(ipcMain, ctx) {
     return roles ? roles.map((r) => ({ uid: r.uid, name: r.name, server: r.server, region: r.region })) : null;
   });
   ipcMain.handle('hoyo:codesUsed', (_e, gameId, uid) => readState().codes?.[`${gameId}|${uid}`] || {});
-  const redeeming = { busy: false };
+  // lastAt：上一次真的送出兌換的時間。間隔限制是跨批次的：一次貼一個、接著貼下一個也要等
+  const redeeming = { busy: false, lastAt: 0 };
   ipcMain.handle('hoyo:redeem', async (_e, gameId, uid, text) => {
     if (!hd.GAMES[gameId]) throw new Error('這個遊戲不支援兌換碼');
     if (redeeming.busy) throw new Error('正在兌換中，請等上一批完成');
@@ -222,21 +227,25 @@ function register(ipcMain, ctx) {
     const fj = (url, init) => login().hoyoCookieFetchJson(url, init, hd.GAMES[gameId].biz);
     redeeming.busy = true;
     const results = [];
+    let loggedOut = false;
     try {
       for (const code of codes) {
         const used = readState().codes?.[key] || {};
         if (used[code]?.ok || used[code]?.used) {
           results.push({ code, ok: false, skipped: true, message: '之前已經兌換過，略過' });
+        } else if (loggedOut) {
+          results.push({ code, ok: false, skipped: true, message: '登入失效，沒有送出' });
         } else {
-          if (results.some((r) => !r.skipped)) await new Promise((r) => setTimeout(r, CODE_GAP_MS));
+          const wait = redeeming.lastAt + CODE_GAP_MS - Date.now();
+          if (wait > 0) await new Promise((r) => setTimeout(r, wait));
           let r;
           try { r = await hd.redeem({ gameId, role, code, fetchJson: fj }); } catch (e) { r = { code, ok: false, message: e.message }; }
+          redeeming.lastAt = Date.now();
           results.push(r);
+          // 登入失效後面的碼一定也失敗，不要每個再等 5 秒
+          loggedOut = [-100, 10001, -1071].includes(r.retcode);
           if (r.ok || r.used) {
-            const st = readState();
-            const all = { ...(st.codes || {}) };
-            all[key] = { ...(all[key] || {}), [code]: { ok: r.ok, used: !!r.used, at: Date.now() } };
-            writeState({ codes: all });
+            writeState((st) => ({ codes: { ...st.codes, [key]: { ...st.codes?.[key], [code]: { ok: r.ok, used: !!r.used, at: Date.now() } } } }));
           }
         }
         ctx.emit('hoyo:redeemProgress', { gameId, done: results.length, total: codes.length, last: results[results.length - 1] });

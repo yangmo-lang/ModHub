@@ -71,9 +71,48 @@ function decodeIni(buf) {
   }
 }
 
-/** 註解行 → 說明文字（去掉分隔線用的 = - * # 等） */
+/** 註解行 → 說明文字（去掉分隔線用的 = - * # 與 ★ 這類裝飾） */
+const DECOR = '[\\s=\\-*#_~★☆◆◇●○■□▲△▼▽※✦✧♥♡—–─━═]+';
+const DECOR_RE = new RegExp(`^${DECOR}|${DECOR}$`, 'g');
 function commentText(line) {
-  return line.replace(/^\s*;+/, '').replace(/^[\s=\-*#_~]+|[\s=\-*#_~]+$/g, '').trim();
+  return line.replace(/^\s*;+/, '').replace(DECOR_RE, '').trim();
+}
+
+const MARK_RE = /^MARK\s*:/i; // 編輯器小地圖用的標記（;MARK:Key），產生 ini 的工具會放在每個區段上方
+const LINK_RE = /https?:\/\/|\bwww\.|\b(?:gamebanana|afdian|patreon|ko-fi|discord)\.(?:com|net|gg)\b/i; // 作者的宣傳連結
+const GENERIC_RE = /^key\s?-?(?:bind(?:ing)?s?|s)?$/i; // 「Key Bindings」是整段的標題，不是這個鍵的說明
+const DIVIDER_RE = /[=\-*#_~★—─━═]{4}/;
+
+/**
+ * 區段上方的註解 → 這個鍵的說明（沒有可用的就是空字串，之後改用區段名）
+ * 用空行隔開的只取最靠近區段的一塊，上面的多半是檔案標題、作者資訊或別組按鍵的說明
+ * @param pending 註解原文，空行是 ''
+ * @param used Set，這個檔案已經當過說明的分隔線標題；同一條再出現就是那一組的結尾，不是下一個鍵的說明
+ */
+function labelFrom(pending, used) {
+  const blocks = [[]];
+  for (const raw of pending) {
+    if (!raw) { if (blocks[blocks.length - 1].length) blocks.push([]); continue; }
+    const text = commentText(raw);
+    const divider = DIVIDER_RE.test(raw);
+    if (!text || MARK_RE.test(text) || (divider && used.has(text))) continue;
+    blocks[blocks.length - 1].push({ text, divider });
+  }
+  const last = blocks.filter((b) => b.length).pop() || [];
+  const good = last.filter((c) => !LINK_RE.test(c.text) && !GENERIC_RE.test(c.text)).slice(-2);
+  for (const c of good) if (c.divider) used.add(c.text);
+  return good.map((c) => c.text).join(' · ');
+}
+
+const MAX_SAME_LABEL = 2;
+/** 同一個 MOD 裡 3 個以上的鍵說明都一樣：那是整組的標題，分不出哪個鍵做什麼，改用區段名 */
+function distinctLabels(binds) {
+  const sections = new Map(); // 說明 → 用到它的區段（同一個區段在多個 ini 重複不算）
+  for (const b of binds) {
+    if (!sections.has(b.label)) sections.set(b.label, new Set());
+    sections.get(b.label).add(b.section.toLowerCase());
+  }
+  return binds.map((b) => (sections.get(b.label).size > MAX_SAME_LABEL ? { ...b, label: prettySection(b.section) } : b));
 }
 
 /**
@@ -85,6 +124,7 @@ function parseKeyBinds(text) {
   const out = [];
   let cur = null;
   let pendingComments = [];
+  const usedDividers = new Set();
   const finish = () => { if (cur) out.push(cur); cur = null; };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -94,13 +134,12 @@ function parseKeyBinds(text) {
       finish();
       const name = sec[1].trim();
       if (/^key/i.test(name)) {
-        const comment = pendingComments.map(commentText).filter(Boolean).slice(-2).join(' · ');
-        cur = { section: name, label: comment, keys: [], back: [], type: 'activate', vars: [], condition: '', line: i + 1 };
+        cur = { section: name, label: labelFrom(pendingComments, usedDividers), keys: [], back: [], type: 'activate', vars: [], condition: '', line: i + 1 };
       }
       pendingComments = [];
       continue;
     }
-    if (!trimmed) continue; // 註解和區段之間隔空行也算說明
+    if (!trimmed) { if (pendingComments.length) pendingComments.push(''); continue; } // 註解和區段之間隔空行也算說明
     // 註解先記著：下一個區段是 [Key…] 就當它的說明；中間出現設定值就清掉
     if (trimmed.startsWith(';')) { pendingComments.push(trimmed); continue; }
     pendingComments = [];
@@ -164,7 +203,7 @@ function modKeyBinds(modDir, cache = new Map()) {
     const rel = path.relative(modDir, file);
     for (const b of binds.list) result.push({ file: rel, ...b });
   }
-  return result;
+  return distinctLabels(result);
 }
 
 /** 先在背景把一個 MOD 的 ini 讀進快取（之後 modKeyBinds 就不用等硬碟與防毒） */
@@ -180,4 +219,4 @@ async function warmKeyBinds(modDir, cache) {
   }
 }
 
-module.exports = { warmKeyBinds, parseKeyBinds, formatKey, decodeIni, modKeyBinds, listInis, listAllInis, TYPE_LABEL };
+module.exports = { warmKeyBinds, parseKeyBinds, distinctLabels, formatKey, decodeIni, modKeyBinds, listInis, listAllInis, TYPE_LABEL };

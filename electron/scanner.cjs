@@ -13,6 +13,20 @@ const DISABLED_RE = /^disabled_?/i;
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
 const PREVIEW_NAMES = ['_cover', 'preview', 'cover', 'thumbnail', 'icon'];
 
+// 模型貼圖與 MOD 選單的素材不是預覽圖：沒附預覽圖的 MOD 會變成拿一張法線貼圖或按鈕圖當封面
+const TEXTURE_FILE_RE = /diffuse|(?:normal|light|material|metal|glow|shadow|specular|roughness|expression)[\s_-]?map|shadow[\s_-]?ramp/i;
+const ASSET_DIR_RE = /^(?:res|resources?|menus?|textures?)$/i;
+const NAMED_PREVIEW_RE = /^(?:_cover|preview|cover|thumbnail)/i;
+
+/**
+ * 資料夾裡可以當預覽圖的圖片。明確取名為 preview / cover 的一律算，放在素材資料夾裡也算
+ * @param assets 在素材資料夾（或它的子資料夾）裡
+ */
+function previewImages(entries, assets) {
+  return entries.filter((e) => e.isFile() && IMAGE_EXT.has(path.extname(e.name).toLowerCase())
+    && (NAMED_PREVIEW_RE.test(e.name) || (!assets && !TEXTURE_FILE_RE.test(e.name))));
+}
+
 function isDisabledName(name) {
   return DISABLED_RE.test(name);
 }
@@ -58,8 +72,8 @@ function hasIniDirect(entries) {
   return entries.some((e) => e.isFile() && e.name.toLowerCase().endsWith('.ini'));
 }
 
-function findCover(dir, entries = safeReaddir(dir)) {
-  const images = entries.filter((e) => e.isFile() && IMAGE_EXT.has(path.extname(e.name).toLowerCase()));
+function findCover(dir, entries = safeReaddir(dir), assets = false) {
+  const images = previewImages(entries, assets);
   for (const want of PREVIEW_NAMES) {
     const hit = images.find((e) => path.parse(e.name).name.toLowerCase() === want);
     if (hit) return path.join(dir, hit.name);
@@ -68,13 +82,13 @@ function findCover(dir, entries = safeReaddir(dir)) {
 }
 
 // 在 MOD 資料夾內（含子層）找預覽圖，最多往下 3 層
-function findPreviewDeep(dir, depth = 0) {
+function findPreviewDeep(dir, depth = 0, assets = false) {
   const entries = safeReaddir(dir);
-  const direct = findCover(dir, entries);
+  const direct = findCover(dir, entries, assets);
   if (direct || depth >= 3) return direct;
   for (const e of entries) {
     if (e.isDirectory()) {
-      const hit = findPreviewDeep(path.join(dir, e.name), depth + 1);
+      const hit = findPreviewDeep(path.join(dir, e.name), depth + 1, assets || ASSET_DIR_RE.test(e.name));
       if (hit) return hit;
     }
   }
@@ -87,16 +101,16 @@ function findPreviewDeep(dir, depth = 0) {
  */
 function findPreviews(dir, cover, max = 8) {
   const out = [];
-  const walk = (d, depth) => {
+  const walk = (d, depth, assets) => {
     const entries = safeReaddir(d).sort((a, b) => a.name.localeCompare(b.name));
-    for (const e of entries) {
+    for (const e of previewImages(entries, assets)) {
       if (out.length >= max * 2) return;
-      if (e.isFile() && IMAGE_EXT.has(path.extname(e.name).toLowerCase())) out.push(path.join(d, e.name));
+      out.push(path.join(d, e.name));
     }
     if (depth >= 2) return;
-    for (const e of entries) if (e.isDirectory()) walk(path.join(d, e.name), depth + 1);
+    for (const e of entries) if (e.isDirectory()) walk(path.join(d, e.name), depth + 1, assets || ASSET_DIR_RE.test(e.name));
   };
-  walk(dir, 0);
+  walk(dir, 0, false);
   const list = cover ? [cover, ...out.filter((p) => p !== cover)] : out;
   return list.length > 1 ? list.slice(0, max) : undefined;
 }

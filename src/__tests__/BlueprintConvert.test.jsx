@@ -60,3 +60,39 @@ describe('BlueprintConvert', () => {
     expect(api.bpConvSubmit).not.toHaveBeenCalled();
   });
 });
+
+describe('BlueprintConvert 追蹤與紀錄', () => {
+  const OLD = { ...JOB, id: 'old', status: 'succeeded', progress: '完成', outputCode: 'EFO01old', name: '舊藍圖' };
+
+  it('改了藍圖碼，舊的預覽收掉（不能拿舊碼去轉換）', async () => {
+    render(<BlueprintConvert showToast={() => {}} prefill={{ code: 'EF01abc', source: 'cn' }} />);
+    fireEvent.click(screen.getByText('預覽'));
+    expect(await screen.findByText('轉換到亞服')).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText(/國服藍圖碼/), { target: { value: 'EF01other' } });
+    expect(screen.queryByText('轉換到亞服')).toBeNull();
+  });
+
+  it('追蹤中查看舊紀錄，畫面不會被搶回去；完成時照樣通知', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.bpConvHistory.mockResolvedValue([JOB, OLD]);
+    const toast = vi.fn();
+    render(<BlueprintConvert showToast={toast} />);
+    fireEvent.click(await screen.findByText('查看'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+    expect(api.bpConvJob).toHaveBeenCalledWith('j1');
+    expect(screen.queryByText('EFO01zzz')).toBeNull();
+    expect(screen.getAllByText('EFO01old').length).toBe(2); // 卡片與紀錄各一
+    expect(toast).toHaveBeenCalledWith(expect.stringMatching(/轉換完成/));
+    api.bpConvHistory.mockResolvedValue([]);
+  });
+
+  it('移除追蹤中的紀錄後不再查進度', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.bpConvHistory.mockResolvedValueOnce([JOB]);
+    render(<BlueprintConvert showToast={() => {}} />);
+    fireEvent.click(await screen.findByText('移除'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+    expect(api.bpConvJob).not.toHaveBeenCalled();
+    expect(screen.queryByText('藍圖正在審核…')).toBeNull();
+  });
+});

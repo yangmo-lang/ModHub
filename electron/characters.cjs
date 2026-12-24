@@ -26,7 +26,7 @@ const META = {
   hsr: {
     roleLabel: '命途',
     element: { Physical: '物理', Fire: '火', Ice: '冰', Thunder: '雷', Wind: '風', Quantum: '量子', Imaginary: '虛數' },
-    role: { Warrior: '毀滅', Rogue: '巡獵', Mage: '智識', Shaman: '同諧', Warlock: '虛無', Knight: '存護', Priest: '豐饒', Memory: '記憶', Elation: '歡愉' },
+    role: { Warrior: '毀滅', Rogue: '巡獵', Mage: '智識', Shaman: '同諧', Warlock: '虛無', Knight: '存護', Priest: '豐饒', Memory: '記憶', Elation: '歡愉', Finality: '終末' },
   },
   ww: {
     roleLabel: '武器',
@@ -35,8 +35,8 @@ const META = {
   },
   zzz: {
     roleLabel: '特性',
-    element: { 200: '物理', 201: '火', 202: '冰', 203: '電', 205: '以太' },
-    role: { 1: '強攻', 2: '擊破', 3: '異常', 4: '支援', 5: '防護', 6: '命破' },
+    element: { 200: '物理', 201: '火', 202: '冰', 203: '電', 204: '風', 205: '以太', 300: '流明' },
+    role: { 1: '強攻', 2: '擊破', 3: '異常', 4: '支援', 5: '防護', 6: '命破', 7: '鋒御' },
   },
   endfield: { roleLabel: '職業' },
   gi: {
@@ -44,6 +44,14 @@ const META = {
     element: { Pyro: '火', Hydro: '水', Anemo: '風', Electro: '雷', Dendro: '草', Cryo: '冰', Geo: '岩' },
     role: { WEAPON_SWORD_ONE_HAND: '單手劍', WEAPON_CLAYMORE: '雙手劍', WEAPON_POLE: '長柄武器', WEAPON_BOW: '弓', WEAPON_CATALYST: '法器', WEAPON_CROSSBOW: '弩' },
     rarity: { QUALITY_ORANGE: 5, QUALITY_ORANGE_SP: 5, QUALITY_PURPLE: 4 },
+  },
+};
+
+// 對照表補上之前就同步過的快取，這些代理人的屬性 / 特性存成空的，也沒有留下代碼：讀快取時照這裡補，不用重新同步
+const LATE_META = {
+  zzz: {
+    1561: { element: 204 }, 1621: { element: 204 }, 1631: { element: 204 }, 1671: { element: 204 },
+    1581: { element: 300 }, 1601: { role: 7 }, 1611: { role: 7 },
   },
 };
 
@@ -124,7 +132,12 @@ function metaFor(game, id, c) {
   }
   if (game === 'zzz') {
     // rank 3 = A 級、4 = S 級 → 顯示成 4★ / 5★
-    return { rarity: c.rank ? c.rank + 1 : null, element: M.element[c.element] || null, role: M.role[c.type] || null, release: null, order: Number(id), preview: false };
+    return {
+      rarity: c.rank ? c.rank + 1 : null, element: M.element[c.element] || null, role: M.role[c.type] || null, release: null, order: Number(id), preview: false,
+      // 還不認得的代碼留著：之後的版本補上對照，讀快取時就能翻出來（fillMeta）
+      ...(c.element && !M.element[c.element] ? { elementCode: c.element } : {}),
+      ...(c.type && !M.role[c.type] ? { roleCode: c.type } : {}),
+    };
   }
   if (game === 'gi') {
     const release = giDate(c.release);
@@ -287,11 +300,15 @@ function buildEndfieldList(items, tagTree, autoEn = {}) {
       aliases: [name, raw, en && !tb ? en : '', ...(tb ? TRAILBLAZER_ALIASES[tb] : [])].map(normalizeName).filter(Boolean),
     });
   });
-  return out.map(finishEntry);
+  return applyEndfieldTw(out.map(finishEntry));
 }
 
 async function fetchJson(url) {
-  return net.getText(url, { as: 'json' });
+  try { return await net.getText(url, { as: 'json' }); } catch (e) {
+    // 斷線時底層丟的是英文「fetch failed」：換成看得懂的話
+    if (!e.timeout && !e.status && net.isTransient(e)) throw new Error(`連不上伺服器，請檢查網路後再試（${e.message}）`);
+    throw e;
+  }
 }
 
 async function downloadFile(url, dest) {
@@ -312,8 +329,37 @@ function loadCache(userDataDir, gameId) {
   } catch {
     return null;
   }
-  if (gameId === 'EFMI') applyEndfieldEn(data, loadEndfieldEn(userDataDir));
+  if (gameId === 'EFMI') {
+    applyEndfieldEn(data, loadEndfieldEn(userDataDir));
+    applyEndfieldTw(data?.characters);
+  }
+  return fillMeta(data, SOURCES[gameId]);
+}
+
+/** 屬性 / 命途 / 特性的對照是同步時寫進快取的；之後才補上的代碼，讀快取時補翻 */
+function fillMeta(data, game) {
+  const M = META[game];
+  for (const c of data?.characters || []) {
+    if (!c.meta) continue;
+    for (const k of ['element', 'role']) {
+      const code = c.meta[`${k}Code`] ?? c.meta[k] ?? LATE_META[game]?.[c.id]?.[k];
+      if (code != null && M?.[k]?.[code]) c.meta[k] = M[k][code];
+    }
+  }
   return data;
+}
+
+// 官方繁中和「簡體轉繁體」用字不同的終末地幹員（遊戲、抽卡紀錄、戰績都是官方繁中）
+const ENDFIELD_TW = { 洛茜: '洛西' };
+/** 換成官方繁中名稱，兩種寫法都留在別名裡；同步與讀快取時都套用 */
+function applyEndfieldTw(list) {
+  for (const c of list || []) {
+    const tw = ENDFIELD_TW[c.zh];
+    if (!tw) continue;
+    c.aliases = [...new Set([...(c.aliases || []), normalizeName(c.nameTw || c.zh), normalizeName(tw)])];
+    c.nameTw = tw;
+  }
+  return list;
 }
 
 /**
@@ -337,6 +383,12 @@ function endfieldEnFile(userDataDir) {
 function loadEndfieldEn(userDataDir) {
   try { return JSON.parse(fs.readFileSync(endfieldEnFile(userDataDir), 'utf8')).names || {}; } catch { return {}; }
 }
+/** 頭像檔名：id 與網址都是網站給的，不能讓它帶路徑（../）或決定成圖片以外的副檔名 */
+function avatarName(id, url) {
+  const base = path.basename(new URL(url).pathname).replace(/[^\w.%-]/g, '_');
+  return `${String(id).replace(/[^\w-]/g, '_')}_${base}${/\.(png|jpe?g|webp|gif|avif)$/i.test(base) ? '' : '.png'}`;
+}
+
 /** 同步圖鑑時順便更新；失敗就沿用上次的結果 */
 async function refreshEndfieldEn(userDataDir, fetchText = defaultFetchText) {
   try {
@@ -388,8 +440,7 @@ async function syncCharacters(userDataDir, gameId, { onProgress, loadEndfield } 
   const worker = async () => {
     while (queue.length) {
       const c = queue.shift();
-      const base = path.basename(new URL(c.avatarUrl).pathname);
-      const file = path.join(avatarDir, `${c.id}_${base}`);
+      const file = path.join(avatarDir, avatarName(c.id, c.avatarUrl));
       try {
         if (!fs.existsSync(file)) await downloadFile(c.avatarUrl, file);
         c.avatar = file;
@@ -463,6 +514,7 @@ module.exports = {
   NANOKA_GAME,
   toTw,
   toTwText,
+  toCn,
   normalizeName,
   folderSafeName,
   buildCharacterList,
@@ -470,6 +522,7 @@ module.exports = {
   endfieldEnFor,
   loadEndfieldEn,
   syncCharacters,
+  avatarName,
   loadCache,
   buildIndex,
   matchCharacter,

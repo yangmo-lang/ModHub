@@ -103,3 +103,13 @@ test('藍圖：原檔搬走時從 repo 檔案樹找新位置', async () => {
   // 全都失敗時丟出說明
   await assert.rejects(locateSource(async () => 'nothing', async () => ({ tree: [] }), null), /讀不到藍圖碼/);
 });
+
+test('藍圖：沒網路時說連不上，不要說來源格式改變', async () => {
+  const { locateSource } = require('../electron/blueprint.cjs');
+  const offline = async () => { throw new TypeError('fetch failed'); };
+  await assert.rejects(locateSource(offline, offline, null), (e) => {
+    assert.match(e.message, /連不上/);
+    assert.doesNotMatch(e.message, /格式/);
+    return true;
+  });
+});

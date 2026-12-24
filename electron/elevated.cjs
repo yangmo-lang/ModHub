@@ -49,7 +49,9 @@ function compare(desired, existing) {
   return { items, extra, any: (existing || []).length > 0, allOk: items.length > 0 && items.every((i) => i.state === 'ok') && extra.length === 0 };
 }
 
-const psq = (s) => `'${String(s).replace(/'/g, "''")}'`; // PowerShell 單引號字串
+// PowerShell 單引號字串。它把彎引號（‘ ’ ‚ ‛）也當成單引號，一樣要重複一次，
+// 不然路徑或 MaaEnd 實例名稱裡有彎引號時，後面的字會變成指令
+const psq = (s) => `'${String(s).replace(/['\u2018\u2019\u201a\u201b]/g, '$&$&')}'`;
 const encode = (script) => Buffer.from(script, 'utf16le').toString('base64');
 
 /** 讀工作排程 \ModHub\ 底下的工作（不需要系統管理員權限） */

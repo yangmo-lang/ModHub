@@ -9,6 +9,7 @@
 //           entries: [ {type:'top', name, icon, pity, isUp, free, time, nth} | {type:'free', count, time} | {type:'pad', count, time} ],  // 新到舊
 //           tops: [{ name, icon, count, isUp }] }     // 速覽用（同名合併）
 const { normalizeName, toTw } = require('../characters.cjs');
+const { weaponPoolType } = require('./endfield.cjs');
 
 const iconOf = (icons, name) => (icons && name ? icons[normalizeName(name)] || null : null);
 
@@ -128,10 +129,94 @@ function buildEndfield(records, poolInfo = {}, icons = {}) {
   };
 }
 
+const paidTops = (entries) => (entries || []).filter((e) => e.type === 'top' && !e.free);
+const EF_CHAR_PITY = 80;
+
+/**
+ * 離愁軒的抽數多半只算「這一期抽了幾抽」，沒加上一期帶來的墊抽（截圖補的那幾期則已經含在內）。
+ * 分辨方法：各 6★ 抽數＋已墊剛好等於合計 → 沒含；等於合計＋上期墊抽 → 已含
+ * @param banners 同一種角色池的摘要（共用保底）
+ * @returns Map(banner → { add：第一隻 6★ 要補的抽數, pad：這期結束時實際的已墊（不知道是 null） })
+ */
+function historyPity(banners) {
+  const out = new Map();
+  let carry = 0;
+  for (const b of [...banners].sort((x, y) => x.end - y.end || x.start - y.start)) {
+    const tops = paidTops(b.entries);
+    const own = b.total != null && b.pad != null && tops.reduce((s, e) => s + (Number(e.pity) || 0), 0) + b.pad === b.total;
+    // 補上去超過保底：中間缺了別期的紀錄，寧可照原本的顯示
+    const add = own && carry && tops.length && Number(tops[0].pity) + carry <= EF_CHAR_PITY ? carry : 0;
+    let pad = b.pad ?? null;
+    if (own && !tops.length) pad = carry != null && carry + b.pad < EF_CHAR_PITY ? carry + b.pad : null;
+    out.set(b, { add, pad });
+    carry = pad;
+  }
+  return out;
+}
+
+const dayStart = (t) => new Date(new Date(t).toDateString()).getTime();
+
+/**
+ * 摘要和逐抽紀錄的接點：摘要最後還墊著的抽數，要算進逐抽紀錄的第一隻 6★（或目前已墊）
+ * 摘要要比第一筆逐抽紀錄晚讀取，才能確定中間沒有漏掉的抽數
+ * @returns { [gkey]: { carry, partial?: { banner, pulls, pad } } }；partial 是跨到逐抽紀錄期間的那一池，之前那段的抽數
+ */
+function historyLinks(history, records) {
+  const out = {};
+  for (const [gkey, banners] of Object.entries(history?.groups || {})) {
+    if (gkey === 'weapon') continue; // 武器每池各自保底，不會帶到下一期
+    const recs = records.filter((r) => r.pool === gkey && !r.gift && !r.free);
+    if (!recs.length || !banners.length) continue;
+    const first = recs.reduce((t, r) => Math.min(t, r.time), Infinity);
+    if (!(history.fetchedAt >= first)) continue;
+    const cutoff = dayStart(first);
+    const real = historyPity(banners);
+    const before = banners.filter((b) => b.end < cutoff).sort((x, y) => x.end - y.end || x.start - y.start);
+    let carry = before.length ? real.get(before[before.length - 1]).pad : 0;
+    let partial = null;
+    const span = banners.filter((b) => b.end >= cutoff && b.start < cutoff);
+    if (span.length > 1) continue;
+    if (span.length) {
+      const b = span[0];
+      const dayEnd = dayStart(b.end) + 86400000;
+      const tops = paidTops(b.entries);
+      const own = b.total != null && b.pad != null && tops.reduce((s, e) => s + (Number(e.pity) || 0), 0) + b.pad === b.total;
+      // 摘要要在最後那天過完才讀的：同一天之後又抽的話，扣掉的抽數會算錯
+      if (!own || !(history.fetchedAt >= dayEnd)) continue;
+      const pulls = b.total - recs.filter((r) => r.bannerName === b.name && r.time < dayEnd).length;
+      const old = tops.filter((e) => e.time < cutoff);
+      const pad = pulls - old.reduce((s, e) => s + Number(e.pity), 0);
+      if (pad < 0 || pad >= EF_CHAR_PITY) continue;
+      partial = { banner: b, pulls, pad };
+      carry = old.length ? pad : carry == null ? null : carry + pad;
+    }
+    // 接上去超過保底就是對不上，不要硬接
+    const ordered = [...recs].sort((a, b) => a.time - b.time);
+    const at = ordered.findIndex((r) => r.tier === 'top');
+    const fits = carry != null && (at < 0 ? ordered.length + carry < EF_CHAR_PITY : at + 1 + carry <= EF_CHAR_PITY);
+    out[gkey] = { carry: fits ? carry : 0, ...(partial && { partial }) };
+  }
+  return out;
+}
+
+/** 只要接點的抽數：{ [gkey]: 抽數 } */
+const historyCarry = (history, records) => Object.fromEntries(Object.entries(historyLinks(history, records)).map(([k, v]) => [k, v.carry]));
+
+/** 把摘要最後的墊抽接到逐抽紀錄算出來的分組 */
+function applyCarry(g, carry) {
+  for (const b of [...g.banners].sort((x, y) => x.start - y.start)) {
+    const tops = paidTops(b.entries); // 新到舊
+    if (tops.length) { tops[tops.length - 1].pity += carry; return; }
+    b.pad += carry;
+  }
+  g.pityNow += carry;
+}
+
 /**
  * 把外部歷史摘要（離愁軒）補進終末地總覽：只補「比 ModHub 逐抽紀錄更早」的卡池。
  *   - 該類型完全沒有 ModHub 紀錄、或卡池結束日早於 ModHub 該類型第一筆紀錄 → 整期加入
- *   - 常駐 / 啟程這種跨很久的單一卡池：只把 ModHub 第一筆紀錄之前的 6★ 加成一期「（離愁軒，之前）」，抽數不明
+ *   - 常駐 / 啟程這種跨很久的單一卡池：只把 ModHub 第一筆紀錄之前的 6★ 加成一期「（離愁軒，之前）」，
+ *     抽數用合計扣掉逐抽紀錄已有的（historyLinks）；對不起來就當抽數不明
  */
 function mergeHistory(vis, history, records, icons = {}) {
   if (!history?.groups) return vis;
@@ -142,27 +227,35 @@ function mergeHistory(vis, history, records, icons = {}) {
     if (firstOf[g] == null || r.time < firstOf[g]) firstOf[g] = r.time;
   }
   const label = history.source === 'lcx' ? '離愁軒' : '匯入';
+  const links = historyLinks(history, records);
+  for (const g of vis.groups) if (links[g.key]?.carry) applyCarry(g, links[g.key].carry);
   let addPulls = 0, addFree = 0, addTops = 0, addUpWin = 0, addUpKnown = 0;
   for (const [gkey, banners] of Object.entries(history.groups)) {
     const first = firstOf[gkey];
     // ModHub 第一筆紀錄的「當天」之前（摘要只有日期，同一天的算重複）
     const cutoff = first != null ? new Date(new Date(first).toDateString()).getTime() : Infinity;
     const out = [];
+    const real = gkey === 'weapon' ? null : historyPity(banners);
     for (const b of banners) {
       const whole = b.end < cutoff;
+      const link = links[gkey]?.partial;
+      const partial = !whole && link?.banner === b ? link : null;
+      const { add = 0, pad = b.pad } = real?.get(b) || {};
+      const firstTop = add ? paidTops(b.entries)[0] : null;
       const tops = b.entries.filter((e) => e.type === 'top' && e.time < cutoff);
       if (!whole && !tops.length) continue;
-      const entries = (whole ? b.entries : tops).map((e) => (e.type === 'top' ? { ...e, icon: iconOf(icons, e.name), rarity: 6 } : e)).reverse();
+      const entries = (whole ? b.entries : tops).map((e) => (e.type === 'top' ? { ...e, ...(e === firstTop && { pity: Number(e.pity) + add }), icon: iconOf(icons, e.name), rarity: 6 } : e)).reverse();
       const t = entries.filter((e) => e.type === 'top');
       out.push({
         id: `hist|${gkey}|${b.name}|${b.start}`,
+        pool: b.name, // 武器推斷 UP 時，跨在兩邊的同一池要合起來看
         name: whole ? b.name : `${b.name}（${label}，${fmtMd(cutoff - DAY)} 前）`,
         start: b.start,
         end: whole ? b.end : Math.min(b.end, cutoff - DAY),
         current: false,
-        pulls: whole && b.total != null ? b.total + (b.free || 0) : null,
+        pulls: whole && b.total != null ? b.total + (b.free || 0) : partial ? partial.pulls : null,
         free: whole ? b.free || 0 : 0,
-        pad: whole ? b.pad || 0 : 0,
+        pad: whole ? pad ?? (b.pad || 0) : partial?.pad || 0,
         upName: null,
         upIcon: null,
         entries,
@@ -170,7 +263,7 @@ function mergeHistory(vis, history, records, icons = {}) {
         history: b.source || label,
         note: b.note || null,
       });
-      if (whole && b.total != null) { addPulls += b.total; addFree += b.free || 0; }
+      if (whole && b.total != null) { addPulls += b.total; addFree += b.free || 0; } else if (partial) addPulls += partial.pulls;
       addTops += t.length;
       for (const e of t) if (e.isUp != null) { addUpKnown++; if (e.isUp) addUpWin++; }
     }
@@ -196,14 +289,69 @@ function mergeHistory(vis, history, records, icons = {}) {
   return vis;
 }
 
+// 終末地常駐 6★ 武器：限定申領歪的時候出的（官方卡池內容 api/content 列過的；新的由卡池內容補）
+const EF_STANDARD_WEAPONS = ['昔日精品', '楔子', 'J.E.T.', '騎士精神', '破碎君王', '顯赫聲名', '熱熔切割器', '白夜新星', '驍勇', '遺忘', '同類相食', '典範', '扶搖', '爆破單元'];
+
+/**
+ * 常駐武器名單（推斷武器池 UP 與修正離愁軒摘要共用）：
+ * 內建名單 + 各池官方內容扣掉該池 UP + 常駐申領出過的 + 離愁軒明確標「歪」的；當過 UP 的不算
+ */
+function standardWeapons(banners, poolInfo) {
+  const std = new Set(EF_STANDARD_WEAPONS);
+  const ups = new Set();
+  for (const b of banners) {
+    const info = poolInfo[b.id];
+    if (info?.up6) { ups.add(info.up6); for (const n of info.all6 || []) if (n !== info.up6) std.add(n); continue; }
+    for (const e of b.entries) if (e.type === 'top' && (b.noUp || (b.history && e.isUp === false))) std.add(e.name);
+  }
+  for (const n of ups) std.delete(n);
+  return { std, ups };
+}
+
+/**
+ * 終末地武器池：沒有官方 UP 資料時，池內唯一不屬於常駐的就是 UP；其他情況（兩把以上、同一把在別池也像 UP）標成不確定。
+ * 離愁軒沒標「歪」不代表是 UP（標記常常缺），一樣用名單檢查
+ */
+function refineWeaponUps(g, poolInfo) {
+  for (const b of g.banners) if (!b.history && weaponPoolType(b.id) === 'constant') b.noUp = true;
+  const { std, ups } = standardWeapons(g.banners, poolInfo);
+  const nameOf = (b) => b.pool || b.name;
+  const official = new Map(g.banners.filter((b) => poolInfo[b.id]?.up6).map((b) => [nameOf(b), poolInfo[b.id].up6]));
+  const cands = new Map(); // 卡池名稱 → 可能是 UP 的武器
+  for (const b of g.banners) {
+    if (b.noUp || poolInfo[b.id]?.up6) continue;
+    if (!cands.has(nameOf(b))) cands.set(nameOf(b), new Set());
+    for (const e of b.entries) if (e.type === 'top' && !std.has(e.name) && !(b.history && e.isUp === false)) cands.get(nameOf(b)).add(e.name);
+  }
+  const rerun = new Set(g.banners.filter((b) => !b.history && weaponPoolType(b.id) === 'rerun').map(nameOf));
+  // 每把 UP 只有自己那一池（復刻除外）：在兩池都像 UP 的，多半是名單還沒收到的常駐武器
+  const elsewhere = (pool, name) => !rerun.has(pool) && (ups.has(name) || [...cands].some(([p, s]) => p !== pool && !rerun.has(p) && s.has(name)));
+  for (const b of g.banners) {
+    if (poolInfo[b.id]?.up6) continue;
+    const pool = nameOf(b);
+    const list = [...(cands.get(pool) || [])];
+    const up = official.get(pool) || (list.length === 1 && !elsewhere(pool, list[0]) ? list[0] : null);
+    for (const e of b.entries) {
+      if (e.type !== 'top') continue;
+      if (b.noUp) e.isUp = null;
+      else if (std.has(e.name) || (b.history && e.isUp === false)) e.isUp = false;
+      else e.isUp = up ? e.name === up : null;
+    }
+    if (up) { b.upName = up; b.upInferred = true; }
+    b.tops = summarizeTops(b.entries);
+  }
+}
+
 /**
  * 終末地：沒有官方 UP 資料的限定卡池，推斷 UP 與「歪」（含歪出以前的限定角色）
  *   - 常駐 6★ → 歪；以前卡池的 UP 再次出現 → 歪；離愁軒已標「歪」的照舊
  *   - 其餘候選裡，實裝順序比之前所有 UP 都新的才可能是本期 UP，取最新的一個；其他 → 歪
  *   - 判斷不了（沒有實裝順序、又有多個候選）就標成未知
- * @param opts { standard: Iterable<name>（常駐 6★）, order: Map(normalizeName(name) → 實裝順序) }
+ * @param opts { standard: Iterable<name>（常駐 6★）, order: Map(normalizeName(name) → 實裝順序), poolInfo: 官方卡池內容（武器池用） }
  */
-function refineEndfieldUps(vis, { standard = [], order = new Map() } = {}) {
+function refineEndfieldUps(vis, { standard = [], order = new Map(), poolInfo = {} } = {}) {
+  const weapons = vis.groups.find((x) => x.key === 'weapon');
+  if (weapons) refineWeaponUps(weapons, poolInfo);
   const std = new Set(standard);
   for (const g of vis.groups) {
     if (/Standard|Beginner/.test(g.key)) for (const b of g.banners) for (const e of b.entries) if (e.type === 'top') std.add(e.name);
@@ -257,6 +405,7 @@ const WEAPON_LIMITED = new Set(['weapon', 'GACHA_TYPE_WEAPON_UP', 'GACHA_TYPE_WE
  * 平均幾抽出一個 UP ＝ 花掉的抽數 ÷ UP 數（免費抽出的不算）
  *   - 知道總抽數的卡池：付費抽數（含期末墊著、帶到下一期的抽數），整個群組最後扣掉目前已墊
  *   - 不知道總抽數的卡池（絕區零官方統計、離愁軒「之前」那段）：每一隻的出貨抽數加總
+ *   - 有任何一隻判斷不了是不是 UP 的卡池整池不算：抽數算進去、UP 卻沒算到，平均會高得離譜
  */
 function upAverage(groups) {
   let paid = 0;
@@ -265,8 +414,17 @@ function upAverage(groups) {
     let gPaid = 0;
     let latestKnown = false;
     const newest = g.banners.reduce((a, b) => (!a || (b.end || 0) > (a.end || 0) ? b : a), null);
+    const byTime = [...g.banners].sort((a, b) => (a.end || 0) - (b.end || 0));
     for (const b of g.banners) {
       const tops = b.entries.filter((e) => e.type === 'top' && !e.free);
+      if (b.noUp || tops.some((e) => e.isUp == null)) {
+        // 共用保底的池：這期開頭用掉的是上一期墊的、期末墊的留給下一期，扣的抽數要跟著換
+        if (g.key !== 'weapon' && b.pulls != null) {
+          gPaid += (b.pad || 0) - (byTime[byTime.indexOf(b) - 1]?.pad || 0);
+          if (b === newest) latestKnown = true;
+        }
+        continue;
+      }
       if (b.pulls != null) {
         gPaid += b.pulls - (b.free || 0);
         if (b === newest) latestKnown = true;
@@ -298,11 +456,17 @@ function addUpAverages(vis) {
 const DAY_MS = 86400000;
 const normUp = (s) => normalizeName(toTw(String(s || '')));
 
+// bannerhistory 裡不是「限定池 UP」的名單：贈送、自選常駐、自訂歪的候選，以及原神的集錄祈願、週年自選
+const NOT_UP_KINDS = new Set(['giveaway', 'selector', 'custom', 'chronicled', 'anniversary']);
+const isUpPool = (p) => !NOT_UP_KINDS.has(p.kind);
+/** 卡池資料有沒有記種類；舊版快取沒有，分不出上面那些名單 */
+const hasPoolKinds = (pools) => Array.isArray(pools) && pools.length > 0 && pools.every((p) => typeof p.kind === 'string');
+
 /** 某個時間點開放中的卡池 UP（bannerhistory 的 { start, end, characters }；前後各放寬一天） */
 function activeUps(bhPools, t) {
   const out = new Set();
   for (const p of bhPools || []) {
-    if (!p.start) continue;
+    if (!p.start || !isUpPool(p)) continue;
     const end = p.end || p.start + 42 * DAY_MS;
     if (t >= p.start - DAY_MS && t <= end + DAY_MS) for (const c of p.characters || []) { const n = normUp(c.name); if (n) out.add(n); }
   }
@@ -351,26 +515,33 @@ function upWinFromGroups(groups, isLimitedKey) {
 // ---------------- 絕區零 ----------------
 const ZZZ_TYPES = {
   GACHA_TYPE_CHARACTER_UP: { label: '獨家頻段', order: 1, pool: 'zzz:2', limited: true },
-  GACHA_TYPE_CHARACTER_RETURN: { label: '獨家重映', order: 2, pool: 'zzz:2', limited: true },
+  GACHA_TYPE_CHARACTER_RETURN: { label: '獨家重映', order: 2, pool: 'zzz:102', limited: true },
   GACHA_TYPE_WEAPON_UP: { label: '音擎頻段', order: 3, pool: 'zzz:3', limited: true },
-  GACHA_TYPE_WEAPON_RETURN: { label: '音擎回響', order: 4, pool: 'zzz:3', limited: true },
+  GACHA_TYPE_WEAPON_RETURN: { label: '音擎回響', order: 4, pool: 'zzz:103', limited: true },
   GACHA_TYPE_PERMANENT: { label: '常駐頻段', order: 5, pool: 'zzz:1' },
   GACHA_TYPE_BANGBOO: { label: '邦布頻段', order: 6, pool: 'zzz:5' },
 };
-const ZZZ_FALLBACK = { 'zzz:2': '獨家頻段', 'zzz:3': '音擎頻段', 'zzz:1': '常駐頻段', 'zzz:5': '邦布頻段' };
-const PITY_MAX = { 'zzz:2': 90, 'zzz:1': 90, 'zzz:3': 80, 'zzz:5': 80 };
+const ZZZ_FALLBACK = { 'zzz:2': '獨家頻段', 'zzz:102': '獨家重映', 'zzz:3': '音擎頻段', 'zzz:103': '音擎回響', 'zzz:1': '常駐頻段', 'zzz:5': '邦布頻段' };
+const PITY_MAX = { 'zzz:2': 90, 'zzz:102': 90, 'zzz:1': 90, 'zzz:3': 80, 'zzz:103': 80, 'zzz:5': 80 };
+const ZZZ_LIMITED = new Set(['zzz:2', 'zzz:102', 'zzz:3', 'zzz:103']);
+// 復刻頻段沿用官方統計的分組名稱：有沒有官方統計，分頁與抽卡規劃都對到同一組
+const ZZZ_GROUP_KEY = { 'zzz:102': 'GACHA_TYPE_CHARACTER_RETURN', 'zzz:103': 'GACHA_TYPE_WEAPON_RETURN' };
 const verKey = (v) => String(v || '').split('.').map((x) => String(x).padStart(3, '0')).join('.');
 
 /** 有 HoYoLAB 官方統計時用官方資料（含 is_up、全部版本）；沒有就用紀錄推算 */
 function buildZzz(records, official, icons = {}, opts = {}) {
   if (!official?.types) return buildZzzFromRecords(records, icons, opts);
+  const now = opts.now ?? Date.now();
   const groups = [];
   let upCount = 0;
   let sCount = 0;
   for (const [type, t] of Object.entries(official.types)) {
     const meta = ZZZ_TYPES[type] || { label: type, order: 9 };
     const st = t.stat || {};
-    const toBanner = (p, current) => {
+    const toBanner = (p, open) => {
+      // cur 裡也有剛結束的那期；而且官方統計可能是好幾週前抓的，結束時間要和現在比
+      const over = /ENDED/.test(p.gacha_state || '') || (Number(p.end_ts) > 0 && Number(p.end_ts) * 1000 <= now);
+      const current = open && !over;
       const recs = [...(p.cur_records || [])].sort((a, b) => Number(a.record_time) - Number(b.record_time));
       const entries = recs.map((x, i) => ({
         type: 'top', name: toTw(x.name), icon: x.icon || iconOf(icons, x.name), pity: Number(x.count) || 0,
@@ -385,6 +556,7 @@ function buildZzz(records, official, icons = {}, opts = {}) {
         start: Number(p.start_ts) * 1000 || entries[entries.length - 1]?.time || 0,
         end: Number(p.end_ts) * 1000 || entries[0]?.time || 0,
         current,
+        ...(open && over && { over: true }), // 已結束，但保底仍帶到下一期，畫面要照樣顯示已墊
         pulls: null,
         free: 0,
         upName: upNames[0] || null,
@@ -398,7 +570,7 @@ function buildZzz(records, official, icons = {}, opts = {}) {
       // 目前開放中的卡池；尚未開始的（前瞻）不列入
       ...(t.cur || []).filter((p) => !/NOT_START/.test(p.gacha_state || '')).map((p) => toBanner(p, true)),
       ...(t.hist || []).filter((p) => (p.cur_records || []).length).map((p) => toBanner(p, false)),
-    ].sort((a, b) => verKey(b.version).localeCompare(verKey(a.version)) || (b.current - a.current) || b.end - a.end);
+    ].sort((a, b) => verKey(b.version).localeCompare(verKey(a.version)) || (b.current - a.current) || (Boolean(b.over) - Boolean(a.over)) || b.end - a.end);
     if (meta.limited) { upCount += Number(st.up_count) || 0; sCount += Number(st.s_count) || 0; }
     groups.push({
       key: type,
@@ -429,17 +601,12 @@ function buildZzz(records, official, icons = {}, opts = {}) {
       newer += list.length;
       total += list.length;
       s += tops.length;
-      const same = groups.filter((x) => x.pool === pool);
-      if (!same.length) continue;
-      same[0].pulls += list.length;
-      const before = same[0].pityNow;
-      for (const g of same) {
-        // 復刻頻段（獨家重映、音擎回響）只有官方給的已墊數本來就相同時才當作共用保底、一起更新
-        if (g !== same[0] && g.pityNow !== before) continue;
-        g.pityNow = tops.length ? list.length - 1 - list.lastIndexOf(tops[tops.length - 1]) : before + list.length;
-        // 抽卡規劃的大保底要看最近一隻 S，新的這隻不在官方出貨清單裡
-        if (tops.length && (pool === 'zzz:2' || pool === 'zzz:3')) g.lastUp = !ZZZ_STANDARD_S.includes(tops[tops.length - 1].name);
-      }
+      const g = groups.find((x) => x.pool === pool); // 每個頻段（含復刻）各自獨立保底
+      if (!g) continue;
+      g.pulls += list.length;
+      g.pityNow = tops.length ? list.length - 1 - list.lastIndexOf(tops[tops.length - 1]) : g.pityNow + list.length;
+      // 抽卡規劃的大保底要看最近一隻 S，新的這隻不在官方出貨清單裡
+      if (tops.length && ZZZ_LIMITED.has(pool)) g.lastUp = !ZZZ_STANDARD_S.includes(tops[tops.length - 1].name);
     }
   }
   return {
@@ -461,8 +628,8 @@ const DAY = 86400000;
 const PHASE_IDLE = 6 * DAY;
 const PHASE_SPAN = 21 * DAY;
 
-function zzzBannersFromRecords(pool, list, roster, icons, bhPools) {
-  const limited = pool === 'zzz:2' || pool === 'zzz:3';
+function zzzBannersFromRecords(pool, list, roster, icons, bhPools, now) {
+  const limited = ZZZ_LIMITED.has(pool);
   const label = ZZZ_FALLBACK[pool];
   const phases = [];
   for (const r of list) {
@@ -477,9 +644,11 @@ function zzzBannersFromRecords(pool, list, roster, icons, bhPools) {
       pity++;
       if (r.tier === 'top') {
         // 角色池：有 bannerhistory 資料就看當時開放中的 UP（自選調頻的候選也算歪）；音擎沿用常駐名單
-        const ups = pool === 'zzz:2' && bhPools?.length ? activeUps(bhPools, r.time) : null;
-        const isUp = !limited ? null : ups && ups.size ? matchesUp(r.name, ups) : !roster.has(r.name);
-        entries.push({ type: 'top', name: r.name, icon: iconOf(icons, r.name), pity, isUp, free: false, time: r.time, nth: i + 1, rarity: r.rarity });
+        const ups = (pool === 'zzz:2' || pool === 'zzz:102') && bhPools?.length ? activeUps(bhPools, r.time) : null;
+        let isUp = !limited ? null : ups && ups.size ? matchesUp(r.name, ups) : !roster.has(r.name);
+        // 卡池資料沒有單獨標出重映的 UP：對不到、又不是常駐的，分不出是 UP 還是歪
+        if (pool === 'zzz:102' && ups?.size && !isUp && !roster.has(r.name)) isUp = null;
+        entries.push({ type: 'top', name: r.name, icon: iconOf(icons, r.name), pity, isUp, ...(limited && !ups?.size && { upGuess: true }), free: false, time: r.time, nth: i + 1, rarity: r.rarity });
         pity = 0;
       }
     });
@@ -503,28 +672,28 @@ function zzzBannersFromRecords(pool, list, roster, icons, bhPools) {
   });
   // 最後一期：近 3 週內還有抽才算「進行中」
   const lastB = banners[banners.length - 1];
-  if (lastB && Date.now() - lastB.end < PHASE_SPAN) lastB.current = true;
+  if (lastB && now - lastB.end < PHASE_SPAN) lastB.current = true;
   return banners.reverse();
 }
 
 const fmtMd = (t) => { const d = new Date(t); return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`; };
 
-function buildZzzFromRecords(records, icons, { bhPools } = {}) {
+function buildZzzFromRecords(records, icons, { bhPools, now = Date.now() } = {}) {
   const roster = new Set([...ZZZ_STANDARD_S, ...records.filter((r) => r.pool === 'zzz:1' && r.tier === 'top').map((r) => r.name)]);
   const groups = [];
-  for (const pool of ['zzz:2', 'zzz:3', 'zzz:1', 'zzz:5']) {
+  for (const pool of ['zzz:2', 'zzz:102', 'zzz:3', 'zzz:103', 'zzz:1', 'zzz:5']) {
     const list = records.filter((r) => r.pool === pool);
     if (!list.length) continue;
     let pity = 0;
     for (const r of list) pity = r.tier === 'top' ? 0 : pity + 1;
     groups.push({
-      key: pool, label: ZZZ_FALLBACK[pool], pool, pityNow: pity, pityMax: PITY_MAX[pool], pulls: list.length, free: 0,
-      banners: zzzBannersFromRecords(pool, list, roster, icons, bhPools),
+      key: ZZZ_GROUP_KEY[pool] || pool, label: ZZZ_FALLBACK[pool], pool, pityNow: pity, pityMax: PITY_MAX[pool], pulls: list.length, free: 0,
+      banners: zzzBannersFromRecords(pool, list, roster, icons, bhPools, now),
     });
   }
   const tops = records.filter((r) => r.tier === 'top');
   return {
-    totals: { pulls: records.length, free: 0, tops: tops.length, topRate: records.length ? tops.length / records.length : 0, ...upWinFromGroups(groups, (k) => k === 'zzz:2' || k === 'zzz:3'), topLabel: 'S', source: 'records' },
+    totals: { pulls: records.length, free: 0, tops: tops.length, topRate: records.length ? tops.length / records.length : 0, ...upWinFromGroups(groups, (k) => CHAR_LIMITED.has(k) || WEAPON_LIMITED.has(k)), topLabel: 'S', source: 'records' },
     groups,
   };
 }
@@ -574,7 +743,10 @@ function learnStandardSince(records, limitedPools, isBaseStd) {
   return since;
 }
 
-/** @param isStd(name, time) 是否為常駐（歪） */
+/**
+ * @param isStd(name, time) 是否為常駐（歪）
+ * pool.upByTime：isStd 已經是依出貨時間對照卡池（原神的角色池）
+ */
 function hsrBanners(pool, list, isStd, icons, bhPools) {
   const byId = new Map();
   for (const r of list) {
@@ -589,10 +761,12 @@ function hsrBanners(pool, list, isStd, icons, bhPools) {
       const entries = [];
       // 角色池：用 bannerhistory 對照這期的 UP（星緣相邀的角色也算歪）；沒有資料或光錐池沿用常駐判斷
       const judge = pool.limited && pool.chars ? upJudgeForBanner(recs, bhPools) : null;
+      // 這一隻出的時候對不到開放中的卡池（沒有資料、或資料只到更早）：是照常駐名單猜的
+      const guessed = (t) => pool.limited && !((judge || pool.upByTime) && activeUps(bhPools, t).size);
       recs.forEach((r, i) => {
         pity++;
         if (r.tier === 'top') {
-          entries.push({ type: 'top', name: r.name, icon: iconOf(icons, r.name), pity, isUp: pool.limited ? (judge ? judge(r.name) : !isStd(r.name, r.time)) : null, free: false, time: r.time, nth: i + 1, rarity: r.rarity });
+          entries.push({ type: 'top', name: r.name, icon: iconOf(icons, r.name), pity, isUp: pool.limited ? (judge ? judge(r.name) : !isStd(r.name, r.time)) : null, ...(guessed(r.time) && { upGuess: true }), free: false, time: r.time, nth: i + 1, rarity: r.rarity });
           pity = 0;
         }
       });
@@ -666,7 +840,7 @@ function buildGi(records, icons = {}, { bhPools } = {}) {
   const roster = new Set(GI_STANDARD_5.map(normUp));
   const rosterStd = (name) => roster.has(normUp(name));
   const phaseOf = (t) => {
-    const p = (bhPools || []).find((x) => x.start && t >= x.start - DAY_MS && t <= (x.end || x.start + 21 * DAY_MS) + DAY_MS);
+    const p = (bhPools || []).find((x) => x.start && isUpPool(x) && t >= x.start - DAY_MS && t <= (x.end || x.start + 21 * DAY_MS) + DAY_MS);
     if (p) return `${p.version || ''}-${p.phase || ''}-${p.start}`;
     const d = new Date(t + 8 * 3600000);
     return `m-${d.getUTCFullYear()}-${d.getUTCMonth() + 1}`;
@@ -680,7 +854,7 @@ function buildGi(records, icons = {}, { bhPools } = {}) {
       : (name) => rosterStd(name);
     let pity = 0;
     for (const r of list) pity = r.tier === 'top' ? 0 : pity + 1;
-    groups.push({ key: pool.key, label: pool.label, order, pool: pool.key, pityNow: pity, pityMax: pool.pityMax, pulls: list.length, free: 0, banners: hsrBanners({ ...pool, chars: false }, list, isStd, icons, bhPools) });
+    groups.push({ key: pool.key, label: pool.label, order, pool: pool.key, pityNow: pity, pityMax: pool.pityMax, pulls: list.length, free: 0, banners: hsrBanners({ ...pool, chars: false, upByTime: pool.chars }, list, isStd, icons, bhPools) });
   });
   const tops = records.filter((r) => r.tier === 'top');
   return {
@@ -690,10 +864,10 @@ function buildGi(records, icons = {}, { bhPools } = {}) {
 }
 
 /** 逐抽格子：T 編號、名稱、圖示、稀有度、計數（最高稀有度=保底抽數，其他=距上次同稀有度） */
-function pullGrid(records, icons = {}, { pool, bannerId, isWeaponGroup } = {}) {
+function pullGrid(records, icons = {}, { pool, bannerId, isWeaponGroup, carry = 0 } = {}) {
   const list = records.filter((r) => !r.gift && (isWeaponGroup ? r.pool.startsWith('weapon:') && (!bannerId || r.bannerId === bannerId) : r.pool === pool));
   const since = {};
-  let pity = 0;
+  let pity = carry || 0; // 逐抽紀錄開始之前就墊著的（離愁軒摘要）
   const out = list.map((r, i) => {
     if (!r.free) pity++;
     for (const k of ['top', 'mid', 'low']) since[k] = (since[k] || 0) + 1;
@@ -706,4 +880,23 @@ function pullGrid(records, icons = {}, { pool, bannerId, isWeaponGroup } = {}) {
   return filtered.reverse();
 }
 
-module.exports = { activeUps, matchesUp, upJudgeForBanner, learnStandardSince, mergeHistory, refineEndfieldUps, addUpAverages, upAverage, buildEndfield, buildZzz, buildZzzFromRecords, buildHsr, buildGi, pullGrid, GI_STANDARD_5, ZZZ_TYPES, HSR_STANDARD_5 };
+/**
+ * 標出哪些卡池的「是 UP」只是照常駐名單猜的（group.upGuess）。
+ * 星鐵、絕區零的常駐可以自選，舊的限定角色也會歪出來：在名單裡一定是歪，不在名單裡卻不一定是 UP。
+ * 官方統計、或對得到當期卡池的角色池才算確定；武器池的卡池資料沒有收，一律算猜的
+ * 大保底看的是最近一隻，所以要看那一隻對不對得到（卡池資料可能只收到上個月），不是有沒有卡池資料
+ * 舊版快取沒記種類（離線時沿用）：贈送、自選名單會混在 UP 裡，「是 UP」一律不確定
+ */
+function markUpGuess(v, bhPools) {
+  const official = v.totals?.source === 'official';
+  const unsorted = bhPools?.length > 0 && !hasPoolKinds(bhPools);
+  for (const g of v.groups || []) {
+    const weapon = unsorted || /^(?:hsr:[12]2|zzz:3|GACHA_TYPE_WEAPON_RETURN|gi:302)$/.test(g.key);
+    let last = null;
+    for (const b of g.banners || []) for (const e of b.entries || []) if (e.type === 'top' && !e.free && (!last || e.time > last.time)) last = e;
+    g.upGuess = official ? g.lastUp === true : weapon || (last ? Boolean(last.upGuess) : !bhPools?.length);
+  }
+  return v;
+}
+
+module.exports = { historyCarry, hasPoolKinds, EF_STANDARD_WEAPONS, markUpGuess, activeUps, matchesUp, upJudgeForBanner, learnStandardSince, mergeHistory, refineEndfieldUps, addUpAverages, upAverage, buildEndfield, buildZzz, buildZzzFromRecords, buildHsr, buildGi, pullGrid, GI_STANDARD_5, ZZZ_TYPES, HSR_STANDARD_5 };

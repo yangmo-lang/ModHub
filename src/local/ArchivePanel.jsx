@@ -42,6 +42,8 @@ export default function ArchivePanel({ scanId, busy, onChanged, showToast }) {
   const toggle = (p) => setPicked((s) => { const n = new Set(s); if (n.has(p)) n.delete(p); else n.add(p); return n; });
   const pickedSize = (cands || []).filter((m) => picked.has(m.path)).reduce((s, m) => s + (m.size || 0), 0);
   const disabled = busy || Boolean(working);
+  const allPicked = Boolean(cands?.length) && picked.size === cands.length;
+  const totalSize = (cands || []).reduce((s, m) => s + (m.size || 0), 0);
 
   return (
     <div className="hc-list archive-panel">
@@ -53,6 +55,11 @@ export default function ArchivePanel({ scanId, busy, onChanged, showToast }) {
         <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="停用多久">
           {DAYS.map(([d, l]) => <option key={d} value={d}>{l}</option>)}
         </select>
+        {cands?.length > 0 && (
+          <button className="btn small" disabled={disabled} onClick={() => setPicked(allPicked ? new Set() : new Set(cands.map((m) => m.path)))}>
+            {allPicked ? '取消全選' : `全選（${cands.length} 個・${formatSize(totalSize)}）`}
+          </button>
+        )}
         <span className="spacer" />
         {picked.size > 0 && <small className="muted">選了 {picked.size} 個 · {formatSize(pickedSize)}</small>}
         <button className="btn small primary" disabled={disabled || !picked.size} onClick={() => doArchive([...picked])}>封存選取的</button>

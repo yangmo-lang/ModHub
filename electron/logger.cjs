@@ -33,7 +33,8 @@ const SECRET_NAMES = [
   'ltuid', 'ltuid_v2', 'ltmid_v2', 'account_id', 'account_id_v2', 'account_mid_v2', 'login_ticket',
   'cred', 'token', 'access_token', 'refresh_token', 'game_token', 'apikey', 'api_key', 'x-rpc-cred', 'authorization',
 ];
-const NAME_ALT = SECRET_NAMES.map((n) => n.replace(/[-]/g, '\\-')).join('|');
+// 最後一段：各家自己加前後綴的 token（u8_token、stoken_v2、e_hkrpg_token…）
+const NAME_ALT = `${SECRET_NAMES.map((n) => n.replace(/[-]/g, '\\-')).join('|')}|[\\w-]{0,40}token(?:_v\\d)?`;
 const SECRET_PATTERNS = [
   // name=value（網址參數、Cookie）
   new RegExp(`\\b(${NAME_ALT})=([^&;\\s"',}]+)`, 'gi'),
@@ -125,7 +126,7 @@ function wrapIpc(ipcMain) {
   return ipcMain;
 }
 
-const SECRET = /(Enc|Key|Token|token|cookie|Cookie|secret|password)$/;
+const SECRET = /(Enc|Key|Token|token|cookie|Cookie|secret|password)$|^nexusUser$/;
 
 /** 診斷資訊文字檔 */
 function diagnostics({ version, electron, settings, games, extra } = {}, now = new Date()) {

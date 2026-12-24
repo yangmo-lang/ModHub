@@ -1,14 +1,15 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errText, img } from './common.jsx';
-import KeysDialog from './KeysDialog.jsx';
+import KeysDialog, { KeyCards } from './KeysDialog.jsx';
 import { useAppearance } from './theme.js';
-import { UNCAT, soloPlan, skippedNote } from './lib/localMods.js';
+import { UNCAT, soloPlan, skippedNote, presetDiff } from './lib/localMods.js';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 
 const VIEW_KEY = 'modhub.overlayView';
 const MODE_KEY = 'modhub.overlayMode';
 const HAS_MAP = new Set(['EFMI']); // 有內嵌互動地圖的遊戲
+const KEYS_FOLD = 8; // 一個 MOD 超過這麼多按鍵先收起來，不然一個大 MOD 就佔掉整頁
 
 /**
  * 遊戲內疊加介面（快捷鍵叫出的置頂小面板）
@@ -33,6 +34,9 @@ export default function Overlay() {
   const [keysFor, setKeysFor] = useState(null); // 顯示按鍵設定的 MOD
   const keysRef = useRef(null);
   keysRef.current = keysFor;
+  const [keysView, setKeysView] = useState(false); // 「⌨ 按鍵」：啟用中 MOD 的按鍵一頁看完
+  const keysViewRef = useRef(false);
+  keysViewRef.current = keysView;
   const [msg, setMsg] = useState(null); // { text, kind, undo?, solo? }
   const [sel, setSel] = useState(-1); // 鍵盤選取的 MOD（清單裡第幾個）；-1 = 沒用鍵盤選
   const listRef = useRef(null);
@@ -73,6 +77,7 @@ export default function Overlay() {
       setQuery('');
       setSel(-1);
       setKeysFor(null);
+      setKeysView(false);
       // 換了遊戲就先清掉上一款的清單，免得載入完之前點到別款的 MOD
       if (g !== gameRef.current) { setData(null); setPresetList([]); setPresetId(''); }
       setGameId(g);
@@ -83,11 +88,11 @@ export default function Overlay() {
       setTimeout(() => searchRef.current?.focus(), 50);
     });
     const offChanged = api.onModsChanged(({ gameId: g }) => { if (g === gameRef.current) load(g); });
-    // Esc：先關按鍵視窗，再按一次才收起面板
+    // Esc：先關按鍵視窗或按鍵頁，再按一次才收起面板
     const onKey = (e) => {
       // 注音選字中的 Esc 是取消組字，不能把面板收掉
       if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return; // 剛剛那一下已經關掉視窗了
-      if (keysRef.current) setKeysFor(null); else api.overlayHide();
+      if (keysRef.current) setKeysFor(null); else if (keysViewRef.current) setKeysView(false); else api.overlayHide();
     };
     window.addEventListener('keydown', onKey);
     window.__ovReady = true; // 主程序第一次叫出面板時等這個旗標，太早送的 overlay:show 會收不到
@@ -100,6 +105,7 @@ export default function Overlay() {
     setData(null);
     setPresetId('');
     setSel(-1);
+    setKeysView(false);
     setMsg(null); // 上一款的「只啟用這個」不能留到這一款
     load(g);
   };
@@ -113,7 +119,10 @@ export default function Overlay() {
     if (busy) return;
     searchRef.current?.focus(); // 用滑鼠點過卡片後，鍵盤操作還能接著用
     run(async () => {
-      await api.setEnabled(gameId, m.path, !m.enabled);
+      // 帶 group：接著按「只啟用這個」時併成同一筆，復原一次就回到原本的狀態
+      const group = `solo-${Date.now()}`;
+      const r = await api.setEnabledMany(gameId, [m.path], !m.enabled, { group, label: `${m.enabled ? '停用' : '啟用'}「${m.name}」` });
+      if (r?.errors?.length) { setMsg({ text: r.errors[0], kind: 'error' }); return; }
       let text = `已${m.enabled ? '停用' : '啟用'}「${m.name}」，回遊戲按 F10 重新載入才會生效`;
       // 同角色同時啟用兩個以上通常會衝突：講出來，並給一鍵「只啟用這個」
       const others = !m.enabled && m.category !== UNCAT ? soloPlan(data.mods, m).disable : [];
@@ -121,15 +130,15 @@ export default function Overlay() {
         const names = data.mods.filter((x) => others.includes(x.path)).map((x) => x.name);
         text += `。「${m.categoryTw || m.category}」還有 ${others.length} 個啟用中（${names.slice(0, 2).join('、')}${names.length > 2 ? '…' : ''}）`;
       }
-      setMsg({ text, kind: 'info', solo: others.length ? { paths: others, name: m.name } : null });
+      setMsg({ text, kind: 'info', solo: others.length ? { paths: others, name: m.name, group } : null });
     });
   };
-  const disableOthers = ({ paths, name }) => run(async () => {
-    const r = await api.setEnabledMany(gameId, paths, false, { group: `solo-${Date.now()}`, label: `只啟用「${name}」` });
+  const disableOthers = ({ paths, name, group }) => run(async () => {
+    const r = await api.setEnabledMany(gameId, paths, false, { group, label: `只啟用「${name}」` });
     if (r?.errors?.length) setMsg({ text: `${r.errors.length} 個停用失敗：${r.errors[0]}`, kind: 'error' });
     else setMsg({ text: `現在只啟用「${name}」，回遊戲按 F10 重新載入才會生效`, kind: 'info', undo: true });
   });
-  // Shift+Enter：直接「只啟用這個」
+  // Shift+Enter、Shift+點、卡片上的小按鈕：直接「只啟用這個」
   const solo = (m) => run(async () => {
     const plan = soloPlan(data.mods, m);
     const opts = { group: `solo-${Date.now()}`, label: `只啟用「${m.name}」` };
@@ -137,8 +146,15 @@ export default function Overlay() {
     const on = plan.enable.length ? await api.setEnabledMany(gameId, plan.enable, true, opts) : null;
     const errors = [...(off?.errors || []), ...(on?.errors || [])];
     if (errors.length) setMsg({ text: `沒有完全切換成功，${errors.length} 個失敗：${errors[0]}`, kind: 'error' });
-    else setMsg({ text: `現在只啟用「${m.name}」，回遊戲按 F10 重新載入才會生效`, kind: 'info', undo: true });
+    // 本來就只啟用這個時沒有東西可復原：給「復原」會撤掉更早的另一個操作
+    else setMsg({ text: `現在只啟用「${m.name}」，回遊戲按 F10 重新載入才會生效`, kind: 'info', undo: plan.disable.length + plan.enable.length > 0 });
   });
+  const pick = (m, shift) => {
+    if (busy) return;
+    if (!shift || m.category === UNCAT) { toggle(m); return; }
+    searchRef.current?.focus();
+    solo(m);
+  };
 
   const applyPreset = () => run(async () => {
     const p = presetList.find((x) => x.id === presetId);
@@ -182,6 +198,25 @@ export default function Overlay() {
     return [...byCat.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
   }, [data, query, onlyOn]);
 
+  // 同角色另有啟用中的，停用的卡片上才需要「只啟用這個」
+  const isNow = (p) => presetDiff(p, data?.mods)?.diff === 0; // 「目前」和「選了要套用」分開標
+  const busyCats = useMemo(() => new Set((data?.mods || []).filter((m) => m.enabled && m.category !== UNCAT).map((m) => m.category)), [data]);
+  const canSolo = (m) => !m.enabled && busyCats.has(m.category);
+
+  // 按鍵頁：啟用中而且有按鍵的 MOD，依角色分組；搜尋框照樣可以篩
+  const keyGroups = useMemo(() => {
+    if (!keysView || !data?.mods) return [];
+    const q = query.trim().toLowerCase();
+    const byCat = new Map();
+    for (const m of data.mods) {
+      if (!m.enabled || !(m.keyCount > 0)) continue;
+      if (q && !`${m.name} ${m.category} ${m.categoryTw}`.toLowerCase().includes(q)) continue;
+      if (!byCat.has(m.category)) byCat.set(m.category, { key: m.category, name: m.categoryTw || m.category, mods: [] });
+      byCat.get(m.category).mods.push(m);
+    }
+    return [...byCat.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
+  }, [keysView, data, query]);
+
   // 鍵盤操作：有輸入搜尋字時直接預選第一個結果，Enter 就能切換
   const flat = useMemo(() => groups.flatMap((g) => g.mods), [groups]);
   const current = sel >= 0 ? flat[Math.min(sel, flat.length - 1)] : query.trim() ? flat[0] : undefined;
@@ -199,7 +234,8 @@ export default function Overlay() {
     return rest[0].i;
   };
   const onListKey = (e) => {
-    if (keysRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
+    // 按鍵頁看不到 MOD 清單，Enter 不能切換到看不見的東西
+    if (keysRef.current || keysViewRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
     const vertical = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
     // 左右鍵在搜尋框有字時留給游標
     const horizontal = view !== 'grid' || query ? 0 : e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
@@ -212,7 +248,7 @@ export default function Overlay() {
     } else if (e.key === 'Enter' && e.target === searchRef.current && current) {
       e.preventDefault();
       if (busy) return;
-      if (e.shiftKey && current.category !== UNCAT) solo(current); else toggle(current);
+      pick(current, e.shiftKey);
     }
   };
 
@@ -290,13 +326,16 @@ export default function Overlay() {
         <button className="ov-chip ov-dice" disabled={busy} onClick={() => randomize('')}
           title={`每個角色隨機挑一個 MOD${randomTag ? `（只從 #${randomTag} 挑，主畫面「🎲 隨機」可以改）` : ''}`}>🎲 隨機換裝{randomTag ? ` #${randomTag}` : ''}</button>
         <button className="ov-chip" disabled={busy} onClick={undoLast} title="復原上一個操作（啟用 / 停用、套用組合、隨機換裝…）">↶ 復原</button>
+        <button className={`ov-chip ${keysView ? 'active' : ''}`} aria-pressed={keysView} onClick={() => { setKeysView(!keysView); searchRef.current?.focus(); }}
+          title="啟用中 MOD 的按鍵一頁看完（再按一次或 Esc 回清單）">⌨ 按鍵</button>
       </div>
 
       {presetList.length > 0 && (
         <div className="ov-presets">
           <span>預設組合</span>
           {presetList.map((p) => (
-            <button key={p.id} className={`ov-chip ${p.id === presetId ? 'active' : ''}`} onClick={() => setPresetId(p.id === presetId ? '' : p.id)} title={`${p.count} 個啟用的 MOD`}>{p.name}</button>
+            <button key={p.id} className={`ov-chip ${p.id === presetId ? 'active' : ''}`} onClick={() => setPresetId(p.id === presetId ? '' : p.id)}
+              title={`${p.count} 個啟用的 MOD${isNow(p) ? '（目前就是這一組）' : ''}`}>{isNow(p) ? '✓ ' : ''}{p.name}</button>
           ))}
           {presetId && <button className="btn small primary" disabled={busy} onClick={applyPreset}>套用</button>}
         </div>
@@ -313,8 +352,17 @@ export default function Overlay() {
       <div className="ov-list" ref={listRef}>
         {!data && <div className="empty">讀取中…</div>}
         {data?.missing && <div className="empty">找不到 Mods 資料夾</div>}
-        {data && !data.missing && groups.length === 0 && <div className="empty">沒有符合條件的 MOD</div>}
-        {groups.map((g) => (
+        {keysView && data && !data.missing && keyGroups.length === 0 && (
+          <div className="empty">{query.trim() ? '啟用中的 MOD 裡沒有符合搜尋、又有按鍵的' : '啟用中的 MOD 都沒有設定按鍵'}</div>
+        )}
+        {keyGroups.map((g) => (
+          <section key={g.key} className="ov-group ov-keysheet">
+            <h4><b>{g.name}</b></h4>
+            {g.mods.map((m) => <ModKeys key={`${gameId}|${m.path}`} gameId={gameId} mod={m} />)}
+          </section>
+        ))}
+        {!keysView && data && !data.missing && groups.length === 0 && <div className="empty">沒有符合條件的 MOD</div>}
+        {!keysView && groups.map((g) => (
           <section key={g.name} className="ov-group">
             <h4>
               {g.cover ? <img className="ov-avatar" src={img(g.cover)} alt="" /> : <span className="ov-avatar">{g.name.slice(0, 1)}</span>}
@@ -327,22 +375,30 @@ export default function Overlay() {
             {view === 'grid' ? (
               <div className="ov-grid">
                 {g.mods.map((m) => (
-                  <button key={m.id} data-nav className={`ov-card ${m.enabled ? 'on' : 'off'} ${m === current ? 'ov-sel' : ''}`} disabled={busy} onClick={() => toggle(m)}
-                    title={`${m.folderName}（點一下${m.enabled ? '停用' : '啟用'}）`}>
+                  <button key={m.id} data-nav className={`ov-card ${m.enabled ? 'on' : 'off'} ${m === current ? 'ov-sel' : ''}`} disabled={busy} onClick={(e) => pick(m, e.shiftKey)}
+                    title={`${m.folderName}（點一下${m.enabled ? '停用' : '啟用'}${m.category !== UNCAT ? '，Shift+點只啟用這個' : ''}）`}>
                     {m.preview ? <img src={img(m.preview, { w: 320, v: m.mtime })} alt="" loading="lazy" /> : <div className="ov-noimg">無預覽圖</div>}
                     <span className="ov-state">{m.enabled ? '啟用' : '停用'}</span>
                     {m.keyCount > 0 && <KeysBadge m={m} onOpen={setKeysFor} />}
+                    {canSolo(m) && <SoloButton m={m} disabled={busy} onSolo={solo} />}
                     <span className="ov-card-name">{m.name}</span>
                   </button>
                 ))}
               </div>
             ) : g.mods.map((m) => (
-              <label key={m.id} data-nav className={`ov-mod ${m.enabled ? 'on' : 'off'} ${m === current ? 'ov-sel' : ''}`} title={m.folderName}>
+              <label key={m.id} data-nav className={`ov-mod ${m.enabled ? 'on' : 'off'} ${m === current ? 'ov-sel' : ''}`} title={m.folderName}
+              onClickCapture={(e) => { // Shift+點整列；列上自己的小按鈕不算
+                if (!e.shiftKey || m.category === UNCAT || e.target.closest('[role="button"]')) return;
+                e.preventDefault();
+                pick(m, true);
+              }}>
                 {m.preview ? <img className="ov-thumb" src={img(m.preview, { w: 160, v: m.mtime })} alt="" loading="lazy" /> : <span className="ov-thumb" />}
                 <span className="ov-name">{m.name}</span>
+                {canSolo(m) && <SoloButton m={m} disabled={busy} onSolo={solo} />}
                 {m.keyCount > 0 && <KeysBadge m={m} onOpen={setKeysFor} />}
                 <span className="switch">
-                  <input type="checkbox" checked={m.enabled} disabled={busy} onChange={() => toggle(m)} />
+                  <input type="checkbox" checked={m.enabled} disabled={busy}
+                    onChange={(e) => { if (!(e.nativeEvent.shiftKey && m.category !== UNCAT)) toggle(m); }} />
                   <span />
                 </span>
               </label>
@@ -354,10 +410,46 @@ export default function Overlay() {
       {keysFor && <KeysDialog gameId={gameId} mod={keysFor} compact onClose={() => setKeysFor(null)} />}
 
       <footer className="ov-foot">
-        <kbd>↑</kbd><kbd>↓</kbd> 選 · <kbd>Enter</kbd> 切換（<kbd>Shift</kbd>+<kbd>Enter</kbd> 只啟用這個） · 改完回遊戲按 <kbd>F10</kbd> 重新載入 · <kbd>Esc</kbd>{hotkey ? <> 或 <kbd>{hotkey}</kbd></> : null} 收起
+        <kbd>↑</kbd><kbd>↓</kbd> 選 · <kbd>Enter</kbd> 切換（<kbd>Shift</kbd>+<kbd>Enter</kbd> 或 <kbd>Shift</kbd>+點 只啟用這個） · 改完回遊戲按 <kbd>F10</kbd> 重新載入 · <kbd>Esc</kbd>{hotkey ? <> 或 <kbd>{hotkey}</kbd></> : null} 收起
         {game && !running && <span className="ov-hint">　沒偵測到執行中的遊戲，顯示 {game.short || game.name}</span>}
       </footer>
       </>}
+    </div>
+  );
+}
+
+/** 停用中的卡片上：同角色換成這一個（不觸發卡片本身的切換） */
+function SoloButton({ m, disabled, onSolo }) {
+  const go = (e) => { e.preventDefault(); e.stopPropagation(); if (!disabled) onSolo(m); };
+  return (
+    <span className="ov-solo" role="button" tabIndex={0} aria-disabled={disabled} title={`只啟用「${m.name}」，停用同角色其他的`} onClick={go}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') go(e); }}>只啟用這個</span>
+  );
+}
+
+/** 按鍵頁裡的一個 MOD：自己讀取，讀不到只影響這一塊 */
+function ModKeys({ gameId, mod }) {
+  const [list, setList] = useState(null);
+  const [err, setErr] = useState('');
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    api.modKeys(gameId, mod.path)
+      .then((l) => { if (alive) setList(l); })
+      .catch((e) => { if (alive) { setErr(errText(e)); setList([]); } });
+    return () => { alive = false; };
+  }, [gameId, mod.path]);
+  const binds = (list || []).filter((b) => b.kind !== 'control');
+  return (
+    <div className="ov-keymod">
+      <div className="ov-keymod-name">{mod.name}</div>
+      {!list && <div className="card-meta">讀取按鍵中…</div>}
+      {err && <div className="error-text">讀取按鍵失敗：{err}</div>}
+      {list && !err && !binds.length && <div className="card-meta">沒有讀到按鍵設定</div>}
+      <KeyCards binds={all ? binds : binds.slice(0, KEYS_FOLD)} />
+      {binds.length > KEYS_FOLD && (
+        <button className="link" onClick={() => setAll(!all)}>{all ? '收合' : `再看 ${binds.length - KEYS_FOLD} 個按鍵`}</button>
+      )}
     </div>
   );
 }

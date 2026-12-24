@@ -11,7 +11,7 @@ const TOOLS = [
   { id: 'me', label: 'MaaEnd', match: (n) => n === 'maaend.exe' },
   { id: 'm7a', label: '三月七小助手', match: (n) => n === 'march7th assistant.exe' },
 ];
-const label = (id) => TOOLS.find((t) => t.id === id)?.label || id;
+const label = (id) => (id === 'chain' ? '依序執行自動每日' : TOOLS.find((t) => t.id === id)?.label || id);
 
 const INTERVAL_MS = 30000;
 const MAX_WAIT_MS = 3 * 60 * 60 * 1000;
@@ -27,6 +27,10 @@ const PLAYING_IDLE_S = 180; // 這麼久沒碰滑鼠鍵盤就當作沒在玩
 
 let holder = null; // 正在由 ModHub 準備（開遊戲、等視窗、交棒）的定時工具 id
 let handoffs = 0; // 已交棒的次數：查程序清單的期間有別的工具剛交棒，手上的清單就是舊的
+// 一鍵依序執行（daily-chain.cjs）整串期間佔住：和 holder 分開存，定時自己的 run 結束時才不會把它清掉
+let held = null;
+function hold(id) { held = id; }
+function release(id) { if (held === id) held = null; }
 const finished = new Map(); // 工具 id → () => 這次的任務已經跑完（視窗還開著也不算在忙）
 
 function setFinishedCheck(id, fn) { finished.set(id, fn); }
@@ -53,6 +57,7 @@ function userPlaying(names, state) {
 function othersBusy(selfId, names) {
   const busy = new Set();
   if (holder && holder !== selfId) busy.add(label(holder));
+  if (held && held !== selfId) busy.add(label(held));
   for (const n of names || []) {
     for (const t of TOOLS) if (t.id !== selfId && t.match(n) && !isFinished(t.id)) busy.add(t.label);
   }
@@ -113,7 +118,8 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, on
         return;
       }
       // tasklist 查詢期間可能有別的工具搶先開始準備
-      if ((holder && holder !== id) || handoffs !== seen) return;
+      // 依序執行中就算等太久也不開：它自己會一套接一套，硬插會互搶滑鼠
+      if (held || (holder && holder !== id) || handoffs !== seen) return;
       // 等太久、決定照常開始時不看「在玩」：其他工具還在模擬操作，閒置時間本來就會是 0
       if (!others.length && userPlaying(names, sys)) {
         // 其他工具剛跑完、遊戲還開著：那些操作是工具做的，不是使用者，安靜等到閒置就好
@@ -154,6 +160,6 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, on
 }
 
 /** 測試用：清除共用狀態 */
-function _reset() { holder = null; finished.clear(); }
+function _reset() { holder = null; held = null; finished.clear(); }
 
-module.exports = { TOOLS, MAX_WAIT_MS, PLAYING_IDLE_S, othersBusy, userPlaying, setFinishedCheck, listProcesses, createScheduler, _reset };
+module.exports = { TOOLS, MAX_WAIT_MS, PLAYING_IDLE_S, othersBusy, hold, release, userPlaying, setFinishedCheck, listProcesses, createScheduler, _reset };

@@ -28,7 +28,7 @@ const groupKey = (c) => String(c.rarity ?? '').toUpperCase();
 
 const ELEMENT_COLOR = {
   火: '#ff6b5b', 水: '#4aa8ff', 風: '#3ee0b5', 雷: '#b98cff', 草: '#8bd450', 冰: '#7fe3ff', 岩: '#f2c14e',
-  物理: '#c8ccd6', 量子: '#7b7bff', 虛數: '#ffd65a', 電: '#4fc3ff', 以太: '#ff5fb0', 玄墨: '#9aa7bd',
+  物理: '#c8ccd6', 量子: '#7b7bff', 虛數: '#ffd65a', 電: '#4fc3ff', 以太: '#ff5fb0', 玄墨: '#9aa7bd', 流明: '#f2d98b',
   灼熱: '#ff7a45', 寒冷: '#6fd3ff', 電磁: '#c38bff', 自然: '#62d68b',
   fire: '#ff6b5b', ice: '#7fe3ff', lightning: '#b98cff', wind: '#3ee0b5', physical: '#c8ccd6', quantum: '#7b7bff', imaginary: '#ffd65a',
 };
@@ -167,8 +167,9 @@ async function renderBanner(html, { BrowserWindow, timeoutMs = 20000 } = {}) {
       const timer = setTimeout(done, ${timeoutMs});
       if (!left) { clearTimeout(timer); return done(); }
       for (const im of imgs) {
-        const fin = () => { im.onload = im.onerror = null; if (--left === 0) { clearTimeout(timer); done(); } };
-        if (im.complete) fin(); else { im.onload = fin; im.onerror = () => { im.style.visibility = 'hidden'; fin(); }; }
+        // 掛事件前就已經載入失敗的圖也要藏起來，不然匯出圖上是破圖圖示
+        const fin = () => { im.onload = im.onerror = null; if (!im.naturalWidth) im.style.visibility = 'hidden'; if (--left === 0) { clearTimeout(timer); done(); } };
+        if (im.complete) fin(); else { im.onload = fin; im.onerror = fin; }
       }
     })`, true);
     win.setContentSize(BANNER_WIDTH * SCALE, Math.max(200, h * SCALE));
