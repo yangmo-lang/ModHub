@@ -1,0 +1,103 @@
+// 下載 → 安裝整條路實測時找到的問題（假的 Electron 與 Nexus / 檔案伺服器）
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const Module = require('node:module');
+const { run7z } = require('../electron/installer.cjs');
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-dl-'));
+const load = Module._load;
+Module._load = function fake(req, ...rest) {
+  if (req === 'electron') {
+    return {
+      app: { getPath: () => root, isPackaged: true, isDefaultProtocolClient: () => false },
+      BrowserWindow: { getAllWindows: () => [] }, shell: { trashItem: async () => {} }, dialog: {},
+      safeStorage: { decryptString: (b) => b.toString() },
+    };
+  }
+  return load.call(this, req, ...rest);
+};
+const online = require('../electron/online.cjs');
+
+const mods = path.join(root, 'Mods');
+fs.mkdirSync(mods, { recursive: true });
+const handlers = new Map();
+const api = online.register({ handle: (c, fn) => handlers.set(c, fn) }, {
+  getSettings: () => ({ nexusKeyEnc: Buffer.from('k').toString('base64') }), saveSettings: () => {},
+  modsDirFor: () => mods, scanOptions: () => ({}), matcherFor: () => ({ c: null }), focusMain: () => {},
+});
+const call = (c, ...a) => handlers.get(c)(null, ...a);
+const jobs = () => call('jobs:list');
+async function until(pred) {
+  for (let i = 0; i < 400; i++) {
+    const j = (await jobs()).find(pred);
+    if (j) return j;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error(`等不到：${JSON.stringify(await jobs())}`);
+}
+
+async function zip(name, files) {
+  const src = fs.mkdtempSync(path.join(root, 'src-'));
+  for (const [rel, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(src, rel)), { recursive: true });
+    fs.writeFileSync(path.join(src, rel), text);
+  }
+  const out = path.join(root, name);
+  await run7z(['a', out, path.join(src, '*'), '-bd', '-bso0', '-bsp0']);
+  return out;
+}
+
+let archive;
+const realFetch = global.fetch;
+global.fetch = async (url) => {
+  const u = new URL(String(url));
+  const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
+  if (u.pathname === '/v2/graphql') {
+    return json({ data: { game: { id: 1 }, mods: { nodes: [{ modId: 5, name: '多版本', updatedAt: '2026-01-01T00:00:00Z' }] }, modFiles: [{ fileId: 9, name: '紅色版 v1', sizeInBytes: 10, date: 1 }] } });
+  }
+  if (u.pathname.endsWith('download_link.json')) {
+    if (u.searchParams.get('key') !== 'good') return json({ message: 'This link has expired' }, 410);
+    return json([{ URI: 'https://files.invalid/pack.zip' }]);
+  }
+  if (u.hostname === 'files.invalid') {
+    const buf = fs.readFileSync(archive);
+    return new Response(buf, { headers: { 'content-length': String(buf.length) } });
+  }
+  throw new TypeError('fetch failed');
+};
+test.after(() => { global.fetch = realFetch; Module._load = load; fs.rmSync(root, { recursive: true, force: true }); });
+
+test('免費會員的 nxm 連結過期：暫停並請他回網頁再按一次，新連結接著下載；安裝記下檔名與選的版本', async () => {
+  archive = await zip('pack.zip', { 'Pack/紅/mod.ini': '1', 'Pack/藍/mod.ini': '2' });
+  const link = (key) => `nxm://honkaistarrail/mods/5/files/9?key=${key}&expires=1`;
+  await api.handleNxm(link('old'));
+  let j = await until((x) => x.needsLink);
+  assert.equal(j.status, 'paused');
+  assert.match(j.note, /Mod Manager Download/);
+  assert.match(j.pageUrl, /mods\/5\?tab=files&file_id=9/);
+  assert.equal(j.error, undefined);
+
+  await api.handleNxm(link('good'));
+  j = await until((x) => x.status === 'ready');
+  const target = await call('jobs:install', j.id, { variant: '紅', folderName: '紅色版' });
+  const meta = JSON.parse(fs.readFileSync(path.join(target, '.modhub.json'), 'utf8'));
+  assert.equal(meta.fileName, '紅色版 v1');
+  assert.equal(meta.variant, '紅');
+
+  // 更新時：安裝視窗拿得到上次選的版本
+  await api.handleNxm(link('good'));
+  j = await until((x) => x.status === 'ready' && x.replacePath);
+  assert.equal(j.replaceVariant, '紅');
+  await call('jobs:cancel', j.id);
+});
+
+test('空的壓縮檔：直接說沒有檔案，不要裝出一個空資料夾', async () => {
+  const empty = path.join(root, '空的.zip');
+  fs.writeFileSync(empty, Buffer.from(`504b0506${'00'.repeat(18)}`, 'hex'));
+  call('local:fromPaths', 'SRMI', [empty]);
+  const j = await until((x) => x.title === '空的' && x.status === 'error');
+  assert.equal(j.error, '壓縮檔裡沒有任何檔案');
+});

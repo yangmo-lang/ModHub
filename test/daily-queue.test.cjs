@@ -202,3 +202,40 @@ test('其他工具剛跑完、遊戲還開著：不誤說「你正在玩遊戲�
   await h.s.tick();
   assert.equal(h.runs, 1);
 });
+
+test('定時排隊：查程序清單時別的工具剛交棒完，舊清單不能拿來判斷（兩個同時間的定時不能一起開）', async () => {
+  let release;
+  const slow = new Promise((r) => { release = r; });
+  let runs = 0;
+  const make = (id, list) => queue.createScheduler({ id, due: () => true, claim: () => {}, run: async () => { runs += 1; }, list, autoStart: false });
+  const me = make('me', async () => { await slow; return new Set(); }); // 清單是在三月七啟動前取得的
+  const m7a = make('m7a', async () => new Set());
+  const waiting = me.tick();
+  await m7a.tick();
+  release();
+  await waiting;
+  assert.equal(runs, 1);
+  assert.equal(me.pending(), true, '下一輪用新的清單再看');
+});
+
+test('定時排隊：排隊中重開 ModHub 接著排，跑完才清掉；排隊中關掉定時就取消', async () => {
+  let settled = 0;
+  let runs = 0;
+  let procs = new Set(['maaend.exe']);
+  let off = false;
+  const base = { id: 'm7a', due: () => false, claim: () => {}, run: async () => { runs += 1; }, settle: () => { settled += 1; }, cancelled: () => off, list: async () => procs, now: () => 1000, autoStart: false };
+  const s = queue.createScheduler({ ...base, restore: () => 500 });
+  await s.tick();
+  assert.deepEqual([runs, settled, s.pending()], [0, 0, true]);
+  procs = new Set();
+  await s.tick();
+  assert.deepEqual([runs, settled, s.pending()], [1, 1, false]);
+
+  procs = new Set(['maaend.exe']);
+  const s2 = queue.createScheduler({ ...base, restore: () => 500 });
+  await s2.tick();
+  off = true;
+  procs = new Set();
+  await s2.tick();
+  assert.deepEqual([runs, settled, s2.pending()], [1, 2, false]);
+});

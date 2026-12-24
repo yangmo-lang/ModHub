@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { readJson, writeJson, isObject } = require('./json-store.cjs');
 const { renameDir } = require('./scanner.cjs');
+const { removeTree } = require('./installer.cjs');
 
 const DAY = 86400000;
 
@@ -52,7 +53,7 @@ function candidates(mods, usage = {}, { days = 30, now = Date.now() } = {}) {
 const sidecar = (file) => file.replace(/\.7z$/i, '.json');
 
 /** 壓縮 → 檢查壓縮檔 → 寫說明檔 → 刪原資料夾（任何一步失敗都不刪原資料夾） */
-async function archiveMod({ gameId, modsRoot, modPath, archiveRoot, run7z, rm = (p) => fs.rmSync(p, { recursive: true, force: true }), size = 0, now = Date.now() }) {
+async function archiveMod({ gameId, modsRoot, modPath, archiveRoot, run7z, rm = removeTree, size = 0, now = Date.now() }) {
   const rel = path.relative(modsRoot, modPath);
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('不在 Mods 資料夾裡');
   const folder = path.basename(modPath);
@@ -136,7 +137,7 @@ async function restore({ archiveRoot, id, modsRoot, run7z, moveDir, uniqueTarget
     fs.rmSync(sidecar(file), { force: true });
     return { path: dest, name: info.name || folder };
   } finally {
-    fs.rmSync(staging, { recursive: true, force: true });
+    removeTree(staging);
   }
 }
 

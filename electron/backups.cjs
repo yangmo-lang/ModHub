@@ -48,7 +48,7 @@ function list(root, { withSize = true } = {}) {
   for (const g of groups) {
     const groupDir = path.join(root, g.name);
     for (const e of fs.readdirSync(groupDir, { withFileTypes: true })) {
-      if (!e.isDirectory()) continue;
+      if (!e.isDirectory() || e.name.startsWith('DISABLED_.modhub-partial-')) continue; // 複製到一半的不是備份
       const full = path.join(groupDir, e.name);
       const isFramework = FRAMEWORK_RE.test(e.name) && /^eff$/i.test(g.name);
       const m = MOD_RE.exec(e.name);

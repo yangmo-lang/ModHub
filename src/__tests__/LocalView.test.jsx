@@ -201,3 +201,14 @@ describe('批次更新：Nexus 免費會員', () => {
     ask.mockRestore();
   });
 });
+
+describe('LocalView 刪除與改名的說明', () => {
+  it('選了好幾個時按 Delete 是刪除整批', async () => {
+    const { props } = renderView();
+    await rtlAct(async () => { fireEvent.keyDown(window, { key: 'ArrowRight' }); });
+    await rtlAct(async () => { fireEvent.keyDown(window, { key: 'ArrowRight', shiftKey: true }); });
+    await rtlAct(async () => { fireEvent.keyDown(window, { key: 'Delete' }); });
+    expect(api.trashMany).toHaveBeenCalledWith('SRMI', ['A', 'B']);
+    expect(props.trash).not.toHaveBeenCalled();
+  });
+});

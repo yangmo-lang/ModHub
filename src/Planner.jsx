@@ -16,6 +16,13 @@ function Icon({ src, name, size = 40, className = '' }) {
     : <div className={`pl-icon ph ${className}`} style={{ width: size, height: size }}>{(name || '?').slice(0, 1)}</div>;
 }
 
+/** 某個等級可以是第幾階突破：低於下限要補上，高於上限要降下來（剛好在突破等級時兩種都可以） */
+export function stageForLevel(stages, level, stage) {
+  const min = stages.filter((s) => s.level < level).length;
+  const max = stages.filter((s) => s.level <= level).length;
+  return Math.min(max, Math.max(min, stage || 0));
+}
+
 function NumberBox({ value, min, max, onChange }) {
   const [v, setV] = useState(String(value));
   useEffect(() => setV(String(value)), [value]);
@@ -445,6 +452,8 @@ function Editor({ gameId, model, cfg, onChange, perEntry }) {
   const maxStage = model.stages.reduce((m, s) => Math.max(m, s.stage), 0);
   const capOf = (stage) => model.stages.find((s) => s.stage === stage + 1)?.level ?? model.maxLevel;
   const set = (side, patch) => onChange((e) => ({ ...e, [side]: { ...e[side], ...patch } }));
+  // 改等級時突破階段跟著調到合理範圍；不調的話，原本的高階突破會把等級拉回去，等級就降不下來
+  const setLevel = (side, level) => onChange((e) => ({ ...e, [side]: { ...e[side], level, stage: stageForLevel(model.stages, level, c[side].stage) } }));
   const setSkill = (side, id, lvl) => onChange((e) => ({ ...e, [side]: { ...e[side], skills: { ...e[side].skills, [id]: lvl } } }));
   const toggleNode = (side, id) => onChange((e) => {
     const has = e[side].nodes.includes(id);
@@ -478,9 +487,9 @@ function Editor({ gameId, model, cfg, onChange, perEntry }) {
         <tbody>
           <tr>
             <td>等級</td>
-            <td><NumberBox value={c.cur.level} min={1} max={model.maxLevel} onChange={(n) => set('cur', { level: n })} /></td>
+            <td><NumberBox value={c.cur.level} min={1} max={model.maxLevel} onChange={(n) => setLevel('cur', n)} /></td>
             <td>→</td>
-            <td><NumberBox value={c.tgt.level} min={1} max={model.maxLevel} onChange={(n) => set('tgt', { level: n })} /></td>
+            <td><NumberBox value={c.tgt.level} min={1} max={model.maxLevel} onChange={(n) => setLevel('tgt', n)} /></td>
           </tr>
           {maxStage > 0 && (
             <tr>
@@ -518,8 +527,9 @@ function Editor({ gameId, model, cfg, onChange, perEntry }) {
           </div>
           <div className="node-grid">
             {nodes.map((n) => {
-              const have = c.cur.nodes.includes(n.id);
-              const want = c.tgt.nodes.includes(n.id);
+              // 用剛按的值，不等後端算完；不然勾了要等一下才變，看起來像沒按到
+              const have = cfg.cur.nodes.includes(n.id);
+              const want = cfg.tgt.nodes.includes(n.id);
               return (
                 <div key={n.id} className={`node ${have ? 'have' : want ? 'want' : ''}`}>
                   <span className="node-name" title={n.stage ? `需要第 ${n.stage} 階` : ''}>{n.name}</span>

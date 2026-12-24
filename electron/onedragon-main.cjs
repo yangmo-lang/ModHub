@@ -41,7 +41,7 @@ function register(ipcMain, ctx) {
   function warnStuck(summary) {
     if (!daily.odStuck(summary) || warned === watched.since) return;
     warned = watched.since;
-    const message = `前 ${summary.fail} 項都失敗（${summary.failed.slice(0, 3).join('、')}），遊戲可能卡在登入、更新或公告畫面；請看一下遊戲，關掉畫面後可以再按「重跑」`;
+    const message = `前 ${summary.fail} 項都失敗（${summary.failed.slice(0, 3).join('、')}），遊戲可能卡在登入、更新或公告畫面；請看一下遊戲，要重來的話，先處理好畫面、關掉 OneDragon，再按「重跑沒完成的項目」`;
     ctx.emit('od:error', { message, reason: 'early' });
     ctx.notify?.({ title: '絕區零一條龍：可能整輪都會失敗', body: message, level: 'error' });
   }
@@ -52,6 +52,18 @@ function register(ipcMain, ctx) {
     onTick: warnStuck,
     onEnd: daily.reporter(ctx, 'od', () => watched.since),
   });
+
+  {
+    const o = od.options(ctx.getSettings());
+    auto.resumeWatch({
+      since: Number(o.odLastRunAt) || 0,
+      maxMs: daily.MAX_MS,
+      match: (n) => n.startsWith('onedragon'),
+      read: (since) => daily.summarizeOd(root(), { since, odInstance: o.odInstance }),
+      watching: () => watcher.active(),
+      start: (since) => { watched = { since, odInstance: o.odInstance }; watcher.start(since); },
+    });
+  }
 
   /** 上次執行的結果（給介面看）；讀不到不影響其他狀態 */
   function lastResult(dir, o) {

@@ -93,7 +93,7 @@ export default function M7aDaily({ showToast }) {
               <input type="checkbox" checked={Boolean(st.m7aScheduleEnabled)} onChange={(e) => save({ m7aScheduleEnabled: e.target.checked })} />
               每天定時執行
             </label>
-            <input type="time" className="od-time" value={st.m7aScheduleTime} disabled={!st.m7aScheduleEnabled} onChange={(e) => save({ m7aScheduleTime: e.target.value })} />
+            <input type="time" className="od-time" value={st.m7aScheduleTime} disabled={!st.m7aScheduleEnabled} onChange={(e) => e.target.value && save({ m7aScheduleTime: e.target.value })} />
             <ScheduleNote st={st} enabled={st.m7aScheduleEnabled} lastRunDate={st.m7aLastRunDate} save={save} />
           </div>
 

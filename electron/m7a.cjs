@@ -165,7 +165,7 @@ function readYamlDoc(root) {
   const file = configFile(root);
   if (!file || !fs.existsSync(file)) return { file, exists: false, doc: null };
   try {
-    const doc = yaml.load(fs.readFileSync(file, 'utf8'));
+    const doc = yaml.load(fs.readFileSync(file, 'utf8'), { schema: SCHEMA });
     if (!doc || typeof doc !== 'object') return { file, exists: true, doc: null, error: 'config.yaml 格式異常' };
     return { file, exists: true, doc };
   } catch (e) {
@@ -173,12 +173,53 @@ function readYamlDoc(root) {
   }
 }
 
+// 日期（例如 2026-12-01）照原文寫回，不要變成 2026-12-01T00:00:00.000Z
+class RawDate { constructor(raw) { this.raw = raw; } }
+const SCHEMA = yaml.DEFAULT_SCHEMA.extend({ implicit: [new yaml.Type('tag:yaml.org,2002:timestamp', {
+  kind: 'scalar',
+  resolve: (s) => s !== null && /^\d{4}-\d\d?-\d\d?(?:(?:[Tt]|[ \t]+)\d\d?:\d\d:\d\d(?:\.\d*)?(?:[ \t]*(?:Z|[-+]\d\d?(?::\d\d)?))?)?$/.test(s),
+  construct: (s) => new RawDate(s),
+  instanceOf: RawDate,
+  represent: (d) => d.raw,
+})] });
+const dump = (v) => yaml.dump(v, { lineWidth: -1, noRefs: true, schema: SCHEMA });
+
+/**
+ * 只換掉有改的最外層欄位，其他行（註解、排版）原封不動；做不到就回 null，由呼叫端整份重寫
+ */
+function patchYaml(text, doc) {
+  const old = yaml.load(text, { schema: SCHEMA });
+  if (!old || typeof old !== 'object' || Object.keys(old).some((k) => !(k in doc))) return null;
+  const nl = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.split(/\r?\n/);
+  for (const [k, v] of Object.entries(doc)) {
+    if (k in old && dump(old[k]) === dump(v)) continue;
+    const block = dump({ [k]: v }).trimEnd().split('\n');
+    const at = lines.findIndex((l) => l.startsWith(`${k}:`));
+    if (at < 0) {
+      if (k in old) return null;
+      while (lines.length && !lines.at(-1).trim()) lines.pop();
+      lines.push(...block, '');
+      continue;
+    }
+    let end = at + 1;
+    while (end < lines.length && (!lines[end].trim() || /^(?:\s|- |-$)/.test(lines[end]))) end++;
+    while (end > at + 1 && !lines[end - 1].trim()) end--; // 後面的空行留著
+    const note = end === at + 1 && block.length === 1 ? /\s+#.*$/.exec(lines[at])?.[0] || '' : '';
+    lines.splice(at, end - at, block[0] + note, ...block.slice(1));
+  }
+  const out = lines.join(nl);
+  return dump(yaml.load(out, { schema: SCHEMA })) === dump({ ...old, ...doc }) ? out : null;
+}
+
 /** 寫回 YAML 物件（首次修改前備份為 .modhub-bak，原子替換） */
 function writeYamlDoc(file, doc) {
   const bak = `${file}.modhub-bak`;
   if (!fs.existsSync(bak)) fs.copyFileSync(file, bak);
   const tmp = `${file}.modhub-tmp`;
-  fs.writeFileSync(tmp, yaml.dump(doc, { lineWidth: -1, noRefs: true }), 'utf8');
+  let text = null;
+  try { text = patchYaml(fs.readFileSync(file, 'utf8'), doc); } catch { /* 讀不懂就整份重寫 */ }
+  fs.writeFileSync(tmp, text ?? dump(doc), 'utf8');
   fs.renameSync(tmp, file);
 }
 

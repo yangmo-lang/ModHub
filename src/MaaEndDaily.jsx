@@ -86,7 +86,7 @@ export default function MaaEndDaily({ showToast }) {
           )}
           <div className="row">
             <label className="check"><input type="checkbox" checked={Boolean(st.meScheduleEnabled)} onChange={(e) => save({ meScheduleEnabled: e.target.checked })} />每天定時執行</label>
-            <input type="time" className="od-time" value={st.meScheduleTime} disabled={!st.meScheduleEnabled} onChange={(e) => save({ meScheduleTime: e.target.value })} />
+            <input type="time" className="od-time" value={st.meScheduleTime} disabled={!st.meScheduleEnabled} onChange={(e) => e.target.value && save({ meScheduleTime: e.target.value })} />
             <ScheduleNote st={st} enabled={st.meScheduleEnabled} lastRunDate={st.meLastRunDate} save={save} />
           </div>
           {/* MaaEnd v3.4.0 起移除了隱藏 UID 的 MOD 檢查（nodes.json 沒有這個節點）：沒勾過就只說明不用繞過 */}

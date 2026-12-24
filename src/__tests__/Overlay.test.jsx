@@ -46,6 +46,29 @@ describe('Overlay 隨機換裝', () => {
   });
 });
 
+describe('Overlay 復原', () => {
+  it('復原失敗時說失敗，不能說已復原', async () => {
+    api.undoMod.mockResolvedValueOnce({ label: '停用「HUD」', done: 0, errors: ['HUD：資料夾已經不在了'] });
+    render(<Overlay />);
+    await act(async () => { showCb({ gameId: 'SRMI', detected: true }); });
+    await screen.findByText('流螢');
+    await act(async () => { fireEvent.click(screen.getByText(/↶ 復原/)); });
+    expect(await screen.findByText(/沒有復原：1 個失敗：HUD/)).toBeTruthy();
+    expect(screen.queryByText(/已復原/)).toBeNull();
+  });
+
+  it('Esc 已經關掉視窗的那一下不會再把面板收起來', async () => {
+    render(<Overlay />);
+    await act(async () => {});
+    const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    e.preventDefault();
+    window.dispatchEvent(e);
+    expect(api.overlayHide).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(api.overlayHide).toHaveBeenCalled();
+  });
+});
+
 describe('Overlay 鍵盤操作', () => {
   const open = async () => {
     render(<Overlay />);

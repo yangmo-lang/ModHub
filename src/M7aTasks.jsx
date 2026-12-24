@@ -201,25 +201,9 @@ function Field({ f, value, data, busy, onChange }) {
       <div className="row" title={title}>
         <label className="inline">
           {f.label}：從
-          <input
-            type="number"
-            className="od-times"
-            min={f.min}
-            max={f.max}
-            value={a}
-            disabled={busy}
-            onChange={(e) => onChange([Number(e.target.value) || f.min, b])}
-          />
+          <DraftNumber min={f.min} max={f.max} value={a} disabled={busy} onCommit={(n) => onChange([n, b])} />
           到
-          <input
-            type="number"
-            className="od-times"
-            min={f.min}
-            max={f.max}
-            value={b}
-            disabled={busy}
-            onChange={(e) => onChange([a, Number(e.target.value) || f.max])}
-          />
+          <DraftNumber min={f.min} max={f.max} value={b} disabled={busy} onCommit={(n) => onChange([a, n])} />
         </label>
       </div>
     );
@@ -230,6 +214,23 @@ function Field({ f, value, data, busy, onChange }) {
   }
 
   return null;
+}
+
+/** 數字欄位：打完（離開欄位或按 Enter）才存；每打一個字就存的話，第二位數會打不進去 */
+export function DraftNumber({ value, min, max, disabled, onCommit }) {
+  const [draft, setDraft] = useState(null);
+  const commit = () => {
+    const n = Number(draft);
+    if (draft != null && draft !== '' && Number.isFinite(n)) {
+      const next = Math.max(min, Math.min(max, Math.round(n)));
+      if (next !== value) onCommit(next);
+    }
+    setDraft(null);
+  };
+  return (
+    <input type="number" className="od-times" min={min} max={max} value={draft ?? value} disabled={disabled}
+      onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+  );
 }
 
 /** 體力計畫清單（power_plan：[[副本類型, 副本名稱, 剩餘次數], ...]） */
@@ -271,15 +272,7 @@ function PowerPlanEditor({ f, value, data, busy, onChange }) {
           <b className="od-plan-name">{typeLabel(row[0])} · {nameLabel(row[0], row[1])}</b>
           <label className="inline">
             次數
-            <input
-              type="number"
-              className="od-times"
-              min={1}
-              max={999}
-              value={row[2]}
-              disabled={busy}
-              onChange={(e) => setCount(i, e.target.value)}
-            />
+            <DraftNumber min={1} max={999} value={row[2]} disabled={busy} onCommit={(n) => setCount(i, n)} />
           </label>
           <span className="od-move">
             <MoveButtons index={i} count={value.length} disabled={busy} onMove={move} />

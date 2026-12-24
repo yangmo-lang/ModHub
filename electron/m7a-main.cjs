@@ -30,6 +30,15 @@ function register(ipcMain, ctx) {
     onEnd: (summary, reason) => { if (summary) report(summary, reason); },
   });
 
+  auto.resumeWatch({
+    since: Number(m7a.options(ctx.getSettings()).m7aLastRunAt) || 0,
+    maxMs: daily.MAX_MS,
+    match: m7a.EXE.toLowerCase(),
+    read: (since) => daily.summarizeM7a(root(), { since }),
+    watching: () => watcher.active(),
+    start: (since) => { watchedSince = since; watcher.start(since); },
+  });
+
   /** 上次執行的結果；讀不到不影響其他狀態 */
   function lastResult(dir) {
     try {

@@ -347,8 +347,9 @@ function Detail({ gameId, detail, source, onClose, onDownload, fav, onFav, follo
   const t = useTranslation(gameId, d);
   const it = d || detail.item;
   const images = d?.images?.length ? d.images : [it.thumb].filter(Boolean);
+  // data-install-ok：從這裡按下載，解壓完照樣要跳出安裝確認（App.jsx autoInstall）
   return (
-    <div className="modal-bg" onClick={onClose}>
+    <div className="modal-bg" data-install-ok onClick={onClose}>
       <div className="modal detail" onClick={(e) => e.stopPropagation()} {...dlg}>
         <div className="detail-head">
           <div>

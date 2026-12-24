@@ -87,8 +87,11 @@ async function extractArchive(archive, dest, password = '') {
       await run7z(['x', archive, `-o${dest}`, '-y', '-bd', '-bso0', '-bsp0', '-snl-', `-p${password}`]);
     }
   } catch (e) {
-    if (/password|encrypted/i.test(`${e.reason || ''} ${e.message || ''} ${e.output || ''}`)) throw passwordError(password);
+    const detail = `${e.reason || ''} ${e.message || ''} ${e.output || ''}`;
+    if (/password|encrypted/i.test(detail)) throw passwordError(password);
     if (isDiskFull(e, dest)) e.code = 'ENOSPC';
+    // 7z 的原文（ERRORS: Is not archive 之類）使用者看不懂
+    else if (/is not (an? )?archive|headers error|unexpected end|data error|crc failed|can ?not open (the )?file/i.test(detail)) e.message = '壓縮檔損壞或不完整，解不開（請重新下載一次）';
     throw e;
   }
   hardenTree(dest);
@@ -103,10 +106,47 @@ function hardenTree(root) {
       if (st.isSymbolicLink()) { fs.rmSync(full, { force: true, recursive: true }); continue; }
       if (!isInside(root, fs.realpathSync(full))) { fs.rmSync(full, { force: true, recursive: true }); continue; }
       if (st.isDirectory()) walk(full);
+      else makeWritable(full, st); // 7z 會保留唯讀屬性，之後刪暫存、更新 MOD 都會卡在這個檔案
     }
   };
   walk(root);
 }
+
+/** 拿掉唯讀屬性；回傳有沒有真的改到東西 */
+function makeWritable(file, st) {
+  if (st.mode & 0o200) return false;
+  try { fs.chmodSync(file, st.mode | 0o200); return true; } catch { return false; }
+}
+
+function clearReadonly(p) {
+  let st;
+  try { st = fs.lstatSync(p); } catch { return false; }
+  if (st.isSymbolicLink()) return false;
+  if (!st.isDirectory()) return makeWritable(p, st);
+  let changed = false;
+  for (const n of fs.readdirSync(p)) changed = clearReadonly(path.join(p, n)) || changed;
+  return changed;
+}
+
+/**
+ * 刪整個資料夾或檔案。Electron 內建的 Node 刪唯讀檔會丟 EPERM（即使 force），
+ * 使用者自己複製進 Mods 的 MOD 常帶唯讀屬性：清掉再刪一次
+ */
+function removeTree(p) {
+  try {
+    fs.rmSync(p, { recursive: true, force: true });
+  } catch (e) {
+    // 沒有唯讀檔就是別的原因（被占用等），照原樣丟出去
+    if ((e.code !== 'EPERM' && e.code !== 'EACCES') || !clearReadonly(p)) throw e;
+    fs.rmSync(p, { recursive: true, force: true });
+  }
+}
+
+/**
+ * 跨磁碟複製時先用的暫名：複製到一半被關掉，正式名稱底下不能出現不完整的 MOD / 備份。
+ * DISABLED 開頭讓 3DMigoto 不會載入它
+ */
+const partialPath = (dest) => path.join(path.dirname(dest), `DISABLED_.modhub-partial-${path.basename(dest)}`);
 
 function listTree(dir, base = dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -192,18 +232,21 @@ function moveAcrossDrives(src, dest) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); // 剛好被防毒掃到：等一下再改回來
     }
   }
+  const partial = partialPath(dest);
   try {
-    fs.cpSync(src, dest, { recursive: true });
+    removeTree(partial);
+    fs.cpSync(src, partial, { recursive: true });
+    fs.renameSync(partial, dest);
   } catch (e) {
-    fs.rmSync(dest, { recursive: true, force: true });
+    removeTree(partial);
     throw e;
   }
   try {
-    fs.rmSync(src, { recursive: true, force: true });
+    removeTree(src);
   } catch (e) {
     // 刪到一半：從剛複製好的那份補回缺的檔案；補不回來就留著那份，不要兩邊都沒有
     fs.cpSync(dest, src, { recursive: true, force: false });
-    fs.rmSync(dest, { recursive: true, force: true });
+    removeTree(dest);
     throw e;
   }
 }
@@ -227,6 +270,10 @@ function moveDir(src, dest) {
 function install(o) {
   const { analysis, categoryDir, modsRoot } = o;
   if (!isInside(modsRoot, categoryDir)) throw new Error('目標分類不在 Mods 目錄內');
+  // 要在刪檔之前擋：刪完才發現沒東西可裝，使用者取消勾選再試也找不回來了
+  if (o.excludeExecutables && analysis.executables.length && analysis.executables.length >= analysis.fileCount) {
+    throw new Error('裡面只有可執行檔，排除後就沒有東西可以安裝了（這通常是工具程式而不是 MOD）');
+  }
   if (o.excludeExecutables && analysis.executables.length) removeFiles(analysis.root, analysis.executables);
 
   const folderName = sanitizeEntryPath(o.folderName || analysis.rootName).split(path.sep).pop();
@@ -254,7 +301,7 @@ function install(o) {
       moveDir(analysis.root, target);
     } catch (e) {
       // 新版搬不進去（磁碟滿、被防毒鎖住）：把舊版放回原位，不要讓 MOD 從遊戲裡消失
-      fs.rmSync(target, { recursive: true, force: true });
+      removeTree(target);
       moveDir(backupPath, o.replacePath);
       fs.rmSync(`${backupPath}.json`, { force: true });
       throw e;
@@ -295,4 +342,4 @@ function md5File(file) {
   });
 }
 
-module.exports = { extractArchive, analyze, install, sanitizeEntryPath, newStagingDir, md5File, isInside, hardenTree, moveDir, uniqueTarget, ARCHIVE_EXT, run7z, decodeOutput, isDiskFull };
+module.exports = { extractArchive, analyze, install, sanitizeEntryPath, newStagingDir, md5File, isInside, hardenTree, moveDir, removeTree, partialPath, uniqueTarget, ARCHIVE_EXT, run7z, decodeOutput, isDiskFull };

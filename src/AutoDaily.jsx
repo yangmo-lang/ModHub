@@ -10,12 +10,15 @@ import OverlayHint from './OverlayHint.jsx';
 
 /** 絕區零一條龍（第三方工具 OneDragon）：資料夾、跑完動作、帳號實例、定時；改了就直接存 */
 const OD_AFTER = [['close', '關閉遊戲'], ['none', '不動作'], ['shutdown', '關閉遊戲並關機（60 秒後）'], ['sleep', '關閉遊戲並睡眠'], ['hibernate', '關閉遊戲並休眠']];
-export function OneDragonSettings({ onRun, starting = false }) {
+export function OneDragonSettings({ onRun, starting = false, onFound }) {
   const [st, setSt] = useState(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(null);
-  const refresh = () => api.odStatus().then(setSt).catch(() => {});
+  const [savedKey, setSavedKey] = useState(''); // 免確認啟動要看的設定（已經存檔的值，不是正在打的字）
+  const refresh = () => api.odStatus().then((s) => { setSt(s); setSavedKey(`${s.odAfter}|${s.odInstance}|${s.found}`); }).catch(() => {});
+  const found = st?.found;
+  useEffect(() => { onFound?.(found || ''); }, [found]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { refresh(); return api.onOdProgress(setProgress); }, []);
   const save = async (patch) => {
     setSt((s) => ({ ...s, ...patch }));
@@ -64,12 +67,17 @@ export function OneDragonSettings({ onRun, starting = false }) {
           </select>
         </label>
         <label className="inline">帳號實例
-          <input className="od-inst" value={st.odInstance} placeholder="全部" onChange={(e) => setSt({ ...st, odInstance: e.target.value })} onBlur={() => save({ odInstance: st.odInstance.trim() })} title="OneDragon 的帳號實例編號，多個用英文逗號分隔，例如 1,2；留空 = OneDragon 的預設" />
+          <input className="od-inst" value={st.odInstance} placeholder="全部" onChange={(e) => setSt({ ...st, odInstance: e.target.value })} onBlur={() => {
+            const v = st.odInstance.replace(/，/g, ',').replace(/\s/g, '');
+            if (v && !/^\d+(,\d+)*$/.test(v)) { setMsg('帳號實例要填編號，多個用逗號分隔，例如 1,2；這次的輸入沒有儲存'); refresh(); return; }
+            setMsg('');
+            save({ odInstance: v });
+          }} title="OneDragon 的帳號實例編號，多個用英文逗號分隔，例如 1,2；留空 = OneDragon 的預設" />
         </label>
       </div>
       <div className="row">
         <label className="check"><input type="checkbox" checked={Boolean(st.odScheduleEnabled)} onChange={(e) => save({ odScheduleEnabled: e.target.checked })} />每天定時執行</label>
-        <input type="time" className="od-time" value={st.odScheduleTime} disabled={!st.odScheduleEnabled} onChange={(e) => save({ odScheduleTime: e.target.value })} />
+        <input type="time" className="od-time" value={st.odScheduleTime} disabled={!st.odScheduleEnabled} onChange={(e) => e.target.value && save({ odScheduleTime: e.target.value })} />
         <ScheduleNote st={st} enabled={st.odScheduleEnabled} lastRunDate={st.odLastRunDate} save={save} />
       </div>
       {st.found && st.gamePath && (() => {
@@ -125,7 +133,7 @@ export function OneDragonSettings({ onRun, starting = false }) {
         </div>
       )}
       <DailyResult tool="od" result={st.lastResult} onRefresh={refresh} onRerun={onRun} rerunDisabled={starting} refreshOnFocus />
-      {st.found && <ElevatedSettings compact key={`${st.odAfter}|${st.odInstance}|${st.found}`} />}
+      {st.found && <ElevatedSettings compact key={savedKey} />}
       {msg && <div className="card-meta">{msg}</div>}
     </div>
   );
@@ -278,6 +286,7 @@ const OD_TOOL = { onStage: 'onOdStage', run: 'odRun' }; // 狀態與設定由 On
 
 export default function AutoDaily({ showToast }) {
   const { stage, starting, run } = useAutomationTool(OD_TOOL);
+  const [found, setFound] = useState(''); // 換了 OneDragon 資料夾，任務清單要重讀
   return (
     <div className="autodaily">
       <header className="toolbar">
@@ -287,9 +296,9 @@ export default function AutoDaily({ showToast }) {
         <button className="btn primary" disabled={starting} onClick={run}>{starting ? '啟動中…' : '▶ 執行一條龍'}</button>
       </header>
       <div className="ad-body">
-        <OneDragonSettings onRun={run} starting={starting} />
+        <OneDragonSettings onRun={run} starting={starting} onFound={setFound} />
         <div className="update-settings">
-          <OneDragonTasks detail={(t, idx) => (SETTINGS_APPS.has(t.id) ? <TaskDetail idx={idx} appId={t.id} /> : null)} />
+          <OneDragonTasks key={found} detail={(t, idx) => (SETTINGS_APPS.has(t.id) ? <TaskDetail idx={idx} appId={t.id} /> : null)} />
         </div>
       </div>
     </div>

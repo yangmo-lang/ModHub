@@ -6,7 +6,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { writeJsonQuiet, readJson, isObject } = require('./json-store.cjs');
-const { isInside, moveDir, ARCHIVE_EXT } = require('./installer.cjs');
+const { isInside, moveDir, removeTree, partialPath, ARCHIVE_EXT } = require('./installer.cjs');
 const { safeFileName } = require('./net.cjs');
 
 const MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000; // 超過這麼久沒動的未完成項目自動清掉
@@ -72,7 +72,7 @@ function removeOrphans(dir, keep) {
   try { entries = fs.readdirSync(dir); } catch { return; }
   for (const name of entries) {
     if (keep.has(name)) continue;
-    try { fs.rmSync(path.join(dir, name), { recursive: true, force: true }); } catch {}
+    try { removeTree(path.join(dir, name)); } catch {}
   }
 }
 
@@ -83,6 +83,9 @@ function partialSize(downloadDir) {
       .reduce((m, n) => Math.max(m, fs.statSync(path.join(downloadDir, n)).size), 0);
   } catch { return 0; }
 }
+
+/** 存檔裡的備份路徑真的在備份資料夾底下 */
+const hasBackupPath = (p, root) => typeof p === 'string' && isInside(root, p) && path.resolve(p) !== path.resolve(root);
 
 /**
  * 安裝到一半 ModHub 被關掉：依磁碟上的狀況判斷，不重複安裝、也不刪任何可能已經裝好的東西
@@ -97,8 +100,13 @@ function recoverInstall(plan, { modsRoot, stagingDir, backupsRoot }) {
   const source = path.resolve(stagingDir, String(sourceRel));
   if (!isInside(stagingDir, source)) return 'broken';
   const hasSource = fs.existsSync(source);
-  const hasBackup = typeof backupPath === 'string' && isInside(backupsRoot, backupPath) && path.resolve(backupPath) !== path.resolve(backupsRoot) && fs.existsSync(backupPath);
-  if (backupPath && !hasBackup && hasSource) return 'ready'; // 舊版都還沒移走
+  const hasBackup = hasBackupPath(backupPath, backupsRoot) && fs.existsSync(backupPath);
+  // 跨磁碟複製到一半留下的暫名資料夾：正本還在別處，刪掉就好
+  for (const p of [target, hasBackupPath(backupPath, backupsRoot) ? backupPath : null]) {
+    if (p) { try { removeTree(partialPath(p)); } catch {} }
+  }
+  // 舊版都還沒移走：暫存還在就能直接裝，不見了要重新解壓（不能當成已經裝好）
+  if (backupPath && !hasBackup) return hasSource ? 'ready' : 'extract';
   const hasTarget = fs.existsSync(target);
   if (!hasSource) return hasTarget ? 'done' : 'extract';
   if (hasTarget) return 'broken'; // 跨磁碟複製到一半：兩邊都留著讓使用者自己看

@@ -91,3 +91,9 @@ test('findConflicts：分輕重，同角色兩套是嚴重、只共用一個小�
   assert.deepStrictEqual(r.pairs.map((p) => [p.a.path + p.b.path, p.shared, p.major]), [['ab', 23, true], ['cd', 1, false]]);
   assert.strictEqual(r.byMod.c[0].major, false);
 });
+
+test('標題沒有「]」時不會把 hash 算到前一段', () => {
+  const { parseOverrideHashes } = require('../electron/conflicts.cjs');
+  const r = parseOverrideHashes('[TextureOverrideA]\nhash = aaaaaaaa\nib = ResourceA\n[TextureOverrideB\nhash = bbbbbbbb\nib = ResourceB\n');
+  assert.deepStrictEqual(r.map((x) => [x.section, x.hash]), [['TextureOverrideA', 'aaaaaaaa'], ['TextureOverrideB', 'bbbbbbbb']]);
+});

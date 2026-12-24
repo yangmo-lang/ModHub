@@ -56,6 +56,15 @@ function register(ipcMain, ctx) {
     onEnd: daily.reporter(ctx, 'me', () => watchedSince),
   });
 
+  auto.resumeWatch({
+    since: Number(me.options(ctx.getSettings()).meLastRunAt) || 0,
+    maxMs: daily.MAX_MS,
+    match: me.EXE.toLowerCase(),
+    read: (since) => daily.summarizeMe(root(), { since }),
+    watching: () => watcher.active(),
+    start: (since) => { watchedSince = since; watcher.start(since); },
+  });
+
   /** 上次執行的結果（給介面看）；讀不到不影響其他狀態 */
   function lastResult(dir, o) {
     try {

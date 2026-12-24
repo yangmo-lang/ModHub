@@ -120,3 +120,29 @@ test('startSchedule：啟動失敗或等太久放棄都會發系統通知（視�
   params.onError(new Error('找不到'));
   assert.deepEqual(notices, [{ title: '絕區零一條龍：定時沒有執行', body: '找不到', level: 'error' }]);
 });
+
+test('startSchedule：排隊時間寫進設定，重開 ModHub 讀得回來；太久以前的不補', () => {
+  let settings = { m7aScheduleEnabled: true, m7aScheduleTime: '05:00' };
+  let params;
+  const ctx = fakeCtx({ getSettings: () => settings, saveSettings: (p) => { settings = { ...settings, ...p }; } });
+  auto.startSchedule({ ctx, id: 'm7a', options: (s) => s, run: async () => {}, createScheduler: (p) => { params = p; return { stop() {} }; } });
+  assert.equal(params.restore(), 0);
+  params.claim();
+  assert.ok(params.restore() > 0);
+  assert.equal(params.cancelled(), false);
+  params.settle();
+  assert.equal(params.restore(), 0);
+  settings.m7aPendingAt = Date.now() - 4 * 3600000;
+  assert.equal(params.restore(), 0);
+});
+
+test('resumeWatch：ModHub 重開時工具還在跑就接回監看；跑完了、沒在執行、太久以前的不接', async () => {
+  const started = [];
+  const base = { since: 1000, maxMs: 5000, match: 'maaend.exe', read: () => ({ finished: false }), watching: () => false, start: (s) => started.push(s), processRunningImpl: async () => true, now: () => 2000 };
+  assert.equal(await auto.resumeWatch(base), true);
+  assert.deepEqual(started, [1000]);
+  for (const patch of [{ since: 0 }, { now: () => 9000 }, { read: () => ({ finished: true }) }, { processRunningImpl: async () => false }, { watching: () => true }]) {
+    assert.equal(await auto.resumeWatch({ ...base, ...patch }), false);
+  }
+  assert.equal(started.length, 1);
+});

@@ -121,3 +121,22 @@ test('三月七小助手：挑 GitHub 最新版壓縮檔（優先 Full 完整包
   assert.equal(picked.name, 'March7thAssistant_Full.7z');
   assert.equal(picked.sha256, 'a'.repeat(64));
 });
+
+test('寫回 config.yaml 只換有改的欄位：註解、日期、換行都保留', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'm7a-yaml-'));
+  const file = path.join(dir, 'config.yaml');
+  const text = ['# 說明', 'check: true # 行尾說明', 'day: 2026-12-01', "text: '2026-12-01'", '', '# 計畫', 'plan:', '- - 金', '  - 1', 'last: 5', ''].join('\r\n');
+  fs.writeFileSync(file, text);
+  const { doc } = m7a.readYamlDoc(dir);
+  doc.check = false;
+  doc.plan = [['金', 12], ['紅', 3]];
+  doc.extra = 'x';
+  m7a.writeYamlDoc(file, doc);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), ['# 說明', 'check: false # 行尾說明', 'day: 2026-12-01', "text: '2026-12-01'", '', '# 計畫', 'plan:', '  - - 金', '    - 12', '  - - 紅', '    - 3', 'last: 5', 'extra: x', ''].join('\r\n'));
+  delete doc.last; // 少了欄位：整份重寫，內容仍要對
+  m7a.writeYamlDoc(file, doc);
+  const again = m7a.readYamlDoc(dir).doc;
+  assert.ok(!('last' in again) && again.plan[0][1] === 12 && again.day.raw === '2026-12-01' && again.text === '2026-12-01');
+});

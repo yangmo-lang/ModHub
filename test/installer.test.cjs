@@ -200,3 +200,18 @@ test('7z 的繁中系統錯誤（Big5）讀得懂，也認得出磁碟滿', () =
   assert.equal(inst.isDiskFull({ output: '磁碟的空間不足。' }, os.tmpdir()), true);
   assert.equal(inst.isDiskFull({ message: 'Data Error' }, os.tmpdir()), false);
 });
+
+test('install：裡面只有可執行檔時不裝出空資料夾，檔案也不先刪掉', () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { install, analyze } = require('../electron/installer.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-exe-'));
+  try {
+    const staging = path.join(dir, 's'), mods = path.join(dir, 'Mods');
+    fs.mkdirSync(path.join(staging, 'Tool'), { recursive: true });
+    fs.mkdirSync(mods);
+    fs.writeFileSync(path.join(staging, 'Tool', 'setup.exe'), 'MZ');
+    assert.throws(() => install({ modsRoot: mods, categoryDir: mods, analysis: analyze(staging), excludeExecutables: true }), /只有可執行檔/);
+    assert.deepEqual(fs.readdirSync(mods), []);
+    assert.ok(fs.existsSync(path.join(staging, 'Tool', 'setup.exe')));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

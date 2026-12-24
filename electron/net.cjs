@@ -132,21 +132,27 @@ async function fetchHeaders(url, init, fetchImpl) {
  * 下載檔案（先寫 .part，完成後改名），回傳最終路徑。
  * - 中途斷線會自動用 Range 從斷掉的地方接著下載（伺服器不支援就重頭來），最多 retries 次
  * - keepPartial：最後還是失敗或被中止時保留 .part，下次呼叫會從那裡續傳（線上下載的暫停／續傳用）
+ * - idleMs：連線沒斷、但這麼久都沒收到任何資料就當成斷線（不然畫面停在某個百分比好幾分鐘，看起來像當掉）
  */
-async function download(url, dest, { onProgress, signal, headers = {}, retries = 3, keepPartial = false, sleep = wait, fetchImpl = (...a) => fetch(...a) } = {}) {
+async function download(url, dest, { onProgress, signal, headers = {}, retries = 3, keepPartial = false, idleMs = DEFAULT_TIMEOUT_MS * 2, sleep = wait, fetchImpl = (...a) => fetch(...a) } = {}) {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   const part = `${dest}.part`;
   let received = 0;
   let total = 0;
+  let best = fs.existsSync(part) ? fs.statSync(part).size : 0; // 目前下載到最遠的位置
   for (let attempt = 0; ; attempt++) {
     const have = fs.existsSync(part) ? fs.statSync(part).size : 0;
+    const stall = new AbortController();
+    let stalled = false;
+    let idle = null;
+    const arm = () => { clearTimeout(idle); if (idleMs) idle = setTimeout(() => { stalled = true; stall.abort(); }, idleMs); };
     let out = null;
     let writeError = null; // 磁碟滿、被防毒鎖住時寫入串流會發 error；沒有接住主程序會出錯、下載永遠卡住
     try {
       const h = { 'User-Agent': UA, ...headers };
       if (have > 0) h.Range = `bytes=${have}-`;
       // 只限制「多久沒拿到回應標頭」：大檔案下載本身可能要好幾分鐘
-      const r = await fetchHeaders(url, { headers: h, redirect: 'follow', signal }, fetchImpl);
+      const r = await fetchHeaders(url, { headers: h, redirect: 'follow', signal: signal ? AbortSignal.any([signal, stall.signal]) : stall.signal }, fetchImpl);
       if (r.status === 416 && have > 0) {
         // 已經下載完（伺服器說沒有更多內容）
         received = total = have;
@@ -170,7 +176,9 @@ async function download(url, dest, { onProgress, signal, headers = {}, retries =
       out = fs.createWriteStream(part, { flags: resumed ? 'a' : 'w' });
       out.on('error', (e) => { writeError = e; });
       let last = 0;
+      arm();
       for await (const chunk of r.body) {
+        clearTimeout(idle); // 寫磁碟的時間不算
         received += chunk.length;
         if (writeError) throw writeError;
         if (!out.write(chunk)) {
@@ -182,7 +190,9 @@ async function download(url, dest, { onProgress, signal, headers = {}, retries =
         }
         const now = Date.now();
         if (onProgress && now - last > 200) { last = now; onProgress({ received, total, resumed: resumed || undefined }); }
+        arm();
       }
+      clearTimeout(idle);
       await new Promise((res, rej) => out.end((e) => (e || writeError ? rej(writeError || e) : res())));
       out = null;
       if (total && received < total) {
@@ -192,8 +202,12 @@ async function download(url, dest, { onProgress, signal, headers = {}, retries =
       }
       break;
     } catch (err) {
-      const e = writeError || err;
+      clearTimeout(idle);
+      const e = writeError || (stalled && !signal?.aborted ? timeoutError(url, idleMs) : err);
       if (out && !out.destroyed) await new Promise((res) => out.end(res));
+      // 大檔案在不穩的網路上會斷很多次：只要這次有往前推進，重試次數就重新算
+      if (received > best + 1024 * 1024) attempt = 0;
+      best = Math.max(best, received);
       const canRetry = !signal?.aborted && attempt < retries && isTransient(e);
       if (canRetry) {
         onProgress?.({ received, total, retrying: attempt + 1 });

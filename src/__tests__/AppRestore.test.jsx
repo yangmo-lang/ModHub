@@ -111,9 +111,19 @@ describe('安裝確認什麼時候自己跳出來', () => {
     expect(activeGame()).toBe('SRMI');
   });
 
-  it('一次更新好幾個 MOD：不一個一個跳', async () => {
-    await start([job('j1', { status: 'downloading', replacePath: 'A', analysis: null })]);
-    await push(job('j2', { replacePath: 'B' }));
+  it('一次更新好幾個 MOD：不一個一個跳，但每次都有交代', async () => {
+    await start([job('j1', { status: 'downloading', replacePath: 'A', analysis: null, createdAt: 1000 })]);
+    await push(job('j2', { replacePath: 'B', createdAt: 2000 }));
+    expect(await screen.findByText(/「造型j2」下載好了，還有 1 個更新在下載/)).toBeTruthy();
     expect(dialog()).toBeNull();
+    await push(job('j1', { replacePath: 'A', createdAt: 1000 }));
+    expect(await screen.findByText(/2 個更新都下載好了/)).toBeTruthy();
+    expect(dialog()).toBeNull();
+  });
+
+  it('以前按過「稍後」留著的更新，不影響之後單獨更新別的 MOD', async () => {
+    await start([job('old', { replacePath: 'A', createdAt: 0 })]);
+    await push(job('j2', { replacePath: 'B', createdAt: 60 * 60000 }));
+    await waitFor(() => expect(dialog()).toBeTruthy());
   });
 });

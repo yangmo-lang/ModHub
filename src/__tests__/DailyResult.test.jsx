@@ -47,3 +47,13 @@ describe('DailyResult', () => {
     expect(screen.queryByText('▶ 重跑沒完成的項目')).toBeNull();
   });
 });
+
+describe('DailyResult：工具中途被關掉', () => {
+  it('紀錄停在「執行中」但沒在監看：算沒執行、可以重跑，和總覽、通知說法一致', () => {
+    const tasks = [{ id: 'a', name: '郵件', status: 'running' }];
+    const { container } = render(<DailyResult tool="od" onRerun={() => {}} result={{ startedAt: Date.now(), tasks, ok: 0, fail: 0, failed: [], watching: false }} />);
+    expect(container.textContent).toContain('沒執行 1');
+    expect(container.textContent).toContain('郵件：中斷');
+    expect(screen.getByText('▶ 重跑沒完成的項目')).toBeTruthy();
+  });
+});

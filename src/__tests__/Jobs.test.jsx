@@ -112,6 +112,13 @@ describe('壓縮檔密碼與安裝確認', () => {
     expect(api.installJob).toHaveBeenCalledWith('j', expect.objectContaining({ variant: '藍', folderName: 'Pack-藍' }));
   });
 
+  it('更新時預選上次裝的那個版本，而不是全部一起裝', () => {
+    api.installJob.mockResolvedValue('x');
+    render(<InstallDialog job={{ ...base, replacePath: 'C:\\Mods\\a\\Pack', replaceVariant: '藍' }} characters={[]} categories={[]} onClose={() => {}} onDone={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: '安裝' }));
+    expect(api.installJob).toHaveBeenCalledWith('j', expect.objectContaining({ variant: '藍', replace: true }));
+  });
+
   it('更新時不用選分類和資料夾名稱，取消勾選才出現', () => {
     render(<InstallDialog job={{ ...base, replacePath: 'C:\\Mods\\流萤\\我的泳裝' }} characters={[]} categories={[]} onClose={() => {}} onDone={() => {}} />);
     expect(screen.getByText(/沿用原本的資料夾「流萤 \/ 我的泳裝」/)).toBeTruthy();

@@ -128,16 +128,19 @@ function prettySection(name) {
   return name.replace(/^key[_\s-]?/i, '').replace(/_/g, ' ').trim() || name;
 }
 
-function listInis(dir, depth = 0, out = []) {
-  if (out.length >= MAX_FILES) return out;
+function listInis(dir, depth = 0, out = [], limit = { files: MAX_FILES, depth: 6 }) {
+  if (out.length >= limit.files) return out;
   for (const e of dirCache.list(dir)) {
-    if (out.length >= MAX_FILES) break;
+    if (out.length >= limit.files) break;
     if (DISABLED_RE.test(e.name)) continue; // 3DMigoto 會略過 DISABLED 開頭的檔案與資料夾
     if (e.isFile() && e.name.toLowerCase().endsWith('.ini')) out.push(path.join(dir, e.name));
-    else if (e.isDirectory() && depth < 6) listInis(path.join(dir, e.name), depth + 1, out);
+    else if (e.isDirectory() && depth < limit.depth) listInis(path.join(dir, e.name), depth + 1, out, limit);
   }
   return out;
 }
+
+/** 遊戲會載入的全部 ini：3DMigoto 沒有數量與層數限制，檢查與衝突偵測不能只看前 60 個（按鍵顯示才需要限制） */
+const listAllInis = (dir) => listInis(dir, 0, [], { files: 5000, depth: 16 });
 
 /**
  * 讀一個 MOD 資料夾的所有按鍵（依檔案大小 + 修改時間快取）
@@ -164,4 +167,4 @@ function modKeyBinds(modDir, cache = new Map()) {
   return result;
 }
 
-module.exports = { parseKeyBinds, formatKey, decodeIni, modKeyBinds, listInis, TYPE_LABEL };
+module.exports = { parseKeyBinds, formatKey, decodeIni, modKeyBinds, listInis, listAllInis, TYPE_LABEL };

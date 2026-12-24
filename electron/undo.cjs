@@ -34,12 +34,15 @@ function createUndo({ max = MAX, now = () => Date.now() } = {}) {
   const stack = []; // { id, gameId, label, steps: [{ from, to }], group, at }
   let seq = 0;
 
+  // 各遊戲分開看：在別款做過操作，不影響回到這一款時復原
+  const lastOf = (gameId) => stack.findLast((x) => x.gameId === gameId);
+
   /** 記一筆；同一個 group（例如「只啟用這個」分兩次呼叫）合併成一筆 */
   function record(gameId, label, steps, group) {
     const real = (steps || []).filter((s) => s && s.from && s.to && s.from !== s.to);
     if (!real.length) return null;
-    const top = stack[stack.length - 1];
-    if (group && top && top.group === group && top.gameId === gameId) {
+    const top = lastOf(gameId);
+    if (group && top && top.group === group) {
       top.steps.push(...real);
       top.at = now();
       return top.id;
@@ -50,18 +53,18 @@ function createUndo({ max = MAX, now = () => Date.now() } = {}) {
   }
 
   const peek = (gameId) => {
-    const top = stack[stack.length - 1];
-    return top && top.gameId === gameId ? { id: top.id, label: top.label, count: top.steps.length, at: top.at } : null;
+    const top = lastOf(gameId);
+    return top ? { id: top.id, label: top.label, count: top.steps.length, at: top.at } : null;
   };
 
   /**
-   * 復原最近一筆（只限同一個遊戲）
+   * 復原這個遊戲最近的一筆
    * @param onMoved (from, to) 每改回一個資料夾後呼叫（更新預設組合的路徑）
    */
   function undo(gameId, onMoved = () => {}) {
-    const top = stack[stack.length - 1];
-    if (!top || top.gameId !== gameId) return null;
-    stack.pop();
+    const top = lastOf(gameId);
+    if (!top) return null;
+    stack.splice(stack.indexOf(top), 1);
     const errors = [];
     let done = 0;
     for (const s of [...top.steps].reverse()) {

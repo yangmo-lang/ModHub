@@ -127,3 +127,15 @@ describe('藍圖轉換進度', () => {
     }
   });
 });
+
+describe('改等級時的突破階段', () => {
+  it('調低等級會跟著降突破，調高會補上；剛好在突破等級時保留原本的', async () => {
+    const { stageForLevel } = await import('../Planner.jsx');
+    const stages = [20, 30, 40, 50, 60, 70].map((level, i) => ({ stage: i + 1, level }));
+    expect(stageForLevel(stages, 60, 6)).toBe(5);
+    expect(stageForLevel(stages, 60, 4)).toBe(4);
+    expect(stageForLevel(stages, 65, 0)).toBe(5);
+    expect(stageForLevel(stages, 1, 5)).toBe(0);
+    expect(stageForLevel(stages, 80, 6)).toBe(6);
+  });
+});

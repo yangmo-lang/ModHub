@@ -39,8 +39,14 @@ function register(ipcMain, ctx) {
   const publicJob = (j) => {
     const { analysis, ...rest } = j;
     for (const k of Object.keys(rest)) if (k.startsWith('_')) delete rest[k]; // _getUrl 等內部欄位不送到畫面
-    return { ...rest, analysis: analysis ? { ...analysis, root: undefined } : null };
+    // 上次一包多版本只裝了其中一個：更新時安裝視窗要預選同一個，預設「全部一起裝」會在遊戲裡互相衝突
+    const replaceVariant = j.status === 'ready' && j.replacePath ? installedVariant(j.replacePath) : undefined;
+    return { ...rest, replaceVariant, analysis: analysis ? { ...analysis, root: undefined } : null };
   };
+  const installedVariant = (dir) => {
+    try { return JSON.parse(fs.readFileSync(path.join(dir, '.modhub.json'), 'utf8')).variant || undefined; } catch { return undefined; }
+  };
+  const emptyArchive = () => new Error('壓縮檔裡沒有任何檔案');
   const emit = (j) => {
     persist();
     for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('jobs:update', publicJob(j));
@@ -191,7 +197,7 @@ function register(ipcMain, ctx) {
   // ---- 下載 → 解壓 → 分析（等待使用者確認） ----
   // 下載中可以暫停（保留 .part），之後按「繼續」從斷掉的地方接著下載；斷線失敗也能續傳
   async function prepare(j, getUrl, opts = {}) {
-    const { md5, headers, password } = opts;
+    const { headers, password } = opts;
     Object.assign(j, { note: undefined, needsLink: undefined, pageUrl: undefined, broken: undefined });
     j._getUrl = getUrl;
     j._opts = opts;
@@ -216,6 +222,7 @@ function register(ipcMain, ctx) {
           onProgress: (p) => update(j, { received: p.received, total: p.total || j.total, retrying: p.retrying || undefined }),
         });
         downloading = false;
+        const md5 = j._opts?.md5; // 拿連結時可能換成網站上目前的值
         if (md5) {
           update(j, { status: 'verifying' });
           const got = await installer.md5File(archive);
@@ -229,6 +236,7 @@ function register(ipcMain, ctx) {
       await installer.extractArchive(archive, staging, password);
       ac.signal.throwIfAborted(); // 解壓途中按了「移除」
       const analysis = installer.analyze(staging);
+      if (!analysis.fileCount) throw emptyArchive();
       j._staged = stagedSize(analysis);
       update(j, { status: 'ready', analysis });
     } catch (e) {
@@ -239,15 +247,22 @@ function register(ipcMain, ctx) {
         cleanup(j);
       } else if (e.code === 'ARCHIVE_PASSWORD') {
         // 保留壓縮檔，在下載清單輸入密碼後重新解壓
-        fs.rmSync(j.stagingDir, { recursive: true, force: true });
+        installer.removeTree(j.stagingDir);
         update(j, { status: 'error', error: e.message, needPassword: true });
       } else if (isDiskFull(e) && (downloading || j.archivePath)) {
         // 空間不夠：保留已下載的部分，清出空間後按「繼續」
-        if (j.stagingDir) fs.rmSync(j.stagingDir, { recursive: true, force: true });
+        if (j.stagingDir) installer.removeTree(j.stagingDir);
         update(j, { status: 'error', error: diskFullText(j), resumable: true, retrying: undefined });
       } else if (isDiskFull(e)) {
         update(j, { status: 'error', error: diskFullText(j) });
         cleanup(j);
+      } else if (linking && j.source === 'nexus' && [400, 401, 403, 410].includes(e.status)) {
+        // nxm 連結過期、或免費會員按了「繼續」：原文是英文，而且再按「繼續」只會一直失敗
+        if (isPremium()) update(j, { status: 'error', error: `Nexus 不接受這次下載要求（HTTP ${e.status}）：請到「設定」確認 API 金鑰還有效`, resumable: true, retrying: undefined });
+        else {
+          j.received = store.partialSize(path.join(dirs().downloads, j.id));
+          update(j, needsLinkState(j));
+        }
       } else if ((downloading || linking) && !j.localPath) {
         // 拿下載連結時離線也算：清掉的話，重開後按「繼續」會把已下載的部分丟掉
         // 下載到一半失敗：保留已下載的部分，可以按「繼續」續傳
@@ -261,13 +276,21 @@ function register(ipcMain, ctx) {
     }
   }
 
+  const isPremium = () => Boolean(getNexusKey() && ctx.getSettings().nexusPremium);
+  /** Nexus 免費會員的下載連結過期了：只能請使用者回網頁再按一次 */
+  const needsLinkState = (j) => ({
+    status: 'paused', needsLink: true, error: undefined, resumable: undefined, retrying: undefined,
+    pageUrl: `https://www.nexusmods.com/${nx.DOMAINS[j.gameId]}/mods/${j.modId}?tab=files&file_id=${j.fileId}`,
+    note: 'Nexus 免費會員的下載連結已經過期：請開啟網頁再按一次「Mod Manager Download」，會接著下載',
+  });
+
   const isDiskFull = (e) => e?.code === 'ENOSPC';
   const diskFullText = (j) => `磁碟空間不足${j.total ? `（壓縮檔 ${Math.ceil(j.total / 1048576)} MB，解壓後還要更多）` : ''}。清出空間後再試；更新 MOD 的舊版備份可以在「設定 → 備份」清除。`;
 
   function cleanup(j) {
-    if (j.stagingDir) fs.rmSync(j.stagingDir, { recursive: true, force: true });
-    if (j.archivePath) fs.rmSync(path.dirname(j.archivePath), { recursive: true, force: true });
-    else if (!j.localPath) fs.rmSync(path.join(dirs().downloads, j.id), { recursive: true, force: true }); // 沒下載完的 .part
+    if (j.stagingDir) installer.removeTree(j.stagingDir);
+    if (j.archivePath) installer.removeTree(path.dirname(j.archivePath));
+    else if (!j.localPath) installer.removeTree(path.join(dirs().downloads, j.id)); // 沒下載完的 .part
   }
 
   /** 從清單拿掉並清掉暫存 */
@@ -277,6 +300,9 @@ function register(ipcMain, ctx) {
     persist();
     for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('jobs:removed', j.id);
   }
+
+  /** 安裝後補一張線上預覽圖：只是錦上添花，圖床卡住不能讓「安裝中」跟著卡住 */
+  const saveThumb = (url, dest) => net.download(url, dest, { signal: AbortSignal.timeout(10000), retries: 1 });
 
   const stagedSize = (a) => `${a.fileCount}:${a.totalSize}`;
 
@@ -361,7 +387,9 @@ function register(ipcMain, ctx) {
 
   function resume(j) {
     if (!j._getUrl || j.needsLink || controllers.has(j.id) || !(j.status === 'paused' || (j.status === 'error' && j.resumable))) return false;
-    prepare(j, j._getUrl, j._opts);
+    // GameBanana 的連結重新問一次：原本的可能已經失效（作者換了檔案會講清楚，而不是一直 404）。
+    // Nexus 的 _getUrl 可能帶著 nxm 的 key，要沿用
+    prepare(j, j.source === 'gamebanana' ? linkFor(j) : j._getUrl, j._opts);
     return true;
   }
 
@@ -428,7 +456,8 @@ function register(ipcMain, ctx) {
       gameId, source: 'nexus', modId: n.modId, fileId: n.fileId, title: d?.name || `Nexus #${n.modId}`,
       fileName: `${n.modId}-${n.fileId}.zip`, total: f?.size || 0, thumb: d?.thumb || null,
       suggest: d ? suggestFor(gameId, d.category, d.name) : null, replacePath: inst?.path || null, replaceLoader: inst?.loader || null,
-      meta: { source: 'nexus', modId: n.modId, fileId: n.fileId, name: d?.name || '', version: f?.version || '', url: d?.url || '', updatedAt: d?.updatedAt || 0 },
+      // fileName 要記：之後更新靠它挑同一個檔案的新版，沒記的話一頁多檔的 MOD 會換成別的版本
+      meta: { source: 'nexus', modId: n.modId, fileId: n.fileId, name: d?.name || '', version: f?.version || '', url: d?.url || '', updatedAt: d?.updatedAt || 0, fileName: f?.name || '' },
     });
     prepare(j, linkFor(j, n));
     focusJob(j);
@@ -510,12 +539,13 @@ function register(ipcMain, ctx) {
       await installer.extractArchive(archive, staging, password);
       if (ac.signal.aborted) throw new Error('已移除');
       const analysis = installer.analyze(staging);
-      fs.rmSync(j.stagingDir, { recursive: true, force: true });
+      if (!analysis.fileCount) throw emptyArchive();
+      installer.removeTree(j.stagingDir);
       j.stagingDir = staging;
       j._staged = stagedSize(analysis);
       update(j, { status: 'ready', analysis });
     } catch (e) {
-      fs.rmSync(staging, { recursive: true, force: true });
+      installer.removeTree(staging);
       if (ac.signal.aborted) dropJob(j);
       else update(j, { status: 'ready' });
       throw e;
@@ -545,9 +575,10 @@ function register(ipcMain, ctx) {
       if (!analysis.variants.includes(opts.variant)) throw new Error('找不到這個版本');
       analysis = installer.analyze(path.join(analysis.root, opts.variant));
     }
+    if (j.meta) j.meta = { ...j.meta, variant: opts.variant || undefined };
     if (opts.loader === 'eff') return installEff(j, opts, analysis);
     const root = ctx.modsDirFor(j.gameId);
-    update(j, { status: 'installing' });
+    update(j, { status: 'installing', error: undefined }); // 上次安裝失敗的訊息不要留到「已安裝」
     try {
       let categoryDir;
       if (opts.replace && j.replacePath && fs.existsSync(j.replacePath)) {
@@ -584,7 +615,7 @@ function register(ipcMain, ctx) {
       backups.autoPrune(dirs().backups, ctx.getSettings().backupKeep, shell.trashItem).catch(() => {});
       // 壓縮檔裡沒有圖片時，存一張線上預覽圖
       if (!analysis.hasImage && j.thumb) {
-        try { await net.download(j.thumb, path.join(target, `preview${path.extname(new URL(j.thumb).pathname) || '.jpg'}`)); } catch (e) { console.warn('下載預覽圖失敗：', e); }
+        try { await saveThumb(j.thumb, path.join(target, `preview${path.extname(new URL(j.thumb).pathname) || '.jpg'}`)); } catch (e) { console.warn('下載預覽圖失敗：', e); }
       }
       cleanup(j);
       j._plan = undefined;
@@ -605,7 +636,7 @@ function register(ipcMain, ctx) {
     if (!st?.gameFound) throw new Error('找不到終末地的遊戲資料夾，請到「設定」指定 EFF 遊戲資料夾');
     if (!st.installed) throw new Error('這台電腦還沒安裝 EFF，請先到「本機 MOD → EFF」安裝 EFF');
     const p = eff.effPaths(dir);
-    update(j, { status: 'installing' });
+    update(j, { status: 'installing', error: undefined });
     try {
       fs.mkdirSync(p.mods, { recursive: true });
       const folderName = installer.sanitizeEntryPath(opts.folderName || analysis.rootName).split(path.sep).pop();
@@ -626,7 +657,7 @@ function register(ipcMain, ctx) {
       });
       backups.autoPrune(dirs().backups, ctx.getSettings().backupKeep, shell.trashItem).catch(() => {});
       if (!analysis.hasImage && j.thumb) {
-        try { await net.download(j.thumb, path.join(target, `preview${path.extname(new URL(j.thumb).pathname) || '.jpg'}`)); } catch (e) { console.warn('下載預覽圖失敗：', e); }
+        try { await saveThumb(j.thumb, path.join(target, `preview${path.extname(new URL(j.thumb).pathname) || '.jpg'}`)); } catch (e) { console.warn('下載預覽圖失敗：', e); }
       }
       cleanup(j);
       j._plan = undefined;
@@ -708,13 +739,8 @@ function register(ipcMain, ctx) {
       j.needPassword = undefined;
       if (!wasError) Object.assign(j, { status: 'paused', error: undefined, note: '上次沒下載完，按「繼續」接著下載' });
       else settled.add(`${j.id}:error`);
-      if (j.source === 'nexus' && !(getNexusKey() && ctx.getSettings().nexusPremium)) {
-        Object.assign(j, {
-          status: 'paused', needsLink: true, error: undefined,
-          pageUrl: `https://www.nexusmods.com/${nx.DOMAINS[j.gameId]}/mods/${j.modId}?tab=files&file_id=${j.fileId}`,
-          note: 'Nexus 免費會員的下載連結已經過期：請開啟網頁再按一次「Mod Manager Download」，會接著下載',
-        });
-      }
+      // 檔案已經抓完（只是解壓沒成功）的不需要新連結
+      if (j.source === 'nexus' && !j.archivePath && !isPremium()) Object.assign(j, needsLinkState(j));
     }
     // 只刪沒有工作在用的暫存；清單讀不出來時寧可先留著
     if (readable) {

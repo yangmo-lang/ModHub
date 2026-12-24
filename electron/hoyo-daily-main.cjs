@@ -57,6 +57,8 @@ function register(ipcMain, ctx) {
     for (const p of providers) {
       const s = await l.status?.(p);
       if (s?.error && isOffline(s.error)) return `連不上${gameId === 'EFMI' ? '鷹角' : ' HoYoLAB'}，請檢查網路（${s.error}）`;
+      // 剛才讀不到、現在又讀得到角色：是網路剛好恢復（開機時常見），不是登入過期
+      if (s?.loggedIn && s.roles?.length) return `剛才連不上${gameId === 'EFMI' ? '鷹角' : ' HoYoLAB'}（網路不穩）`;
     }
     return '';
   }

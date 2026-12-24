@@ -11,7 +11,7 @@ export default function OneDragonSettingsForm({ idx, appId }) {
   if (!cfg) return <div className="card-meta">讀取中…</div>;
   const save = async (patch) => {
     setBusy(true);
-    try { setCfg(await api.odSetSettings(idx, appId, patch)); setErr(''); } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
+    try { setCfg(await api.odSetSettings(idx, appId, patch)); setErr(''); return true; } catch (e) { setErr(errText(e)); return false; } finally { setBusy(false); }
   };
   if (appId === 'redemption_code') return <RedemptionCodes cfg={cfg} save={save} busy={busy} err={err} />;
   const v = cfg.values;
@@ -147,7 +147,7 @@ function RedemptionCodes({ cfg, save, busy, err }) {
   const sample = Object.entries(cfg.sample).filter(([c]) => !(c in cfg.user));
   const add = () => {
     const d = date ? Number(date.replace(/-/g, '')) : 20991231;
-    save({ user: { ...cfg.user, [code.trim().toUpperCase()]: d } }).then(() => { setCode(''); setDate(''); });
+    save({ user: { ...cfg.user, [code.trim().toUpperCase()]: d } }).then((ok) => { if (ok) { setCode(''); setDate(''); } }); // 沒存成就留著，不用重打
   };
   return (
     <div className="od-detail od-form">

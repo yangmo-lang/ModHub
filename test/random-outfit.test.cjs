@@ -41,3 +41,10 @@ test('指定 category 時只換那個分類（未分類也可以）', () => {
   assert.deepEqual(r.disable, ['b1']);
   assert.deepEqual(planRandom(mods, { category: '未分類', rng: () => 0 }).enable, ['u1']);
 });
+
+test('給了角色分類名稱時，UI、NPC 這類分類不動；單獨指定仍可以換', () => {
+  const list = [{ path: 'F/a', category: 'F', enabled: true }, { path: 'F/b', category: 'F', enabled: false }, { path: 'UI/1', category: 'UI', enabled: true }, { path: 'UI/2', category: 'UI', enabled: true }];
+  const r = planRandom(list, { characters: ['F'], rng: () => 0 });
+  assert.deepStrictEqual([r.enable, r.disable, r.categories.length], [['F/b'], ['F/a'], 1]);
+  assert.strictEqual(planRandom(list, { characters: ['F'], category: 'UI', rng: () => 0 }).categories.length, 1);
+});

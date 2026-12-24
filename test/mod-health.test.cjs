@@ -145,3 +145,58 @@ test('沒有 ini：說清楚是著色器修正、還沒解壓、全部停用，�
   assert.match(by.Off.issues[0].text, /都被停用/);
   assert.match(by.Pic.issues[0].text, /找不到 \.ini/);
 });
+
+test('modLibraries：和完整檢查得到相同的 namespace 與引用；ini 改了就重讀', () => {
+  const root = folder({
+    'lib.ini': ini('; 說明', 'namespace = My Lib', '[CommandListX]', 'namespace = nope'),
+    'use.ini': ini('[TextureOverrideA]', 'run = CommandList\\RabbitFx\\SetTextures', '; run = CommandList\\Commented\\X', '[ShaderRegexQ.Pattern]', 'CommandList\\InAsm\\X'),
+  });
+  const cache = new Map();
+  const r = h.modLibraries(root, cache);
+  const full = h.checkMod(root);
+  assert.deepStrictEqual([...r.namespaces], ['my lib']);
+  assert.deepStrictEqual([...r.namespaces], [...full.namespaces]);
+  assert.deepStrictEqual([...r.needs], [['rabbitfx', 'RabbitFx']]);
+  assert.deepStrictEqual([...r.needs], [...full.needs]);
+  fs.writeFileSync(path.join(root, 'use.ini'), ini('[TextureOverrideA]', 'run = CommandList\\Other\\Draw'));
+  assert.deepStrictEqual([...h.modLibraries(root, cache).needs.keys()], ['other']);
+});
+
+test('namespace 可以含空白：run 取整個值、資源取到行尾；引用檔案路徑的不算函式庫', async () => {
+  const r = h.checkIniText(ini('[TextureOverrideA]', 'run = CommandList\\Author\\Cool Mod\\Draw', 'ps-t0 = ref Resource\\My Lib\\Body', 'Resource\\Rabbit Fx\\Diffuse = copy ResourceTex', 'if CommandList\\Skip\\X'));
+  assert.deepStrictEqual([...r.needs.values()], ['Author\\Cool Mod', 'My Lib', 'Rabbit Fx']);
+  assert.ok(r.uses.has('resourcebody') && r.uses.has('resourcetex'));
+  const root = folder({ 'd3dx.ini': '', 'Mods/A/a.ini': ini('[TextureOverrideA]', 'run = CommandList\\Mods\\My Mod\\a.ini\\Draw') });
+  assert.deepStrictEqual((await h.checkAll([modOf(root, 'A')], { importerDir: root })).libraries, []);
+});
+
+test('函式庫直接放在 Mods 或分類資料夾裡也算有裝；停用的不算', async () => {
+  const use = ini('[TextureOverrideA]', 'run = CommandList\\RabbitFX\\SetTextures');
+  const libs = async (files) => {
+    const root = folder({ 'd3dx.ini': '', 'Mods/A/a.ini': use, ...files });
+    return (await h.checkAll([modOf(root, 'A')], { importerDir: root })).libraries.map((l) => l.name);
+  };
+  const fx = 'namespace = RabbitFX';
+  assert.deepStrictEqual(await libs({ 'Mods/RabbitFX.ini': fx }), []);
+  assert.deepStrictEqual(await libs({ 'Mods/分類/RabbitFX.ini': fx }), []);
+  assert.deepStrictEqual(await libs({ 'Mods/DISABLED_RabbitFX.ini': fx }), ['RabbitFX']);
+});
+
+test('ini 很多、很深也全部檢查', () => {
+  const files = Object.fromEntries(Array.from({ length: 70 }, (_, i) => [`p${String(i).padStart(2, '0')}.ini`, '[KeyA]']));
+  files['p99.ini'] = 'namespace = Late';
+  files['1/2/3/4/5/6/7/8/deep.ini'] = 'namespace = Deep';
+  assert.deepStrictEqual([...h.checkMod(folder(files)).namespaces].sort(), ['deep', 'late']);
+});
+
+test('同一個檔案被兩個資源引用：有一個用到就要報', () => {
+  const root = folder({ 'mod.ini': ini('[TextureOverrideA]', 'ib = ResourceB', '[ResourceA]', 'filename = Body.ib', '[ResourceB]', 'filename = Body.ib') });
+  assert.deepStrictEqual(h.checkMod(root).issues.map((i) => i.level), ['bad']);
+});
+
+test('UTF-16 的 ini 遊戲讀不到；讀不到內容的不拿來比重複', () => {
+  const root = folder({ 'x.txt': '' });
+  fs.writeFileSync(path.join(root, 'mod.ini'), Buffer.from('\ufeff[KeyA]', 'utf16le'));
+  assert.match(h.checkMod(root).issues[0].text, /UTF-16.*UTF-8/);
+  assert.equal(h.checkMod(folder({ 'readme.txt': '' })).fingerprint, null);
+});

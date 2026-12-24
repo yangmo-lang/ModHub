@@ -37,19 +37,21 @@ export default function DailyResult({ tool, result, onRefresh, onRerun, rerunDis
   }
   const of = (s) => result.tasks.filter((t) => t.status === s);
   const already = of('already').length;
-  const running = of('running').length;
+  // 沒在監看卻停在「執行中」＝工具中途被關掉：和總覽、通知一樣算沒執行
+  const running = result.watching ? of('running').length : 0;
+  const notrun = of('notrun').length + (result.watching ? 0 : of('running').length);
   const rest = result.tasks.filter((t) => t.status !== 'fail');
   return (
     <div className="daily-result">
       <b>上次結果</b>
       <span className="card-meta">
-        {when(result.startedAt)}{result.watching ? '（執行中）' : ''} · 成功 {result.ok}、失敗 {result.fail}、沒執行 {of('notrun').length}
+        {when(result.startedAt)}{result.watching ? '（執行中）' : ''} · 成功 {result.ok}、失敗 {result.fail}、沒執行 {notrun}
         {running > 0 ? `、執行中 ${running}` : ''}{already > 0 ? `、先前已完成 ${already}` : ''}
       </span>
       {result.fail > 0 && <span className="error-text">失敗：{result.failed.join('、')}</span>}
       {result.error && <span className="error-text">原因：{result.error}</span>}
       {tool === 'od' && result.fail > 0 && result.ok === 0 && <span className="error-text">全部失敗通常是遊戲停在登入、更新或公告畫面，請手動開一次遊戲確認</span>}
-      {onRerun && !result.watching && (result.fail > 0 || of('notrun').length > 0 || running > 0) && (
+      {onRerun && !result.watching && (result.fail > 0 || notrun > 0) && (
         <div className="row">
           <button className="btn small" disabled={rerunDisabled} onClick={onRerun}>▶ 重跑沒完成的項目</button>
           <span className="card-meta">今天已經成功的項目 OneDragon 會自動跳過</span>
@@ -59,7 +61,7 @@ export default function DailyResult({ tool, result, onRefresh, onRerun, rerunDis
         <details>
           <summary>其他 {rest.length} 項</summary>
           <ul>
-            {rest.map((t) => <li key={t.id}>{t.name}：{t.interrupted ? '中斷' : LABEL[t.status]}</li>)}
+            {rest.map((t) => <li key={t.id}>{t.name}：{t.interrupted || (t.status === 'running' && !result.watching) ? '中斷' : LABEL[t.status]}</li>)}
           </ul>
         </details>
       )}

@@ -178,9 +178,15 @@ function BackgroundSettings({ settings, onChange }) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const timer = useRef(null);
+  const pending = useRef(null); // 拖完還沒存的樣式
+  const flush = () => {
+    clearTimeout(timer.current);
+    if (pending.current) api.bgStyle(pending.current).catch(() => {});
+    pending.current = null;
+  };
   const dim = settings.bgDim ?? BG_DEFAULTS.bgDim;
   const blur = settings.bgBlur ?? BG_DEFAULTS.bgBlur;
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => flush, []); // 拖完馬上關掉設定也要存到
 
   const run = async (fn) => {
     setErr('');
@@ -191,8 +197,8 @@ function BackgroundSettings({ settings, onChange }) {
   const slide = (patch) => {
     onChange({ ...settings, ...patch });
     clearTimeout(timer.current);
-    const next = { bgDim: dim, bgBlur: blur, ...patch };
-    timer.current = setTimeout(() => api.bgStyle(next).catch(() => {}), 300);
+    pending.current = { bgDim: dim, bgBlur: blur, ...patch };
+    timer.current = setTimeout(flush, 300);
   };
 
   return (
@@ -330,7 +336,7 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
           <span className="card-meta">沒勾時只在定時後 30 分鐘內執行，免得晚上打開 ModHub 突然啟動遊戲。</span>
         </div>
         <NexusSettings />
-        <BackupSettings keep={settings.backupKeep} />
+        <BackupSettings keep={settings.backupKeep} onSaved={onBgChange} />
         <DataTransfer />
         <DiagSettings />
         <UpdateSettings />

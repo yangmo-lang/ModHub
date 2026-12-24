@@ -113,13 +113,17 @@ export default function App() {
   /**
    * 解壓完自動跳出安裝確認；下面的情況只提示，讓使用者自己按右下角的「安裝…」：
    * - 正開著別的對話框（例如在設定裡打字）：安裝視窗會搶走焦點，還會把背後的遊戲切走
-   * - 一次更新好幾個 MOD：一個一個跳很煩，清單上有「全部安裝更新」
+   * - 一次更新好幾個 MOD：一個一個跳很煩，清單上有「全部安裝更新」。只看差不多同時按的；以前按過「稍後」留著的不算
    */
   const autoInstall = (j) => {
     if (installingRef.current) return;
-    const batch = j.replacePath && jobsRef.current.some((x) => x.id !== j.id && x.replacePath && ['queued', 'downloading', 'verifying', 'extracting', 'ready'].includes(x.status));
-    if (batch) return;
-    if (document.querySelector('.modal-bg')) { showToast(`「${j.title}」可以安裝了：按右下角清單的「安裝…」`); return; }
+    const together = !j.replacePath ? [] : jobsRef.current.filter((x) => x.id !== j.id && x.replacePath && x.gameId === j.gameId
+      && Math.abs((x.createdAt || 0) - (j.createdAt || 0)) < 10 * 60000);
+    const busy = together.filter((x) => ['queued', 'downloading', 'verifying', 'extracting'].includes(x.status)).length;
+    const ready = together.filter((x) => x.status === 'ready').length;
+    if (busy) { showToast(`「${j.title}」下載好了，還有 ${busy} 個更新在下載`); return; }
+    if (ready) { showToast(`${ready + 1} 個更新都下載好了：按右下角清單的「全部安裝更新」`); return; }
+    if (document.querySelector('.modal-bg:not([data-install-ok])')) { showToast(`「${j.title}」可以安裝了：按右下角清單的「安裝…」`); return; }
     openInstall(j);
   };
   const installingRef = useRef(null);
@@ -225,6 +229,7 @@ export default function App() {
     setSyncing(null);
     setBusy(false);
     setFacet((f) => ({ ...EMPTY_FACET, hasMods: f.hasMods }));
+    setFilter((f) => (f === 'update' || f === 'conflict' ? 'all' : f)); // 那是上一款的檢查結果
     setData({ categories: [], mods: [] });
     setShowPresets(false);
     rescan();
@@ -292,6 +297,12 @@ export default function App() {
   const openFromOverview = (g, v, opts = {}) => {
     pendingOpen.current = { filter: opts.filter || (v === 'local' ? 'all' : undefined), category: opts.category, checkUpdates: opts.checkUpdates };
     setView(v);
+    if (g === gameId && v === 'local') {
+      // 點「15 MOD」就要看到 15 個：之前留著的分類、搜尋、屬性篩選先清掉（換遊戲時本來就會清）
+      setCategory(ALL);
+      setQuery('');
+      setFacet((f) => ({ ...EMPTY_FACET, hasMods: f.hasMods }));
+    }
     if (g === gameId) applyPendingOpen();
     else setGameId(g);
   };
@@ -316,7 +327,7 @@ export default function App() {
     try {
       const r = await api.undoMod(scanId);
       if (!r) showToast('沒有可以復原的操作');
-      else if (r.errors.length) showToast(`已復原「${r.label}」${r.done} 個，${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
+      else if (r.errors.length) showToast(`「${r.label}」${r.done ? `復原了 ${r.done} 個，` : '沒有復原：'}${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
       else showToast(`已復原：${r.label}（遊戲內按 F10 重新載入）`);
     } catch (e) {
       showToast(errText(e), 'error');
@@ -456,7 +467,7 @@ export default function App() {
     const A = (id, label, run, keywords = '', hint) => out.push({ id: `a:${id}`, group: '動作', label, keywords, hint, run });
     if (can('gacha') && GACHA_PLAN_GAMES.has(gameId)) A('gachaPlan', '抽卡規劃', () => { setView('gacha'); setGachaPlanReq(Date.now()); }, 'gacha plan odds 機率 存抽 保底 規劃', game?.short);
     if (xxmiOk) A('launch', `啟動${game?.short || '遊戲'}`, () => launchGame(false), 'launch start play 開遊戲');
-    if (!isEff) A('updates', '檢查 MOD 更新', () => { showLocal({ filter: 'update' }); insights.checkUpdates(); }, 'update check gamebanana');
+    if (!isEff) A('updates', '檢查 MOD 更新', () => { showLocal({ filter: 'update' }); insights.checkUpdates().then((n) => { if (!n) setFilter((f) => (f === 'update' ? 'all' : f)); }); }, 'update check gamebanana');
     // EFF 的 MOD 不支援預設組合與隨機換裝（主程序沒有 EFF 的這兩項功能）
     if (!isEff) A('presets', '預設組合', () => { setView('local'); setShowPresets(true); }, 'preset 組合 套用');
     if (!isEff) A('random', '隨機換裝', () => {
@@ -698,6 +709,7 @@ export default function App() {
             if (r.missing.length) parts.push(`${r.missing.length} 個找不到`);
             if (r.errors.length) showToast(`已套用「${p.name}」，但有 ${r.errors.length} 個 MOD 失敗：${r.errors[0]}`, 'error');
             else showToast(`已套用「${p.name}」：${parts.join('、')}（遊戲內按 F10 重新載入）`);
+            if (r.enabled || r.disabled) attachToast({ label: '復原', run: undoLast });
             rescan();
           }}
         />

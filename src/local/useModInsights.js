@@ -26,8 +26,10 @@ export default function useModInsights({ gameId, scanId, data, showToast }) {
     return api.onUpdatesProgress((p) => { if (p.gameId === gameRef.current) setChecking({ done: p.done, total: p.total }); });
   }, [gameId]);
 
+  /** @returns 有更新的數量 */
   const checkUpdates = useCallback(async () => {
     const g = gameRef.current;
+    let found = 0;
     setChecking({ done: 0, total: 0 });
     try {
       const r = await api.updatesCheck(g);
@@ -35,14 +37,19 @@ export default function useModInsights({ gameId, scanId, data, showToast }) {
       setUpdates(r);
       const list = Object.values(r.results);
       const n = list.filter((x) => x.hasUpdate).length;
+      found = n;
       const failed = list.filter((x) => x.error).length;
       if (!list.length) showToast('沒有可以檢查的 MOD：只有從 ModHub「線上下載」安裝的 MOD 會記錄來源');
-      else showToast(`檢查了 ${list.length} 個 MOD：${n ? `${n} 個有更新` : '都是最新版'}${failed ? `，${failed} 個查不到（可能已下架）` : ''}`, failed && !n ? 'error' : 'info');
+      else {
+        const parts = [n ? `${n} 個有更新` : '', failed ? `${failed} 個查不到（可能已下架）` : '', !n && failed < list.length ? `${failed ? '其他' : ''}都是最新版` : ''].filter(Boolean);
+        showToast(`檢查了 ${list.length} 個 MOD：${parts.join('，')}`, failed && !n ? 'error' : 'info');
+      }
     } catch (e) {
       showToast(`檢查更新失敗：${errText(e)}`, 'error');
     } finally {
       if (g === gameRef.current) setChecking(null);
     }
+    return found;
   }, [showToast]);
 
   // 衝突偵測：掃描結果出來後再算（讀 ini 比較慢，不擋住清單顯示）
@@ -74,6 +81,7 @@ export default function useModInsights({ gameId, scanId, data, showToast }) {
     checkUpdates,
     conflicts: conflictMap,
     conflictPairs: conflicts.pairs || [],
+    libraries: conflicts.libraries || [], // 缺少的前置 MOD（見 mod-health.cjs checkLibraries）
     conflictsByCat,
   };
 }

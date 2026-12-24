@@ -90,3 +90,16 @@ test('復原「移進同名分類」：分類裡之後又放了其他 MOD 就不
   assert.match(r.errors[0], /同名資料夾/);
   assert.ok(fs.existsSync(target));
 });
+
+test('各遊戲分開復原：在別款做過操作，回到這款仍能復原', () => {
+  const root = tmp();
+  const step = (n) => { const from = path.join(root, n); const to = path.join(root, `DISABLED_${n}`); mk(to); return { from, to }; };
+  const u = createUndo();
+  u.record('SRMI', '停用「A」', [step('A')], 'g');
+  u.record('GIMI', '停用「B」', [step('B')]);
+  u.record('SRMI', '停用「A」', [step('C')], 'g'); // 同一組，中間隔著別款也要合併
+  assert.strictEqual(u.peek('SRMI').count, 2);
+  assert.strictEqual(u.undo('SRMI').done, 2);
+  assert.strictEqual(u.peek('SRMI'), null);
+  assert.strictEqual(u.undo('GIMI').done, 1);
+});

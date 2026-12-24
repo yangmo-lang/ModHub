@@ -256,3 +256,23 @@ test('一條龍：惡名狩獵還沒到設定的開始日是「今天不用跑�
   write(path.join(root, path.relative('R', file)), 'weekly_challenge_start_weekday: 2\n');
   assert.equal(statuses(d.summarizeOd(root, { since: at(5, 0, 22) })).notorious_hunt, 'notrun', '到了開始日就要跑');
 });
+
+test('監看：工具一開就關掉（從沒看到程序、也沒紀錄），過一段時間就回報，不會掛著「執行中」幾小時', async () => {
+  const h = harness({ summaries: [{ none: true }], checks: [false] });
+  h.w.start(1);
+  await h.step(9 * 60000);
+  assert.deepEqual(h.ended, []);
+  await h.step(60000);
+  await h.step();
+  assert.deepEqual(h.ended, ['exited']);
+});
+
+test('監看：從沒看到程序但紀錄有在進展，不因此提早結束', async () => {
+  const h = harness({ summaries: [{ finished: false, tasks: [] }], checks: [false] });
+  h.w.start(1);
+  await h.step(20 * 60000);
+  await h.step();
+  await h.step();
+  assert.deepEqual(h.ended, []);
+  h.w.stop();
+});

@@ -10,7 +10,7 @@ const GAME_NAME = { SRMI: '星鐵', WWMI: '鳴潮', ZZMI: '絕區零', EFMI: '�
  * - 還原（目前裝著同一個 MOD 時會互換，等於退回上一版）
  * - 刪除（移到資源回收筒）、每個 MOD 只保留最近 N 份
  */
-export default function BackupSettings({ keep: keepInit = 0 }) {
+export default function BackupSettings({ keep: keepInit = 0, onSaved }) {
   const [list, setList] = useState(null);
   const [open, setOpen] = useState(false);
   const [keep, setKeep] = useState(Number(keepInit) || 0);
@@ -28,7 +28,8 @@ export default function BackupSettings({ keep: keepInit = 0 }) {
   const saveKeep = (v) => {
     setKeep(v);
     run(async () => {
-      await api.saveSettings({ backupKeep: v });
+      const s = await api.saveSettings({ backupKeep: v });
+      if (s) onSaved?.(s); // 不更新的話，重開設定會看到舊的值
       if (v > 0) {
         const n = await api.backupsPrune(v);
         return `之後每次更新 MOD，每個 MOD 只保留最近 ${v} 份備份${n ? `；已把 ${n} 份較舊的移到資源回收筒` : ''}`;

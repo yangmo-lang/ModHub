@@ -10,10 +10,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { decodeIni, listInis } = require('./keybinds.cjs');
+const dirCache = require('./dir-cache.cjs');
+const { decodeIni, listAllInis } = require('./keybinds.cjs');
 const { parseOverrideHashes } = require('./conflicts.cjs');
 
-const MAX_INI = 4 * 1024 * 1024;
+const MAX_INI = 16 * 1024 * 1024;
 const LEVELS = ['bad', 'warn', 'info'];
 const STAT_BATCH = 64;
 
@@ -44,8 +45,23 @@ async function dirStats(dir) {
 /** 這個區段的內容不是 ini 語法（組語、正規表示式） */
 const isRawSection = (name) => /^shaderregex[^.]*\./i.test(name);
 
-// 引用其他 namespace 的指令或資源：CommandList\EFMIv1\Draw、Resource\RabbitFX\Diffuse …
-const NS_REF = /(?:^|[^\w\\])(?:commandlist|resource|customshader)\\((?:[^\\\s=;,()]+\\)+)[^\\\s=;,()]+/gi;
+// 引用其他 namespace 的指令或資源：run = CommandList\EFMIv1\Draw、ps-t0 = ref Resource\My Lib\Diffuse …
+// 名稱可以含空白（3DMigoto 拿整個值去查），所以不能用空白切：run 取整個值，資源取到行尾，最後一個「\」後面才是名稱
+function namespaced(line) {
+  const eq = line.indexOf('=');
+  if (eq < 0) return [];
+  const left = line.slice(0, eq).trim();
+  const right = line.slice(eq + 1).trim();
+  const out = [];
+  const add = (type, full, side) => { const i = full.lastIndexOf('\\'); if (i > 0) out.push({ type, ns: full.slice(0, i), name: full.slice(i + 1).trim(), side }); };
+  const run = /^(?:(?:pre|post)\s+)*run$/i.test(left) && /^(?:commandlist|customshader)\\(.+)$/i.exec(right);
+  if (run) add('run', run[1], 'right');
+  const l = /^(?:(?:pre|post)\s+)*resource\\(.+)$/i.exec(left);
+  if (l) add('resource', l[1], 'left');
+  const r = /(?:^|\s)resource\\(.+)$/i.exec(right);
+  if (r) add('resource', r[1], 'right');
+  return out;
+}
 const TOKEN = /resource[^\s=;,()\\]*/gi;
 
 /**
@@ -95,10 +111,11 @@ function checkIniText(text) {
     }
     const f = /^filename\s*=\s*(.+)$/i.exec(line);
     if (f) { refs.push({ file: f[1].trim().replace(/^"(.*)"$/, '$1'), line: i + 1, section: section.toLowerCase() }); return; }
-    if (low.includes('\\')) {
-      for (const m of line.matchAll(NS_REF)) {
-        const ns = m[1].slice(0, -1);
-        if (!needs.has(ns.toLowerCase())) needs.set(ns.toLowerCase(), ns);
+    if (low.includes('\\') && !/^(?:if|else|elif)\b/.test(low)) {
+      for (const r of namespaced(line)) {
+        if (!needs.has(r.ns.toLowerCase())) needs.set(r.ns.toLowerCase(), r.ns);
+        // 用 namespace 引用自己的資源：Resource\MyMod\Body
+        if (r.type === 'resource' && r.side === 'right') uses.add(`resource${r.name.toLowerCase()}`);
       }
     }
     if (!low.includes('resource')) return;
@@ -106,8 +123,6 @@ function checkIniText(text) {
     const eq = /^(?:if|else|elif)\b/.test(low) ? -1 : low.indexOf('=');
     const right = low.slice(eq + 1);
     for (const m of right.matchAll(TOKEN)) uses.add(m[0]);
-    // 用 namespace 引用自己的資源：Resource\MyMod\Body
-    for (const m of right.matchAll(/resource\\[^\s=;,()]+/g)) uses.add(`resource${m[0].split('\\').pop()}`);
   });
   close(lines.length);
   return { issues, refs, uses, spaced: refs.some((r) => /\s/.test(r.section)) ? String(text).toLowerCase() : '', namespace, needs };
@@ -157,7 +172,7 @@ const GEOMETRY = /\.(ib|vb\d*|buf|bin)$/i;
  */
 function checkMod(modDir, { index = null, importerDir = '' } = {}) {
   const issues = [];
-  const inis = listInis(modDir);
+  const inis = listAllInis(modDir);
   const exists = makeExists(modDir, index);
   const hash = crypto.createHash('sha1');
   const parsed = [];
@@ -166,15 +181,21 @@ function checkMod(modDir, { index = null, importerDir = '' } = {}) {
   const needs = new Map();
   const keys = new Set();
   let spaced = '';
+  let readAny = false;
   for (const ini of inis) {
+    const rel = path.relative(modDir, ini);
     let buf;
     try {
       const st = fs.statSync(ini);
-      if (st.size > MAX_INI) continue;
+      if (st.size > MAX_INI) { issues.push({ kind: 'syntax', level: 'info', text: 'ini 太大，沒有檢查內容', file: rel }); continue; }
       buf = fs.readFileSync(ini);
     } catch { continue; }
-    const rel = path.relative(modDir, ini);
+    readAny = true;
     hash.update(rel.toLowerCase()).update('\0').update(buf);
+    if ((buf[0] === 0xff && buf[1] === 0xfe) || (buf[0] === 0xfe && buf[1] === 0xff)) {
+      issues.push({ kind: 'syntax', level: 'bad', text: 'ini 是 UTF-16 編碼，3DMigoto 讀不到：請用記事本開啟，另存成 UTF-8', file: rel });
+      continue;
+    }
     const text = decodeIni(buf);
     const r = checkIniText(text);
     parsed.push({ ini, rel, r });
@@ -187,15 +208,18 @@ function checkMod(modDir, { index = null, importerDir = '' } = {}) {
   }
   // 缺檔要等所有 ini 都讀完才知道有沒有人用（資源常定義在另一個 ini）
   for (const { ini, rel, r } of parsed) {
-    const seen = new Set();
+    const targets = new Map(); // 同一個檔案被好幾個資源引用時，任何一個有用到就算有用到
     for (const ref of r.refs) {
       if (/^[a-z]+:\\|^\\\\|\$|%/i.test(ref.file)) continue; // 絕對路徑、變數：不檢查
       const local = ref.file.replace(/\\/g, path.sep);
       const target = path.resolve(path.dirname(ini), local);
-      if (seen.has(target)) continue;
-      seen.add(target);
-      if (exists(target) || (importerDir && exists(path.resolve(importerDir, local)))) continue;
       const used = uses.has(ref.section) || (/\s/.test(ref.section) && spaced.split(ref.section).length > 2);
+      const t = targets.get(target);
+      if (!t) targets.set(target, { ref, local, used });
+      else if (used && !t.used) Object.assign(t, { ref, used });
+    }
+    for (const [target, { ref, local, used }] of targets) {
+      if (exists(target) || (importerDir && exists(path.resolve(importerDir, local)))) continue;
       const geometry = GEOMETRY.test(ref.file);
       issues.push({
         kind: 'missing',
@@ -206,7 +230,7 @@ function checkMod(modDir, { index = null, importerDir = '' } = {}) {
       });
     }
   }
-  return { issues, iniCount: inis.length, fingerprint: inis.length ? hash.digest('hex') : null, namespaces, needs, keys };
+  return { issues, iniCount: inis.length, fingerprint: readAny ? hash.digest('hex') : null, namespaces, needs, keys };
 }
 
 /** 沒有 .ini 的資料夾：盡量說清楚是哪一種情況、該怎麼做 */
@@ -223,6 +247,35 @@ function explainNoIni(modDir, index, importerDir) {
   const zip = files.find((f) => /\.(zip|7z|rar)$/i.test(f));
   if (zip) return { kind: 'noini', level: 'bad', text: `裡面的壓縮檔還沒解開：${path.basename(zip)}` };
   return { kind: 'noini', level: 'bad', text: '找不到 .ini，3DMigoto 不會載入（可能下載到的只有圖片或說明檔）' };
+}
+
+/**
+ * 只讀 namespace 與引用的其他 namespace（每次掃描後在背景算，要快）
+ * @param cache Map（ini 路徑 → 上次的結果，依大小 + 修改時間失效）
+ */
+function modLibraries(modDir, cache = new Map()) {
+  const namespaces = new Set();
+  const needs = new Map();
+  for (const file of listAllInis(modDir)) {
+    let st;
+    try { st = fs.statSync(file); } catch { continue; }
+    if (st.size > MAX_INI) continue;
+    const sig = `${st.size}:${st.mtimeMs}`;
+    let c = cache.get(file);
+    if (!c || c.sig !== sig) {
+      c = { sig, namespace: '', needs: [] };
+      try {
+        const text = decodeIni(fs.readFileSync(file));
+        c.namespace = headNamespace(text);
+        // 大多數 MOD 沒有引用別人的東西，不用逐行解析
+        if (/(?:commandlist|resource|customshader)\\/i.test(text)) c.needs = [...checkIniText(text).needs];
+      } catch { /* 讀不到的略過 */ }
+      cache.set(file, c);
+    }
+    if (c.namespace) namespaces.add(c.namespace);
+    for (const [n, label] of c.needs) if (!needs.has(n)) needs.set(n, label);
+  }
+  return { namespaces, needs };
 }
 
 /** 遊戲匯入器自己帶的 namespace（Core 裡的函式庫）；資料夾不在就回傳 null（不能判斷有沒有缺） */
@@ -245,6 +298,32 @@ function coreNamespaces(importerDir) {
   walk(path.join(importerDir, 'ShaderFixes'), 0);
   return out;
 }
+
+/**
+ * 直接放在 Mods 根目錄或分類資料夾裡、不屬於任何 MOD 的 ini 提供的 namespace（例如 Mods\RabbitFX.ini）；遊戲一樣會載入
+ * @param modPaths 已經當成 MOD 的資料夾（它們的 ini 另外看，停用與否才分得出來）
+ */
+function looseNamespaces(modsRoot, modPaths) {
+  const out = new Set();
+  const known = new Set(modPaths.map((p) => path.resolve(p).toLowerCase()));
+  const read = (dir, sub) => {
+    for (const e of dirCache.list(dir)) {
+      if (/^disabled/i.test(e.name)) continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) { if (sub && !known.has(full.toLowerCase())) read(full, false); } else if (/\.ini$/i.test(e.name)) {
+        try {
+          const ns = headNamespace(decodeIni(fs.readFileSync(full)));
+          if (ns) out.add(ns);
+        } catch { /* 讀不到的略過 */ }
+      }
+    }
+  };
+  read(path.resolve(modsRoot), true);
+  return out;
+}
+
+/** 檔案開頭（第一個區段之前）宣告的 namespace */
+const headNamespace = (text) => /^[ \t]*namespace[ \t]*=[ \t]*(.+?)[ \t]*$/im.exec(text.split(/^[ \t]*\[/m, 1)[0])?.[1].toLowerCase() || '';
 
 /**
  * 缺少前置函式庫：引用了某個 namespace（例如 RabbitFX），但沒有任何啟用中的 MOD 或匯入器本身提供。
@@ -305,7 +384,8 @@ async function checkAll(mods, { onProgress, importerDir = '' } = {}) {
     i++;
     if (onProgress && (i % 5 === 0 || i === mods.length)) onProgress({ done: i, total: mods.length });
   }
-  const libraries = checkLibraries(out, coreNamespaces(importerDir));
+  const core = coreNamespaces(importerDir);
+  const libraries = checkLibraries(out, core && new Set([...core, ...looseNamespaces(path.join(importerDir, 'Mods'), mods.map((m) => m.path))]));
   const duplicates = findDuplicates(out);
   for (const m of out) {
     m.issues.sort(bySeverity);
@@ -374,4 +454,4 @@ function categorySizes(list) {
   return [...m.values()].sort((a, b) => b.size - a.size);
 }
 
-module.exports = { dirStats, fileIndex, checkIniText, checkMod, checkAll, checkLibraries, coreNamespaces, explainNoIni, findDuplicates, categorySizes, overlap, worst };
+module.exports = { modLibraries, looseNamespaces, dirStats, fileIndex, checkIniText, checkMod, checkAll, checkLibraries, coreNamespaces, explainNoIni, findDuplicates, categorySizes, overlap, worst };

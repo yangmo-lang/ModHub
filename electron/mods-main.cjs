@@ -33,6 +33,15 @@ const epic = require('./epic.cjs');
 
 const LIGHT = { light: true };
 const keyCache = new Map(); // ini 路徑 → 解析過的按鍵（依大小 + 修改時間失效）
+const libCache = new Map(); // ini 路徑 → namespace 與引用的函式庫（缺少前置 MOD 用，同樣依大小 + 修改時間失效）
+const coreCache = new Map(); // 匯入器資料夾 → { at, names }：內建函式庫只在 XXMI 更新時會變
+function coreOf(importerDir) {
+  const hit = coreCache.get(importerDir);
+  if (hit && Date.now() - hit.at < 5 * 60000) return hit.names;
+  const names = health.coreNamespaces(importerDir);
+  coreCache.set(importerDir, { at: Date.now(), names });
+  return names;
+}
 const hashCache = new Map(); // ini 路徑 → TextureOverride hash（衝突偵測用，同樣依大小 + 修改時間失效）
 let twToCn = null; // 第一次掃描才建立，不拖慢啟動
 const toCn = (s) => { twToCn ??= OpenCC.Converter({ from: 'tw', to: 'cn' }); return twToCn(s); };
@@ -366,7 +375,8 @@ function register(ipcMain, ctx) {
     if (!plan.toEnable.length && !plan.toDisable.length) return { enabled: 0, disabled: 0, missing: plan.missing, errors: [] };
     // 套用前先記下目前狀態，套錯了可以用「套用前的狀態」切回來
     if (id !== presets.BACKUP_ID) store.backup(gameId, presets.snapshot(root, opts));
-    const r = presets.applyPlan(root, plan);
+    const { steps, ...r } = presets.applyPlan(root, plan, (from, on) => setEnabledRaw(gameId, from, on));
+    undo.record(gameId, `套用組合「${p.name}」`, steps);
     changed();
     return r;
   }
@@ -495,7 +505,11 @@ ${modPath}`,
   ipcMain.handle('mods:undoPeek', (_e, gameId) => undo.peek(gameId));
   ipcMain.handle('mods:undo', (_e, gameId) => undo.undo(gameId, (from, to) => {
     if (gameId === eff.EFF_ID) return;
-    followPresets(gameId, config.modsDirFor(S(), gameById(gameId).id), from, to);
+    const root = config.modsDirFor(S(), gameById(gameId).id);
+    followPresets(gameId, root, from, to);
+    const on = !scanner.isDisabledName(path.basename(to));
+    // 停用時間也要跟著改，不然復原後再停用會被當成很久以前就停用了
+    if (on === scanner.isDisabledName(path.basename(from))) try { usageStore().mark(gameId, presets.modKey(root, to), on); } catch (e) { console.warn('記錄停用時間失敗：', e); }
   }));
   ipcMain.handle('mods:trashMany', async (e, gameId, paths) => {
     const list = Array.isArray(paths) ? paths : [];
@@ -525,9 +539,18 @@ ${modPath}`,
     const root = config.modsDirFor(S(), gameById(gameId).id);
     if (!fs.existsSync(root)) return { pairs: [], byMod: {} };
     // 要帶 scanOptions：沒有 _cover 的角色資料夾才會被當成分類，不然整個資料夾被當成一個 MOD、漏掉裡面的衝突
+    const coreAnd = (modsRoot, mods) => {
+      const core = coreOf(path.join(S().xxmiRoot, gameById(gameId).id));
+      return core && new Set([...core, ...health.looseNamespaces(modsRoot, mods.map((m) => m.path))]);
+    };
     return dirCache.batch(() => {
       const { mods } = scanner.scanMods(root, scanOptions(gameId, LIGHT));
-      return conflicts.findConflicts(mods, (p) => conflicts.modHashes(p, hashCache));
+      // 缺少前置 MOD 也在這裡算：停用了 RabbitFX 這類函式庫時，不用等人按「檢查」才知道
+      const libs = mods.map((m) => ({ path: m.path, name: m.name, enabled: m.enabled, issues: [], ...health.modLibraries(m.path, libCache) }));
+      return {
+        ...conflicts.findConflicts(mods, (p) => conflicts.modHashes(p, hashCache)),
+        libraries: health.checkLibraries(libs, coreAnd(root, mods)),
+      };
     });
   });
 
@@ -558,8 +581,11 @@ ${modPath}`,
     const root = config.modsDirFor(S(), id);
     if (!fs.existsSync(root)) throw new Error(`找不到 Mods 資料夾：${root}`);
     const tagMap = tagStore().get(id);
-    const mods = scanner.scanMods(root, scanOptions(id, LIGHT)).mods.map((m) => ({ ...m, tags: tagMap[presets.modKey(root, m.path)]?.tags || [] }));
-    const plan = randomOutfit.planRandom(mods, { tag, category });
+    const scan = scanner.scanMods(root, scanOptions(id, LIGHT));
+    const mods = scan.mods.map((m) => ({ ...m, tags: tagMap[presets.modKey(root, m.path)]?.tags || [] }));
+    // UI、NPC 這類不是角色的分類本來就會同時開好幾個，不能每類只留一個；沒有圖鑑、分不出角色時才全部都換
+    const characters = scan.categories.filter((c) => c.character).map((c) => c.name);
+    const plan = randomOutfit.planRandom(mods, { tag, category, characters: characters.length ? characters : null });
     const steps = [];
     const errors = [];
     for (const [list, on] of [[plan.disable, false], [plan.enable, true]]) {

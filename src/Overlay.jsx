@@ -86,7 +86,7 @@ export default function Overlay() {
     // Esc：先關按鍵視窗，再按一次才收起面板
     const onKey = (e) => {
       // 注音選字中的 Esc 是取消組字，不能把面板收掉
-      if (e.key !== 'Escape' || e.isComposing) return;
+      if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return; // 剛剛那一下已經關掉視窗了
       if (keysRef.current) setKeysFor(null); else api.overlayHide();
     };
     window.addEventListener('keydown', onKey);
@@ -100,6 +100,7 @@ export default function Overlay() {
     setData(null);
     setPresetId('');
     setSel(-1);
+    setMsg(null); // 上一款的「只啟用這個」不能留到這一款
     load(g);
   };
 
@@ -147,6 +148,7 @@ export default function Overlay() {
     setMsg({
       text: changed ? `已套用「${p.name}」：啟用 ${r.enabled}、停用 ${r.disabled}，回遊戲按 F10 重新載入` : `「${p.name}」和目前狀態相同`,
       kind: r.errors?.length ? 'error' : 'info',
+      undo: changed > 0,
     });
   });
 
@@ -162,7 +164,8 @@ export default function Overlay() {
   });
   const undoLast = () => run(async () => {
     const r = await api.undoMod(gameId);
-    setMsg({ text: r ? `已復原：${r.label}，回遊戲按 F10 重新載入` : '沒有可以復原的操作', kind: r?.errors?.length ? 'error' : 'info' });
+    if (r?.errors?.length) setMsg({ text: `「${r.label}」${r.done ? `復原了 ${r.done} 個，` : '沒有復原：'}${r.errors.length} 個失敗：${r.errors[0]}`, kind: 'error' });
+    else setMsg({ text: r ? `已復原：${r.label}，回遊戲按 F10 重新載入` : '沒有可以復原的操作', kind: 'info' });
   });
 
   const groups = useMemo(() => {

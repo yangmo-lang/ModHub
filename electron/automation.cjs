@@ -141,6 +141,22 @@ async function downloadRelease({ ctx, sender, prefix, repo, pick, title, notFoun
   return { path: dest, version: rel.version };
 }
 
+/**
+ * ModHub 重開時工具還在跑：監看只在記憶體，不接回去的話跑完沒有任何通知，也能再按一次執行開出第二個
+ * @param p { since（上次交棒時間）, maxMs, match(程序名稱), read(since) → 結果, watching() → boolean, start(since) }
+ */
+async function resumeWatch({ since, maxMs, match, read, watching, start, processRunningImpl = processRunning, now = Date.now }) {
+  if (!(since > 0) || now() - since >= maxMs) return false;
+  try {
+    if (read(since)?.finished || !(await processRunningImpl(match)) || watching()) return false;
+  } catch (e) {
+    console.warn('接續監看自動每日失敗：', e);
+    return false;
+  }
+  start(since);
+  return true;
+}
+
 /** 各工具自己的設定欄位（m7aScheduleTime、meScheduleTime…）→ onedragon.cjs dueNow / nextRun 用的 od* 欄位 */
 function scheduleOf(o, prefix) {
   return { odScheduleEnabled: o[`${prefix}ScheduleEnabled`], odScheduleTime: o[`${prefix}ScheduleTime`], odLastScheduleKey: o[`${prefix}LastScheduleKey`] };
@@ -159,8 +175,15 @@ function startSchedule({ ctx, id, options, run, createScheduler = queue.createSc
   return createScheduler({
     id,
     due: () => od.dueNow(new Date(), sched(), od.windowFor(ctx.getSettings())),
-    claim: () => ctx.saveSettings({ [`${id}LastScheduleKey`]: od.scheduleKey(new Date(), sched().odScheduleTime) }),
+    claim: () => ctx.saveSettings({ [`${id}LastScheduleKey`]: od.scheduleKey(new Date(), sched().odScheduleTime), [`${id}PendingAt`]: Date.now() }),
     run,
+    // 排隊中重開 ModHub 接著排（太久以前的不補，避免隔天突然啟動遊戲）
+    restore: () => {
+      const at = Number(ctx.getSettings()[`${id}PendingAt`]) || 0;
+      return Date.now() - at < queue.MAX_WAIT_MS ? at : 0;
+    },
+    cancelled: () => !sched().odScheduleEnabled,
+    settle: () => ctx.saveSettings({ [`${id}PendingAt`]: 0 }),
     // 啟動失敗、等太久放棄都會走到這裡；視窗縮在系統匣時看不到介面上的提示，所以同時發系統通知
     onError: (err) => {
       ctx.emit(`${id}:error`, { message: err.message, reason: 'schedule' });
@@ -177,5 +200,5 @@ function startSchedule({ ctx, id, options, run, createScheduler = queue.createSc
 
 module.exports = {
   GAME_SETTLE_MS, sleep, waitFor, runningSet, processRunning, csvFields, gameWindowShown, sha256File, shellStart,
-  launchGameAndWait, downloadRelease, scheduleOf, startSchedule,
+  launchGameAndWait, downloadRelease, resumeWatch, scheduleOf, startSchedule,
 };

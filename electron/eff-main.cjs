@@ -98,7 +98,7 @@ function register(ipcMain, ctx) {
       ctx.emit('eff:progress', { step: 'installing' });
       const backupDir = path.join(ctx.userData(), 'backups', 'eff', `${new Date().toISOString().replace(/[:.]/g, '-')}${st.version ? `-v${st.version}` : ''}`);
       const res = eff.installFramework({ gameDir: dir, sourceRoot: tree.root, files: tree.files, backupDir });
-      if (!res.backedUp.length) fs.rmSync(backupDir, { recursive: true, force: true });
+      if (!res.backedUp.length) installer.removeTree(backupDir);
       return { ...info(l), installedVersion: rel.version, kept: res.kept, backedUp: res.backedUp.length, backupDir: res.backedUp.length ? backupDir : '' };
     } catch (err) {
       // 防毒把暫存區的下載檔隔離時，Windows 只回「UNKNOWN: unknown error, open ...」，換成看得懂的說明
@@ -119,7 +119,7 @@ function register(ipcMain, ctx) {
       throw why;
     } finally {
       ctx.emit('eff:progress', null);
-      fs.rmSync(work, { recursive: true, force: true });
+      installer.removeTree(work);
     }
   });
 }

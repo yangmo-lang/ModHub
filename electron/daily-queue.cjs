@@ -26,6 +26,7 @@ function listProcesses() {
 const PLAYING_IDLE_S = 180; // 這麼久沒碰滑鼠鍵盤就當作沒在玩
 
 let holder = null; // 正在由 ModHub 準備（開遊戲、等視窗、交棒）的定時工具 id
+let handoffs = 0; // 已交棒的次數：查程序清單的期間有別的工具剛交棒，手上的清單就是舊的
 const finished = new Map(); // 工具 id → () => 這次的任務已經跑完（視窗還開著也不算在忙）
 
 function setFinishedCheck(id, fn) { finished.set(id, fn); }
@@ -66,10 +67,13 @@ function othersBusy(selfId, names) {
  *   claim(): 記下這次定時已觸發（寫入 *LastScheduleKey，之後 due() 不再為 true）
  *   run(): 實際執行（開遊戲、交棒），回傳 Promise
  *   onError(err)、onWaiting({ tool, others, playing? })、onResume({ tool, waitedMs, timedOut })、onLocked({ tool })
+ *   restore(): 上次結束 ModHub 時還在排隊的話，回傳開始排隊的時間（ms），否則 0
+ *   cancelled(): 排隊中使用者把定時關掉了；settle(): 這次定時處理完了（執行、放棄或取消）
  */
-function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, onLocked, state = systemState, list = listProcesses, now = Date.now, intervalMs = INTERVAL_MS, maxWaitMs = MAX_WAIT_MS, autoStart = true }) {
-  let pending = false;
-  let pendingSince = 0;
+function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, onLocked, restore, cancelled, settle, state = systemState, list = listProcesses, now = Date.now, intervalMs = INTERVAL_MS, maxWaitMs = MAX_WAIT_MS, autoStart = true }) {
+  // 排隊只記在記憶體的話，排隊中重開 ModHub（例如安裝更新）這次定時就無聲消失了
+  let pendingSince = restore?.() || 0;
+  let pending = pendingSince > 0;
   let notified = false;
   let playingSince = null; // 開始等使用者玩完的時間（和等其他工具分開算）
   let othersAt = -Infinity; // 最後一次看到其他工具在跑的時間
@@ -89,6 +93,12 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, on
         playingSince = null;
         othersAt = -Infinity;
       }
+      if (cancelled?.()) {
+        pending = false;
+        settle?.();
+        return;
+      }
+      const seen = handoffs;
       const names = await list();
       const others = othersBusy(id, names);
       const sys = state();
@@ -103,7 +113,7 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, on
         return;
       }
       // tasklist 查詢期間可能有別的工具搶先開始準備
-      if (holder && holder !== id) return;
+      if ((holder && holder !== id) || handoffs !== seen) return;
       // 等太久、決定照常開始時不看「在玩」：其他工具還在模擬操作，閒置時間本來就會是 0
       if (!others.length && userPlaying(names, sys)) {
         // 其他工具剛跑完、遊戲還開著：那些操作是工具做的，不是使用者，安靜等到閒置就好
@@ -111,6 +121,7 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, on
         playingSince ??= now();
         if (now() - playingSince >= maxWaitMs) {
           pending = false;
+          settle?.();
           onError?.(new Error('定時到了之後你一直在玩遊戲，為了不搶走操作，這次沒有執行；有空時請按一次執行'));
         } else if (notified !== 'playing') {
           notified = 'playing';
@@ -129,6 +140,8 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, on
         onError?.(err);
       } finally {
         holder = null;
+        handoffs += 1;
+        settle?.();
       }
     } finally {
       ticking = false;

@@ -175,3 +175,20 @@ test('資料夾被占用時的錯誤訊息是看得懂的中文', (t) => {
   t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }); });
   assert.throws(() => scanner.setModEnabled(mods, path.join(mods, 'Kafka', 'SkinA'), false), /「SkinA」.*正被其他程式使用/);
 });
+
+test('套用組合可以復原，套用與復原都會更新停用時間', async () => {
+  const { call, mods } = setup();
+  const a = path.join(mods, 'Kafka', 'SkinA');
+  const usage = () => JSON.parse(fs.readFileSync(path.join(userData, 'mod-usage.json'), 'utf8')).SRMI;
+  const p = await call('presets:create', 'SRMI', '有 A');
+  const off = await call('mods:setEnabled', 'SRMI', a, false);
+  assert.ok(usage()['Kafka/SkinA']);
+  const r = await call('presets:apply', 'SRMI', p.id);
+  assert.equal(r.steps, undefined);
+  assert.equal(usage()['Kafka/SkinA'], undefined); // 啟用後舊的停用時間要清掉
+  assert.equal((await call('mods:undoPeek', 'SRMI')).label, '套用組合「有 A」');
+  assert.deepEqual((await call('mods:undo', 'SRMI')).errors, []);
+  assert.ok(fs.existsSync(off) && usage()['Kafka/SkinA']);
+  assert.deepEqual((await call('mods:undo', 'SRMI')).errors, []);
+  assert.ok(fs.existsSync(a) && !usage()['Kafka/SkinA']);
+});

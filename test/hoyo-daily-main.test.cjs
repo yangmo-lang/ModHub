@@ -181,3 +181,19 @@ test('使用者自己登出後不當成登入過期；其他帳號的紀錄不�
   listeners.at(-1)('gryphline');
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).login.EFMI, undefined);
 });
+
+test('定時簽到：讀角色時斷線、緊接著網路恢復，不能當成登入過期，要排重試', async (t) => {
+  fakeLogin.roles = null;
+  fakeLogin.hoyoProviderFor = () => 'hoyolab';
+  fakeLogin.status = async () => ({ loggedIn: true, roles: [{ uid: '1' }] });
+  t.after(() => { delete fakeLogin.status; delete fakeLogin.hoyoProviderFor; fakeLogin.roles = []; });
+  const h = setup({ signScheduleEnabled: true, signScheduleTime: '00:00' });
+  t.after(() => h.api.stop());
+  const file = path.join(h.ud, 'hoyo-daily.json');
+  fs.writeFileSync(file, JSON.stringify({ login: { SRMI: 'ok' } }));
+  await h.api.tick(new Date(2026, 11, 24, 9, 0));
+  const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(st.login.SRMI, 'ok', '不能標成過期');
+  assert.ok(st.retry.games.includes('SRMI'));
+  assert.equal((await h.call('hoyo:notes')).SRMI.loggedIn, true, '便籤也不能說沒登入');
+});

@@ -153,3 +153,50 @@ test('寫入檔案失敗（磁碟滿、被鎖住）：回報錯誤，不會卡�
   const fetchImpl = async () => new Response(Buffer.alloc(256 * 1024), { headers: { 'content-length': String(256 * 1024) } });
   await assert.rejects(require('../electron/net.cjs').download('https://example.invalid/a.zip', dest, { fetchImpl, keepPartial: true }), /EISDIR|EPERM|EACCES/);
 });
+
+/** 本機小伺服器：serve(req, res) */
+async function localServer(serve) {
+  const s = require('node:http').createServer(serve);
+  await new Promise((r) => s.listen(0, '127.0.0.1', r));
+  return { url: `http://127.0.0.1:${s.address().port}/f`, close: () => { s.closeAllConnections(); s.close(); } };
+}
+
+test('download：連線沒斷但一直沒有資料，超過 idleMs 就斷掉重連續傳', async () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { download } = require('../electron/net.cjs');
+  const data = Buffer.from('0123456789');
+  const ranges = [];
+  const srv = await localServer((q, res) => {
+    ranges.push(q.headers.range || '');
+    if (!q.headers.range) { res.writeHead(200, { 'content-length': 10 }); res.write(data.subarray(0, 4)); return; } // 之後就不理人
+    res.writeHead(206, { 'content-length': 6, 'content-range': 'bytes 4-9/10' });
+    res.end(data.subarray(4));
+  });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-stall-'));
+  try {
+    const out = await download(srv.url, path.join(dir, 'f'), { idleMs: 200, sleep: async () => {} });
+    assert.equal(fs.readFileSync(out, 'utf8'), '0123456789');
+    assert.deepEqual(ranges, ['', 'bytes=4-']);
+  } finally { srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('download：斷很多次但每次都有往前，不會因為累計次數用完而失敗', async () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { download } = require('../electron/net.cjs');
+  const step = 1.5 * 1024 * 1024;
+  const data = Buffer.alloc(step * 4, 7);
+  let requests = 0;
+  const srv = await localServer((q, res) => {
+    requests++;
+    const start = Number(/bytes=(\d+)-/.exec(q.headers.range || '')?.[1] || 0);
+    res.writeHead(q.headers.range ? 206 : 200, { 'content-length': data.length - start, 'content-range': `bytes ${start}-${data.length - 1}/${data.length}` });
+    if (data.length - start <= step) return res.end(data.subarray(start));
+    res.write(data.subarray(start, start + step), () => setTimeout(() => res.destroy(), 100));
+  });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-drop-'));
+  try {
+    const out = await download(srv.url, path.join(dir, 'f'), { retries: 1, sleep: async () => {} });
+    assert.equal(fs.statSync(out).size, data.length);
+    assert.equal(requests, 4);
+  } finally { srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});

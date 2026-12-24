@@ -110,7 +110,7 @@ export default function LocalView({
     return () => io.disconnect();
   }, [limit, visibleMods.length]);
   const shown = visibleMods.length > limit ? visibleMods.slice(0, limit) : visibleMods;
-  const { updates, updateCount, checking, checkUpdates, conflicts, conflictPairs, updatesCheckedAt } = insights;
+  const { updates, updateCount, checking, checkUpdates, conflicts, conflictPairs, libraries = [], updatesCheckedAt } = insights;
   const majorConflicts = conflictPairs.filter((p) => p.major !== false).length;
 
   // 切遊戲 / 載入方式時清空；重新掃描後拿掉已不存在的
@@ -147,12 +147,12 @@ export default function LocalView({
   const [renameReq, setRenameReq] = useState({ id: null, n: 0 });
   const gridRef = useRef(null);
   const kbRef = useRef(null);
-  kbRef.current = { focusId, visibleMods, selected, anchor, busy, toggle, trash };
+  kbRef.current = { focusId, visibleMods, selected, anchor, busy, toggle, trash, trashSelected };
   useEffect(() => {
     const onKey = (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target.closest?.('input, textarea, select, button, .modal, [contenteditable]')) return;
-      const { focusId: fid, visibleMods: list, busy: isBusy, toggle: doToggle, trash: doTrash } = kbRef.current;
+      const { focusId: fid, visibleMods: list, busy: isBusy, toggle: doToggle, trash: doTrash, selected: sel, trashSelected: doTrashSelected } = kbRef.current;
       const idx = list.findIndex((m) => m.id === fid);
       const NAV = ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End'];
       if (NAV.includes(e.key)) {
@@ -173,7 +173,7 @@ export default function LocalView({
       if (!m) return;
       if (e.key === ' ' || e.key === 'Spacebar') { e.preventDefault(); if (!isBusy) doToggle(m); }
       else if (e.key === 'Enter') { e.preventDefault(); api.openPath(scanId, m.path); }
-      else if (e.key === 'Delete') { e.preventDefault(); if (!isBusy) doTrash(m); }
+      else if (e.key === 'Delete') { e.preventDefault(); if (!isBusy) (sel.size > 1 && sel.has(m.id) ? doTrashSelected() : doTrash(m)); }
       else if (e.key === 'F2' && !isEff) { e.preventDefault(); setRenameReq((r) => ({ id: m.id, n: r.n + 1 })); }
     };
     window.addEventListener('keydown', onKey);
@@ -201,6 +201,8 @@ export default function LocalView({
     report(r, verb);
     if (clear && !r.cancelled) setSelected(new Set());
   });
+
+  function trashSelected() { return bulk(() => api.trashMany(scanId, paths()), '刪除', true); }
 
   // quiet：批次更新時不逐個開網頁、跳提示，結果交給 updateMany 一次處理
   const startUpdate = async (m, { quiet = false } = {}) => {
@@ -258,7 +260,10 @@ export default function LocalView({
 
   const rename = (m, name) => act(async () => {
     const r = await api.renameMod(scanId, m.path, name);
-    showToast(`已改名為「${name}」${r.presets ? `，${r.presets} 個預設組合已跟著更新` : ''}`);
+    // 有些字不能當資料夾名稱會被拿掉：講實際改成什麼
+    const now = r.path.split(/[\\/]/).pop().replace(/^DISABLED_/i, '');
+    if (r.path === m.path) { showToast(`名稱沒有改變，還是「${now}」`); return; }
+    showToast(`已改名為「${now}」${now !== name.trim() ? '（有些字不能用在資料夾名稱，已拿掉）' : ''}${r.presets ? `，${r.presets} 個預設組合已跟著更新` : ''}`);
   });
   const setPreview = (m, src) => act(async () => {
     const f = await api.setModPreview(scanId, m.path, src);
@@ -315,6 +320,12 @@ export default function LocalView({
           ))}
         </div>
         {!data.missing && data.modsDir && <button className="btn" onClick={() => setShowHealth(true)} title="找出缺檔、缺少前置 MOD、不會載入或重複安裝的 MOD，看每個 MOD 占多少空間">🩺 檢查</button>}
+        {libraries.map((l) => (
+          <button key={l.name} className="btn warn-btn" onClick={() => setShowHealth(true)}
+            title={`${l.users.length} 個啟用中的 MOD 需要「${l.name}」才能套用貼圖，${l.provider ? `它在「${l.provider.name}」裡，但停用中` : '但沒有安裝'}。按一下看是哪些、怎麼處理`}>
+            ⚠ {l.users.length} 個 MOD 缺「{l.name}」
+          </button>
+        ))}
         {conflictPairs.length > 0 && (majorConflicts > 0
           ? <button className="btn warn-btn" onClick={() => setShowConflicts(true)} title="啟用中的 MOD 改到同一個模型">⚠ {majorConflicts} 組衝突</button>
           : <button className="btn" onClick={() => setShowConflicts(true)} title="啟用中的 MOD 有一小部分重疊，通常看不出差別">{conflictPairs.length} 組小重疊</button>)}
@@ -344,7 +355,7 @@ export default function LocalView({
             const cats = [...new Set(selectedMods.map((m) => m.category))];
             setPicker({ mode: 'move', mods: selectedMods, mod: { name: `選取的 ${selectedMods.length} 個 MOD`, category: cats.length === 1 ? cats[0] : null } });
           }}
-          onTrash={() => bulk(() => api.trashMany(scanId, paths()), '刪除', true)}
+          onTrash={trashSelected}
           onUpdate={() => updateMany(updatable)}
           onTags={() => setTagging(selectedMods)} />
       )}

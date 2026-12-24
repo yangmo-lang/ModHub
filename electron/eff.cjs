@@ -219,8 +219,7 @@ function moveDir(src, dest) {
     fs.renameSync(src, dest);
   } catch (e) {
     if (e.code !== 'EXDEV') throw fsError(e, src);
-    fs.cpSync(src, dest, { recursive: true });
-    fs.rmSync(src, { recursive: true, force: true });
+    require('./installer.cjs').moveDir(src, dest); // 跨磁碟：先複製成暫名、處理唯讀檔、失敗會補回來
   }
 }
 

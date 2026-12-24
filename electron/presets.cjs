@@ -39,19 +39,24 @@ function planApply(modsRoot, enabledKeys, scanOpts) {
   return { toEnable, toDisable, missing, unchanged: mods.length - toEnable.length - toDisable.length };
 }
 
-/** 套用：逐一改名，遇到同名衝突等錯誤就記下來繼續 */
-function applyPlan(modsRoot, plan) {
+/**
+ * 套用：逐一改名，遇到同名衝突等錯誤就記下來繼續
+ * @param setEnabled (path, enabled) → 新路徑；主程序傳自己的版本，順便記停用時間
+ * @returns steps [{ from, to }]，給復原用
+ */
+function applyPlan(modsRoot, plan, setEnabled = (p, on) => setModEnabled(modsRoot, p, on)) {
   const errors = [];
+  const steps = [];
   let enabled = 0;
   let disabled = 0;
   // 先停用再啟用，避免同時有多個同角色 MOD 啟用的中間狀態
   for (const m of plan.toDisable) {
-    try { setModEnabled(modsRoot, m.path, false); disabled++; } catch (e) { errors.push(`${m.key}：${e.message}`); }
+    try { steps.push({ from: m.path, to: setEnabled(m.path, false) }); disabled++; } catch (e) { errors.push(`${m.key}：${e.message}`); }
   }
   for (const m of plan.toEnable) {
-    try { setModEnabled(modsRoot, m.path, true); enabled++; } catch (e) { errors.push(`${m.key}：${e.message}`); }
+    try { steps.push({ from: m.path, to: setEnabled(m.path, true) }); enabled++; } catch (e) { errors.push(`${m.key}：${e.message}`); }
   }
-  return { enabled, disabled, missing: plan.missing, errors };
+  return { enabled, disabled, missing: plan.missing, errors, steps };
 }
 
 // ---------- 儲存 ----------

@@ -36,3 +36,14 @@ test('沒有問題時 total = 0', () => {
   const r = check([{ path: 'a', name: 'A', enabled: true }], { hashesOf: () => new Set(), checkMod: () => ({ iniCount: 1, issues: [] }) });
   assert.strictEqual(r.total, 0);
 });
+
+test('已經放好的著色器修正不警告，和「檢查」說法一致', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-pre-'));
+  const put = (f) => { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), 'x'); };
+  put('d3dx.ini'); put('ShaderFixes/aaaa-ps_replace.txt'); put('Mods/Done/ShaderFixes/aaaa-ps_replace.txt'); put('Mods/Not/ShaderFixes/bbbb-ps_replace.txt');
+  const r = check(['Done', 'Not'].map((n) => ({ path: path.join(root, 'Mods', n), name: n, enabled: true })), { hashesOf: () => new Set(), importerDir: root });
+  assert.deepStrictEqual(r.issues.map((m) => m.name), ['Not']);
+});

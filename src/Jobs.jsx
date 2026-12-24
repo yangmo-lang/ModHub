@@ -93,9 +93,12 @@ export function JobsPanel({ jobs, onInstall, onDismiss, gameNames }) {
                   {j.needsLink && <button className="link" onClick={() => api.openExternal(j.pageUrl)}>開啟網頁</button>}
                   {canResume(j) && <button className="link" onClick={() => api.resumeJob(j.id)}>{j.status === 'paused' ? '繼續' : '從中斷處繼續'}</button>}
                   {j.status === 'done' && <button className="link" onClick={() => api.openPath(j.installedLoader === 'eff' ? 'EFF' : j.gameId, j.installedPath)}>開啟資料夾</button>}
-                  <button className="link" onClick={() => onDismiss(j)}>
-                    {['downloading', 'verifying', 'queued'].includes(j.status) ? '取消' : '移除'}
-                  </button>
+                  {/* 安裝中主程序不接受移除：按了沒反應的按鈕不要放 */}
+                  {j.status !== 'installing' && (
+                    <button className="link" onClick={() => onDismiss(j)}>
+                      {['downloading', 'verifying', 'queued'].includes(j.status) ? '取消' : '移除'}
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -111,7 +114,7 @@ export function InstallDialog({ job, characters, categories, onClose, onDone }) 
   const dlg = useDialog({ onClose, label: '安裝 MOD' });
   const [cur, setCur] = useState(job); // 改解裡面的壓縮檔後，分析結果會換掉
   const a = cur.analysis;
-  const [variant, setVariant] = useState('');
+  const [variant, setVariant] = useState(() => (a.variants.length > 1 && a.variants.includes(job.replaceVariant) ? job.replaceVariant : ''));
   const [nestedPassword, setNestedPassword] = useState('');
   const sortedChars = useMemo(() => [...characters].sort((x, y) => x.nameTw.localeCompare(y.nameTw, 'zh-Hant')), [characters]);
   const otherCats = categories.filter((c) => !c.character && !c.virtual);

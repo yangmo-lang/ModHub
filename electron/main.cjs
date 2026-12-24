@@ -333,6 +333,7 @@ app.whenReady().then(() => {
     'm7aRoot', 'm7aTask', 'm7aLaunchVia', 'm7aScheduleEnabled', 'm7aScheduleTime']);
   ipcMain.handle('settings:save', (_e, patch) => {
     const clean = Object.fromEntries(Object.entries(patch || {}).filter(([k]) => RENDERER_KEYS.has(k)));
+    if ('qaqRoot' in clean && clean.qaqRoot !== settings.qaqRoot) charCache.clear(); // 角色別名是從 QAQ 資料夾讀的
     settings = { ...settings, ...clean };
     config.saveSettings(app.getPath('userData'), settings);
     if ('openAtLogin' in clean) {
@@ -369,7 +370,7 @@ app.whenReady().then(() => {
 
   // 設定與資料的匯出 / 匯入（換電腦、重灌用）
   // 介面可改的設定 + 背景樣式 + 三月七小助手設定；不帶「上次執行」這類每台電腦自己的狀態
-  const TRANSFER_KEYS = [...RENDERER_KEYS, 'bgDim', 'bgBlur', ...Object.keys(require('./m7a.cjs').DEFAULTS)]
+  const TRANSFER_KEYS = [...RENDERER_KEYS, 'bgDim', 'bgBlur', 'overlayHotkey', ...Object.keys(require('./m7a.cjs').DEFAULTS)]
     .filter((k) => !/Last(RunDate|RunAt|ScheduleKey)$/.test(k));
   let pendingImport = null;
   ipcMain.handle('data:export', async () => {
@@ -402,8 +403,17 @@ app.whenReady().then(() => {
     if (!pendingImport) throw new Error('請先選擇要匯入的檔案');
     const r = dataTransfer.applyImport(app.getPath('userData'), settings, pendingImport, sections, { settingKeys: TRANSFER_KEYS });
     pendingImport = null;
+    const before = settings;
     settings = r.settings;
     config.saveSettings(app.getPath('userData'), settings);
+    // 這些設定不是用到才讀，匯入後要立刻套用
+    if (before.qaqRoot !== settings.qaqRoot) charCache.clear();
+    if (before.openAtLogin !== settings.openAtLogin) {
+      try { startup.applyLoginItem(app, settings.openAtLogin); } catch (e) { logger.write('WARN', '開機啟動設定失敗', e); }
+    }
+    if (before.overlayHotkey !== settings.overlayHotkey && settings.overlayHotkey !== undefined) {
+      try { overlay?.setHotkey(settings.overlayHotkey); tray?.refreshMenu(); } catch (e) { logger.write('WARN', '匯入的面板快捷鍵無法使用', e); }
+    }
     return { done: r.done, backupDir: r.backupDir, skipped: r.skipped };
   });
 

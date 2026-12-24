@@ -5,9 +5,9 @@
 // 同一個 hash 但 match_first_index / match_index_count 不同（不同部位）也不算。
 // 略過 DISABLED 開頭的 ini 與資料夾（3DMigoto 也略過），依檔案大小 + 修改時間快取。只讀不寫。
 const fs = require('node:fs');
-const { decodeIni, listInis } = require('./keybinds.cjs');
+const { decodeIni, listAllInis } = require('./keybinds.cjs');
 
-const MAX_SIZE = 4 * 1024 * 1024;
+const MAX_SIZE = 16 * 1024 * 1024;
 const MAJOR_RATIO = 0.25; // 比較小的那個 MOD 有這個比例以上被搶，才算嚴重
 
 // 不算「改到東西」的行：比對條件、變數、流程控制（其他像 this / ib / vb0 / ps-t0 / handling / run / draw… 才算）
@@ -31,7 +31,7 @@ function parseOverrideHashes(text) {
   for (const raw of String(text || '').split(/\r?\n/)) {
     const line = raw.replace(/;.*$/, '').trim();
     if (!line) continue;
-    const sec = /^\[([^\]]+)\]/.exec(line);
+    const sec = /^\[([^\]]+)/.exec(line); // 沒有「]」時 3DMigoto 用整行當名稱
     if (sec) {
       finish();
       cur = /^textureoverride/i.test(sec[1].trim()) ? { section: sec[1].trim(), hash: null, acts: false, coexist: false } : null;
@@ -55,7 +55,7 @@ function parseOverrideHashes(text) {
 /** 一個 MOD 資料夾用到的所有 hash（Set） */
 function modHashes(modDir, cache = new Map()) {
   const set = new Set();
-  for (const file of listInis(modDir)) {
+  for (const file of listAllInis(modDir)) {
     let st;
     try { st = fs.statSync(file); } catch { continue; }
     if (st.size > MAX_SIZE) continue;

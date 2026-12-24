@@ -15,6 +15,8 @@ const { toTw } = require('./characters.cjs');
 
 const POLL_MS = 30000;
 const MAX_MS = 4 * 3600000;
+// 工具一開就自己關掉（閃退、缺元件）時監看從頭到尾看不到程序：過這麼久還沒有任何紀錄就當作結束
+const NEVER_SEEN_MS = 10 * 60000;
 const ME_TOLERANCE_MS = 5000;
 const TOOL_NAME = { od: '絕區零一條龍', me: '終末地 MaaEnd', m7a: '三月七小助手' };
 // 一條龍跑到一半時，幾項失敗且沒有任何一項成功就提早通知（通常是遊戲卡在登入、更新或公告，整輪都會白跑）
@@ -255,11 +257,11 @@ const processCheck = (match, runningSet) => async () => {
 };
 
 /**
- * 執行後監看結果。結束條件：紀錄完整、工具程序出現過後連續兩次查不到、或超過 maxMs
+ * 執行後監看結果。結束條件：紀錄完整、工具程序出現過後（或從沒出現、也沒紀錄超過 neverSeenMs）連續兩次查不到、或超過 maxMs
  * @param opts { read(since) → summary, check() → true|false|null, isComplete(summary), onEnd(summary, reason: 'complete'|'exited'|'timeout'),
  *              onTick?(summary)：還沒結束時每次讀到的結果 }
  */
-function createWatcher({ read, check, isComplete, onEnd, onTick, intervalMs = POLL_MS, maxMs = MAX_MS, now = Date.now, setIntervalImpl = setInterval, clearIntervalImpl = clearInterval }) {
+function createWatcher({ read, check, isComplete, onEnd, onTick, intervalMs = POLL_MS, maxMs = MAX_MS, neverSeenMs = NEVER_SEEN_MS, now = Date.now, setIntervalImpl = setInterval, clearIntervalImpl = clearInterval }) {
   let current = null;
 
   function stop() {
@@ -280,7 +282,7 @@ function createWatcher({ read, check, isComplete, onEnd, onTick, intervalMs = PO
       try { running = await check(); } catch { /* 查不到 */ }
       if (job !== current) return undefined;
       if (running === true) { job.seen = true; job.gone = 0; }
-      else if (running === false && job.seen) job.gone += 1;
+      else if (running === false && (job.seen || ((!summary || summary.none) && now() - job.startedAt >= neverSeenMs))) job.gone += 1;
       else job.gone = 0;
       if (job.gone >= 2) return finish(safeRead(), 'exited');
       if (now() - job.startedAt >= maxMs) return finish(safeRead(), 'timeout');
