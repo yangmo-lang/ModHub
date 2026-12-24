@@ -26,6 +26,28 @@ function stripHtml(html) {
     .trim();
 }
 
+/** 網路與伺服器錯誤換成看得懂的話；保留 status / cause，離線快取才認得出是暫時性的錯誤 */
+function friendly(e) {
+  const make = (message, extra) => Object.assign(new Error(message), { status: e.status, cause: e }, extra);
+  if (e.timeout) return e;
+  if (e.status === 429) return make('GameBanana 暫時限制請求次數（HTTP 429），請等一下再試');
+  if (e.status === 404) return make('GameBanana 上找不到這個項目（HTTP 404），可能已被刪除或隱藏');
+  if (e.status >= 500) return make(`GameBanana 伺服器暫時出錯（HTTP ${e.status}），請稍後再試`);
+  if (e.status) return e;
+  // 回來的是網頁不是資料（維護頁、人機驗證）：當成暫時性錯誤
+  if (e.name === 'SyntaxError') return make('GameBanana 回傳的不是資料（可能在維護或要求人機驗證），請稍後再試', { status: 503 });
+  return make(`連不上 GameBanana，請檢查網路（${e.message}）`);
+}
+const get = async (url) => { try { return await fetchJson(url); } catch (e) { throw friendly(e); } };
+
+// 格式對不上時要講出來：默默當成空列表會顯示「沒有結果」，還會把上次存的列表蓋掉
+const changed = () => new Error('GameBanana 回應的格式和預期不同，讀不到資料（網站可能改版，請更新 ModHub）');
+function records(r) {
+  if (Array.isArray(r?._aRecords)) return r._aRecords;
+  if (r?._aMetadata?._nRecordCount === 0) return [];
+  throw changed();
+}
+
 function normalize(r) {
   const imgs = r._aPreviewMedia?._aImages || [];
   return {
@@ -57,16 +79,19 @@ async function list(gameId, { sort = 'new', page = 1, search = '' } = {}) {
   } else {
     url = `${API}/Game/${gid}/Subfeed?_nPage=${page}&_sSort=${SORTS[sort] || 'new'}&_csvModelInclusions=Mod`;
   }
-  const r = await fetchJson(url);
-  const items = (r._aRecords || []).filter((x) => !x._sModelName || x._sModelName === 'Mod').map(normalize);
+  const r = await get(url);
+  const items = records(r).filter((x) => !x._sModelName || x._sModelName === 'Mod').map(normalize);
   return { items, hasMore: r._aMetadata ? !r._aMetadata._bIsComplete : items.length > 0, total: r._aMetadata?._nRecordCount ?? null };
 }
 
 async function details(modId) {
-  const p = await fetchJson(`${API}/Mod/${encodeURIComponent(modId)}/ProfilePage`);
+  const p = await get(`${API}/Mod/${encodeURIComponent(modId)}/ProfilePage`);
+  if (!p?._idRow) throw changed();
   const base = normalize({ ...p, _aSubCategory: p._aCategory, _aRootCategory: p._aSuperCategory });
   return {
     ...base,
+    // 貼網址開的可能是別款遊戲的 MOD：讓畫面擋得下來
+    game: p._aGame ? { id: Object.keys(GAME_IDS).find((k) => GAME_IDS[k] === p._aGame._idRow) || null, name: p._aGame._sName || '' } : null,
     adult: base.adult || Boolean(p._aContentRatings && Object.keys(p._aContentRatings).length),
     contentRatings: p._aContentRatings ? Object.values(p._aContentRatings) : [],
     images: (p._aPreviewMedia?._aImages || []).map((i) => imageUrl(i, '800') || imageUrl(i, '530')).filter(Boolean),
@@ -91,8 +116,8 @@ async function byAuthor(gameId, authorId, { page = 1, perPage = 15 } = {}) {
   const gid = GAME_IDS[gameId];
   if (!gid) throw new Error('GameBanana 沒有這個遊戲');
   const id = encodeURIComponent(String(authorId));
-  const r = await fetchJson(`${API}/Mod/Index?_nPerpage=${perPage}&_nPage=${page}&_sSort=Generic_Newest&_aFilters[Generic_Submitter]=${id}&_aFilters[Generic_Game]=${gid}`);
-  const items = (r._aRecords || []).map(normalize);
+  const r = await get(`${API}/Mod/Index?_nPerpage=${perPage}&_nPage=${page}&_sSort=Generic_Newest&_aFilters[Generic_Submitter]=${id}&_aFilters[Generic_Game]=${gid}`);
+  const items = records(r).map(normalize);
   return { items, hasMore: r._aMetadata ? !r._aMetadata._bIsComplete : false, total: r._aMetadata?._nRecordCount ?? null };
 }
 
@@ -122,13 +147,13 @@ function normalizeMember(p, id) {
 }
 
 async function member(memberId) {
-  const p = await fetchJson(`${API}/Member/${encodeURIComponent(String(memberId))}/ProfilePage`);
+  const p = await get(`${API}/Member/${encodeURIComponent(String(memberId))}/ProfilePage`);
   return normalizeMember(p, memberId);
 }
 
 /** 只查更新時間與版本（檢查本機 MOD 有沒有更新用，比 ProfilePage 輕很多） */
 async function info(modId) {
-  const r = await fetchJson(`${API}/Mod/${encodeURIComponent(modId)}?_csvProperties=_sName,_tsDateModified,_tsDateAdded,_sVersion`);
+  const r = await get(`${API}/Mod/${encodeURIComponent(modId)}?_csvProperties=_sName,_tsDateModified,_tsDateAdded,_sVersion`);
   return { name: r._sName || '', updatedAt: (r._tsDateModified || r._tsDateAdded || 0) * 1000, version: r._sVersion || '' };
 }
 

@@ -6,6 +6,7 @@ import { pressable } from './lib/a11y.js';
 const fmtDate = (t) => (t ? new Date(t).toLocaleDateString() : '');
 const SOURCES = [['gamebanana', 'GameBanana'], ['nexus', 'Nexus Mods']];
 const AUTO_TR_KEY = 'modhub.autoTranslate';
+const HIDE_INSTALLED_KEY = 'modhub.hideInstalled';
 const LANG_NAME = { en: '英文', ja: '日文', ko: '韓文', ru: '俄文', es: '西班牙文', pt: '葡萄牙文', fr: '法文', de: '德文', vi: '越南文', th: '泰文', id: '印尼文' };
 const SORTS = [['new', '最新上傳'], ['updated', '最近更新'], ['popular', '熱門']];
 
@@ -30,6 +31,28 @@ export async function loadEnough(fetchPage, p, showAdult) {
   return { ...first, items, hasMore, page: last };
 }
 
+/** 下載清單裡的工作裝好了：把列表 / 詳細資料上同一個 MOD 標成已安裝（不用重新整理） */
+export function markInstalled(it, job) {
+  if (!it || job?.status !== 'done' || !job.meta || it.source !== job.source || String(it.id) !== String(job.modId)) return it;
+  const parts = String(job.installedPath || '').split(/[\\/]/);
+  const { updatedAt, fileId, version } = job.meta;
+  return {
+    ...it,
+    installed: { path: job.installedPath, name: parts.at(-1), category: parts.at(-2), updatedAt, fileId, version },
+    hasUpdate: Boolean(it.updatedAt && updatedAt && it.updatedAt > updatedAt + 60000),
+  };
+}
+function useInstalledJobs(gameId, apply) {
+  const ref = useRef(apply);
+  ref.current = apply;
+  useEffect(() => api.onJobUpdate?.((job) => {
+    if (job.status === 'done' && job.gameId === gameId) ref.current((it) => markInstalled(it, job));
+  }), [gameId]);
+}
+
+/** GameBanana 的 MOD 網址 → 編號；不是網址就回空字串 */
+export const modLinkId = (text) => /^(?:https?:\/\/)?(?:www\.)?gamebanana\.com\/mods\/(?:download\/)?(\d+)/i.exec(String(text).trim())?.[1] || '';
+
 /** MOD 網站上的名稱多半是英文：搜尋字裡的角色中文名換成英文名（長的先換，避免被較短的名字搶走） */
 export function toSearchTerm(text, characters = []) {
   const pairs = characters.flatMap((c) => (c.en ? [c.nameTw, c.name].filter((n) => n && n.length > 1 && n !== c.en).map((n) => [n, c.en]) : []))
@@ -39,12 +62,15 @@ export function toSearchTerm(text, characters = []) {
   return out.replace(/\s+/g, ' ').trim();
 }
 
-export default function Online({ gameId, characters, showAdult, setShowAdult, showToast, seed }) {
-  const [source, setSource] = useState('gamebanana');
-  const [sort, setSort] = useState('new');
-  const [search, setSearch] = useState('');
-  const [query, setQuery] = useState('');
-  const [charId, setCharId] = useState('');
+export default function Online({ gameId, characters, showAdult, setShowAdult, showToast, seed, memo, onShowInstalled }) {
+  // memo：切到別的分頁再回來，搜尋條件還在（只記條件，列表重抓才會有最新的「已安裝」）
+  const saved = useRef(memo?.current?.gameId === gameId ? memo.current : null).current;
+  const [source, setSource] = useState(saved?.source || 'gamebanana');
+  const [sort, setSort] = useState(saved?.sort || 'new');
+  const [search, setSearch] = useState(saved?.search || '');
+  const [query, setQuery] = useState(saved?.query || '');
+  const [charId, setCharId] = useState(saved?.charId || '');
+  const searchRef = useRef(null);
   const [page, setPage] = useState(1);
   const [items, setItems] = useState([]);
   const [hasMore, setHasMore] = useState(false);
@@ -52,14 +78,21 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
   const [stale, setStale] = useState(null); // 網路讀不到、改顯示上次存下來的列表：{ at, error }
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [moreError, setMoreError] = useState(''); // 「載入更多」失敗：已經看到的列表要留著
   const [detail, setDetail] = useState(null); // { id, data?, loading, error }
-  const [view, setView] = useState('browse'); // browse | favs | authors
+  const [view, setView] = useState(saved?.view || 'browse'); // browse | favs | authors
+  useEffect(() => { if (memo) memo.current = { gameId, source, sort, search, query, charId, view }; });
   const [favKeys, setFavKeys] = useState({ mods: [], authors: [] });
   const [favList, setFavList] = useState(null);
   const [feed, setFeed] = useState(null);
   const [author, setAuthor] = useState(null); // 正在看的作者 { id, name, avatar }
   const openAuthor = (a) => { if (a?.id) { setDetail(null); setAuthor({ id: String(a.id), name: a.name || '', avatar: a.avatar || '' }); } };
   useEffect(() => { setAuthor(null); }, [gameId]);
+  useInstalledJobs(gameId, (mark) => {
+    setItems((l) => l.map(mark));
+    setFeed((f) => (f ? { ...f, items: f.items.map(mark) } : f));
+    setDetail((cur) => (cur ? { ...cur, item: mark(cur.item), data: cur.data && mark(cur.data) } : cur));
+  });
   const refreshKeys = useCallback(() => api.favKeys?.(gameId).then(setFavKeys).catch(() => {}), [gameId]);
   useEffect(() => { refreshKeys(); }, [refreshKeys]);
   useEffect(() => {
@@ -99,6 +132,9 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
     const req = ++reqRef.current;
     setLoading(true);
     setError('');
+    setMoreError('');
+    // 換來源 / 排序 / 搜尋字時舊結果先清掉，不然會掛在新的分頁名稱底下
+    if (!append) { setItems([]); setTotal(null); setStale(null); setHasMore(false); }
     try {
       const r = await loadEnough((n) => api.onlineList(gameId, source, { sort, page: n, search: query }), p, adultRef.current);
       if (req !== reqRef.current) return;
@@ -109,19 +145,40 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
       setPage(r.page);
     } catch (e) {
       if (req !== reqRef.current) return;
-      setError(errText(e));
-      if (!append) setItems([]);
+      if (append) setMoreError(errText(e));
+      else setError(errText(e));
     } finally {
       if (req === reqRef.current) setLoading(false);
     }
   }, [gameId, source, sort, query]);
 
   useEffect(() => { load(1, false); }, [load]);
+  const started = useRef(false);
   useEffect(() => {
-    // 從圖鑑「找 MOD」過來：直接帶入搜尋字
-    if (seed && Date.now() - seed.n < 3000) { setSearch(seed.term); setQuery(seed.term); setCharId(''); return; }
+    const restored = !started.current && saved;
+    started.current = true;
+    // 從圖鑑「找 MOD」或點左側角色過來：直接帶入搜尋字，並離開收藏、作者頁與詳細資料，不然看不到結果
+    if (seed && !seed.used && Date.now() - seed.n < 3000) {
+      seed.used = true; // 只用一次：馬上切走再回來時，要回到後來改的搜尋
+      setSearch(seed.term); setQuery(seed.term); setCharId(seed.charId || '');
+      setView('browse'); setAuthor(null); setDetail(null);
+      return;
+    }
+    if (restored) return;
     setSearch(''); setQuery(''); setCharId('');
-  }, [gameId, seed]);
+  }, [gameId, seed]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Ctrl+F：跳到搜尋框
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'f' || document.querySelector('.modal')) return;
+      if (!searchRef.current) return;
+      e.preventDefault();
+      searchRef.current.focus();
+      searchRef.current.select();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const pickChar = (id) => {
     setCharId(id);
@@ -141,6 +198,29 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
     }
   };
 
+  /** 搜尋框貼的是 GameBanana 網址：直接開那個 MOD；別款遊戲的擋下來，不然會裝進目前這一款 */
+  const openLink = async (id) => {
+    const g = gameId;
+    const req = ++linkRef.current;
+    showToast('讀取這個 GameBanana 連結…');
+    try {
+      const d = await api.onlineDetails(g, 'gamebanana', id);
+      if (req !== linkRef.current || g !== gameRef.current) return;
+      if (d.game?.id !== g) { showToast(`這是${d.game?.name ? `「${d.game.name}」` : '其他遊戲'}的 MOD，不是目前這款。${d.game?.id ? '請先切到那款遊戲再貼一次' : 'ModHub 不支援這款遊戲'}`, 'error'); return; }
+      setDetail({ id: d.id, item: d, data: d });
+    } catch (e) { showToast(errText(e), 'error'); }
+  };
+  const linkRef = useRef(0);
+  const gameRef = useRef(gameId);
+  gameRef.current = gameId;
+  const submitSearch = (e) => {
+    e.preventDefault();
+    const link = modLinkId(search);
+    if (link) { openLink(link); return; }
+    setCharId('');
+    setQuery(toSearchTerm(search, characters));
+  };
+
   const download = async (d, f) => {
     try {
       const r = await api.onlineDownload(gameId, d.source || source, d.id, f.id);
@@ -154,8 +234,13 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
     }
   };
 
-  const visible = showAdult ? items : items.filter((x) => !x.adult);
-  const hidden = items.length - visible.length;
+  const [hideInstalled, setHideInstalledState] = useState(() => localStorage.getItem(HIDE_INSTALLED_KEY) === '1');
+  const setHideInstalled = (v) => { setHideInstalledState(v); localStorage.setItem(HIDE_INSTALLED_KEY, v ? '1' : '0'); };
+  const allowed = showAdult ? items : items.filter((x) => !x.adult);
+  const hidden = items.length - allowed.length;
+  // 有新版的還是要看得到，不然會以為沒有更新
+  const visible = hideInstalled ? allowed.filter((x) => !x.installed || x.hasUpdate) : allowed;
+  const hiddenInstalled = allowed.length - visible.length;
 
   return (
     <div className="online">
@@ -169,8 +254,8 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
         <div className="seg">
           {SOURCES.map(([k, l]) => <button key={k} className={source === k ? 'active' : ''} onClick={() => setSource(k)}>{l}</button>)}
         </div>
-        <form className="search-form" onSubmit={(e) => { e.preventDefault(); setCharId(''); setQuery(toSearchTerm(search, characters)); }}>
-          <input className="search" placeholder="搜尋（角色中文名會換成英文），Enter 送出" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <form className="search-form" onSubmit={submitSearch}>
+          <input ref={searchRef} className="search" placeholder="搜尋，或貼 GameBanana 網址" title="角色中文名會換成英文；按 Enter 送出（Ctrl+F）" value={search} onChange={(e) => setSearch(e.target.value)} />
         </form>
         <select className="sel" value={charId} onChange={(e) => pickChar(e.target.value)} title="依角色搜尋">
           <option value="">全部角色</option>
@@ -179,6 +264,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
         <select className="sel" value={sort} onChange={(e) => setSort(e.target.value)} disabled={Boolean(query) && source === 'gamebanana'} title={query && source === 'gamebanana' ? '搜尋時依相關度排序' : '排序'}>
           {SORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
+        <label className="check" title="已安裝而且是最新版的不顯示；有更新的照樣列出"><input type="checkbox" checked={hideInstalled} onChange={(e) => setHideInstalled(e.target.checked)} />隱藏已安裝</label>
         </>}
         <label className="check"><input type="checkbox" checked={showAdult} onChange={(e) => setShowAdult(e.target.checked)} />顯示成人內容</label>
       </header>
@@ -235,7 +321,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
 
       {!author && view === 'browse' && (
       <div className="online-body">
-        {error && <div className="empty">讀取失敗：{error}</div>}
+        {error && <div className="empty">讀取失敗：{error}<br /><button className="btn" onClick={() => load(1, false)} disabled={loading}>重試</button></div>}
         {!error && stale && (
           <div className="warn-box stale-box">
             網路暫時連不上（{stale.error}），先顯示 {new Date(stale.at).toLocaleString('zh-TW', { hour12: false })} 存下來的列表。
@@ -248,11 +334,13 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
               {query && query !== search.trim() && <span>以「{query}」搜尋　</span>}
               {total != null && <span>共 {total} 個</span>}
               {hidden > 0 && <span>（已隱藏 {hidden} 個成人內容）</span>}
+              {hiddenInstalled > 0 && <span>（已隱藏 {hiddenInstalled} 個已安裝）</span>}
             </div>
             <div className="grid">
               {visible.map((it) => <OnlineCard key={it.id} it={it} fav={isFav(it)} onFav={() => toggleFav(it)} onOpen={() => openDetail(it)} onAuthor={openAuthor} />)}
             </div>
             {loading && <div className="empty small">載入中…</div>}
+            {!loading && moreError && <div className="more error-text">載入更多失敗：{moreError}</div>}
             {!loading && hasMore && <div className="more"><button className="btn" onClick={() => load(page + 1, true)}>載入更多</button></div>}
             {!loading && !items.length && <div className="empty">沒有結果{/\p{Script=Han}/u.test(query) ? '。網站上的名稱多半是英文，換英文關鍵字試試' : ''}</div>}
           </>
@@ -262,6 +350,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
 
       {detail && (
         <Detail gameId={gameId} detail={detail} source={source} onClose={() => setDetail(null)} onDownload={download}
+          onRetry={() => openDetail(detail.item)} onShowInstalled={onShowInstalled}
           fav={isFav(detail.data || detail.item)} onFav={() => toggleFav(detail.data || detail.item)}
           following={favKeys.authors} onFollow={toggleAuthor} onAuthor={openAuthor} />
       )}
@@ -340,7 +429,7 @@ function OnlineCard({ it, fav, onFav, onOpen, onAuthor, badge }) {
   );
 }
 
-function Detail({ gameId, detail, source, onClose, onDownload, fav, onFav, following = [], onFollow, onAuthor }) {
+function Detail({ gameId, detail, source, onClose, onDownload, onRetry, onShowInstalled, fav, onFav, following = [], onFollow, onAuthor }) {
   const dlg = useDialog({ onClose, label: detail?.name || 'MOD 詳細資料' });
   const d = detail.data;
   const [img, setImg] = useState(0);
@@ -367,6 +456,7 @@ function Detail({ gameId, detail, source, onClose, onDownload, fav, onFav, follo
             {it.installed && (
               <div className={`installed-note ${it.hasUpdate ? 'update' : ''}`}>
                 {it.hasUpdate ? '⬆ 網站上有較新版本，下載後可選擇取代舊版' : '✓ 已安裝'}：{it.installed.category} / {it.installed.name}
+                {onShowInstalled && it.installed.loader !== 'eff' && <> <button className="link" onClick={() => onShowInstalled(gameId, it.installed.path)}>在清單裡看</button></>}
               </div>
             )}
             {d?.contentRatings?.length > 0 && <div className="card-meta">內容分級：{d.contentRatings.join('、')}</div>}
@@ -389,7 +479,7 @@ function Detail({ gameId, detail, source, onClose, onDownload, fav, onFav, follo
           <div className="detail-side">
             <h4>檔案</h4>
             {detail.loading && !d && <div className="card-meta">讀取中…</div>}
-            {detail.error && <div className="error-text">{detail.error}</div>}
+            {detail.error && <div className="error-text">{detail.error} <button className="link" onClick={onRetry}>重試</button></div>}
             {d?.files?.length === 0 && <div className="card-meta">沒有可下載的檔案</div>}
             {d?.files?.map((f) => (
               <div key={f.id} className="file-row">
@@ -456,6 +546,7 @@ function AuthorPage({ gameId, author, showAdult, onBack, following, onFollow, is
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  useInstalledJobs(gameId, (mark) => setItems((l) => l.map(mark)));
   const adultRef = useRef(showAdult);
   adultRef.current = showAdult;
   const load = useCallback(async (p) => {

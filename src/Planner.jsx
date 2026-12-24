@@ -23,6 +23,13 @@ export function stageForLevel(stages, level, stage) {
   return Math.min(max, Math.max(min, stage || 0));
 }
 
+/** 某個突破階段下，等級要落在哪裡：下限是突破時的等級，上限是下一次突破的等級 */
+export function levelForStage({ stages, maxLevel }, stage, level) {
+  const min = stages.find((s) => s.stage === stage)?.level ?? 1;
+  const max = stages.find((s) => s.stage === stage + 1)?.level ?? maxLevel;
+  return Math.min(max, Math.max(min, level));
+}
+
 function NumberBox({ value, min, max, onChange }) {
   const [v, setV] = useState(String(value));
   useEffect(() => setV(String(value)), [value]);
@@ -42,7 +49,9 @@ function NumberBox({ value, min, max, onChange }) {
 // 目前開著的養成頁：同步很久，途中離開再回來時，結果要套用到新的這一頁，不能只寫檔（會被它的舊資料蓋回去）
 const live = { current: null };
 
-export default function Planner({ gameId, gameName, showToast }) {
+let lastTab = 'short'; // 右側彙總上次看的是缺口、全部還是天數（切分頁會卸載這一頁）
+
+export default function Planner({ gameId, gameName, showToast, focusKey }) {
   const [plan, setPlan] = useState({ entries: [], inventory: {} });
   const [loadedFor, setLoadedFor] = useState(null); // 目前的 plan 是哪個遊戲的；換遊戲的那一輪 render 還拿著舊資料，不能拿來存
   const loaded = loadedFor === gameId;
@@ -54,7 +63,8 @@ export default function Planner({ gameId, gameName, showToast }) {
   const [selected, setSelected] = useState(null);
   const [result, setResult] = useState(null);
   const [picker, setPicker] = useState(null); // 'character' | 'weapon'
-  const [summaryTab, setSummaryTab] = useState('short');
+  const [summaryTab, setSummaryTabState] = useState(lastTab);
+  const setSummaryTab = (t) => { lastTab = t; setSummaryTabState(t); };
   const [openMat, setOpenMat] = useState(null);
   const gameRef = useRef(gameId);
   gameRef.current = gameId;
@@ -75,7 +85,11 @@ export default function Planner({ gameId, gameName, showToast }) {
   useEffect(() => {
     let alive = true;
     setLoadedFor(null); setPlan({ entries: [], inventory: {} }); setEntities(null); setEntErr(''); setModels({}); setSelected(null); setResult(null); setProgress(null);
-    api.plannerGet(gameId).then((p) => { if (alive) { setPlan(p); setSelected(p.entries[0]?.key || null); setLoadedFor(gameId); } });
+    api.plannerGet(gameId).then((p) => { if (alive) { setPlan(p); 
+      // 從圖鑑「去調整」過來：選剛加的那個；用過就清掉，下次進來照舊選第一個
+      const want = focusKey?.current;
+      if (focusKey) focusKey.current = null;
+      setSelected((p.entries.find((e) => e.key === want) || p.entries[0])?.key || null); setLoadedFor(gameId); } });
     const off = api.onPlannerProgress((p) => p.gameId === gameRef.current && setProgress(p.done >= p.total ? null : p));
     return () => { alive = false; off(); };
   }, [gameId]);
@@ -226,9 +240,10 @@ export default function Planner({ gameId, gameName, showToast }) {
       const r = await api.plannerHoyoSync(g, plan);
       const byKey = new Map(r.results.filter((x) => x.status === 'ok').map((x) => [x.key, x.cfg]));
       const atLeast = new Set(r.atLeast || []); // 官方只回「至少有這麼多」的材料：不要蓋掉手動填的較大數字
+      // 只套用「目前進度」：目標是使用者自己設的，同步要很久，途中改的目標不能被舊值蓋回去（比目前低的目標重算時會拉高）
       const apply = (p) => ({
         ...p,
-        entries: p.entries.map((e) => (byKey.has(e.key) ? { ...e, cur: byKey.get(e.key).cur, tgt: byKey.get(e.key).tgt } : e)),
+        entries: p.entries.map((e) => (byKey.has(e.key) ? { ...e, cur: byKey.get(e.key).cur } : e)),
         inventory: {
           ...p.inventory,
           ...Object.fromEntries(Object.entries(r.inventory).map(([id, n]) => [id, atLeast.has(id) ? Math.max(n, Number(p.inventory[id]) || 0) : n])),
@@ -451,9 +466,10 @@ export default function Planner({ gameId, gameName, showToast }) {
 function Editor({ gameId, model, cfg, onChange, perEntry }) {
   const maxStage = model.stages.reduce((m, s) => Math.max(m, s.stage), 0);
   const capOf = (stage) => model.stages.find((s) => s.stage === stage + 1)?.level ?? model.maxLevel;
-  const set = (side, patch) => onChange((e) => ({ ...e, [side]: { ...e[side], ...patch } }));
   // 改等級時突破階段跟著調到合理範圍；不調的話，原本的高階突破會把等級拉回去，等級就降不下來
   const setLevel = (side, level) => onChange((e) => ({ ...e, [side]: { ...e[side], level, stage: stageForLevel(model.stages, level, c[side].stage) } }));
+  // 改突破階段時等級跟著調到這一階的範圍：不調的話，往下選會被原本的等級拉回去，看起來像沒反應
+  const setStage = (side, stage) => onChange((e) => ({ ...e, [side]: { ...e[side], stage, level: levelForStage(model, stage, c[side].level) } }));
   const setSkill = (side, id, lvl) => onChange((e) => ({ ...e, [side]: { ...e[side], skills: { ...e[side].skills, [id]: lvl } } }));
   const toggleNode = (side, id) => onChange((e) => {
     const has = e[side].nodes.includes(id);
@@ -495,13 +511,13 @@ function Editor({ gameId, model, cfg, onChange, perEntry }) {
             <tr>
               <td>{STAGE_LABEL[gameId]}</td>
               <td>
-                <select className="sel" value={c.cur.stage} onChange={(e) => set('cur', { stage: Number(e.target.value) })}>
+                <select className="sel" value={c.cur.stage} onChange={(e) => setStage('cur', Number(e.target.value))}>
                   {Array.from({ length: maxStage + 1 }, (_, s) => <option key={s} value={s}>{s} 階（上限 {capOf(s)}）</option>)}
                 </select>
               </td>
               <td>→</td>
               <td>
-                <select className="sel" value={c.tgt.stage} onChange={(e) => set('tgt', { stage: Number(e.target.value) })}>
+                <select className="sel" value={c.tgt.stage} onChange={(e) => setStage('tgt', Number(e.target.value))}>
                   {Array.from({ length: maxStage + 1 }, (_, s) => <option key={s} value={s}>{s} 階（上限 {capOf(s)}）</option>)}
                 </select>
               </td>

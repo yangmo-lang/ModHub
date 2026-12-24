@@ -197,3 +197,16 @@ test('定時簽到：讀角色時斷線、緊接著網路恢復，不能當成�
   assert.ok(st.retry.games.includes('SRMI'));
   assert.equal((await h.call('hoyo:notes')).SRMI.loggedIn, true, '便籤也不能說沒登入');
 });
+
+test('以前登入過、現在斷線：簽到區講「連不上」，不說登入過期', async (t) => {
+  fakeLogin.roles = [{ uid: '800', region: 'x' }];
+  fakeLogin.hoyoFetchJson = async () => ({ retcode: 0, data: { is_sign: true, total_sign_day: 1 } });
+  const h = setup();
+  t.after(() => { h.api.stop(); delete fakeLogin.status; delete fakeLogin.hoyoProviderFor; fakeLogin.hoyoFetchJson = async () => ({ retcode: 0, data: {} }); });
+  await h.call('hoyo:signStatus');
+  fakeLogin.roles = null;
+  fakeLogin.hoyoProviderFor = () => 'hoyolab';
+  fakeLogin.status = async () => ({ loggedIn: false, error: 'net::ERR_INTERNET_DISCONNECTED' });
+  const r = await h.call('hoyo:signStatus');
+  assert.match(r.games.SRMI.error, /連不上 HoYoLAB/);
+});

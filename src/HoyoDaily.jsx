@@ -42,15 +42,32 @@ export function useHoyoDaily() {
   return { notes, sign, setSign, reload: load };
 }
 
+/** 簽到一款遊戲；要驗證時開官方頁面 */
+export async function signGame(gameId, showToast) {
+  try {
+    const r = (await api.hoyoSign(gameId))[gameId];
+    showToast?.(`${GAME_NAME[gameId]}簽到：${r.message}`, r.ok ? 'info' : 'error');
+    if (r.captcha) api.hoyoOpenSignPage(gameId);
+  } catch (e) { showToast?.(errText(e), 'error'); }
+}
+/** 所有已登入的遊戲一起簽到 */
+export async function signAllGames(showToast) {
+  try {
+    const r = await api.hoyoSign();
+    const lines = Object.values(r).filter((x) => x.loggedIn).map((x) => `${GAME_NAME[x.gameId]}${x.ok ? (x.already ? '已簽過' : '簽到成功') : `失敗：${x.message}`}`);
+    showToast?.(lines.length ? lines.join('，') : '還沒有登入任何 HoYoLAB 帳號', lines.some((l) => l.includes('失敗')) ? 'error' : 'info');
+  } catch (e) { showToast?.(errText(e), 'error'); }
+}
+
 /** 單一遊戲卡片裡的「即時便籤」＋「每日簽到」區塊 */
-export function HoyoSection({ gameId, note, sign, onSigned, showToast }) {
+export function HoyoSection({ gameId, note, sign, onSigned, showToast, onLogin }) {
   const [busy, setBusy] = useState(false);
   if (!note && !sign) return null;
   if (note && !note.loggedIn) {
     return (
       <div className="ov-section">
         <div className="ov-label">即時便籤</div>
-        <span className="card-meta">登入 HoYoLAB（抽卡紀錄或戰績分頁）後，這裡會顯示體力和每日進度</span>
+        <span className="card-meta">{onLogin ? <button className="link" onClick={onLogin}>到「戰績」登入 {SIGN_SOURCE(gameId)}</button> : `登入 ${SIGN_SOURCE(gameId)}`}後，這裡會顯示體力和每日進度</span>
       </div>
     );
   }
@@ -59,12 +76,9 @@ export function HoyoSection({ gameId, note, sign, onSigned, showToast }) {
   const g = sign?.games?.[gameId];
   const doSign = async () => {
     setBusy(true);
-    try {
-      const r = (await api.hoyoSign(gameId))[gameId];
-      showToast?.(`${GAME_NAME[gameId]}簽到：${r.message}`, r.ok ? 'info' : 'error');
-      if (r.captcha) api.hoyoOpenSignPage(gameId);
-      onSigned?.();
-    } catch (e) { showToast?.(errText(e), 'error'); } finally { setBusy(false); }
+    await signGame(gameId, showToast);
+    setBusy(false);
+    onSigned?.();
   };
   return (
     <>
@@ -107,7 +121,7 @@ export function HoyoSection({ gameId, note, sign, onSigned, showToast }) {
 }
 
 /** 首頁上方的 HoYoLAB 列：定時自動簽到、一鍵全部簽到、兌換碼 */
-export function HoyoBar({ sign, onChanged, showToast }) {
+export function HoyoBar({ sign, onChanged, showToast, onOpenRecords }) {
   const [busy, setBusy] = useState(false);
   const [redeem, setRedeem] = useState(false);
   const sch = sign?.schedule || { enabled: false, time: '09:00' };
@@ -115,12 +129,9 @@ export function HoyoBar({ sign, onChanged, showToast }) {
   const save = async (patch) => { await api.saveSettings(patch); onChanged?.(); };
   const signAll = async () => {
     setBusy(true);
-    try {
-      const r = await api.hoyoSign();
-      const lines = Object.values(r).filter((x) => x.loggedIn).map((x) => `${GAME_NAME[x.gameId]}${x.ok ? (x.already ? '已簽過' : '簽到成功') : `失敗：${x.message}`}`);
-      showToast?.(lines.length ? lines.join('，') : '還沒有登入任何 HoYoLAB 帳號', lines.some((l) => l.includes('失敗')) ? 'error' : 'info');
-      onChanged?.();
-    } catch (e) { showToast?.(errText(e), 'error'); } finally { setBusy(false); }
+    await signAllGames(showToast);
+    setBusy(false);
+    onChanged?.();
   };
   const last = sign?.last;
   return (
@@ -136,14 +147,17 @@ export function HoyoBar({ sign, onChanged, showToast }) {
       <div className="spacer" />
       <button className="btn small" disabled={busy || !anyLogged} onClick={signAll}>{busy ? '簽到中…' : '✓ 全部簽到'}</button>
       <button className="btn small" onClick={() => setRedeem(true)}>🎁 兌換碼</button>
-      {redeem && <RedeemDialog onClose={() => setRedeem(false)} showToast={showToast} />}
+      {redeem && <RedeemDialog onClose={() => setRedeem(false)} showToast={showToast} onOpenRecords={onOpenRecords} />}
     </div>
   );
 }
 
+const REDEEM_KEY = 'modhub.redeemGame';
 /** 兌換碼：選遊戲和角色，貼上一個或多個碼 */
-export function RedeemDialog({ onClose, showToast, initialGame = 'SRMI' }) {
-  const [gameId, setGameId] = useState(initialGame);
+export function RedeemDialog({ onClose, showToast, initialGame, onOpenRecords }) {
+  // 沒指定就用上次選的遊戲
+  const [gameId, setGameIdState] = useState(() => [initialGame, localStorage.getItem(REDEEM_KEY)].find((g) => HOYO_GAMES.includes(g)) || 'SRMI');
+  const setGameId = (g) => { setGameIdState(g); localStorage.setItem(REDEEM_KEY, g); };
   const [roles, setRoles] = useState(undefined); // undefined = 讀取中；null = 沒登入
   const [uid, setUid] = useState('');
   const [text, setText] = useState('');
@@ -175,7 +189,7 @@ export function RedeemDialog({ onClose, showToast, initialGame = 'SRMI' }) {
             {HOYO_GAMES.map((g) => <button key={g} className={g === gameId ? 'active' : ''} disabled={busy} onClick={() => setGameId(g)}>{GAME_NAME[g]}</button>)}
           </div>
           {roles === undefined ? <span className="card-meta">讀取角色中…</span>
-            : !roles?.length ? <span className="card-meta error-text">這個遊戲還沒登入 HoYoLAB（到抽卡紀錄或戰績分頁登入）</span>
+            : !roles?.length ? <span className="card-meta error-text">這個遊戲還沒登入 HoYoLAB{onOpenRecords ? <> · <button className="link" onClick={() => { onClose(); onOpenRecords(gameId); }}>去登入</button></> : '（到抽卡紀錄或戰績分頁登入）'}</span>
               : (
                 <select className="sel" value={uid} disabled={busy} onChange={(e) => setUid(e.target.value)}>
                   {roles.map((r) => <option key={r.uid} value={r.uid}>{r.name || r.uid} · {r.uid}{r.server ? ` · ${r.server}` : ''}</option>)}

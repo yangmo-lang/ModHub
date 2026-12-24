@@ -1,32 +1,47 @@
 import React, { useState } from 'react';
-import { hasMods, readPaths } from '../lib/dragMods.js';
+import { hasMods as dragsMods, readPaths } from '../lib/dragMods.js';
+import { api } from '../common.jsx';
 import { Avatar, metaLine } from '../common.jsx';
 import { ALL, SORTS, EMPTY_FACET } from '../lib/localMods.js';
 
+/** 用 div 做的按鈕：Tab 停得到、Enter / 空白鍵可以按（停在裡面的 ✎ 時不管；不往上傳，免得又切換了卡片） */
+const keyClick = (fn) => ({
+  tabIndex: 0,
+  onKeyDown: (e) => {
+    if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    fn();
+  },
+});
+
 const SOURCE_LABEL = { 'nanoka.cc': 'nanoka', 'wiki.skland.com': '森空島 wiki' };
 
-/** 拖 MOD 卡片進來：target 是 moveMany 的目標（{ categoryName } 或 { charId }） */
-function useDropTarget(onDropMods, target, label) {
+/** 拖 MOD 卡片（移動）或壓縮檔（安裝到這裡）進來：target 是 moveMany 的目標（{ categoryName } 或 { charId }） */
+function useDropTarget(onDropMods, target, label, onDropFiles, fileTarget = target) {
   const [over, setOver] = useState(false);
-  if (!onDropMods || !target) return [false, {}];
+  if (!onDropMods || (!target && !fileTarget)) return [false, {}];
+  const hasMods = (e) => Boolean(target) && dragsMods(e);
+  const hasFiles = (e) => Boolean(onDropFiles) && [...(e.dataTransfer?.types || [])].includes('Files');
   return [over, {
-    onDragOver: (e) => { if (!hasMods(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (!over) setOver(true); },
+    onDragOver: (e) => { if (!hasMods(e) && !hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = hasMods(e) ? 'move' : 'copy'; if (!over) setOver(true); },
     onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); },
     onDrop: (e) => {
-      if (!hasMods(e)) return;
+      if (!hasMods(e) && !hasFiles(e)) return;
       e.preventDefault();
       e.stopPropagation();
       setOver(false);
+      if (!hasMods(e)) { onDropFiles(fileTarget, [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean)); return; }
       const paths = readPaths(e);
       if (paths.length) onDropMods(target, label, paths);
     },
   }];
 }
 
-function CatRow({ c, active, showEdit, onSelect, onEdit, conflictCount, onDropMods }) {
-  const [over, drop] = useDropTarget(onDropMods, c.virtual ? null : { categoryName: c.name }, c.displayName);
+function CatRow({ c, active, showEdit, onSelect, onEdit, conflictCount, onDropMods, onDropFiles }) {
+  const [over, drop] = useDropTarget(onDropMods, c.virtual ? null : { categoryName: c.name }, c.displayName, onDropFiles, c.virtual ? { none: true } : { categoryName: c.name, charId: c.character?.id });
   return (
-    <div className={`cat ${active ? 'active' : ''} ${over ? 'drop-over' : ''}`} onClick={() => onSelect(c.name)} role="button" {...drop}>
+    <div className={`cat ${active ? 'active' : ''} ${over ? 'drop-over' : ''}`} onClick={() => onSelect(c.name)} role="button" aria-pressed={active} {...keyClick(() => onSelect(c.name))} {...drop}>
       <Avatar src={c.cover} name={c.displayName} />
       <div className="cat-text">
         <b title={c.name !== c.displayName ? `資料夾：${c.name}` : c.name}>
@@ -51,13 +66,13 @@ export default function Sidebar({
   game, gameId, isEff, setLoader, data, totalOn, visibleCount, syncing, busy, coversToFill,
   syncChars, fillCovers, sort, setSort, facet, setFacet, facetOptions, facetActive,
   category, setCategory, charCats, otherCats, missingChars, showMissing, setShowMissing, createCat, onEditCategory,
-  conflictsByCat, onDropMods,
+  conflictsByCat, onDropMods, onDropFiles, onPickMissing,
 }) {
   const roleLabel = data.charDb?.roleLabel || '類型';
   const row = (c) => (
     <CatRow key={c.name} c={c} active={category === c.name} onSelect={setCategory}
       showEdit={!c.virtual && !c.grouped && Boolean(data.charDb)} onEdit={onEditCategory}
-      conflictCount={conflictsByCat?.get(c.name) || 0} onDropMods={onDropMods} />
+      conflictCount={conflictsByCat?.get(c.name) || 0} onDropMods={onDropMods} onDropFiles={onDropFiles} />
   );
   return (
     <aside className="cats">
@@ -110,7 +125,7 @@ export default function Sidebar({
         )}
       </div>
       <div className="cat-list">
-        <div className={`cat ${category === ALL ? 'active' : ''}`} onClick={() => setCategory(ALL)} role="button">
+        <div className={`cat ${category === ALL ? 'active' : ''}`} onClick={() => setCategory(ALL)} role="button" aria-pressed={category === ALL} {...keyClick(() => setCategory(ALL))}>
           <div className="cat-cover all">全</div>
           <div className="cat-text"><b>全部</b><small>{visibleCount}</small></div>
         </div>
@@ -122,23 +137,23 @@ export default function Sidebar({
             {showMissing ? '▾' : '▸'} 尚未建立資料夾的角色（{missingChars.length}）
           </button>
         )}
-        {showMissing && missingChars.map((c) => <MissingRow key={c.id} c={c} busy={busy} createCat={createCat} onDropMods={onDropMods} />)}
+        {showMissing && missingChars.map((c) => <MissingRow key={c.id} c={c} busy={busy} createCat={createCat} onDropMods={onDropMods} onDropFiles={onDropFiles} onPick={onPickMissing} />)}
       </div>
     </aside>
   );
 }
 
 /** 尚未建立資料夾的角色：按 ＋ 建立；也可以把 MOD 拖進來（建立資料夾並移入） */
-function MissingRow({ c, busy, createCat, onDropMods }) {
-  const [over, drop] = useDropTarget(onDropMods, { charId: c.id }, c.nameTw);
+function MissingRow({ c, busy, createCat, onDropMods, onDropFiles, onPick }) {
+  const [over, drop] = useDropTarget(onDropMods, { charId: c.id }, c.nameTw, onDropFiles);
   return (
-    <div className={`cat ghost ${over ? 'drop-over' : ''}`} {...drop}>
+    <div className={`cat ghost ${over ? 'drop-over' : ''}`} {...drop} {...(onPick ? { role: 'button', title: `在線上找「${c.nameTw}」的 MOD`, onClick: () => onPick(c), ...keyClick(() => onPick(c)) } : {})}>
       <Avatar src={c.avatar} name={c.nameTw} />
       <div className="cat-text">
         <b>{c.nameTw}{c.meta?.preview && <span className="badge preview">前瞻</span>}</b>
         <small>{metaLine(c.meta) || c.en}</small>
       </div>
-      <button className="add" onClick={() => createCat(c)} disabled={busy} title={`在 Mods 建立「${c.name}」資料夾並放入頭像`}>＋</button>
+      <button className="add" onClick={(e) => { e.stopPropagation(); createCat(c); }} disabled={busy} title={`在 Mods 建立「${c.name}」資料夾並放入頭像`}>＋</button>
     </div>
   );
 }

@@ -35,7 +35,7 @@ function timeLeft(start, end) {
   return end ? '已結束' : '';
 }
 
-export default function Codex({ gameId, gameName, categories, onShowLocal, onFindMods }) {
+export default function Codex({ gameId, gameName, categories, onShowLocal, onFindMods, onOpenPlanner }) {
   const [codex, setCodex] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -175,6 +175,7 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
           onClose={() => setSelected(null)}
           onShowLocal={(name) => { setSelected(null); onShowLocal(name); }}
           onFindMods={(term) => { setSelected(null); onFindMods(term); }}
+          onOpenPlanner={onOpenPlanner && ((key) => { setSelected(null); onOpenPlanner(key); })}
         />
       )}
     </div>
@@ -296,7 +297,7 @@ function PreviewPage({ codex, modCount, onSelect }) {
   );
 }
 
-function ItemDetail({ gameId, it, mods, onClose, onShowLocal, onFindMods }) {
+function ItemDetail({ gameId, it, mods, onClose, onShowLocal, onFindMods, onOpenPlanner }) {
   const dlg = useDialog({ onClose, label: it?.name || '圖鑑詳細資料' });
   const [detail, setDetail] = useState(null);
   const [err, setErr] = useState('');
@@ -310,15 +311,18 @@ function ItemDetail({ gameId, it, mods, onClose, onShowLocal, onFindMods }) {
   // 終末地圖鑑（森空島）和養成資料表的 id 對不起來，所以只有其他遊戲能直接加入
   const planKind = gameId === 'EFMI' ? null : isChar ? 'character' : ['lightcone', 'weapon'].includes(it.kind) ? 'weapon' : null;
   const [planMsg, setPlanMsg] = useState('');
+  const [planKey, setPlanKey] = useState(''); // 加進去的（或本來就有的）目標，按「去調整」直接選它
   const [adding, setAdding] = useState(false);
   const addToPlan = async () => {
     setAdding(true);
     try {
       const plan = await api.plannerGet(gameId);
-      if (plan.entries.some((e) => e.kind === planKind && String(e.id) === String(it.id))) { setPlanMsg('已經在養成清單裡了'); return; }
+      const had = plan.entries.find((e) => e.kind === planKind && String(e.id) === String(it.id));
+      if (had) { setPlanMsg('已經在養成清單裡了'); setPlanKey(had.key); return; }
       const cfg = await api.plannerDefault(gameId, planKind, it.id);
       await api.plannerSave(gameId, { ...plan, entries: [...plan.entries, cfg] });
-      setPlanMsg('已加入養成計算（預設算到全滿），到「養成計算」分頁調整');
+      setPlanMsg('已加入養成計算（預設算到全滿）');
+      setPlanKey(cfg.key);
     } catch (e) {
       setPlanMsg(`加入失敗：${errText(e)}`);
     } finally {
@@ -380,7 +384,7 @@ function ItemDetail({ gameId, it, mods, onClose, onShowLocal, onFindMods }) {
             {planKind && <button className="btn" onClick={addToPlan} disabled={adding}>＋ 加入養成</button>}
             {it.url && <button className="btn" onClick={() => api.openExternal(it.url)}>在網站查看</button>}
           </div>
-          {planMsg && <div className="card-meta" role="status">{planMsg}</div>}
+          {planMsg && <div className="card-meta" role="status">{planMsg}{planKey && onOpenPlanner && <> · <button className="link" onClick={() => onOpenPlanner(planKey)}>去調整</button></>}</div>}
         </div>
       </div>
     </div>

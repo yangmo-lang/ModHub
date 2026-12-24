@@ -6,7 +6,7 @@ import { api, errText } from '../common.jsx';
  * - updates：檢查更新的結果（Map 路徑 → { hasUpdate, remoteVersion, … }），切遊戲時讀上次的結果
  * - conflicts：啟用中 MOD 的 hash 衝突（Map 路徑 → [其他 MOD]），每次掃描後在背景重算
  */
-export default function useModInsights({ gameId, scanId, data, showToast }) {
+export default function useModInsights({ gameId, scanId, data, showToast, attachToast }) {
   const [updates, setUpdates] = useState({ checkedAt: 0, results: {} });
   const [checking, setChecking] = useState(null); // { done, total } | null
   const [conflicts, setConflicts] = useState({ pairs: [], byMod: {} });
@@ -14,8 +14,9 @@ export default function useModInsights({ gameId, scanId, data, showToast }) {
   gameRef.current = gameId;
 
   // 切遊戲、或掃描結果變了（例如剛更新完一個 MOD）→ 重讀上次檢查的結果
+  useEffect(() => { setUpdates({ checkedAt: 0, results: {} }); }, [gameId]);
   useEffect(() => {
-    if (!gameId) return;
+    if (!gameId || data.gameId !== gameId) return undefined; // 還沒掃完：等清單出來再讀，切一次遊戲只讀一次
     let alive = true;
     api.updatesGet(gameId).then((r) => { if (alive && gameRef.current === gameId) setUpdates(r); }).catch(() => {});
     return () => { alive = false; };
@@ -52,6 +53,17 @@ export default function useModInsights({ gameId, scanId, data, showToast }) {
     return found;
   }, [showToast]);
 
+  /** 略過這一版更新：作者再更新時才會再提醒 */
+  const skipUpdate = async (m) => {
+    const g = gameId;
+    const set = async (on) => { const r = await api.updatesSkip(g, m.path, on); if (g === gameRef.current) setUpdates(r); };
+    try {
+      await set(true);
+      showToast(`「${m.name}」略過這一版，作者再更新時才會提醒`);
+      attachToast?.({ label: '取消略過', plain: true, run: () => set(false).catch((e) => showToast(errText(e), 'error')) });
+    } catch (e) { showToast(errText(e), 'error'); }
+  };
+
   // 衝突偵測：掃描結果出來後再算（讀 ini 比較慢，不擋住清單顯示）
   useEffect(() => {
     if (!scanId || data.gameId !== gameId || data.missing) { setConflicts({ pairs: [], byMod: {} }); return undefined; }
@@ -79,6 +91,7 @@ export default function useModInsights({ gameId, scanId, data, showToast }) {
     updateCount: [...updateMap.values()].filter((x) => x.hasUpdate).length,
     checking,
     checkUpdates,
+    skipUpdate,
     conflicts: conflictMap,
     conflictPairs: conflicts.pairs || [],
     libraries: conflicts.libraries || [], // 缺少的前置 MOD（見 mod-health.cjs checkLibraries）

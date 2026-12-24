@@ -36,7 +36,7 @@ function createReleaser({ canRelease, release, delayMs = DEFAULT_DELAY_MS, setTi
     win.on('closed', cancel);
   }
 
-  return { attach, cancel };
+  return { attach, cancel, schedule };
 }
 
 module.exports = { createReleaser, DEFAULT_DELAY_MS };

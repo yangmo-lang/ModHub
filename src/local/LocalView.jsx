@@ -6,7 +6,7 @@ import TagDialog from './TagDialog.jsx';
 import RandomDialog from './RandomDialog.jsx';
 import { api, errText } from '../common.jsx';
 import { ago } from '../hooks.js';
-import { UNCAT, nextSelection, pruneSelection, followId, soloPlan } from '../lib/localMods.js';
+import { UNCAT, nextSelection, pruneSelection, followId, soloPlan, skippedNote } from '../lib/localMods.js';
 import { MOD_MIME, dragPaths } from '../lib/dragMods.js';
 import { moveFocus, columnsOf } from '../lib/kbNav.js';
 import ShotPicker from './ShotPicker.jsx';
@@ -83,8 +83,9 @@ function ConflictsDialog({ pairs, busy, catLabel = (x) => x, onDisable, onShow, 
 export default function LocalView({
   gameId, scanId, isEff, data, busy, visibleMods, query, setQuery, filter, setFilter,
   rescan, setShowPresets, onShowSettings, showToast, act, setPicker, setKeysFor, setCategory,
-  toggle, trash, moveMod, insights, settings = {}, gameName = '', onSaveSettings, onOpenOnline, onShowWelcome,
+  toggle, trash, moveMod, insights, settings = {}, gameName = '', onSaveSettings, onOpenOnline, onShowWelcome, findOnline = null, category = '',
 }) {
+  const searchRef = useRef(null);
   const [selected, setSelected] = useState(() => new Set());
   const [anchor, setAnchor] = useState(null);
   const [showConflicts, setShowConflicts] = useState(false);
@@ -147,9 +148,16 @@ export default function LocalView({
   const [renameReq, setRenameReq] = useState({ id: null, n: 0 });
   const gridRef = useRef(null);
   const kbRef = useRef(null);
-  kbRef.current = { focusId, visibleMods, selected, anchor, busy, toggle, trash, trashSelected };
+  kbRef.current = { focusId, visibleMods, selected, anchor, busy, toggle, trash, trashSelected, rescan };
   useEffect(() => {
     const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f' && !document.querySelector('.modal')) {
+        e.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+        return;
+      }
+      if (e.key === 'F5' && !e.ctrlKey && !document.querySelector('.modal')) { e.preventDefault(); if (!kbRef.current.busy) kbRef.current.rescan(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target.closest?.('input, textarea, select, button, .modal, [contenteditable]')) return;
       const { focusId: fid, visibleMods: list, busy: isBusy, toggle: doToggle, trash: doTrash, selected: sel, trashSelected: doTrashSelected } = kbRef.current;
@@ -202,6 +210,21 @@ export default function LocalView({
     if (clear && !r.cancelled) setSelected(new Set());
   });
 
+  // 未分類裡認得出角色的：一次照建議移過去，復原也只要一次
+  const suggested = category === UNCAT ? visibleMods.filter((m) => m.category === UNCAT && m.suggestedCharId) : [];
+  const charName = (m) => data.allCharacters?.find((c) => c.id === m.suggestedCharId)?.nameTw || m.suggestedCategory;
+  const moveSuggested = () => act(async () => {
+    const opts = { group: `suggest-${Date.now()}`, label: `依建議移入 ${suggested.length} 個 MOD` };
+    let done = 0;
+    const errors = [];
+    for (const id of new Set(suggested.map((m) => m.suggestedCharId))) {
+      const r = await api.moveMany(scanId, suggested.filter((m) => m.suggestedCharId === id).map((m) => m.path), { charId: id }, opts);
+      done += r.done;
+      errors.push(...r.errors);
+    }
+    if (errors.length) showToast(`移入 ${done} 個，${errors.length} 個失敗：${errors[0]}`, 'error');
+    else showToast(`已依建議移入 ${done} 個 MOD`);
+  });
   function trashSelected() { return bulk(() => api.trashMany(scanId, paths()), '刪除', true); }
 
   // quiet：批次更新時不逐個開網頁、跳提示，結果交給 updateMany 一次處理
@@ -301,13 +324,13 @@ export default function LocalView({
   return (
     <>
       <header className="toolbar">
-        <input className="search" placeholder="搜尋角色或 MOD 名稱（繁簡皆可）…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input ref={searchRef} className="search" title="Ctrl+F" placeholder="搜尋角色或 MOD 名稱（繁簡皆可）…" value={query} onChange={(e) => setQuery(e.target.value)} />
         <div className="seg">
           {filters.map(([k, label]) => (
             <button key={k} className={`${filter === k ? 'active' : ''} ${k === 'update' ? 'seg-update' : k === 'conflict' ? 'seg-conflict' : ''}`} onClick={() => setFilter(k)}>{label}</button>
           ))}
         </div>
-        <button className="btn" onClick={() => rescan()} disabled={busy}>{busy ? '掃描中…' : '↻ 重新掃描'}</button>
+        <button className="btn" onClick={() => rescan()} disabled={busy} title="F5">{busy ? '掃描中…' : '↻ 重新掃描'}</button>
         {!data.missing && data.modsDir && (
           <button className="btn" onClick={checkUpdates} disabled={!!checking}
             title={`查 GameBanana / Nexus 上有沒有新版（只限從 ModHub 下載安裝的 MOD）${updatesCheckedAt ? `\n上次檢查：${ago(updatesCheckedAt)}` : ''}`}>
@@ -344,6 +367,15 @@ export default function LocalView({
       )}
 
       {isEff && <EffBar eff={data.eff} showToast={showToast} onChanged={rescan} onSettings={onShowSettings} />}
+
+      {!isEff && !selecting && category === UNCAT && suggested.length > 1 && (
+        <div className="tag-filter">
+          <button className="btn small" disabled={busy} onClick={moveSuggested}
+            title={suggested.slice(0, 20).map((m) => `${m.name} → ${charName(m)}`).join('\n') + (suggested.length > 20 ? `\n…等 ${suggested.length} 個` : '')}>
+            依建議移入角色資料夾（{suggested.length} 個）
+          </button>
+        </div>
+      )}
 
       {selecting && (
         <BulkBar count={selected.size} hidden={hiddenCount} total={visibleMods.length} busy={busy} isEff={isEff} updatable={updatable.length}
@@ -389,7 +421,9 @@ export default function LocalView({
           </div>
         </div>
       ) : visibleMods.length === 0 ? (
-        <div className="empty">{busy ? '掃描中…' : filter === 'update' ? '沒有可以更新的 MOD' : filter === 'conflict' ? '沒有偵測到衝突' : '沒有符合條件的 MOD'}</div>
+        <div className="empty">{busy ? '掃描中…' : filter === 'update' ? '沒有可以更新的 MOD' : filter === 'conflict' ? '沒有偵測到衝突' : '沒有符合條件的 MOD'}
+          {!busy && findOnline && filter === 'all' && !query && <><br /><button className="btn primary" onClick={findOnline.open}>去線上找「{findOnline.name}」的 MOD</button></>}
+        </div>
       ) : (
         <div ref={gridRef} className={`grid density-${density} ${selecting ? 'selecting' : ''}`}>
           {shown.map((m) => (
@@ -402,7 +436,7 @@ export default function LocalView({
                 e.dataTransfer.setData(MOD_MIME, JSON.stringify(paths));
                 e.dataTransfer.effectAllowed = 'move';
               }}
-              update={updates.get(m.path)} onUpdate={() => startUpdate(m)}
+              update={updates.get(m.path)} onUpdate={() => startUpdate(m)} onSkipUpdate={insights.skipUpdate && (() => insights.skipUpdate(m))}
               conflicts={conflictsOf(m.path)}
               onSolo={m.category !== UNCAT && (enabledInCat.get(m.category) || 0) - (m.enabled ? 1 : 0) > 0 ? () => solo(m) : null}
               onToggle={() => toggle(m)}
@@ -437,7 +471,7 @@ export default function LocalView({
             act(async () => {
               const r = await api.randomOutfit(scanId, { tag });
               if (r.errors.length) showToast(`換了 ${r.categories} 個角色，${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
-              else showToast(r.categories ? `隨機換裝：${r.categories} 個角色，啟用 ${r.enabled}、停用 ${r.disabled}（遊戲內按 F10 重新載入）` : '沒有可以換的 MOD');
+              else showToast(r.categories ? `隨機換裝：${r.categories} 個角色，啟用 ${r.enabled}、停用 ${r.disabled}（遊戲內按 F10 重新載入）${skippedNote(r)}` : `沒有可以換的 MOD${skippedNote(r)}`);
             });
           }} />
       )}

@@ -103,3 +103,11 @@ test('各遊戲分開復原：在別款做過操作，回到這款仍能復原',
   assert.strictEqual(u.peek('SRMI'), null);
   assert.strictEqual(u.undo('GIMI').done, 1);
 });
+
+test('復原筆數上限各遊戲分開算', () => {
+  const u = createUndo({ max: 3 });
+  u.record('SRMI', 'A', [{ from: 'a', to: 'b' }]);
+  for (let i = 0; i < 10; i++) u.record('GIMI', `G${i}`, [{ from: `${i}`, to: 'x' }]);
+  assert.strictEqual(u.peek('SRMI').label, 'A');
+  assert.strictEqual(u._stack.filter((x) => x.gameId === 'GIMI').length, 3);
+});

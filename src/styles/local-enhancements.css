@@ -13,10 +13,13 @@
 
 /* ---------- 更新 / 衝突標籤 ---------- */
 .chip.update-chip { top: auto; bottom: 6px; background: rgba(180, 83, 9, 0.95); color: #fff; }
+.chip-x { margin-left: 6px; padding: 0 3px; border: 0; background: none; color: inherit; font: inherit; line-height: 1; cursor: pointer; opacity: .8; }
+.chip-x:hover, .chip-x:focus-visible { opacity: 1; }
 .chip.conflict-chip { top: auto; bottom: 6px; left: auto; right: 6px; background: rgba(153, 27, 27, 0.9); color: #fff; cursor: help; }
 .mc-btn.update-btn { color: #fbbf24; background: rgba(180, 83, 9, 0.16); border-color: rgba(251, 191, 36, 0.4); }
 .seg button.seg-update { color: #fbbf24; }
 .seg button.seg-conflict { color: #fca5a5; }
+:root[data-theme='light'] .btn.warn-btn { color: #b91c1c; border-color: #dc2626; }
 .btn.warn-btn { color: #fca5a5; border-color: rgba(248, 113, 113, 0.45); }
 .cat .warn.soft { background: #6b4a1a; }
 .tab-badge { display: inline-block; min-width: 16px; margin-left: 6px; padding: 0 5px; border-radius: 99px; background: #b45309; color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; vertical-align: 1px; }
@@ -51,6 +54,7 @@
 .ov-stat.update { border-color: rgba(251, 191, 36, 0.5); }
 .ov-stat.update b { color: #fbbf24; }
 .ov-section { display: flex; flex-direction: column; gap: 5px; }
+.ov-run { margin-left: auto; margin-right: 12px; }
 .ov-label { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: 0.5px; }
 .ov-pool { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 .ov-pool.upcoming { color: var(--muted); }

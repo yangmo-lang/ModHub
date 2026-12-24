@@ -68,3 +68,10 @@ test('SRGF v1 匯入', () => {
   assert.throws(() => fromUIGF('ZZMI', j), /SRGF/);
   assert.equal(isUIGF({ app: 'ModHub', records: [] }), false);
 });
+
+test('不知道伺服器的帳號用匯入檔的時區，知道的以伺服器為準', () => {
+  const { timezoneOf } = require('../electron/gacha/uigf.cjs');
+  assert.equal(timezoneOf('SRMI', { timezone: -5 }), -5);
+  assert.equal(timezoneOf('SRMI', { region: 'prod_official_eur', timezone: 8 }), 1);
+  assert.equal(timezoneOf('SRMI', {}), 8);
+});

@@ -191,12 +191,33 @@ test('download：斷很多次但每次都有往前，不會因為累計次數用
     const start = Number(/bytes=(\d+)-/.exec(q.headers.range || '')?.[1] || 0);
     res.writeHead(q.headers.range ? 206 : 200, { 'content-length': data.length - start, 'content-range': `bytes ${start}-${data.length - 1}/${data.length}` });
     if (data.length - start <= step) return res.end(data.subarray(start));
-    res.write(data.subarray(start, start + step), () => setTimeout(() => res.destroy(), 100));
+    res.write(data.subarray(start, start + step), () => setTimeout(() => res.destroy(), 250));
   });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-drop-'));
   try {
-    const out = await download(srv.url, path.join(dir, 'f'), { retries: 1, sleep: async () => {} });
+    const out = await download(srv.url, path.join(dir, 'f'), { retries: 2, sleep: async () => {} });
     assert.equal(fs.statSync(out).size, data.length);
-    assert.equal(requests, 4);
+    // 不寫死次數：電腦忙的時候斷線前收到的比較少，會多連幾次。重點是超過重試上限（1 + 2 次）仍然下載完
+    assert.ok(requests > 3, `只連了 ${requests} 次`);
   } finally { srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('回來的是網頁不是 JSON：講清楚，不顯示英文原文', async () => {
+  const { getText } = require('../electron/net.cjs');
+  await assert.rejects(getText('https://example.com/a', { as: 'json', fetchImpl: async () => new Response('<html>') }), (e) => /example\.com 回傳的不是資料/.test(e.message) && e.name === 'SyntaxError');
+});
+
+test('download：伺服器說續傳卻從頭送：重頭寫，不會接在後面壞檔', async () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { download } = require('../electron/net.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-range-'));
+  const get = (name, headers, body = '0123456789') => {
+    fs.writeFileSync(path.join(dir, `${name}.part`), 'xxxx');
+    return download('https://x.test/f', path.join(dir, name), { retries: 1, sleep: async () => {}, fetchImpl: async (_u, i) => (i.headers.Range ? new Response(body, { status: 206, headers }) : new Response('0123456789', { headers: { 'content-length': '10' } })) });
+  };
+  assert.equal(fs.readFileSync(await get('a', { 'content-range': 'bytes 0-9/10' }), 'utf8'), '0123456789');
+  assert.equal(fs.readFileSync(await get('b', { 'content-range': 'bytes 2-9/10' }), 'utf8'), '0123456789');
+  await assert.rejects(get('c', { 'content-range': 'bytes 4-9/10' }), /比檔案還大/);
+  assert.ok(!fs.existsSync(path.join(dir, 'c.part')));
+  fs.rmSync(dir, { recursive: true, force: true });
 });

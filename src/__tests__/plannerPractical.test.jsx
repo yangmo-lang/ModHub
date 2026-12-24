@@ -139,3 +139,31 @@ describe('改等級時的突破階段', () => {
     expect(stageForLevel(stages, 80, 6)).toBe(6);
   });
 });
+
+describe('養成：同步與突破階段', () => {
+  const model = { game: 'ZZMI', kind: 'character', id: '1001', name: '艾蓮', maxLevel: 80, skills: [], nodes: [], stages: [20, 30, 40, 50, 60, 70].map((level, i) => ({ stage: i + 1, level, materials: [] })) };
+  const full = () => ({ key: 'k1', kind: 'character', id: '1001', cur: { level: 1, stage: 0, skills: {}, nodes: [] }, tgt: { level: 80, stage: 6, skills: {}, nodes: [] } });
+  beforeEach(() => {
+    api.plannerGet = vi.fn(async () => ({ entries: [full()], inventory: {} }));
+    api.plannerModel = vi.fn(async () => model);
+    api.plannerCalc = vi.fn(async (_g, plan) => ({ ...emptyCalc, perEntry: plan.entries.map((e) => ({ key: e.key, cfg: e, materials: [], exp: {}, short: {}, shortExp: {} })) }));
+  });
+
+  it('往下選突破階段時等級跟著降，不是選了沒反應', async () => {
+    render(<Planner gameId="ZZMI" gameName="絕區零" showToast={() => {}} />);
+    await waitFor(() => expect(screen.getAllByRole('combobox').length).toBeGreaterThan(1));
+    fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: '2' } });
+    await waitFor(() => expect(api.plannerSave.mock.calls.at(-1)?.[1].entries[0].tgt).toMatchObject({ stage: 2, level: 40 }));
+  });
+
+  it('同步途中改的目標不會被同步結果蓋掉', async () => {
+    let done;
+    api.plannerHoyoSync = vi.fn(() => new Promise((r) => { done = r; }));
+    render(<Planner gameId="ZZMI" gameName="絕區零" showToast={() => {}} />);
+    await waitFor(() => expect(screen.getAllByRole('combobox').length).toBeGreaterThan(1));
+    fireEvent.click(screen.getByText('↻ 從 HoYoLAB 同步'));
+    fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: '3' } });
+    await act(async () => { done({ results: [{ key: 'k1', status: 'ok', cfg: { ...full(), cur: { level: 30, stage: 2, skills: {}, nodes: [] } } }], inventory: {} }); });
+    await waitFor(() => expect(api.plannerSave.mock.calls.at(-1)?.[1].entries[0]).toMatchObject({ cur: { level: 30 }, tgt: { stage: 3, level: 50 } }));
+  });
+});

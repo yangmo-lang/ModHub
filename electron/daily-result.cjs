@@ -18,6 +18,7 @@ const MAX_MS = 4 * 3600000;
 // 工具一開就自己關掉（閃退、缺元件）時監看從頭到尾看不到程序：過這麼久還沒有任何紀錄就當作結束
 const NEVER_SEEN_MS = 10 * 60000;
 const ME_TOLERANCE_MS = 5000;
+const TOOL_GAME = { od: 'ZZMI', me: 'EFMI', m7a: 'SRMI' };
 const TOOL_NAME = { od: '絕區零一條龍', me: '終末地 MaaEnd', m7a: '三月七小助手' };
 // 一條龍跑到一半時，幾項失敗且沒有任何一項成功就提早通知（通常是遊戲卡在登入、更新或公告，整輪都會白跑）
 const STUCK_FAILS = 3;
@@ -307,10 +308,11 @@ function createWatcher({ read, check, isComplete, onEnd, onTick, intervalMs = PO
 /** 監看結束時：把結果送給介面，有問題再發系統通知 */
 function reporter(ctx, tool, since) {
   return (summary, reason) => {
+    ctx.saveSettings?.({ [`${tool}ReportedAt`]: since() }); // 重開 ModHub 時不用再監看這一次
     const result = { ...(summary || noRecord(tool, since())), reason };
     ctx.emit('daily:result', result);
     const notice = noticeOf(result);
-    if (notice) ctx.notify?.(notice);
+    if (notice) ctx.notify?.({ ...notice, gameId: TOOL_GAME[tool] });
   };
 }
 

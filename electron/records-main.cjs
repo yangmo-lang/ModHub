@@ -21,6 +21,12 @@ async function httpJson(url, { once = false, ...init } = {}) {
   try { return JSON.parse(text); } catch { throw new Error(`${new URL(url).hostname} 回應不是 JSON（HTTP ${r.status}）`); }
 }
 
+/** 查到一半斷線時，底層丟的是「TypeError: fetch failed」「net::ERR_…」：換成看得懂的話 */
+function networkText(e) {
+  return !e.timeout && /fetch failed|net::ERR_|ECONNRESET|ENOTFOUND|EAI_AGAIN/.test(`${e.message} ${e.cause?.message || ''}`)
+    ? new Error(`連不上伺服器，請檢查網路後再試（${e.message}）`) : e;
+}
+
 /** 分清楚「沒登入」和「連不上」：離線時不要叫使用者重新登入 */
 async function throwIfOffline(login, providers, label) {
   for (const p of providers) {
@@ -142,7 +148,7 @@ function register(ipcMain, ctx) {
   });
   ipcMain.handle('records:refresh', (_e, gameId, opts) => {
     // 同一個遊戲同時只查一次
-    if (!running.has(gameId)) running.set(gameId, refresh(gameId, opts).finally(() => running.delete(gameId)));
+    if (!running.has(gameId)) running.set(gameId, refresh(gameId, opts).catch((e) => { throw networkText(e); }).finally(() => running.delete(gameId)));
     return running.get(gameId);
   });
 }

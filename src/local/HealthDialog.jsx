@@ -61,6 +61,7 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
       <button className="link" onClick={() => onShow(m)} title={m.path}>{m.name}</button>
       <small>{m.categoryTw || m.category}{m.enabled ? '' : '・停用中'}{extra ? ` · ${extra}` : ''}</small>
       <span className="spacer" />
+      {m.origin?.url && <button className="link" title={m.origin.url} onClick={() => api.openExternal(m.origin.url)}>線上頁面</button>}
       <button className="btn small ghost" onClick={() => onOpen(m)}>📂</button>
       {m.enabled && <button className="btn small" disabled={busy} onClick={() => onDisable(m)}>停用</button>}
       <button className="btn small danger" disabled={busy} onClick={() => onTrash(m)}>刪除</button>

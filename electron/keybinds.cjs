@@ -167,4 +167,17 @@ function modKeyBinds(modDir, cache = new Map()) {
   return result;
 }
 
-module.exports = { parseKeyBinds, formatKey, decodeIni, modKeyBinds, listInis, listAllInis, TYPE_LABEL };
+/** 先在背景把一個 MOD 的 ini 讀進快取（之後 modKeyBinds 就不用等硬碟與防毒） */
+async function warmKeyBinds(modDir, cache) {
+  for (const file of listInis(modDir)) {
+    let st;
+    try { st = await fs.promises.stat(file); } catch { continue; }
+    const sig = `${st.size}:${st.mtimeMs}`;
+    if (st.size > MAX_SIZE || cache.get(file)?.sig === sig) continue;
+    let list = [];
+    try { list = parseKeyBinds(decodeIni(await fs.promises.readFile(file))); } catch { /* 讀不到就當作沒有 */ }
+    cache.set(file, { sig, list });
+  }
+}
+
+module.exports = { warmKeyBinds, parseKeyBinds, formatKey, decodeIni, modKeyBinds, listInis, listAllInis, TYPE_LABEL };

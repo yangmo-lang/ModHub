@@ -235,7 +235,7 @@ function BackgroundSettings({ settings, onChange }) {
   );
 }
 
-export default function Settings({ settings, onClose, onSave, onBgChange, onShowWelcome, section }) {
+export default function Settings({ settings, onClose, onSave, onBgChange, onShowWelcome, onOpenDaily, section }) {
   // 點到視窗外或按 Esc 很容易誤觸：有還沒儲存的欄位時先問一聲（「取消」是明確要放棄，不問）
   const dirtyRef = useRef(false);
   const mayDiscard = () => !dirtyRef.current || window.confirm('有變更還沒按「儲存」，要放棄嗎？');
@@ -292,7 +292,16 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
   dirtyRef.current = dirty;
   const save = async () => {
     setSaveErr('');
-    try { await onSave({ xxmiRoot, qaqRoot, trayOnMinimize, trayOnClose, ...shared(), prelaunchCheck, effGameDir: effGameDir.trim() }); } catch (e) { setSaveErr(`儲存失敗：${errText(e)}`); }
+    // 檔案總管「複製路徑」會帶引號；XXMI 選到裡面或外面一層就用找到的那一層
+    const clean = (p) => String(p || '').trim().replace(/^"(.*)"$/, '$1').trim();
+    let xxmi = clean(xxmiRoot);
+    if (xxmi && xxmi !== settings.xxmiRoot) {
+      const info = await Promise.resolve(api.xxmiInspect?.(xxmi)).catch(() => undefined);
+      if (info?.root) xxmi = info.root;
+      else if (info === null && !window.confirm(`「${xxmi}」裡沒有 XXMI Launcher，ModHub 會找不到 MOD。還是要用這個資料夾嗎？`)) return;
+      setXxmiRoot(xxmi);
+    }
+    try { await onSave({ xxmiRoot: xxmi, qaqRoot: clean(qaqRoot), trayOnMinimize, trayOnClose, ...shared(), prelaunchCheck, effGameDir: clean(effGameDir) }); } catch (e) { setSaveErr(`儲存失敗：${errText(e)}`); }
   };
   return (
     <div className="modal-bg" onClick={dismiss}>
@@ -331,7 +340,10 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
         <ElevatedSettings />
         <div className="update-settings">
           <b>自動每日</b>
-          <span className="card-meta">設定在主畫面：選星鐵（三月七小助手）、絕區零（OneDragon）或終末地（MaaEnd）→「自動每日」分頁。</span>
+          <span className="card-meta">各工具的設定在「自動每日」分頁：
+            {onOpenDaily ? [['SRMI', '星鐵（三月七小助手）'], ['ZZMI', '絕區零（OneDragon）'], ['EFMI', '終末地（MaaEnd）']].map(([g, l], i) => <React.Fragment key={g}>{i > 0 && '、'}<button type="button" className="link" onClick={() => { if (mayDiscard()) onOpenDaily(g); }}>{l}</button></React.Fragment>)
+              : '星鐵（三月七小助手）、絕區零（OneDragon）、終末地（MaaEnd）'}
+          </span>
           <label className="check"><input type="checkbox" checked={dailyCatchUp} onChange={(e) => setDailyCatchUp(e.target.checked)} />錯過定時的話，當天之後打開 ModHub（或開機）仍補跑一次</label>
           <span className="card-meta">沒勾時只在定時後 30 分鐘內執行，免得晚上打開 ModHub 突然啟動遊戲。</span>
         </div>

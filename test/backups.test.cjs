@@ -116,3 +116,27 @@ test('planPrune / prune：每個 MOD 只留最近 N 份，EFF 框架備份不動
   assert.equal(await backups.autoPrune(root, 0, trash), 0);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('currentOf：同一個網頁裝了好幾個造型，只認原本位置的那個；認不出來就不換', () => {
+  const root = path.join('M');
+  const m = (rel) => ({ path: path.join(root, rel), origin: { source: 'gamebanana', modId: '7' } });
+  const a = m('流萤/甲'); const b = m('流萤/DISABLED_乙');
+  const entry = (originalRel) => ({ source: 'gamebanana', modId: '7', originalRel });
+  assert.equal(backups.currentOf(entry(path.join('流萤', '乙')), [a, b], root), b);
+  assert.equal(backups.currentOf(entry(path.join('流萤', '丙')), [a, b], root), null);
+  assert.equal(backups.currentOf(entry(''), [a], root), a);
+  assert.equal(backups.currentOf({ ...entry(''), modId: '8' }, [a], root), null);
+});
+
+test('restore：備份搬不出來時，目前的 MOD 放回原位', (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-bak-'));
+  const mods = path.join(base, 'Mods'); const bakRoot = path.join(base, 'backups');
+  const cur = path.join(mods, 'K', 'SkinA'); const bak = path.join(bakRoot, 'SRMI', 'SkinA-1700000000000');
+  for (const [d, v] of [[cur, 'new'], [bak, 'old']]) { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'mod.ini'), v); }
+  fs.writeFileSync(`${bak}.json`, JSON.stringify({ gameId: 'SRMI', originalRel: path.join('K', 'SkinA') }));
+  const real = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (a, b) => { if (a === bak) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); return real(a, b); });
+  assert.throws(() => backups.restore(bakRoot, 'SRMI/SkinA-1700000000000', { modsRoot: mods, current: { path: cur } }), /正被其他程式使用/);
+  assert.equal(fs.readFileSync(path.join(cur, 'mod.ini'), 'utf8'), 'new');
+  assert.deepEqual(fs.readdirSync(path.join(bakRoot, 'SRMI')).sort(), ['SkinA-1700000000000', 'SkinA-1700000000000.json']);
+});

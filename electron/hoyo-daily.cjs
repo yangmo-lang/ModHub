@@ -107,6 +107,9 @@ async function fetchNote({ gameId, role, fetchJson, now = Date.now() }) {
   const q = new URLSearchParams({ server: role.region, role_id: role.uid });
   const j = await fetchJson(`${g.note}?${q}`, { headers: recordHeaders() });
   if (j?.retcode !== 0) throw apiError(`${g.name}即時便籤`, j);
+  // 欄位改名時不要顯示「0/0 已滿」、還列進「今天還沒做」
+  const max = { SRMI: j.data?.max_stamina, ZZMI: (j.data?.energy?.progress || j.data?.energy)?.max, GIMI: j.data?.max_resin }[gameId];
+  if (!(n(max) > 0)) throw new Error(`${g.name}即時便籤：HoYoLAB 回應的格式和預期不同，讀不到體力（請更新 ModHub）`);
   return { gameId, uid: role.uid, name: role.name || '', at: now, ...parseNote(gameId, j.data, now) };
 }
 
@@ -119,6 +122,7 @@ async function signInfo({ gameId, fetchJson }) {
   const q = `act_id=${g.sign.act}&lang=zh-tw`;
   const j = await fetchJson(`${g.sign.base}/info?${q}`, { headers: signHeaders(g) });
   if (j?.retcode !== 0) throw apiError(`${g.name}簽到狀態`, j);
+  if (typeof j.data?.is_sign !== 'boolean') throw new Error(`${g.name}簽到狀態：HoYoLAB 回應的格式和預期不同（請更新 ModHub）`);
   let reward = null;
   try {
     const h = await fetchJson(`${g.sign.base}/home?${q}`, { headers: signHeaders(g) });

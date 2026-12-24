@@ -79,6 +79,8 @@ describe('抽卡規劃入口', () => {
     expect(groupForPool('EFMI', { key: 'Special' }, groups).pityNow).toBe(30);
     expect(groupForPool('EFMI', { key: 'weapon' }, groups)).toEqual({ key: 'weapon' });
     expect(groupForPool('GIMI', { key: 'gi:301' }, undefined)).toEqual({ key: 'gi:301' });
+    // 星鐵聯動池的已墊不能帶到一般活動躍遷
+    expect(groupForPool('SRMI', { key: 'hsr:11' }, [{ key: 'hsr:21', pityNow: 60 }])).toEqual({ key: 'hsr:11' });
   });
   it('沒有紀錄也能直接打開規劃並切換卡池', async () => {
     const { PlanView } = await import('../Gacha.jsx');

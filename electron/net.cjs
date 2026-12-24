@@ -64,6 +64,8 @@ async function fetchWithTimeout(url, init = {}, { timeoutMs = DEFAULT_TIMEOUT_MS
 async function readBody(url, r, how, timeoutMs = DEFAULT_TIMEOUT_MS) {
   try { return await r[how](); } catch (e) {
     if (e?.name === 'TimeoutError' || e?.name === 'AbortError') throw timeoutError(url, timeoutMs);
+    // 拿到網頁而不是 JSON：原文是「Unexpected token '<'」，看不懂。保留 name，呼叫端可以另外處理
+    if (e?.name === 'SyntaxError') throw Object.assign(new Error(`${hostOf(url)} 回傳的不是資料（可能在維護或要求人機驗證），請稍後再試`), { name: 'SyntaxError', cause: e });
     throw e;
   }
 }
@@ -147,6 +149,7 @@ async function download(url, dest, { onProgress, signal, headers = {}, retries =
     let idle = null;
     const arm = () => { clearTimeout(idle); if (idleMs) idle = setTimeout(() => { stalled = true; stall.abort(); }, idleMs); };
     let out = null;
+    let tooBig = false;
     let writeError = null; // 磁碟滿、被防毒鎖住時寫入串流會發 error；沒有接住主程序會出錯、下載永遠卡住
     try {
       const h = { 'User-Agent': UA, ...headers };
@@ -164,9 +167,17 @@ async function download(url, dest, { onProgress, signal, headers = {}, retries =
         throw e;
       }
       const len = Number(r.headers.get('content-length')) || 0;
-      const resumed = r.status === 206 && have > 0;
+      const range = r.headers.get('content-range') || '';
+      // 有的伺服器回 206 卻從頭送：接在後面會壞檔、而且越抓越大
+      const from = /bytes\s+(\d+)-/i.exec(range)?.[1];
+      if (r.status === 206 && have > 0 && from != null && Number(from) !== have && Number(from) !== 0) {
+        r.body.cancel?.().catch?.(() => {});
+        fs.rmSync(part, { force: true });
+        throw Object.assign(new Error('伺服器續傳的位置不對，重新下載'), { code: 'ECONNRESET' });
+      }
+      const resumed = r.status === 206 && have > 0 && Number(from ?? have) === have;
       if (resumed) {
-        const m = /\/(\d+)\s*$/.exec(r.headers.get('content-range') || '');
+        const m = /\/(\d+)\s*$/.exec(range);
         total = m ? Number(m[1]) : have + len;
         received = have;
       } else {
@@ -181,6 +192,10 @@ async function download(url, dest, { onProgress, signal, headers = {}, retries =
         clearTimeout(idle); // 寫磁碟的時間不算
         received += chunk.length;
         if (writeError) throw writeError;
+        if (total && received > total && !r.headers.get('content-encoding')) {
+          tooBig = true;
+          throw new Error('伺服器送來的資料比檔案還大，下載停止；請稍後再試');
+        }
         if (!out.write(chunk)) {
           await new Promise((res) => {
             const done = () => { out.off('drain', done); out.off('error', done); res(); };
@@ -214,7 +229,7 @@ async function download(url, dest, { onProgress, signal, headers = {}, retries =
         await sleep(1000 * 2 ** attempt);
         continue;
       }
-      if (!keepPartial) fs.rmSync(part, { force: true });
+      if (!keepPartial || tooBig) fs.rmSync(part, { force: true });
       throw e;
     }
   }

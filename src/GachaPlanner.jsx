@@ -17,11 +17,22 @@ export const PLAN_POOLS = {
 export function groupForPool(gameId, pool, groups = []) {
   const mk = modelKeyFor(gameId, pool.key);
   const list = groups || [];
-  return list.find((g) => g.key === pool.key) || list.find((g) => modelKeyFor(gameId, g.key) === mk) || { key: pool.key };
+  // 星鐵聯動池（21 / 22）的機率模型相同，但保底和一般活動躍遷分開算，不能拿來代替
+  return list.find((g) => g.key === pool.key) || list.find((g) => modelKeyFor(gameId, g.key) === mk && !/^hsr:2[12]$/.test(g.key)) || { key: pool.key };
+}
+
+/** 終末地角色卡池大約兩到三週就換：這麼久沒抽過，紀錄裡的「本期」已經不是現在這期 */
+const BANNER_GONE_MS = 21 * 86400000;
+
+/** 紀錄裡最後抽的那期角色卡池多半已經結束時，回傳距今天數；否則 0 */
+export function endedBannerDays(group, now = Date.now()) {
+  if (!group?.bigPity || !/Special|Rerun/.test(group.key || '')) return 0;
+  const last = group.banners?.[0]?.end;
+  return last && now - last > BANNER_GONE_MS ? Math.floor((now - last) / 86400000) : 0;
 }
 
 /** 這個卡池目前的狀態：已墊、是否大保底（最近一次出最高星是歪的）、終末地本期已付費 */
-export function startFromGroup(group) {
+export function startFromGroup(group, now = Date.now()) {
   let last = null;
   for (const b of group?.banners || []) {
     for (const e of b.entries || []) {
@@ -32,8 +43,9 @@ export function startFromGroup(group) {
     pity: group?.pityNow || 0,
     // lastUp：最近一隻不在出貨清單裡時（官方統計比逐抽紀錄舊）由主程序直接告知
     guaranteed: group?.lastUp != null ? !group.lastUp : last ? last.isUp === false : false,
-    bannerPaid: group?.bigPity?.paid || 0,
-    gotUp: Boolean(group?.bigPity?.gotUp),
+    // 上一期的付費抽數不會帶到新卡池：照舊帶入會把機率算得太高
+    bannerPaid: endedBannerDays(group, now) ? 0 : group?.bigPity?.paid || 0,
+    gotUp: endedBannerDays(group, now) ? false : Boolean(group?.bigPity?.gotUp),
   };
 }
 
@@ -65,6 +77,7 @@ export default function GachaPlanner({ gameId, group, T, alwaysOpen = false }) {
   const num = (v, max) => Math.max(0, Math.min(max, Math.floor(Number(v) || 0)));
   const toggleOpen = () => { setOpen(!open); save({ open: !open }); };
   const upWord = `UP ${m.label}`;
+  const ended = m.spark ? endedBannerDays(group) : 0;
   return (
     <div className={`gplan ${open ? 'open' : ''}`}>
       {alwaysOpen ? (
@@ -107,6 +120,7 @@ export default function GachaPlanner({ gameId, group, T, alwaysOpen = false }) {
             </ul>
             <Curve curve={res.curve} mark={total} p90={res.p90} />
           </div>
+          {ended > 0 && <small className="muted gplan-note">紀錄裡最後一次抽限定卡池是 {ended} 天前，卡池應該換過了：「本期已付費」從 0 開始。如果還是同一期，請自己填。</small>}
           <small className="muted gplan-note">
             {m.note ? `${m.note}。` : ''}以官方公告的基礎機率和社群統計的軟保底估算；已墊{m.guarantee ? '、大保底' : ''}{m.spark ? '、本期已付費' : ''}{group?.banners ? '從抽卡紀錄帶入' : '沒有紀錄時從 0 開始'}，可以自己改。
           </small>

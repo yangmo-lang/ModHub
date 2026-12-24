@@ -135,6 +135,11 @@ test('寫回 config.yaml 只換有改的欄位：註解、日期、換行都保�
   doc.extra = 'x';
   m7a.writeYamlDoc(file, doc);
   assert.strictEqual(fs.readFileSync(file, 'utf8'), ['# 說明', 'check: false # 行尾說明', 'day: 2026-12-01', "text: '2026-12-01'", '', '# 計畫', 'plan:', '  - - 金', '    - 12', '  - - 紅', '    - 3', 'last: 5', 'extra: x', ''].join('\r\n'));
+  fs.writeFileSync(file, "a: 'y #1' # 註\nb: 'z #2'\n"); // 引號裡的「 #」不是註解
+  const d2 = m7a.readYamlDoc(dir).doc;
+  Object.assign(d2, { a: 1, b: 2 });
+  m7a.writeYamlDoc(file, d2);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), 'a: 1 # 註\nb: 2\n');
   delete doc.last; // 少了欄位：整份重寫，內容仍要對
   m7a.writeYamlDoc(file, doc);
   const again = m7a.readYamlDoc(dir).doc;

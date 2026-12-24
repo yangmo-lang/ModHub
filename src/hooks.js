@@ -14,8 +14,8 @@ export function useToast() {
   const show = useCallback((msg, kind = 'info', action = null) => setToasts((list) => {
     const t = { msg, kind, action, id: ++toastSeq };
     t.until = Date.now() + toastTtl(t);
-    // 舊訊息的「復原」拿掉：按下去復原的是最新一次操作，不是那則訊息講的那次
-    const next = [...list.filter((x) => !(x.msg === msg && x.kind === kind)).map((x) => (x.action ? { ...x, action: null } : x)), t];
+    // 舊訊息的「復原」拿掉：按下去復原的是最新一次操作，不是那則訊息講的那次（plain 的按鈕各做各的，留著）
+    const next = [...list.filter((x) => !(x.msg === msg && x.kind === kind)).map((x) => (x.action && !x.action.plain ? { ...x, action: null } : x)), t];
     while (next.length > MAX_TOASTS) {
       const i = next.findIndex((x) => x.kind !== 'error');
       next.splice(i >= 0 && i < next.length - 1 ? i : 0, 1);
@@ -30,7 +30,7 @@ export function useToast() {
   }, [toasts]);
   // 給最新那則訊息加上按鈕（例如操作完成後發現可以復原）
   const attach = useCallback((action) => setToasts((list) => list.map((x, i) => {
-    if (i !== list.length - 1) return x.action ? { ...x, action: null } : x;
+    if (i !== list.length - 1) return x.action && !x.action.plain ? { ...x, action: null } : x;
     const t = { ...x, action };
     return { ...t, until: Date.now() + toastTtl(t) };
   })), []);

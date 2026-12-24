@@ -305,6 +305,8 @@ export function History({ gameId, uid, charMap, reloadKey }) {
   );
 }
 
+let lastTab = 'chars'; // 上次看的子分頁：連看幾款的深淵時不用每款都再點一次
+
 export default function Records({ gameId, gameName, showToast }) {
   const T = TEXT[gameId];
   const [data, setData] = useState(null);
@@ -313,7 +315,8 @@ export default function Records({ gameId, gameName, showToast }) {
   const [error, setError] = useState('');
   const [logins, setLogins] = useState(null);
   const [loginBusy, setLoginBusy] = useState('');
-  const [tab, setTab] = useState('chars');
+  const [wantTab, setWantTab] = useState(lastTab);
+  const setTab = (t) => { lastTab = t; setWantTab(t); };
   const [chKey, setChKey] = useState('');
   const [q, setQ] = useState('');
   const [bannerFor, setBannerFor] = useState(null); // null = 關閉；[] = 全部；[id…] = 搜尋結果
@@ -363,6 +366,8 @@ export default function Records({ gameId, gameName, showToast }) {
   const current = challenges.find((c) => chId(c) === chKey) || challenges[0];
   const charMap = useMemo(() => new Map((data?.characters || []).map((c) => [String(c.id), c])), [data]);
   const hasDomains = (data?.domains || []).length > 0;
+  // 這款沒有那個子分頁就先看角色（不改記住的值）
+  const tab = (wantTab === 'domains' && !hasDomains) || (['challenges', 'history'].includes(wantTab) && !challenges.length && gameId === 'EFMI') ? 'chars' : wantTab;
 
   if (!T) return <div className="gacha"><div className="empty">{gameName}還沒有戰績查詢</div></div>;
 

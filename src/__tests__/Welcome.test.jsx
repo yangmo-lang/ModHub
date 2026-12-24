@@ -38,8 +38,14 @@ describe('Welcome', () => {
     expect(await screen.findByText(/在常見位置找不到 XXMI Launcher/)).toBeTruthy();
     fireEvent.click(screen.getByText('選擇資料夾…'));
     expect(await screen.findByText('E:\\XXMI')).toBeTruthy();
+    // 裡面沒有 XXMI：要再確認一次才放行
+    const ask = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    fireEvent.click(screen.getByText('下一步'));
+    expect(screen.queryByText('開始使用')).toBeNull();
     fireEvent.click(screen.getByText('下一步'));
     fireEvent.click(screen.getByText('開始使用'));
+    expect(ask).toHaveBeenCalledTimes(2);
+    ask.mockRestore();
     expect(onDone).toHaveBeenCalledWith({ onboarded: true, xxmiRoot: 'E:\\XXMI' });
   });
   it('目前的設定就對時不改 xxmiRoot', async () => {

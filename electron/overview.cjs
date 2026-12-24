@@ -52,7 +52,7 @@ const DAILY = {
 };
 
 /** @param result daily-result.cjs 的上次執行結果（三套自動每日工具各自讀紀錄）；只留總覽要顯示的數字 */
-function dailyBrief(gameId, settings = {}, result = null) {
+function dailyBrief(gameId, settings = {}, result = null, ready = false) {
   const d = DAILY[gameId];
   if (!d) return null;
   // 工具中途被關掉時紀錄會停在「執行中」：沒有在監看就是沒跑完
@@ -60,6 +60,7 @@ function dailyBrief(gameId, settings = {}, result = null) {
   return {
     ...(result && { result: { startedAt: result.startedAt, ok: result.ok, fail: result.fail, notrun, none: Boolean(result.none), running: Boolean(result.watching) } }),
     tool: d.tool,
+    ...(ready && { ready: true }), // 工具裝好了，可以從總覽直接執行
     scheduled: Boolean(settings[d.enabled]),
     time: settings[d.time] || d.defTime,
     lastRunDate: settings[d.ran] || '', // 最近一次由 ModHub 啟動的日期（含手動）

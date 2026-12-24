@@ -31,7 +31,7 @@
 .file-info b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-info small { color: var(--muted); font-size: 11px; }
 .file-desc { white-space: pre-wrap; }
-.desc { white-space: pre-wrap; font-size: 13px; line-height: 1.6; color: #c9cdd8; }
+.desc { white-space: pre-wrap; font-size: 13px; line-height: 1.6; color: var(--text); }
 .nexus-hint { border: 1px solid #b45309; background: #2a1d10; border-radius: 8px; padding: 10px; margin: 8px 0; font-size: 13px; }
 .nexus-hint p { margin: 0 0 8px; }
 

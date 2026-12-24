@@ -100,3 +100,11 @@ test('signDue：時間到、今天還沒簽才簽；晚開也會補簽', () => {
   assert.equal(hd.signDue(at(22, 0), { ...s, signScheduleEnabled: false }), false);
   assert.equal(hd.signDue(at(22, 0), { ...s, signScheduleTime: '25:00' }), false);
 });
+
+test('回應格式改變：不顯示「0/0 已滿」或「還沒簽到」，直接講讀不到', async () => {
+  const fetchJson = async () => ({ retcode: 0, data: {} });
+  for (const gameId of ['SRMI', 'ZZMI', 'GIMI']) {
+    await assert.rejects(hd.fetchNote({ gameId, role: { uid: '1', region: 'x' }, fetchJson }), /格式和預期不同/);
+    await assert.rejects(hd.signInfo({ gameId, fetchJson }), /格式和預期不同/);
+  }
+});

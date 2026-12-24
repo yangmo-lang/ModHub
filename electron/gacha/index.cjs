@@ -91,19 +91,22 @@ function register(ipcMain, ctx) {
   async function pullEndfield(auth, account, progress) {
     const old = load('EFMI', account.id);
     const known = new Set((old?.records || []).map((r) => r.id));
-    const { records } = await ef.fetchRecords(auth, known, progress);
-    const data = { ...old, account: { ...old?.account, ...account, serverId: auth.serverId }, updatedAt: Date.now(), records: stats.mergeRecords(old?.records, records) };
+    const { records, warning } = await ef.fetchRecords(auth, known, progress);
+    // 下載要很久，期間可能匯入了別的紀錄：合併前重讀，不要用開始時的舊內容蓋回去
+    const now = load('EFMI', account.id);
+    const data = { ...now, account: { ...now?.account, ...account, serverId: auth.serverId }, updatedAt: Date.now(), records: stats.mergeRecords(now?.records, records) };
     save('EFMI', data);
     progress({ stage: '讀取卡池資訊' });
     await refreshPoolInfo(auth.provider, auth.serverId, data.records).catch(() => {});
-    return { data, added: records.length };
+    return { data, added: records.length, warning };
   }
 
   async function pullHoyo(gameId, auth, account, progress) {
     const old = load(gameId, account.id);
     const known = new Set((old?.records || []).map((r) => r.id));
     const { records } = await HOYO[gameId].mod.fetchRecords(auth, known, progress);
-    const data = { ...old, account: { ...old?.account, ...account }, updatedAt: Date.now(), records: stats.mergeRecords(old?.records, records) };
+    const now = load(gameId, account.id); // 同上：重讀才不會蓋掉下載期間匯入的紀錄
+    const data = { ...now, account: { ...now?.account, ...account }, updatedAt: Date.now(), records: stats.mergeRecords(now?.records, records) };
     save(gameId, data);
     return { data, added: records.length };
   }
@@ -121,7 +124,9 @@ function register(ipcMain, ctx) {
           const token = await login.hgU8Token(provider, role.uid, s.oauth);
           const auth = { provider, token, serverId: role.serverId, lang: 'zh-tw' };
           const account = { id: `${provider}-${role.roleId}`, name: role.name, server: role.server || (provider === 'gryphline' ? '國際服' : '官服'), provider, via: 'account' };
-          results.push(await pullEndfield(auth, account, (p) => progress({ ...p, stage: `${role.name}｜${p.stage}` })));
+          const res = await pullEndfield(auth, account, (p) => progress({ ...p, stage: `${role.name}｜${p.stage}` }));
+          warning = res.warning || warning;
+          results.push(res);
         }
       }
       if (!results.length) throw new Error('沒有已登入的鷹角帳號，或帳號底下沒有終末地角色');
@@ -141,7 +146,8 @@ function register(ipcMain, ctx) {
         // HoYoLAB 官方統計：全部版本的出貨紀錄、UP 判定、目前卡池
         progress({ stage: `${role.name}｜讀取官方統計` });
         try {
-          res.data.official = await H.official(role);
+          const official = await H.official(role);
+          res.data = { ...load(gameId, account.id), official };
           save(gameId, res.data);
         } catch (e) {
           warning = `官方統計讀取失敗（逐抽紀錄已存好）：${e.message}`;
@@ -187,8 +193,8 @@ function register(ipcMain, ctx) {
           : { id: `${auth.provider}-server${auth.serverId}`, name: '', server: auth.provider === 'gryphline' ? '國際服' : '官服', provider: auth.provider };
         // 查不到角色 = 連結多半已過期；不要另外建一個「server2」帳號，先試帳號登入
         if (!role && !opts.url) return viaAccount('遊戲日誌裡的抽卡連結已過期');
-        const { data, added } = await pullEndfield(auth, account, progress);
-        return { ...view(gameId, data), added };
+        const { data, added, warning } = await pullEndfield(auth, account, progress);
+        return { ...view(gameId, data), added, ...(warning ? { warning } : {}) };
       } catch (e) {
         if (e.expired && !opts.url) return viaAccount('遊戲日誌裡的抽卡連結已過期');
         throw e;
@@ -217,14 +223,15 @@ function register(ipcMain, ctx) {
       // 近 6 個月沒抽過就查不到任何一筆，也不知道是哪個帳號：不要另存一個空帳號把原本的紀錄蓋到後面
       if (!uid) throw new Error(`官方目前沒有任何${H.label}可下載（只保留約 6 個月）。已經存下來的紀錄不受影響`);
       const old = load(gameId, uid);
-      const { data, added } = await pullHoyo(gameId, auth, { id: uid, uid, server: old?.account?.server || auth.region || auth.game_biz }, progress);
+      let { data, added } = await pullHoyo(gameId, auth, { id: uid, uid, server: old?.account?.server || auth.region || auth.game_biz }, progress);
       // 有登入 HoYoLAB 且是同一個 uid：順便更新官方統計（每期卡池、UP 判定、全部版本）
       const role = H.official ? (await login.hoyoRoles(H.biz).catch(() => null))?.find((r) => r.uid === uid) : null;
       let warning = '';
       if (role) {
         progress({ stage: '讀取 HoYoLAB 官方統計' });
         try {
-          data.official = await H.official(role);
+          const official = await H.official(role);
+          data = { ...load(gameId, uid), official };
           data.account = { ...data.account, name: data.account.name || role.name };
           save(gameId, data);
         } catch (e) {
@@ -422,7 +429,7 @@ function register(ipcMain, ctx) {
         const before = old?.records?.length || 0;
         // 同一筆以本機的為準：別的工具匯出的檔案常缺名稱等欄位
         const records = stats.mergeRecords(b.records, old?.records);
-        const data = { ...old, account: { id: b.uid, uid: b.uid, ...old?.account }, updatedAt: importedAt(old, b.records), records };
+        const data = { ...old, account: { id: b.uid, uid: b.uid, timezone: b.timezone, ...old?.account }, updatedAt: importedAt(old, b.records), records };
         save(gameId, data);
         added += data.records.length - before;
         accountsDone++;

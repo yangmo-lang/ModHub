@@ -182,10 +182,15 @@ async function fetchRecords(auth, known = new Set(), onProgress) {
 
   // 武器池：每個池各自保底
   let pools = [];
+  let warning = '';
   try {
     const j = await getJson(`${base}/weapon/pool?${new URLSearchParams(common)}`);
+    if (j?.code) throw new Error(`${j.code}：${j.msg || ''}`);
     pools = Array.isArray(j?.data) ? j.data : j?.data?.list || [];
-  } catch {}
+  } catch (e) {
+    // 角色紀錄照存，但要講明武器沒更新：不講的話畫面看起來像「已是最新」
+    warning = `武器卡池清單讀取失敗，這次只更新了角色紀錄，請稍後再更新一次（${e.message}）`;
+  }
   let order = 20;
   for (const p of pools) {
     if (!p?.poolId) continue;
@@ -195,7 +200,7 @@ async function fetchRecords(auth, known = new Set(), onProgress) {
     const type = weaponPoolType(p.poolId);
     rules[`weapon:${p.poolId}`] = { label: `${toTw(p.poolName || p.poolId)}（${WEAPON_POOL_LABEL[type]}）`, order: order++, pityMax: 40, bannerPityMax: type === 'special' ? 80 : undefined };
   }
-  return { records: out, rules };
+  return { records: out, rules, ...(warning ? { warning } : {}) };
 }
 
 /**

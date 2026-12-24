@@ -27,7 +27,8 @@ function localText(ms, tz) {
 function timezoneOf(gameId, account) {
   const g = GAMES[gameId];
   const region = account?.region || account?.server || '';
-  return g.tz[region] ?? 8;
+  // 從檔案匯入的帳號不知道伺服器：用檔案裡寫的時區
+  return g.tz[region] ?? account?.timezone ?? 8;
 }
 
 /**

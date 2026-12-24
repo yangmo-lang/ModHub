@@ -205,7 +205,13 @@ function patchYaml(text, doc) {
     let end = at + 1;
     while (end < lines.length && (!lines[end].trim() || /^(?:\s|- |-$)/.test(lines[end]))) end++;
     while (end > at + 1 && !lines[end - 1].trim()) end--; // 後面的空行留著
-    const note = end === at + 1 && block.length === 1 ? /\s+#.*$/.exec(lines[at])?.[0] || '' : '';
+    // 行尾註解留著；引號裡的「 #」不是註解，拿掉後值還一樣才算
+    let note = '';
+    if (end === at + 1 && block.length === 1) {
+      for (const m of lines[at].matchAll(/\s+#/g)) {
+        try { if (dump(yaml.load(lines[at].slice(0, m.index), { schema: SCHEMA })) === dump({ [k]: old[k] })) { note = lines[at].slice(m.index); break; } } catch { /* 切在引號中間 */ }
+      }
+    }
     lines.splice(at, end - at, block[0] + note, ...block.slice(1));
   }
   const out = lines.join(nl);

@@ -47,7 +47,8 @@ const isRawSection = (name) => /^shaderregex[^.]*\./i.test(name);
 
 // 引用其他 namespace 的指令或資源：run = CommandList\EFMIv1\Draw、ps-t0 = ref Resource\My Lib\Diffuse …
 // 名稱可以含空白（3DMigoto 拿整個值去查），所以不能用空白切：run 取整個值，資源取到行尾，最後一個「\」後面才是名稱
-function namespaced(line) {
+function namespaced(raw) {
+  const line = raw.replace(/\s;.*$/, ''); // 行尾說明裡的「\」不是名稱
   const eq = line.indexOf('=');
   if (eq < 0) return [];
   const left = line.slice(0, eq).trim();

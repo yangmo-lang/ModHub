@@ -21,3 +21,14 @@ test('在常見位置找 XXMI：有 MOD 的遊戲多的排前面', () => {
 test('什麼都沒有時回傳空的', () => {
   assert.deepEqual(ob.detect({ env: {}, drives: 'C', exists: () => false }), []);
 });
+
+test('resolve：去引號，選到裡面或外面一層也找得到；不像 XXMI 回 null', () => {
+  const root = path.join('D:\\', 'XXMI Launcher');
+  const have = new Set([path.join(root, 'SRMI', 'Mods')]);
+  const r = (p, subs = []) => ob.resolve(p, (x) => have.has(x), () => subs)?.root ?? null;
+  assert.equal(r(` "${root}" `), root);
+  assert.equal(r(path.join(root, 'SRMI', 'Mods')), root);
+  assert.equal(r('D:\\', ['Games', 'XXMI Launcher']), root);
+  assert.equal(r('Z:\\nope'), null);
+  assert.equal(r(''), null);
+});

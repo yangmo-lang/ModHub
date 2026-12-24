@@ -27,11 +27,12 @@ function register(ipcMain, ctx) {
     read: (since) => daily.summarizeM7a(root(), { since }),
     check: daily.processCheck((n) => n === m7a.EXE.toLowerCase(), auto.runningSet),
     isComplete: (s) => Boolean(s?.finished),
-    onEnd: (summary, reason) => { if (summary) report(summary, reason); },
+    onEnd: (summary, reason) => { if (summary) report(summary, reason); else { ctx.saveSettings({ m7aReportedAt: watchedSince }); ctx.emit('daily:changed'); } }, // 沒有紀錄不通知，但總覽的「執行中」要解除
   });
 
   auto.resumeWatch({
     since: Number(m7a.options(ctx.getSettings()).m7aLastRunAt) || 0,
+    reported: Number(ctx.getSettings().m7aReportedAt) || 0,
     maxMs: daily.MAX_MS,
     match: m7a.EXE.toLowerCase(),
     read: (since) => daily.summarizeM7a(root(), { since }),
@@ -43,6 +44,8 @@ function register(ipcMain, ctx) {
   function lastResult(dir) {
     try {
       const r = daily.summarizeM7a(dir);
+      // 剛啟動、紀錄檔還沒出現：讀到的是上一次的（或沒有），要說正在執行，不然總覽會讓人再開另一個工具
+      if (watcher.active() && !(r?.startedAt >= watchedSince - 5000)) return { tool: 'm7a', startedAt: watchedSince, ok: 0, fail: 0, failed: [], tasks: [], none: true, watching: true };
       return r && { ...r, watching: watcher.active() && r.startedAt >= watchedSince - 5000 };
     } catch (e) {
       console.warn('讀取三月七小助手執行結果失敗：', e);
@@ -131,9 +134,9 @@ function register(ipcMain, ctx) {
     return dir;
   };
 
-  ipcMain.handle('m7a:status', () => status());
+  ipcMain.handle('m7a:status', () => auto.withRunning(status(), m7a.EXE.toLowerCase()));
   ipcMain.handle('m7a:run', async () => {
-    try { return await run('manual'); } catch (err) { ctx.emit('m7a:error', { message: err.message, reason: 'manual' }); throw err; }
+    try { return await run('manual'); } catch (err) { ctx.emit('m7a:error', { message: err.message, reason: 'manual' }); ctx.notify?.({ title: '三月七小助手：沒有啟動', body: err.message, level: 'error', gameId: 'SRMI' }); throw err; }
   });
   ipcMain.handle('m7a:openLauncher', async () => {
     const found = need();

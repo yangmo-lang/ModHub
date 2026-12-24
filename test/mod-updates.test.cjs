@@ -66,3 +66,21 @@ test('saveResult / currentResult：改名後用來源找回，已更新的不再
   assert.deepEqual(u.currentResult(dir, 'ZZMI', []), { checkedAt: 0, results: {} });
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('略過這一版：重新檢查仍不提醒，作者再更新才提醒；可以取消', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-skip-'));
+  const mods = [{ path: 'P', origin: { source: 'gamebanana', modId: '1', updatedAt: 1000 } }];
+  const found = (at) => u.saveResult(dir, 'SRMI', { P: { source: 'gamebanana', modId: '1', hasUpdate: true, remoteUpdatedAt: at } });
+  const has = () => u.currentResult(dir, 'SRMI', mods).results.P.hasUpdate;
+  found(500000);
+  assert.equal(has(), true);
+  u.skipUpdate(dir, 'SRMI', { source: 'gamebanana', modId: '1' });
+  assert.equal(has(), false);
+  found(500000);
+  assert.equal(has(), false);
+  found(900000);
+  assert.equal(has(), true);
+  u.skipUpdate(dir, 'SRMI', { source: 'gamebanana', modId: '1' });
+  u.skipUpdate(dir, 'SRMI', { source: 'gamebanana', modId: '1' }, false);
+  assert.equal(has(), true);
+});

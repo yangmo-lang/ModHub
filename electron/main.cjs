@@ -184,7 +184,11 @@ const releaser = releaseMod.createReleaser({
     // 其他看得到的視窗（登入、離愁軒、叫出中的遊戲內面板）或主視窗的子視窗還在
     return BrowserWindow.getAllWindows().every((w) => w === win || w.isDestroyed() || (w.getParentWindow() !== win && !w.isVisible()));
   },
-  release: (win) => {
+  release: async (win) => {
+    // 設定、標籤備註等對話框開到一半：釋放會把打的字丟掉，先留著。安裝確認不算，重建時會再跳一次
+    const editing = await win.webContents.executeJavaScript("Boolean(document.querySelector('.modal:not(.install), .card-title-input'))").catch(() => false);
+    if (win.isDestroyed() || win.isVisible() || quitting) return;
+    if (editing) { releaser.schedule(win); return; }
     logger.write('INFO', '主視窗在系統匣閒置，釋放畫面以節省記憶體');
     windowless = true;
     restoreView = true;
@@ -316,7 +320,7 @@ app.whenReady().then(() => {
   });
 
   // 自己選的資料夾對不對（不是 XXMI 就回 null）
-  ipcMain.handle('onboard:inspect', (_e, dir) => require('./onboarding.cjs').inspect(String(dir || '')));
+  ipcMain.handle('onboard:inspect', (_e, dir) => require('./onboarding.cjs').resolve(dir));
 
   ipcMain.handle('state:get', () => ({
     settings: publicSettings(),
@@ -404,7 +408,7 @@ app.whenReady().then(() => {
     const r = dataTransfer.applyImport(app.getPath('userData'), settings, pendingImport, sections, { settingKeys: TRANSFER_KEYS });
     pendingImport = null;
     const before = settings;
-    settings = r.settings;
+    settings = { ...r.settings, ...require('./automation.cjs').skipToday(r.settings) };
     config.saveSettings(app.getPath('userData'), settings);
     // 這些設定不是用到才讀，匯入後要立刻套用
     if (before.qaqRoot !== settings.qaqRoot) charCache.clear();
@@ -509,7 +513,7 @@ app.whenReady().then(() => {
     focusMain,
     // 下載完（等使用者確認安裝）或失敗時，主視窗看不到就用系統匣通知
     onJobSettled: (j) => notify(j.status === 'ready'
-      ? { title: 'MOD 可以安裝了', body: `${j.title}：打開 ModHub 確認安裝`, level: 'info' }
+      ? { title: 'MOD 可以安裝了', body: `${j.title}：打開 ModHub 確認安裝`, level: 'info', replay: false }
       : { title: j.source === 'local' ? 'MOD 解壓失敗' : 'MOD 下載失敗', body: `${j.title}：${j.error}`, level: 'error' }),
     getSettings: () => settings,
     saveSettings: (patch) => {
@@ -642,6 +646,7 @@ app.whenReady().then(() => {
     setSettings: (next) => { settings = next; config.saveSettings(app.getPath('userData'), settings); },
     gameById, gameLogo, effGameDir, effRoots, matcherFor, getChars,
     clearChars: (gameId) => charCache.delete(gameId),
+    dailyReady: (gameId) => { try { return Boolean(({ SRMI: m7aApi, ZZMI: odApi, EFMI: meApi })[gameId]?.taskEntry()); } catch { return false; } },
     dailyResult: (gameId) => ({ SRMI: m7aApi, ZZMI: odApi, EFMI: meApi })[gameId]?.lastResult() || null,
     launchXxmi,
   });
@@ -660,6 +665,8 @@ app.whenReady().then(() => {
   const savedHotkey = settings.overlayHotkey ?? overlayMod.DEFAULT_HOTKEY;
   let hotkeyError = '';
   try { overlay.setHotkey(savedHotkey); } catch (e) { hotkeyError = e.message; }
+  // 從總覽執行前確認：其他自動每日工具是不是還在跑（含使用者自己開的），和定時排隊用同一套判斷
+  ipcMain.handle('daily:others', async (_e, id) => { const q = require('./daily-queue.cjs'); return q.othersBusy(String(id), await q.listProcesses()); });
   ipcMain.handle('game:running', (_e, gameId) => overlayMod.isGameRunning(gameById(gameId).id));
   ipcMain.handle('overlay:getHotkey', () => ({ hotkey: overlay.hotkey, saved: savedHotkey, default: overlayMod.DEFAULT_HOTKEY, error: hotkeyError }));
   ipcMain.handle('overlay:setHotkey', (_e, key) => {

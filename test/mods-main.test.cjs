@@ -192,3 +192,36 @@ test('套用組合可以復原，套用與復原都會更新停用時間', async
   assert.deepEqual((await call('mods:undo', 'SRMI')).errors, []);
   assert.ok(fs.existsSync(a) && !usage()['Kafka/SkinA']);
 });
+
+test('停用很久的 MOD 被套用組合啟用後復原，停用時間還是原本的', async () => {
+  const { call } = setup();
+  const file = path.join(userData, 'mod-usage.json');
+  fs.writeFileSync(file, JSON.stringify({ SRMI: { 'Kafka/SkinB': 1000 } }));
+  const p = await call('presets:create', 'SRMI', '空的');
+  const all = (await call('mods:scan', 'SRMI')).mods;
+  await call('mods:setEnabled', 'SRMI', all.find((m) => m.name === 'SkinB').path, true);
+  await call('presets:update', 'SRMI', p.id, { capture: true });
+  await call('mods:undo', 'SRMI');
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).SRMI['Kafka/SkinB'], 1000);
+  await call('presets:apply', 'SRMI', p.id);
+  await call('mods:undo', 'SRMI');
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).SRMI['Kafka/SkinB'], 1000);
+});
+
+test('依建議分批移入只算一筆復原；背景讀按鍵和直接讀的結果一樣', async () => {
+  const { call, mods } = setup();
+  mk(mods, 'Loose2/y.ini');
+  const opts = { group: 'g', label: '依建議移入 2 個 MOD' };
+  for (const n of ['Loose', 'Loose2']) await call('mods:moveMany', 'SRMI', [path.join(mods, n)], { categoryName: 'Kafka' }, opts);
+  assert.deepEqual([(await call('mods:undoPeek', 'SRMI')).label, (await call('mods:undoPeek', 'SRMI')).count], ['依建議移入 2 個 MOD', 2]);
+  await call('mods:undo', 'SRMI');
+  assert.ok(fs.existsSync(path.join(mods, 'Loose2')));
+
+  const kb = require('../electron/keybinds.cjs');
+  mk(mods, 'Loose/x.ini', '[KeyA]\nkey = VK_F1\ntype = cycle\n$a = 0,1\n');
+  const cache = new Map();
+  await kb.warmKeyBinds(path.join(mods, 'Loose'), cache);
+  const spy = cache.size;
+  assert.deepEqual(kb.modKeyBinds(path.join(mods, 'Loose'), cache), kb.modKeyBinds(path.join(mods, 'Loose')));
+  assert.equal(spy, 1);
+});

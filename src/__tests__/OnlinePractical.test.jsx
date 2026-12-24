@@ -1,0 +1,60 @@
+// 線上下載：載入更多失敗、換來源、安裝完成、詳細資料重試
+import React from 'react';
+import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
+
+const item = { source: 'gamebanana', id: '1', name: 'Swimsuit', author: 'Karma', updatedAt: 1000, likes: 3 };
+let jobListener;
+const api = {
+  onlineList: vi.fn(),
+  favKeys: vi.fn(async () => ({ mods: [], authors: [] })),
+  onlineDetails: vi.fn(),
+  onlineTranslate: vi.fn(async (_g, t) => t),
+  onJobUpdate: vi.fn((cb) => { jobListener = cb; return () => {}; }),
+};
+let Online;
+beforeAll(async () => {
+  window.modhub = api;
+  Online = (await import('../Online.jsx')).default;
+});
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+const renderIt = () => render(<Online gameId="SRMI" characters={[]} showAdult setShowAdult={() => {}} showToast={() => {}} seed={null} />);
+const one = async () => ({ items: [item], hasMore: true, total: 30 });
+
+describe('線上下載的實際狀況', () => {
+  it('「載入更多」失敗時，已經看到的列表還在，可以再按', async () => {
+    api.onlineList.mockImplementation(async (_g, _s, o) => { if (o.page > 1) throw new Error('伺服器忙'); return one(); });
+    renderIt();
+    fireEvent.click(await screen.findByRole('button', { name: '載入更多' }));
+    expect(await screen.findByText('載入更多失敗：伺服器忙')).toBeTruthy();
+    expect(screen.getByText('Swimsuit')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '載入更多' })).toBeTruthy();
+  });
+
+  it('換來源時，上一個來源的結果不會留在新分頁下', async () => {
+    api.onlineList.mockImplementation((_g, source) => (source === 'nexus' ? new Promise(() => {}) : one()));
+    renderIt();
+    await screen.findByText('Swimsuit');
+    fireEvent.click(screen.getByRole('button', { name: 'Nexus Mods' }));
+    await waitFor(() => expect(screen.queryByText('Swimsuit')).toBeNull());
+    expect(screen.getByText('載入中…')).toBeTruthy();
+  });
+
+  it('下載清單裝好後，卡片直接標「已安裝」', async () => {
+    api.onlineList.mockImplementation(one);
+    renderIt();
+    await screen.findByText('Swimsuit');
+    act(() => jobListener({ status: 'done', gameId: 'SRMI', source: 'gamebanana', modId: '1', installedPath: 'C:\\Mods\\流螢\\Swimsuit', meta: { updatedAt: 1000 } }));
+    expect(screen.getByText('已安裝')).toBeTruthy();
+  });
+
+  it('詳細資料讀取失敗可以重試', async () => {
+    api.onlineList.mockImplementation(one);
+    api.onlineDetails.mockRejectedValueOnce(new Error('HTTP 500')).mockResolvedValue({ ...item, files: [], images: [] });
+    renderIt();
+    fireEvent.click(await screen.findByText('Swimsuit'));
+    fireEvent.click(await screen.findByRole('button', { name: '重試' }));
+    expect(await screen.findByText('沒有可下載的檔案')).toBeTruthy();
+  });
+});

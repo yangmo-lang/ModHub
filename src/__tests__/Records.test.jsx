@@ -79,6 +79,7 @@ describe('Records', () => {
     api.recordsGet.mockResolvedValueOnce(DATA);
     const toast = vi.fn();
     render(<Records gameId="SRMI" gameName="星鐵" showToast={toast} />);
+    fireEvent.click(await screen.findByText(/^角色（|^角色狀況/)); // 前一個測試停在挑戰紀錄，子分頁會記住
     expect(await screen.findByText('鏡流')).toBeTruthy();
     fireEvent.change(screen.getByPlaceholderText(/搜尋角色/), { target: { value: '鏡' } });
     fireEvent.click(screen.getByText(/角色圖/));

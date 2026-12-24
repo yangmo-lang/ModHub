@@ -110,3 +110,31 @@ test('戰績部分讀取失敗：同一角色沿用上次的角色清單', () =>
   keepPrevious(prev, other);
   assert.equal(other.characters.length, 0);
 });
+
+test('更新途中匯入的紀錄，不會被下載完的結果蓋掉', async (t) => {
+  const { call, importFile } = setup();
+  const pulled = (id, time) => ({ ...rec(id, time), uid: '10000001' });
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  let started;
+  const fetching = new Promise((r) => { started = r; });
+  t.mock.method(zzz, 'probeUid', async () => '10000001');
+  t.mock.method(zzz, 'fetchRecords', async () => { started(); await gate; return { records: [pulled(20, 9000)] }; });
+  const job = call('gacha:update', 'ZZMI', { url: 'https://public-operation-nap-sg.hoyoverse.com/getGachaLog?authkey=a&auth_appid=webview_gacha&game_biz=nap_global' });
+  await fetching;
+  await importFile('ZZMI', { app: 'ModHub', game: 'ZZMI', account: { id: '10000001' }, records: [rec(1, 1000), rec(2, 2000)] });
+  release();
+  const v = await job;
+  assert.deepEqual(v.records.map((r) => r.id), ['1', '2', '20']);
+});
+
+test('終末地武器卡池清單讀不到：角色紀錄照回傳，並講明武器沒更新', async (t) => {
+  const ef = require('../electron/gacha/endfield.cjs');
+  t.mock.method(global, 'fetch', async (u) => {
+    const { pathname } = new URL(u);
+    const body = pathname.endsWith('/weapon/pool') ? { code: 500, msg: 'busy' } : { code: 0, data: { list: [], hasMore: false } };
+    return new Response(JSON.stringify(body), { status: 200 });
+  });
+  const r = await ef.fetchRecords({ provider: 'gryphline', token: 't', serverId: '2', lang: 'zh-tw' });
+  assert.match(r.warning, /只更新了角色紀錄/);
+});

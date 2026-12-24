@@ -1,6 +1,6 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Overview from './Overview.jsx';
-import { JobsPanel, InstallDialog } from './Jobs.jsx';
+import { JobsPanel, InstallDialog, quickUpdates } from './Jobs.jsx';
 import Sidebar from './local/Sidebar.jsx';
 import LocalView from './local/LocalView.jsx';
 import useModInsights from './local/useModInsights.js';
@@ -11,7 +11,7 @@ import { useToast } from './hooks.js';
 import { useAppearance, BG_DEFAULTS } from './theme.js';
 import useDailyToasts from './useDailyToasts.js';
 import { SETTINGS_SECTIONS } from './lib/settingsSections.js';
-import { ALL, EMPTY_FACET, loadSidebarPrefs, saveSidebarPrefs, facetIsActive, facetOptionsOf, splitCategories, missingCharsOf, filterMods } from './lib/localMods.js';
+import { ALL, UNCAT, EMPTY_FACET, loadSidebarPrefs, saveSidebarPrefs, facetIsActive, facetOptionsOf, splitCategories, missingCharsOf, filterMods, skippedNote } from './lib/localMods.js';
 
 // 分頁：切到才載入
 const Online = lazyRetry(() => import('./Online.jsx'));
@@ -22,6 +22,7 @@ const Gacha = lazyRetry(() => import('./Gacha.jsx'));
 const Records = lazyRetry(() => import('./Records.jsx'));
 const MapView = lazyRetry(() => import('./MapView.jsx'));
 const AutoDaily = lazyRetry(() => import('./AutoDaily.jsx'));
+const RedeemDialog = lazyRetry(() => import('./HoyoDaily.jsx').then((m) => ({ default: m.RedeemDialog })));
 const MaaEndDaily = lazyRetry(() => import('./MaaEndDaily.jsx'));
 const M7aDaily = lazyRetry(() => import('./M7aDaily.jsx'));
 // 對話框：打開才載入（設定、組合、第一次導引、Ctrl+K 等不常用，不必塞在啟動時的主程式包）
@@ -95,6 +96,9 @@ export default function App() {
   // 離開抽卡紀錄就清掉 Ctrl+K 的規劃請求，之後點「抽卡紀錄」分頁才會回到紀錄而不是規劃
   useEffect(() => { if (view !== 'gacha') setGachaPlanReq(0); }, [view]);
   const [onlineSeed, setOnlineSeed] = useState(null); // 從圖鑑「找 MOD」帶過去的搜尋字
+  const plannerFocus = useRef(null); // 圖鑑「去調整」要選的養成目標
+  const [showRedeem, setShowRedeem] = useState(false); // Ctrl+K「兌換碼」
+  const onlineMemo = useRef(null); // 線上下載上次的搜尋條件（切分頁會卸載那一頁）
   const [jobs, setJobs] = useState([]);
   const [installing, setInstalling] = useState(null); // job
   const [dragOver, setDragOver] = useState(false);
@@ -115,14 +119,20 @@ export default function App() {
    * - 正開著別的對話框（例如在設定裡打字）：安裝視窗會搶走焦點，還會把背後的遊戲切走
    * - 一次更新好幾個 MOD：一個一個跳很煩，清單上有「全部安裝更新」。只看差不多同時按的；以前按過「稍後」留著的不算
    */
+  // 差不多同時按更新的其他 MOD（按過「稍後」的不算，那是使用者另外決定的）
+  const sameBatch = (j) => {
+    const later = laterIds();
+    return !j.replacePath ? [] : jobsRef.current.filter((x) => x.id !== j.id && x.replacePath && x.gameId === j.gameId && !later.includes(x.id)
+      && Math.abs((x.createdAt || 0) - (j.createdAt || 0)) < 10 * 60000);
+  };
   const autoInstall = (j) => {
     if (installingRef.current) return;
-    const together = !j.replacePath ? [] : jobsRef.current.filter((x) => x.id !== j.id && x.replacePath && x.gameId === j.gameId
-      && Math.abs((x.createdAt || 0) - (j.createdAt || 0)) < 10 * 60000);
+    const together = sameBatch(j);
     const busy = together.filter((x) => ['queued', 'downloading', 'verifying', 'extracting'].includes(x.status)).length;
-    const ready = together.filter((x) => x.status === 'ready').length;
+    // 「全部安裝更新」只在有兩個以上可以直接裝的時候才出現；沒有那個按鈕就照常跳視窗
+    const ready = quickUpdates([j, ...together]).length;
     if (busy) { showToast(`「${j.title}」下載好了，還有 ${busy} 個更新在下載`); return; }
-    if (ready) { showToast(`${ready + 1} 個更新都下載好了：按右下角清單的「全部安裝更新」`); return; }
+    if (ready > 1) { showToast(`${ready} 個更新都下載好了：按右下角清單的「全部安裝更新」`); return; }
     if (document.querySelector('.modal-bg:not([data-install-ok])')) { showToast(`「${j.title}」可以安裝了：按右下角清單的「安裝…」`); return; }
     openInstall(j);
   };
@@ -145,7 +155,11 @@ export default function App() {
         const was = i >= 0 ? prev[i].status : null;
         // 剛解壓完 → 自動跳出安裝確認
         if (j.status === 'ready' && was !== 'ready' && !j.error) setTimeout(() => autoInstall(j), 0);
-        if (j.status === 'error' && was !== 'error') showToast(`${j.title}：${j.error}`, 'error');
+        if (j.status === 'error' && was !== 'error') {
+          showToast(`${j.title}：${j.error}`, 'error');
+          // 一起更新的最後一個失敗了：先好的那個還在等，要接著問
+          if (i >= 0) setTimeout(() => { const w = sameBatch(j).find((x) => x.status === 'ready' && !x.error); if (w) autoInstall(w); }, 0);
+        }
         return i >= 0 ? prev.map((x) => (x.id === j.id ? j : x)) : [j, ...prev];
       });
     });
@@ -211,7 +225,20 @@ export default function App() {
     [rescan],
   );
 
-  useDailyToasts(showToast); // 自動每日工具的啟動 / 失敗 / 排隊提示
+  // Mods 資料夾還不存在時，去 XXMI 開完遊戲回來就重看一次
+  useEffect(() => {
+    if (!data.missing) return undefined;
+    const again = () => rescan({ silent: true });
+    window.addEventListener('focus', again);
+    return () => window.removeEventListener('focus', again);
+  }, [data.missing, rescan]);
+  // 正在看的分類不見了（最後一個 MOD 移走、資料夾在外面改名）：回到「全部」，不然右邊一片空白像 MOD 都沒了
+  useEffect(() => {
+    if (category !== ALL && data.gameId === gameId && !data.missing && !data.categories.some((c) => c.name === category)) setCategory(ALL);
+  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const openDailyRef = useRef(null);
+  useDailyToasts(showToast, (g) => openDailyRef.current?.(g)); // 自動每日工具的啟動 / 失敗 / 排隊提示
 
   // 終末地切換 XXMI / EFF
   const firstLoader = useRef(true);
@@ -220,6 +247,7 @@ export default function App() {
     if (gameRef.current !== 'EFMI') return;
     setCategory(ALL);
     setData({ categories: [], mods: [] });
+    if (pendingOpen.current?.afterLoader) applyPendingOpen();
     rescan();
   }, [loader]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -270,7 +298,7 @@ export default function App() {
   const can = (f) => !game?.features || game.features.includes(f); // 這個遊戲有沒有這個分頁
   const q = query.trim().toLowerCase();
   const facetActive = facetIsActive(facet);
-  const insights = useModInsights({ gameId, scanId, data, showToast });
+  const insights = useModInsights({ gameId, scanId, data, showToast, attachToast });
 
   const facetOptions = useMemo(() => facetOptionsOf(data.allCharacters || []), [data.allCharacters]);
   const { charCats, otherCats } = useMemo(() => splitCategories(data, { q, sort, facet }), [data, q, sort, facet]);
@@ -279,6 +307,12 @@ export default function App() {
   const visibleMods = useMemo(
     () => filterMods(data.mods, { category, filter, q, facet, visibleCatNames, updates: insights.updates, conflicts: insights.conflicts }),
     [data.mods, category, filter, q, facet, visibleCatNames, insights.updates, insights.conflicts],
+  );
+
+  // 側欄「全部」的數字：不看目前選了哪個分類
+  const allCount = useMemo(
+    () => (category === ALL ? visibleMods : filterMods(data.mods, { category: ALL, filter, q, facet, visibleCatNames, updates: insights.updates, conflicts: insights.conflicts })).length,
+    [visibleMods, data.mods, category, filter, q, facet, visibleCatNames, insights.updates, insights.conflicts],
   );
 
   // 總覽 → 某個遊戲的某個分頁（同一個遊戲直接套用；換遊戲時等切換的重設跑完再套用）
@@ -303,9 +337,15 @@ export default function App() {
       setQuery('');
       setFacet((f) => ({ ...EMPTY_FACET, hasMods: f.hasMods }));
     }
-    if (g === gameId) applyPendingOpen();
+    if (g === gameId) {
+      applyPendingOpen();
+      // 已經在這一款：資料沒變，不會觸發上面的 effect，直接檢查
+      if (wantCheck.current && data.gameId === gameId && !busy) { wantCheck.current = false; insights.checkUpdates(); }
+    }
     else setGameId(g);
   };
+
+  openDailyRef.current = (g) => openFromOverview(g, 'daily');
 
   // 執行會改動 MOD 的操作；做完重新掃描。這次操作有記到復原紀錄的話，訊息旁邊出現「復原」
   const act = async (fn, okMsg) => {
@@ -327,7 +367,7 @@ export default function App() {
     try {
       const r = await api.undoMod(scanId);
       if (!r) showToast('沒有可以復原的操作');
-      else if (r.errors.length) showToast(`「${r.label}」${r.done ? `復原了 ${r.done} 個，` : '沒有復原：'}${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
+      else if (r.errors.length) showToast(`${r.label}：${r.done ? `復原了 ${r.done} 個，` : '沒有復原：'}${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
       else showToast(`已復原：${r.label}（遊戲內按 F10 重新載入）`);
     } catch (e) {
       showToast(errText(e), 'error');
@@ -350,12 +390,16 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [view]);
 
+  // 開關先變，不等掃描；失敗的話重新掃描後會變回來
+  const [flip, setFlip] = useState('');
+  const shownMods = useMemo(() => (flip ? visibleMods.map((m) => (m.path === flip ? { ...m, enabled: !m.enabled } : m)) : visibleMods), [visibleMods, flip]);
   const toggle = (m) => {
     // 同一個角色同時開兩個造型通常會打架：啟用時直接講。UI、NPC 這類分類本來就會開很多個，不提
     const others = !m.enabled && data.categories.find((c) => c.name === m.category)?.character
       ? data.mods.filter((x) => x.enabled && x.category === m.category && x.path !== m.path) : [];
     const also = others.length ? `。同角色另有啟用中：${others.slice(0, 2).map((x) => x.name).join('、')}${others.length > 2 ? ` 等 ${others.length} 個` : ''}` : '';
-    return act(() => api.setEnabled(scanId, m.path, !m.enabled), `${m.enabled ? '已停用' : '已啟用'}：${m.name}（遊戲內按 F10 重新載入）${also}`);
+    setFlip(m.path);
+    return act(() => api.setEnabled(scanId, m.path, !m.enabled), `${m.enabled ? '已停用' : '已啟用'}：${m.name}（遊戲內按 F10 重新載入）${also}`).finally(() => setFlip(''));
   };
   // 刪除 = 移到資源回收筒（主程序會先跳確認視窗）；按取消就不顯示訊息
   const trash = async (m) => {
@@ -377,14 +421,37 @@ export default function App() {
 
   const coversToFill = data.categories.filter((c) => !c.hasOwnCover && c.character?.avatar).length;
 
-  const installFiles = async (paths) => {
+  // 從電腦拖進來的壓縮檔要放哪：工作 id → { target, explicit }，給安裝確認當預設值（見 InstallDialog）
+  const installPlace = useRef(new Map());
+  const currentPlace = () => {
+    const c = view === 'local' && !isEff ? data.categories.find((x) => x.name === category && !x.virtual) : null;
+    return c ? { target: c.character ? `char:${c.character.id}` : `cat:${c.name}` } : null;
+  };
+  const rememberPlace = (ids, place) => { if (place) for (const id of ids) installPlace.current.set(id?.id || id, place); };
+  const installFiles = async (paths, to) => {
+    setDragOver(false);
     if (!paths.length) return;
+    const zips = paths.filter((p) => /\.(zip|7z|rar)$/i.test(p));
+    const others = paths.filter((p) => !zips.includes(p)).map((p) => p.split(/[\\/]/).pop());
+    if (!zips.length) {
+      showToast(others.some((n) => /\.(png|jpe?g|webp|gif)$/i.test(n)) ? '要換預覽圖的話，把圖片拖到那個 MOD 卡片的圖上；安裝只支援 zip / 7z / rar' : '只支援 zip / 7z / rar 壓縮檔', 'error');
+      return;
+    }
+    const place = to ? { target: to.none ? '' : to.charId ? `char:${to.charId}` : `cat:${to.categoryName}`, explicit: true } : currentPlace();
     try {
-      const r = await api.installFromPaths(gameId, paths);
-      showToast(`準備安裝 ${r.length} 個壓縮檔到「${game?.name}」`);
+      const r = await api.installFromPaths(gameId, zips);
+      rememberPlace(r, place);
+      const skip = [others.length && `略過不支援的 ${others.slice(0, 3).join('、')}${others.length > 3 ? ` 等 ${others.length} 個` : ''}`, r.length < zips.length && `${zips.length - r.length} 個讀不到`].filter(Boolean);
+      showToast(`準備安裝 ${r.length} 個壓縮檔到「${game?.name}」${skip.length ? `；${skip.join('，')}` : ''}`);
     } catch (e) {
       showToast(errText(e), 'error');
     }
+  };
+  const pickArchives = async () => {
+    const place = currentPlace(); // 選檔視窗開著時可能切走，先記下現在看的是哪個角色
+    const r = await api.pickArchives(gameId);
+    rememberPlace(r, place);
+    return r;
   };
   const onDrop = (e) => {
     e.preventDefault();
@@ -397,6 +464,34 @@ export default function App() {
       return;
     }
     installFiles(files);
+  };
+  /** 去線上搜這個角色（空字串 = 清掉搜尋） */
+  const findOnline = (c) => { setOnlineSeed({ term: c ? c.en || c.name : '', charId: c?.id || '', n: Date.now() }); setView('online'); };
+  const catChar = data.categories.find((c) => c.name === category)?.character || null;
+  const selectCategory = (name) => {
+    setCategory(name);
+    if (view !== 'online') return;
+    // 線上下載頁也看得到這一欄：點角色就搜那個角色的 MOD，點「全部」清掉搜尋；UI 這類分類沒有對應的搜尋
+    const c = data.categories.find((x) => x.name === name)?.character;
+    if (c || name === ALL) findOnline(c);
+  };
+  /** 跳到本機清單裡剛裝好的那個 MOD 所在的分類 */
+  const showInstalled = (gid, file) => {
+    const norm = (p) => String(p || '').replace(/[\\/]+$/, '').toLowerCase();
+    const parts = String(file).split(/[\\/]/);
+    const parent = parts.slice(0, -1).join('\\');
+    const root = state?.games.find((g) => g.id === gid)?.modsDir;
+    const category = norm(parent) === norm(root) ? UNCAT : parts.at(-2);
+    if (gid === 'EFMI' && gid === gameId && isEff) {
+      // 從 EFF 換到 XXMI 會重設分類：等換完再選
+      pendingOpen.current = { filter: 'all', category, afterLoader: true };
+      setView('local');
+      setQuery('');
+      setLoader('xxmi');
+      return;
+    }
+    if (gid === 'EFMI') setLoader('xxmi');
+    openFromOverview(gid, 'local', { category });
   };
   const dismissJob = (j) => api.cancelJob(j.id);
   // 開遊戲前先檢查（設定 prelaunchCheck 可以關掉）；XXMI 視窗（gui）不檢查
@@ -413,6 +508,7 @@ export default function App() {
       if (auto?.on && !rnd) {
         await api.randomOutfit(gameId, { tag: auto.tag || '' }).catch(() => null);
         rnd = true;
+        rescan({ silent: true }); // 自己改的，監看不會通知這個視窗
       }
       const r = await api.prelaunchCheck(gameId).catch(() => null);
       setLaunching(null);
@@ -447,8 +543,11 @@ export default function App() {
     const VIEWS = [
       ['local', '本機 MOD', 'local mods'], ['online', '線上下載', 'online gamebanana download'], ['codex', '圖鑑 / 前瞻', 'codex'],
       ['planner', '養成計算', 'planner'], ['gacha', '抽卡紀錄', 'gacha pity 保底'], ['records', '戰績', 'records abyss 深淵 忘卻之庭 式輿 角色'],
-      ['blueprint', '藍圖', 'blueprint'], ['map', '互動地圖', 'map'], ['daily', '自動每日', 'daily'],
+      ['blueprint', '藍圖', 'blueprint'], ['map', '互動地圖', 'map'], ['daily', '自動每日', 'daily 執行 每日'],
     ];
+    const TOOL = { SRMI: '三月七小助手', ZZMI: '一條龍 onedragon', EFMI: 'maaend' };
+    const hasView = (g, v) => (!g.features || g.features.includes(v)) && !((v === 'blueprint' || v === 'map') && g.id !== 'EFMI')
+      && !(v === 'daily' && !DAILY_GAMES.has(g.id)) && !(v === 'records' && !RECORD_GAMES.has(g.id));
     const showLocal = (opts = {}) => {
       setView('local');
       setFilter(opts.filter || 'all');
@@ -458,7 +557,14 @@ export default function App() {
     out.push({ id: 'v:home', group: '分頁', label: '總覽', keywords: 'home overview', run: () => setView('home') });
     for (const [v, label, kw] of VIEWS) {
       if (!can(v) || ((v === 'blueprint' || v === 'map') && gameId !== 'EFMI') || (v === 'daily' && !DAILY_GAMES.has(gameId)) || (v === 'records' && !RECORD_GAMES.has(gameId))) continue;
-      out.push({ id: `v:${v}`, group: '分頁', label, hint: game?.short, keywords: kw, run: () => setView(v) });
+      out.push({ id: `v:${v}`, group: '分頁', label, hint: game?.short, keywords: `${kw} ${game?.short || ''} ${v === 'daily' ? TOOL[gameId] : ''}`, run: () => setView(v) });
+    }
+    // 別款遊戲的分頁：打了字才列，例如「絕區零 抽卡」
+    for (const g of state?.games || []) {
+      if (g.id === gameId) continue;
+      for (const [v, label, kw] of VIEWS) {
+        if (hasView(g, v)) out.push({ id: `v:${g.id}:${v}`, group: '其他遊戲', label: `${g.short}：${label}`, hint: g.short, hideWhenEmpty: true, keywords: `${g.name} ${kw} ${v === 'daily' ? TOOL[g.id] : ''}`, run: () => openFromOverview(g.id, v) });
+      }
     }
     for (const g of state?.games || []) {
       if (g.id === gameId && !isHome) continue;
@@ -475,9 +581,11 @@ export default function App() {
       act(async () => {
         const r = await api.randomOutfit(scanId, { tag });
         if (r.errors.length) showToast(`換了 ${r.categories} 個角色，${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
-        else showToast(r.categories ? `隨機換裝：${r.categories} 個角色，啟用 ${r.enabled}、停用 ${r.disabled}（遊戲內按 F10 重新載入）` : '沒有可以換的 MOD');
+        else showToast(r.categories ? `隨機換裝：${r.categories} 個角色，啟用 ${r.enabled}、停用 ${r.disabled}（遊戲內按 F10 重新載入）${skippedNote(r)}` : `沒有可以換的 MOD${skippedNote(r)}`);
       });
     }, 'random 骰子', state?.settings?.randomOnLaunch?.[scanId]?.tag ? `#${state.settings.randomOnLaunch[scanId].tag}` : undefined);
+    A('sign', 'HoYoLAB／SKPORT 全部簽到', () => { import('./HoyoDaily.jsx').then((m) => m.signAllGames(showToast)); }, 'sign 簽到 每日');
+    A('redeem', '兌換碼', () => setShowRedeem(true), 'redeem code 序號 兌換');
     A('undo', '復原上一個操作', () => undoLast(), 'undo ctrl+z');
     A('rescan', '重新掃描 MOD 資料夾', () => rescan(), 'rescan refresh 重新整理');
     A('conflict', '只看有衝突的 MOD', () => showLocal({ filter: 'conflict' }), 'conflict 衝突');
@@ -486,7 +594,7 @@ export default function App() {
     for (const s of SETTINGS_SECTIONS) {
       out.push({ id: `s:${s.title}`, group: '設定', label: `設定：${s.label}`, keywords: `${s.title} ${s.keywords}`, hideWhenEmpty: true, run: () => setShowSettings(s.title) });
     }
-    A('install', '從壓縮檔安裝 MOD', async () => { const r = await api.pickArchives(gameId); if (r.length) showToast(`準備安裝 ${r.length} 個壓縮檔`); }, 'install zip 7z rar 安裝', game?.short);
+    A('install', '從壓縮檔安裝 MOD', async () => { const r = await pickArchives(); if (r.length) showToast(`準備安裝 ${r.length} 個壓縮檔`); }, 'install zip 7z rar 安裝', game?.short);
     for (const c of data.categories || []) {
       if (c.virtual) continue;
       out.push({
@@ -518,7 +626,7 @@ export default function App() {
   // 自訂背景：遮罩 0–95% 對應面板不透明度；模糊時把圖放大一點，避免邊緣透出底色
   const bgImage = state.settings.bgImage;
   // 開著哪些對話框：變了就清掉對話框區的錯誤（關掉壞掉的那個後其他對話框照常能開）
-  const dialogKey = [installing?.id, keysFor?.path, picker?.mode, showPresets, showSettings, Boolean(prelaunch), welcome, showPalette].join('|');
+  const dialogKey = [installing?.id, keysFor?.path, picker?.mode, showPresets, showSettings, Boolean(prelaunch), welcome, showPalette, showRedeem].join('|');
   const bgDim = (state.settings.bgDim ?? BG_DEFAULTS.bgDim) / 100;
   const bgBlur = state.settings.bgBlur ?? BG_DEFAULTS.bgBlur;
   const bgVars = bgImage ? {
@@ -531,7 +639,7 @@ export default function App() {
   return (
     <div
       className={`app ${bgImage ? 'has-bg' : ''} ${dragOver ? 'drag' : ''} ${isHome || view === 'planner' || view === 'gacha' || view === 'records' || view === 'blueprint' || view === 'daily' ? 'no-cats' : ''}`}
-      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragOver(true); } }}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragOver([...e.dataTransfer.items].every((i) => i.type.startsWith('image/')) ? 'image' : 'file'); } }}
       onDragLeave={(e) => { if (e.currentTarget === e.target || !e.relatedTarget) setDragOver(false); }}
       onDrop={onDrop}
       style={bgVars}
@@ -542,7 +650,7 @@ export default function App() {
           <div className="app-bg-tint" />
         </>
       )}
-      {dragOver && <div className="drop-hint">放開以安裝到「{game?.name}」（zip / 7z / rar）</div>}
+      {dragOver && <div className="drop-hint">{dragOver === 'image' ? '放到 MOD 卡片的圖上，就會換成這張預覽圖' : `放開以安裝到「${game?.name}」（zip / 7z / rar），拖到左側角色上可以直接指定`}</div>}
       <nav className="games">
         <div className="brand">Mod<span>Hub</span></div>
         <button className={`game home-btn ${isHome ? 'active' : ''}`} onClick={() => setView('home')} title="所有遊戲的 MOD、更新、卡池與保底">
@@ -565,13 +673,15 @@ export default function App() {
 
       {!isHome && (
         <Sidebar
-          game={game} gameId={gameId} isEff={isEff} setLoader={setLoader} data={data} totalOn={totalOn} visibleCount={visibleMods.length}
+          game={game} gameId={gameId} isEff={isEff} setLoader={setLoader} data={data} totalOn={totalOn} visibleCount={allCount}
           syncing={syncing} busy={busy} coversToFill={coversToFill} syncChars={syncChars} fillCovers={fillCovers}
           sort={sort} setSort={setSort} facet={facet} setFacet={setFacet} facetOptions={facetOptions} facetActive={facetActive}
-          category={category} setCategory={setCategory} charCats={charCats} otherCats={otherCats}
+          category={category} setCategory={selectCategory} charCats={charCats} otherCats={otherCats}
           missingChars={missingChars} showMissing={showMissing} setShowMissing={setShowMissing} createCat={createCat}
           onEditCategory={(c) => setPicker({ mode: 'map', category: c })}
           conflictsByCat={insights.conflictsByCat}
+          onPickMissing={view === 'online' ? findOnline : null}
+          onDropFiles={isEff ? null : (target, paths) => installFiles(paths, target)}
           onDropMods={isEff ? null : (target, label, paths) => act(async () => {
             const r = await api.moveMany(gameId, paths, target);
             if (r.errors.length) showToast(`移入「${label}」${r.done} 個，${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
@@ -594,7 +704,7 @@ export default function App() {
           {gameId === 'EFMI' && <button className={view === 'map' ? 'active' : ''} onClick={() => setView('map')}>互動地圖</button>}
           {DAILY_GAMES.has(gameId) && <button className={view === 'daily' ? 'active' : ''} onClick={() => setView('daily')}>自動每日</button>}
           <div className="spacer" />
-          <button className="btn small" onClick={async () => { const r = await api.pickArchives(gameId); if (r.length) showToast(`準備安裝 ${r.length} 個壓縮檔`); }}>📦 從壓縮檔安裝</button>
+          <button className="btn small" onClick={async () => { const r = await pickArchives(); if (r.length) showToast(`準備安裝 ${r.length} 個壓縮檔`); }}>📦 從壓縮檔安裝</button>
           {xxmiOk === false && (
             <button className="btn small" onClick={() => setShowSettings(true)} title="找不到 XXMI Launcher.exe，所以不能從這裡啟動遊戲。請確認「XXMI Launcher 資料夾」">找不到 XXMI · 去設定</button>
           )}
@@ -624,7 +734,7 @@ export default function App() {
         ) : view === 'gacha' ? (
           <Gacha gameId={gameId} gameName={game?.name || ''} showToast={showToast} planReq={gachaPlanReq} />
         ) : view === 'planner' ? (
-          <Planner gameId={gameId} gameName={game?.name || ''} showToast={showToast} />
+          <Planner gameId={gameId} gameName={game?.name || ''} showToast={showToast} focusKey={plannerFocus} />
         ) : view === 'codex' ? (
           <Codex
             gameId={gameId}
@@ -632,18 +742,20 @@ export default function App() {
             categories={data.categories}
             onShowLocal={(name) => { setView('local'); setCategory(name); }}
             onFindMods={(term) => { setOnlineSeed({ term, n: Date.now() }); setView('online'); }}
+            onOpenPlanner={(key) => { plannerFocus.current = key; setView('planner'); }}
           />
         ) : view === 'online' ? (
-          <Online gameId={gameId} characters={data.allCharacters || []} showAdult={showAdult} setShowAdult={setShowAdult} showToast={showToast} seed={onlineSeed} />
+          <Online gameId={gameId} characters={data.allCharacters || []} showAdult={showAdult} setShowAdult={setShowAdult} showToast={showToast} seed={onlineSeed} memo={onlineMemo} onShowInstalled={showInstalled} />
         ) : (
           <LocalView
-            gameId={gameId} scanId={scanId} isEff={isEff} data={data} busy={busy} visibleMods={visibleMods}
+            gameId={gameId} scanId={scanId} isEff={isEff} data={data} busy={busy} visibleMods={shownMods}
             query={query} setQuery={setQuery} filter={filter} setFilter={setFilter}
             rescan={rescan} setShowPresets={setShowPresets} onShowSettings={() => setShowSettings(true)} showToast={showToast}
             act={act} setPicker={setPicker} setKeysFor={setKeysFor} setCategory={setCategory}
             toggle={toggle} trash={trash} moveMod={moveMod} insights={insights}
             settings={state?.settings || {}} gameName={game?.short || ''}
             onSaveSettings={async (patch) => { await api.saveSettings(patch); await loadState(); }}
+            category={category} findOnline={catChar && { name: catChar.nameTw, open: () => findOnline(catChar) }}
             onOpenOnline={() => setView('online')} onShowWelcome={() => setWelcome(true)}
           />
         )}
@@ -653,15 +765,15 @@ export default function App() {
         )}
       </main>
 
-      <JobsPanel jobs={jobs} gameNames={gameNames} onInstall={openInstall} onDismiss={dismissJob} />
+      <JobsPanel jobs={jobs} gameNames={gameNames} onInstall={openInstall} onDismiss={dismissJob} onShowInstalled={showInstalled} />
 
       <PageBoundary label="對話框" floating resetKey={dialogKey}
-        onClose={() => { setInstalling(null); setKeysFor(null); setPicker(null); setShowPresets(false); setShowSettings(false); setPrelaunch(null); setWelcome(false); setShowPalette(false); }}>
+        onClose={() => { setInstalling(null); setKeysFor(null); setPicker(null); setShowPresets(false); setShowSettings(false); setPrelaunch(null); setWelcome(false); setShowPalette(false); setShowRedeem(false); }}>
       <Suspense fallback={null}>
       {installing && (
         <InstallDialog
           key={installing.id}
-          job={installing}
+          job={installing} place={installPlace.current.get(installing.id)}
           characters={installing.gameId === data.gameId ? data.allCharacters || [] : []}
           categories={installing.gameId === data.gameId ? data.categories : []}
           onClose={() => { rememberLater(installing.id); setInstalling(null); }}
@@ -718,6 +830,7 @@ export default function App() {
       {showSettings && (
         <Settings settings={state.settings} onClose={() => setShowSettings(false)} section={typeof showSettings === 'string' ? showSettings : null}
           onShowWelcome={() => { setShowSettings(false); setWelcome(true); }}
+          onOpenDaily={(g) => { setShowSettings(false); openFromOverview(g, 'daily'); }}
           onBgChange={(ns) => setState((s) => ({ ...s, settings: ns }))}
           onSave={async (patch) => { await api.saveSettings(patch); await loadState(); setShowSettings(false); rescan(); }} />
       )}
@@ -754,6 +867,8 @@ export default function App() {
           }} />
       )}
 
+      {showRedeem && <RedeemDialog initialGame={isHome ? undefined : gameId} onClose={() => setShowRedeem(false)} showToast={showToast} onOpenRecords={(g) => openFromOverview(g, 'records')} />}
+
       {showPalette && <CommandPalette commands={paletteCommands()} onClose={() => setShowPalette(false)} note={game ? `角色與 MOD 只搜目前的遊戲（${game.short}）` : ''} />}
       </Suspense>
       </PageBoundary>
@@ -764,7 +879,7 @@ export default function App() {
         {toasts.map((t) => (
           <div key={t.id} className={`toast ${t.kind}`} role={t.kind === 'error' ? 'alert' : undefined}>
             {t.msg}
-            {t.action && <button className="toast-action" onClick={() => { dismissToast(t.id); showToast('復原中…'); t.action.run(); }}>{t.action.label}（Ctrl+Z）</button>}
+            {t.action && <button className="toast-action" onClick={() => { dismissToast(t.id); if (!t.action.plain) showToast('復原中…'); t.action.run(); }}>{t.action.label}{t.action.plain ? '' : '（Ctrl+Z）'}</button>}
             {t.kind === 'error' && <button className="toast-close" onClick={() => dismissToast(t.id)} title="關閉這則訊息" aria-label="關閉這則訊息">✕</button>}
           </div>
         ))}

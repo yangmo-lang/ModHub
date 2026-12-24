@@ -27,7 +27,7 @@ export function quickUpdates(jobs) {
 }
 
 /** 下載 / 安裝佇列（右下角） */
-export function JobsPanel({ jobs, onInstall, onDismiss, gameNames }) {
+export function JobsPanel({ jobs, onInstall, onDismiss, onShowInstalled, gameNames }) {
   const [open, setOpen] = useState(true);
   const [passwords, setPasswords] = useState({});
   const [bulk, setBulk] = useState({ busy: false, msg: '' });
@@ -92,6 +92,7 @@ export function JobsPanel({ jobs, onInstall, onDismiss, gameNames }) {
                   {j.status === 'downloading' && <button className="link" onClick={() => api.pauseJob(j.id)}>暫停</button>}
                   {j.needsLink && <button className="link" onClick={() => api.openExternal(j.pageUrl)}>開啟網頁</button>}
                   {canResume(j) && <button className="link" onClick={() => api.resumeJob(j.id)}>{j.status === 'paused' ? '繼續' : '從中斷處繼續'}</button>}
+                  {j.status === 'done' && onShowInstalled && j.installedPath && j.installedLoader !== 'eff' && <button className="link" onClick={() => onShowInstalled(j.gameId, j.installedPath)}>在清單裡看</button>}
                   {j.status === 'done' && <button className="link" onClick={() => api.openPath(j.installedLoader === 'eff' ? 'EFF' : j.gameId, j.installedPath)}>開啟資料夾</button>}
                   {/* 安裝中主程序不接受移除：按了沒反應的按鈕不要放 */}
                   {j.status !== 'installing' && (
@@ -110,7 +111,7 @@ export function JobsPanel({ jobs, onInstall, onDismiss, gameNames }) {
 }
 
 /** 安裝確認：選角色分類、資料夾名稱、安全選項 */
-export function InstallDialog({ job, characters, categories, onClose, onDone }) {
+export function InstallDialog({ job, characters, categories, place, onClose, onDone }) {
   const dlg = useDialog({ onClose, label: '安裝 MOD' });
   const [cur, setCur] = useState(job); // 改解裡面的壓縮檔後，分析結果會換掉
   const a = cur.analysis;
@@ -118,7 +119,8 @@ export function InstallDialog({ job, characters, categories, onClose, onDone }) 
   const [nestedPassword, setNestedPassword] = useState('');
   const sortedChars = useMemo(() => [...characters].sort((x, y) => x.nameTw.localeCompare(y.nameTw, 'zh-Hant')), [characters]);
   const otherCats = categories.filter((c) => !c.character && !c.virtual);
-  const [target, setTarget] = useState(job.suggest ? `char:${job.suggest.charId}` : '');
+  // place：拖到哪個角色上（explicit）、或拖進來時正在看哪個角色。明確拖上去的最優先，其次檔名認出來的，再來才是正在看的
+  const [target, setTarget] = useState(place?.explicit ? place.target : job.suggest ? `char:${job.suggest.charId}` : place?.target || '');
   const defaultName = (x) => (x.rootName && !/^[0-9a-f-]{36}$/i.test(x.rootName) ? x.rootName : job.title);
   const [folderName, setFolderName] = useState(() => defaultName(a));
   const pickVariant = (v) => { setVariant(v); setFolderName(v ? `${defaultName(a)}-${v}` : defaultName(a)); };

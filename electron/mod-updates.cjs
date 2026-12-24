@@ -79,9 +79,25 @@ function loadStore(userDataDir) {
 
 function saveResult(userDataDir, gameId, results) {
   const all = loadStore(userDataDir);
-  all[gameId] = { checkedAt: Date.now(), results };
+  all[gameId] = { checkedAt: Date.now(), results, skipped: all[gameId]?.skipped };
   writeJson(storeFile(userDataDir), all);
   return all[gameId];
+}
+
+/**
+ * 略過這一版：記下線上版本的更新時間，作者之後再更新才會再提醒（不是永遠忽略）
+ * @param on false = 取消略過
+ */
+function skipUpdate(userDataDir, gameId, { source, modId }, on = true) {
+  const all = loadStore(userDataDir);
+  const key = `${source}:${modId}`;
+  const r = Object.values(all[gameId]?.results || {}).find((v) => `${v.source}:${v.modId}` === key);
+  if (!r) return false;
+  const skipped = { ...all[gameId].skipped };
+  if (on) skipped[key] = r.remoteUpdatedAt; else delete skipped[key];
+  all[gameId] = { ...all[gameId], skipped };
+  writeJson(storeFile(userDataDir), all);
+  return true;
 }
 
 /**
@@ -97,9 +113,9 @@ function currentResult(userDataDir, gameId, installed) {
   for (const v of Object.values(r.results || {})) {
     const m = byKey.get(`${v.source}:${v.modId}`);
     if (!m) continue; // 改名或移動後路徑會變，用來源 + modId 找回來
-    results[m.path] = { ...v, hasUpdate: v.hasUpdate && isNewer(v.remoteUpdatedAt, m.origin.updatedAt), localVersion: m.origin.version || '' };
+    results[m.path] = { ...v, hasUpdate: v.hasUpdate && isNewer(v.remoteUpdatedAt, m.origin.updatedAt) && !(r.skipped?.[`${v.source}:${v.modId}`] >= v.remoteUpdatedAt), localVersion: m.origin.version || '' };
   }
   return { checkedAt: r.checkedAt, results };
 }
 
-module.exports = { GRACE_MS, isNewer, checkAll, fileStem, pickUpdateFile, loadStore, saveResult, currentResult };
+module.exports = { GRACE_MS, isNewer, checkAll, fileStem, pickUpdateFile, loadStore, saveResult, skipUpdate, currentResult };

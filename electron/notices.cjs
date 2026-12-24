@@ -7,10 +7,13 @@
 function createNotices({ isVisible, balloon, max = 20, now = Date.now }) {
   let queue = [];
 
-  function notify({ title, body, level } = {}) {
+  /** replay: false = 只跳氣球，打開視窗後畫面本來就看得到，不用再補看一次 */
+  /** gameId：和哪個遊戲的自動每日有關，補看時可以直接點過去 */
+  function notify({ title, body, level, gameId, replay = true } = {}) {
     if (isVisible()) return;
     try { balloon(title, body, level); } catch { /* 氣球跳不出來也要留著紀錄 */ }
-    queue = [...queue, { title, body, level, at: now() }].slice(-max);
+    if (!replay) return;
+    queue = [...queue, { title, body, level, ...(gameId ? { gameId } : {}), at: now() }].slice(-max);
   }
 
   /** 取出並清空還沒看過的通知 */

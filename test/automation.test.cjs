@@ -141,8 +141,40 @@ test('resumeWatch：ModHub 重開時工具還在跑就接回監看；跑完了�
   const base = { since: 1000, maxMs: 5000, match: 'maaend.exe', read: () => ({ finished: false }), watching: () => false, start: (s) => started.push(s), processRunningImpl: async () => true, now: () => 2000 };
   assert.equal(await auto.resumeWatch(base), true);
   assert.deepEqual(started, [1000]);
-  for (const patch of [{ since: 0 }, { now: () => 9000 }, { read: () => ({ finished: true }) }, { processRunningImpl: async () => false }, { watching: () => true }]) {
+  for (const patch of [{ since: 0 }, { now: () => 9000 }, { read: () => ({ finished: true }) }, { processRunningImpl: async () => false }, { watching: () => true }, { reported: 1000 }]) {
     assert.equal(await auto.resumeWatch({ ...base, ...patch }), false);
   }
   assert.equal(started.length, 1);
+});
+
+test('排隊期間已經手動跑過：重開或繼續排隊都不再跑一次；隔太久才重開會清掉', () => {
+  let settings = { odScheduleEnabled: true, odScheduleTime: '05:00', odPendingAt: Date.now() - 60000, odLastRunAt: Date.now() - 1000 };
+  let params;
+  const ctx = fakeCtx({ getSettings: () => settings, saveSettings: (p) => { settings = { ...settings, ...p }; } });
+  auto.startSchedule({ ctx, id: 'od', options: (s) => s, run: async () => {}, createScheduler: (p) => { params = p; return { stop() {} }; } });
+  assert.equal(params.cancelled(), true);
+  assert.equal(params.restore(), 0);
+  assert.equal(settings.odPendingAt, 0);
+  settings = { ...settings, odPendingAt: Date.now() - 86400000, odLastRunAt: 0 };
+  assert.equal(params.restore(), 0);
+  assert.equal(settings.odPendingAt, 0);
+});
+
+test('withRunning：自己開工具跑到一半算執行中，沒開著就照原樣', async () => {
+  const st = () => ({ lastResult: { watching: false, tasks: [{ status: 'running' }] } });
+  assert.equal((await auto.withRunning(st(), 'x', async () => true)).lastResult.watching, true);
+  assert.equal((await auto.withRunning(st(), 'x', async () => false)).lastResult.watching, false);
+  assert.deepEqual(await auto.withRunning({ lastResult: null }, 'x', async () => true), { lastResult: null });
+});
+
+test('skipToday：匯入設定後，今天已過的定時不會馬上啟動，還沒到的照常', () => {
+  const odm = require('../electron/onedragon.cjs');
+  const now = new Date(2026, 11, 24, 12, 0);
+  const s = { odScheduleEnabled: true, odScheduleTime: '04:30', meScheduleEnabled: true, meScheduleTime: '20:00', m7aScheduleEnabled: false, m7aScheduleTime: '05:00', dailyCatchUp: true };
+  const patch = auto.skipToday(s, now);
+  assert.deepEqual(Object.keys(patch), ['odLastScheduleKey']);
+  const due = (x, d) => odm.dueNow(d, auto.scheduleOf(x, 'od'), odm.windowFor(x));
+  assert.equal(due(s, now), true);
+  assert.equal(due({ ...s, ...patch }, now), false);
+  assert.equal(due({ ...s, ...patch }, new Date(2026, 11, 25, 4, 31)), true);
 });

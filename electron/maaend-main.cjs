@@ -58,6 +58,7 @@ function register(ipcMain, ctx) {
 
   auto.resumeWatch({
     since: Number(me.options(ctx.getSettings()).meLastRunAt) || 0,
+    reported: Number(ctx.getSettings().meReportedAt) || 0,
     maxMs: daily.MAX_MS,
     match: me.EXE.toLowerCase(),
     read: (since) => daily.summarizeMe(root(), { since }),
@@ -148,7 +149,7 @@ function register(ipcMain, ctx) {
     return { args, instance };
   }
 
-  ipcMain.handle('me:status', () => status());
+  ipcMain.handle('me:status', () => auto.withRunning(status(), me.EXE.toLowerCase()));
   ipcMain.handle('me:setBypassModCheck', (_e, on) => {
     const dir = root();
     ctx.saveSettings({ meBypassModCheck: Boolean(on) });
@@ -157,7 +158,7 @@ function register(ipcMain, ctx) {
     return status();
   });
   ipcMain.handle('me:run', async () => {
-    try { return await run('manual'); } catch (err) { ctx.emit('me:error', { message: err.message, reason: 'manual' }); throw err; }
+    try { return await run('manual'); } catch (err) { ctx.emit('me:error', { message: err.message, reason: 'manual' }); ctx.notify?.({ title: '終末地 MaaEnd：沒有啟動', body: err.message, level: 'error', gameId: 'EFMI' }); throw err; }
   });
   // ---- 任務清單與任務選項（讀寫 MaaEnd 的 config\mxu-MaaEnd.json） ----
   const need = () => {

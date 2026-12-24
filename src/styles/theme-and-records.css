@@ -12,6 +12,9 @@
   --danger: #dc2626;
   color-scheme: light;
 }
+:root[data-theme='light'] .ov-stat.update b,
+:root[data-theme='light'] .codex-rarity { color: #b45309; }
+:root[data-theme='light'] .pool-status.live { color: #15803d; border-color: #15803d; }
 :root[data-theme='light'] .games { background: #e9ebf1; }
 :root[data-theme='light'] .cat.active,
 :root[data-theme='light'] .pl-entry.active { background: #dfe3fb; }
@@ -290,6 +293,7 @@
 .hoyo-chip b { color: var(--text); font-weight: 600; }
 .hoyo-chip.todo { box-shadow: inset 0 0 0 1px #f59e0b; }
 .hoyo-chip.done b { color: var(--on); }
+:root[data-theme='light'] .hoyo-chip.done b { color: #15803d; }
 .redeem-dialog { width: min(520px, 92vw); }
 .redeem-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .redeem-text { width: 100%; box-sizing: border-box; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: 13px/1.5 ui-monospace, Consolas, monospace; resize: vertical; }

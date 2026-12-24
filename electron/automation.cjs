@@ -143,10 +143,11 @@ async function downloadRelease({ ctx, sender, prefix, repo, pick, title, notFoun
 
 /**
  * ModHub 重開時工具還在跑：監看只在記憶體，不接回去的話跑完沒有任何通知，也能再按一次執行開出第二個
- * @param p { since（上次交棒時間）, maxMs, match(程序名稱), read(since) → 結果, watching() → boolean, start(since) }
+ * @param p { since（上次交棒時間）, reported（已經回報過結果的那次交棒時間）, maxMs, match(程序名稱), read(since) → 結果, watching() → boolean, start(since) }
  */
-async function resumeWatch({ since, maxMs, match, read, watching, start, processRunningImpl = processRunning, now = Date.now }) {
-  if (!(since > 0) || now() - since >= maxMs) return false;
+async function resumeWatch({ since, reported = 0, maxMs, match, read, watching, start, processRunningImpl = processRunning, now = Date.now }) {
+  // 已經回報過的不接：之後使用者自己開著工具看設定，不能當成還在跑、又通知一次
+  if (!(since > 0) || since <= reported || now() - since >= maxMs) return false;
   try {
     if (read(since)?.finished || !(await processRunningImpl(match)) || watching()) return false;
   } catch (e) {
@@ -157,9 +158,28 @@ async function resumeWatch({ since, maxMs, match, read, watching, start, process
   return true;
 }
 
+/** 上次結果停在「執行中」但不是 ModHub 在監看：工具真的開著就照樣算執行中，不要說成中斷、叫人重跑 */
+async function withRunning(status, match, processRunningImpl = processRunning) {
+  const r = status.lastResult;
+  if (r && !r.watching && r.tasks?.some((t) => t.status === 'running')) {
+    try { if (await processRunningImpl(match)) r.watching = true; } catch { /* 查不到就照原樣 */ }
+  }
+  return status;
+}
+
 /** 各工具自己的設定欄位（m7aScheduleTime、meScheduleTime…）→ onedragon.cjs dueNow / nextRun 用的 od* 欄位 */
 function scheduleOf(o, prefix) {
   return { odScheduleEnabled: o[`${prefix}ScheduleEnabled`], odScheduleTime: o[`${prefix}ScheduleTime`], odLastScheduleKey: o[`${prefix}LastScheduleKey`] };
+}
+
+/**
+ * 剛匯入設定：今天已經過了的定時當作跑過，不要匯入完就自己開遊戲（明天起照常）
+ * @returns 要併進設定的欄位
+ */
+function skipToday(settings, now = new Date()) {
+  const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const time = { od: od.options(settings).odScheduleTime, me: require('./maaend.cjs').options(settings).meScheduleTime, m7a: require('./m7a.cjs').options(settings).m7aScheduleTime };
+  return Object.fromEntries(Object.entries(time).filter(([id, t]) => settings[`${id}ScheduleEnabled`] && t && t <= hm).map(([id, t]) => [`${id}LastScheduleKey`, od.scheduleKey(now, t)]));
 }
 
 const SCHEDULE_NAME = { od: '絕區零一條龍', me: '終末地 MaaEnd', m7a: '三月七小助手' };
@@ -172,6 +192,9 @@ const SCHEDULE_NAME = { od: '絕區零一條龍', me: '終末地 MaaEnd', m7a: '
  */
 function startSchedule({ ctx, id, options, run, createScheduler = queue.createScheduler }) {
   const sched = () => scheduleOf(options(ctx.getSettings()), id);
+  const pendingAt = () => Number(ctx.getSettings()[`${id}PendingAt`]) || 0;
+  /** 排隊期間已經手動執行過：不用再跑一次 */
+  const ranSince = (at) => (Number(ctx.getSettings()[`${id}LastRunAt`]) || 0) > at;
   return createScheduler({
     id,
     due: () => od.dueNow(new Date(), sched(), od.windowFor(ctx.getSettings())),
@@ -179,10 +202,20 @@ function startSchedule({ ctx, id, options, run, createScheduler = queue.createSc
     run,
     // 排隊中重開 ModHub 接著排（太久以前的不補，避免隔天突然啟動遊戲）
     restore: () => {
-      const at = Number(ctx.getSettings()[`${id}PendingAt`]) || 0;
-      return Date.now() - at < queue.MAX_WAIT_MS ? at : 0;
+      const at = pendingAt();
+      if (!at) return 0;
+      if (ranSince(at)) { ctx.saveSettings({ [`${id}PendingAt`]: 0 }); return 0; }
+      if (Date.now() - at < queue.MAX_WAIT_MS) return at;
+      ctx.saveSettings({ [`${id}PendingAt`]: 0 });
+      // 剛啟動時系統匣還沒好，等一下再通知
+      setTimeout(() => {
+        const message = '排隊等待時 ModHub 被關掉，現在已經隔太久，這次就不補跑了；需要的話請按一次執行';
+        ctx.emit(`${id}:error`, { message, reason: 'schedule' }); // 視窗開著時看這個，系統通知只在看不到視窗時跳
+        ctx.notify?.({ title: `${SCHEDULE_NAME[id]}：定時沒有執行`, body: message, level: 'error' });
+      }, 5000).unref?.();
+      return 0;
     },
-    cancelled: () => !sched().odScheduleEnabled,
+    cancelled: () => !sched().odScheduleEnabled || (pendingAt() > 0 && ranSince(pendingAt())),
     settle: () => ctx.saveSettings({ [`${id}PendingAt`]: 0 }),
     // 啟動失敗、等太久放棄都會走到這裡；視窗縮在系統匣時看不到介面上的提示，所以同時發系統通知
     onError: (err) => {
@@ -200,5 +233,5 @@ function startSchedule({ ctx, id, options, run, createScheduler = queue.createSc
 
 module.exports = {
   GAME_SETTLE_MS, sleep, waitFor, runningSet, processRunning, csvFields, gameWindowShown, sha256File, shellStart,
-  launchGameAndWait, downloadRelease, resumeWatch, scheduleOf, startSchedule,
+  launchGameAndWait, downloadRelease, resumeWatch, withRunning, skipToday, scheduleOf, startSchedule,
 };

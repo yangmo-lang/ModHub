@@ -6,6 +6,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { moveDir, uniqueTarget, isInside } = require('./installer.cjs');
+const { fsError } = require('./scanner.cjs');
 
 const MOD_RE = /^(.*)-(\d{13})$/; // <資料夾名>-<Date.now()>
 const FRAMEWORK_RE = /^\d{4}-\d{2}-\d{2}T[\d-]+Z?(-v.+)?$/; // EFF 框架：ISO 時間（: 與 . 換成 -）
@@ -143,6 +144,17 @@ async function autoPrune(root, keep, trash) {
 }
 
 /**
+ * 這份備份對應目前 Mods 裡的哪一個：同一個網頁可能裝了好幾個造型，先找原本位置的那個；
+ * 位置變了的話，只有一個同來源時才算，不然會把不相干的造型換走
+ */
+function currentOf(entry, mods, modsRoot) {
+  const same = mods.filter((m) => m.origin && m.origin.source === entry.source && String(m.origin.modId) === String(entry.modId));
+  const key = (rel) => path.join(path.dirname(rel), path.basename(rel).replace(/^DISABLED_?/i, '')).toLowerCase();
+  const at = entry.originalRel && same.find((m) => key(path.relative(modsRoot, m.path)) === key(entry.originalRel));
+  return at || (same.length === 1 ? same[0] : null);
+}
+
+/**
  * 還原一份 MOD 備份到 Mods
  * - 放回原本的分類資料夾（說明檔記的位置；分類不在了就放 Mods 根目錄）
  * - 目前裝著同一個線上 MOD（同來源 + modId）時，把目前這份換進備份，等於「退回上一版」
@@ -160,14 +172,15 @@ function restore(root, id, o) {
   if (!fs.existsSync(categoryDir)) categoryDir = modsRoot;
 
   let destName = entry.folder;
+  let bak = ''; // 目前這份換進備份的位置
   if (o.current?.path && fs.existsSync(o.current.path)) {
     if (!isInside(modsRoot, o.current.path)) throw new Error('目前的 MOD 不在 Mods 資料夾內');
     // 目前這份換進備份；放回它原本的位置，並沿用它的啟用狀態
     categoryDir = path.dirname(o.current.path);
     const curName = path.basename(o.current.path);
     const wasDisabled = /^disabled_?/i.test(curName);
-    const bak = path.join(path.dirname(full), `${curName}-${Date.now()}`);
-    moveDir(o.current.path, bak);
+    bak = path.join(path.dirname(full), `${curName}-${Date.now()}`);
+    try { moveDir(o.current.path, bak); } catch (e) { throw fsError(e, o.current.path); }
     try { fs.writeFileSync(`${bak}.json`, JSON.stringify({ gameId: entry.gameId, originalRel: path.relative(modsRoot, o.current.path), backedUpAt: new Date().toISOString() }, null, 2), 'utf8'); } catch {}
     const clean = entry.folder.replace(/^DISABLED_?/i, '');
     destName = wasDisabled ? `DISABLED_${clean}` : clean;
@@ -180,9 +193,18 @@ function restore(root, id, o) {
     dest = uniqueTarget(categoryDir, clean);
     if (disabled) dest = path.join(path.dirname(dest), `DISABLED_${path.basename(dest)}`);
   }
-  moveDir(full, dest);
+  try {
+    moveDir(full, dest);
+  } catch (e) {
+    // 備份搬不出來（被其他程式開著、磁碟滿）：目前這份放回原位，不要讓 MOD 從遊戲裡消失
+    if (bak) {
+      moveDir(bak, o.current.path);
+      fs.rmSync(`${bak}.json`, { force: true });
+    }
+    throw fsError(e, full);
+  }
   fs.rmSync(`${full}.json`, { force: true });
   return dest;
 }
 
-module.exports = { list, listAsync, remove, planPrune, prune, autoPrune, restore, dirSize, dirSizeAsync };
+module.exports = { currentOf, list, listAsync, remove, planPrune, prune, autoPrune, restore, dirSize, dirSizeAsync };

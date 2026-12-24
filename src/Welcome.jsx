@@ -45,10 +45,13 @@ export default function Welcome({ onDone, onClose }) {
   const pick = async () => {
     const p = await api.pickFolder();
     if (!p) return;
-    setRoot(p);
     const info = await Promise.resolve(api.xxmiInspect?.(p)).catch(() => null);
-    setPicked({ root: p, ok: Boolean(info && (info.exe || info.games.length)) });
+    const r = info?.root || p; // 選到裡面或外面一層時，用找到的那一層
+    setRoot(r);
+    setPicked({ root: r, ok: Boolean(info && (info.exe || info.games.length)) });
   };
+  const wrong = picked?.root === root && !picked.ok;
+  const next = () => { if (!wrong || window.confirm('這個資料夾裡沒有 XXMI Launcher，ModHub 會找不到 MOD。還是要用它嗎？')) setStep(1); };
   const finish = () => onDone({ onboarded: true, ...(det && root && root !== det.current ? { xxmiRoot: root } : {}) });
   const options = det ? [...(det.currentInfo ? [det.currentInfo] : []), ...det.found.filter((f) => f.root.toLowerCase() !== det.current.toLowerCase())] : [];
   const chosen = options.find((o) => o.root === root);
@@ -93,7 +96,7 @@ export default function Welcome({ onDone, onClose }) {
               <button className="btn ghost" onClick={onClose}>之後再說</button>
               <button className="btn" disabled={!det && !err} onClick={detect}>重新尋找</button>
               <button className="btn" onClick={pick}>選擇資料夾…</button>
-              <button className="btn primary" disabled={!det && !err} onClick={() => setStep(1)}>{root ? '下一步' : '先跳過'}</button>
+              <button className="btn primary" disabled={!det && !err} onClick={next}>{root ? '下一步' : '先跳過'}</button>
             </div>
           </>
         ) : (

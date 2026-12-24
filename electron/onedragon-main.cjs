@@ -36,11 +36,12 @@ function register(ipcMain, ctx) {
 
   // 執行後監看 OneDragon 的紀錄，跑完（或停掉）時回報結果
   let watched = { since: 0, odInstance: '' };
-  let warned = 0;
+  let warned = Number(ctx.getSettings().odWarnedAt) || 0; // 存檔：執行中重開 ModHub 不會再通知一次
   /** 跑到一半就一直失敗：只通知一次，不停掉也不重開（要不要介入由使用者決定） */
   function warnStuck(summary) {
     if (!daily.odStuck(summary) || warned === watched.since) return;
     warned = watched.since;
+    ctx.saveSettings({ odWarnedAt: warned });
     const message = `前 ${summary.fail} 項都失敗（${summary.failed.slice(0, 3).join('、')}），遊戲可能卡在登入、更新或公告畫面；請看一下遊戲，要重來的話，先處理好畫面、關掉 OneDragon，再按「重跑沒完成的項目」`;
     ctx.emit('od:error', { message, reason: 'early' });
     ctx.notify?.({ title: '絕區零一條龍：可能整輪都會失敗', body: message, level: 'error' });
@@ -57,6 +58,7 @@ function register(ipcMain, ctx) {
     const o = od.options(ctx.getSettings());
     auto.resumeWatch({
       since: Number(o.odLastRunAt) || 0,
+      reported: Number(ctx.getSettings().odReportedAt) || 0,
       maxMs: daily.MAX_MS,
       match: (n) => n.startsWith('onedragon'),
       read: (since) => daily.summarizeOd(root(), { since, odInstance: o.odInstance }),
@@ -130,7 +132,7 @@ function register(ipcMain, ctx) {
     return { args };
   }
 
-  ipcMain.handle('od:status', () => status());
+  ipcMain.handle('od:status', () => auto.withRunning(status(), (n) => n.startsWith('onedragon')));
 
   // 繁體中文遊戲畫面支援（ModHub 自己的 OneDragon 外掛）
   ipcMain.handle('od:zhtwInstall', () => {
@@ -146,7 +148,7 @@ function register(ipcMain, ctx) {
     return status();
   });
   ipcMain.handle('od:run', async () => {
-    try { return await run('manual'); } catch (err) { ctx.emit('od:error', { message: err.message, reason: 'manual' }); throw err; }
+    try { return await run('manual'); } catch (err) { ctx.emit('od:error', { message: err.message, reason: 'manual' }); ctx.notify?.({ title: '絕區零一條龍：沒有啟動', body: err.message, level: 'error', gameId: 'ZZMI' }); throw err; }
   });
 
   // ---- 一條龍任務清單（讀寫 OneDragon 自己的 one_dragon\_group.yml） ----

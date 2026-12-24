@@ -88,3 +88,43 @@ test('copyTree：中文與特殊字元檔名、空資料夾都複製；補檔時
   assert.equal(fs.readFileSync(path.join(dest, 'a.ini'), 'utf8'), '新');
   installer.removeTree(dir);
 });
+
+test('刪除、整理解壓、跨磁碟搬移都不會動到資料夾連結指向的外部檔案', () => {
+  const dir = tmp();
+  const outside = path.join(dir, '共用貼圖');
+  put(path.join(outside, 'a.dds'));
+  fs.chmodSync(put(path.join(outside, '子', 'b.dds')), 0o444);
+  const intact = () => assert.deepEqual([fs.readdirSync(outside).sort(), fs.readdirSync(path.join(outside, '子'))], [['a.dds', '子'].sort(), ['b.dds']]);
+  const mod = (name) => { const m = path.join(dir, name); fs.chmodSync(put(path.join(m, 'mod.ini')), 0o444); fs.symlinkSync(outside, path.join(m, '連結'), 'junction'); return m; };
+
+  installer.removeTree(mod('A'));
+  assert.ok(!fs.existsSync(path.join(dir, 'A')));
+  intact();
+  const b = mod('B');
+  installer.hardenTree(b);
+  assert.deepEqual(fs.readdirSync(b), ['mod.ini']);
+  intact();
+  const c = mod('C');
+  fs.mkdirSync(path.join(dir, 'D槽'));
+  likeElectron(() => installer.moveDir(c, path.join(dir, 'D槽', 'C')));
+  assert.ok(!fs.existsSync(c) && fs.existsSync(path.join(dir, 'D槽', 'C', '連結', 'a.dds')));
+  intact();
+  installer.removeTree(path.join(dir, '不存在')); // 沒有就算了，不丟錯
+  installer.removeTree(dir);
+});
+
+test('跨磁碟複製完剛好被掃毒鎖住：等一下再改名，不會整個失敗', () => {
+  const dir = tmp();
+  put(path.join(dir, 'M', 'mod.ini'));
+  fs.mkdirSync(path.join(dir, 'D槽'));
+  const { renameSync } = fs;
+  let locked = 3;
+  likeElectron(() => {
+    const cross = fs.renameSync;
+    fs.renameSync = (a, b) => { if (a.includes('partial') && locked-- > 0) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); return cross(a, b); };
+    installer.moveDir(path.join(dir, 'M'), path.join(dir, 'D槽', 'M'));
+  });
+  assert.equal(fs.renameSync, renameSync);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'D槽')), ['M']);
+  installer.removeTree(dir);
+});

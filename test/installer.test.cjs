@@ -165,10 +165,10 @@ test('跨磁碟搬移：刪到一半失敗時補回原本的檔案，不留下�
   fs.mkdirSync(path.dirname(dest));
   for (const f of ['a.ini', 'm.dds', 'sub/z.buf']) fs.writeFileSync(path.join(src, f), f);
   crossDrive(t);
-  const realRm = fs.rmSync;
-  t.mock.method(fs, 'rmSync', (p, o) => {
-    if (p === src) { realRm(path.join(src, 'a.ini')); throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); }
-    return realRm(p, o);
+  const realUnlink = fs.unlinkSync;
+  t.mock.method(fs, 'unlinkSync', (p) => {
+    if (p === path.join(src, 'm.dds')) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); // a.ini 已經刪了才失敗
+    return realUnlink(p);
   });
   assert.throws(() => inst.moveDir(src, dest), /EPERM/);
   assert.deepEqual(fs.readdirSync(src).sort(), ['a.ini', 'm.dds', 'sub']);

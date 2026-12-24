@@ -99,12 +99,12 @@ async function extractArchive(archive, dest, password = '') {
 
 /** 移除符號連結 / junction，確認所有檔案都在 root 內 */
 function hardenTree(root) {
+  const real = fs.realpathSync(root); // 暫存資料夾本身可能就在連結底下
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, e.name);
       const st = fs.lstatSync(full);
-      if (st.isSymbolicLink()) { fs.rmSync(full, { force: true, recursive: true }); continue; }
-      if (!isInside(root, fs.realpathSync(full))) { fs.rmSync(full, { force: true, recursive: true }); continue; }
+      if (st.isSymbolicLink() || !isInside(real, fs.realpathSync(full))) { removeTree(full); continue; }
       if (st.isDirectory()) walk(full);
       else makeWritable(full, st); // 7z 會保留唯讀屬性，之後刪暫存、更新 MOD 都會卡在這個檔案
     }
@@ -118,27 +118,30 @@ function makeWritable(file, st) {
   try { fs.chmodSync(file, st.mode | 0o200); return true; } catch { return false; }
 }
 
-function clearReadonly(p) {
-  let st;
-  try { st = fs.lstatSync(p); } catch { return false; }
-  if (st.isSymbolicLink()) return false;
-  if (!st.isDirectory()) return makeWritable(p, st);
-  let changed = false;
-  for (const n of fs.readdirSync(p)) changed = clearReadonly(path.join(p, n)) || changed;
-  return changed;
-}
-
 /**
- * 刪整個資料夾或檔案。Electron 內建的 Node 刪唯讀檔會丟 EPERM（即使 force），
- * 使用者自己複製進 Mods 的 MOD 常帶唯讀屬性：清掉再刪一次
+ * 刪整個資料夾或檔案（不存在就算了）。不能用 fs.rmSync(recursive)，Electron 內建的 Node 有兩個問題：
+ * - 會跟進資料夾連結（junction），把連結指向的外部檔案也刪光；這裡只拿掉連結本身
+ * - 唯讀檔會丟 EPERM（即使 force）；使用者自己複製進 Mods 的 MOD 常帶唯讀屬性
  */
 function removeTree(p) {
-  try {
-    fs.rmSync(p, { recursive: true, force: true });
-  } catch (e) {
-    // 沒有唯讀檔就是別的原因（被占用等），照原樣丟出去
-    if ((e.code !== 'EPERM' && e.code !== 'EACCES') || !clearReadonly(p)) throw e;
-    fs.rmSync(p, { recursive: true, force: true });
+  let st;
+  try { st = fs.lstatSync(p); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
+  if (st.isDirectory() && !st.isSymbolicLink()) {
+    for (const n of fs.readdirSync(p)) removeTree(path.join(p, n));
+    fs.rmdirSync(p);
+    return;
+  }
+  if (!st.isSymbolicLink()) makeWritable(p, st);
+  fs.unlinkSync(p);
+}
+
+/** 改名；剛寫好的檔案常被防毒掃到而暫時改不了，等一下再試（最多約 2 秒） */
+function renameRetry(from, to) {
+  for (let i = 0; ; i++) {
+    try { fs.renameSync(from, to); return; } catch (e) {
+      if (i >= 20 || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
   }
 }
 
@@ -251,9 +254,9 @@ function moveAcrossDrives(src, dest) {
   try {
     removeTree(partial);
     copyTree(src, partial);
-    fs.renameSync(partial, dest);
+    renameRetry(partial, dest);
   } catch (e) {
-    removeTree(partial);
+    try { removeTree(partial); } catch { /* 還被占用：下次搬移前會再清，不要蓋掉真正的原因 */ }
     throw e;
   }
   try {
@@ -319,13 +322,13 @@ function install(o) {
       removeTree(target);
       moveDir(backupPath, o.replacePath);
       fs.rmSync(`${backupPath}.json`, { force: true });
-      throw e;
+      throw e.code === 'ENOSPC' ? e : require('./scanner.cjs').fsError(e, target);
     }
     keepCustomCover(backupPath, target);
   } else {
     target = uniqueTarget(categoryDir, folderName);
     o.onPlan?.({ target });
-    moveDir(analysis.root, target);
+    try { moveDir(analysis.root, target); } catch (e) { throw e.code === 'ENOSPC' ? e : require('./scanner.cjs').fsError(e, target); }
   }
   if (o.meta) fs.writeFileSync(path.join(target, '.modhub.json'), JSON.stringify({ ...o.meta, installedAt: new Date().toISOString() }, null, 2), 'utf8');
   return target;

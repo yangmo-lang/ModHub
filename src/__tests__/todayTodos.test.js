@@ -26,7 +26,9 @@ describe('總覽：今天還沒做', () => {
     expect(todayTodos([game('ZZMI', daily())], {}, now).todos[0].text).toBe('一條龍還沒跑（定時 04:30）');
     expect(todayTodos([game('ZZMI', daily({ result: { startedAt: now.getTime(), fail: 2 } }))], {}, now).todos[0].text).toBe('一條龍有沒完成的項目');
     expect(todayTodos([game('ZZMI', daily({ result: { startedAt: now.getTime(), ok: 5, fail: 0, notrun: 0 } }))], {}, now).todos).toEqual([]);
-    expect(todayTodos([game('ZZMI', daily({ lastKey: '2026-12-24 04:30' }))], {}, now).todos).toEqual([]);
+    expect(todayTodos([game('ZZMI', daily({ lastRunDate: '2026-12-24' }))], {}, now).todos).toEqual([]);
+    // 定時到過、但排隊時被關掉而沒跑成：還是沒跑
+    expect(todayTodos([game('ZZMI', daily({ lastKey: '2026-12-24 04:30', lastRunDate: '2026-12-23' }))], {}, now).todos[0].text).toBe('一條龍還沒跑（定時 04:30）');
   });
 
   it('沒登入、讀取失敗、昨天的舊便籤都不猜', () => {

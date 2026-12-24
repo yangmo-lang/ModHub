@@ -78,3 +78,11 @@ test('角色圖：還沒查詢時不能產生或儲存', async () => {
   await assert.rejects(call('records:saveBanner'), /請先產生角色圖/);
   await assert.rejects(call('records:copyBanner'), /請先產生角色圖/);
 });
+
+test('查到一半斷線：錯誤訊息講連不上，不是 TypeError', async () => {
+  const { call } = setup();
+  fakeLogin.roles = [{ uid: '1', name: 'A', server: 'asia' }];
+  const orig = records.fetchHsr;
+  records.fetchHsr = async () => { throw new TypeError('fetch failed'); };
+  try { await assert.rejects(call('records:refresh', 'SRMI'), /連不上伺服器，請檢查網路/); } finally { records.fetchHsr = orig; }
+});

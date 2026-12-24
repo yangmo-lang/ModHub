@@ -23,10 +23,18 @@ function cleanName(name) {
 
 // Windows 上資料夾裡有檔案被開著時，改名 / 搬移會丟 EPERM 之類的英文錯誤：換成看得懂、知道怎麼處理的訊息
 const LOCKED_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
+/** 資料夾真的寫不進去（唯讀、沒有權限）：和「被占用」是同一個錯誤碼，試寫一個檔才分得出來 */
+function cannotWrite(dir) {
+  const probe = path.join(dir, `.modhub-write-${process.pid}-${Date.now()}`);
+  try { fs.writeFileSync(probe, ''); } catch (e) { return e.code === 'EPERM' || e.code === 'EACCES' || e.code === 'EROFS'; }
+  try { fs.unlinkSync(probe); } catch { /* 剛被掃毒鎖住：空檔案留著也無妨 */ }
+  return false;
+}
 function fsError(e, target) {
   const name = cleanName(path.basename(target));
   let message;
-  if (LOCKED_CODES.has(e?.code)) message = `無法變更「${name}」：資料夾或裡面的檔案正被其他程式使用（遊戲、檔案總管、看圖或壓縮軟體等），關掉後再試一次`;
+  if (LOCKED_CODES.has(e?.code) && cannotWrite(path.dirname(target))) message = `無法變更「${name}」：沒有寫入「${path.dirname(target)}」的權限。請在檔案總管對這個資料夾按右鍵 → 內容，確認不是唯讀，而且你的帳號有「修改」權限`;
+  else if (LOCKED_CODES.has(e?.code)) message = `無法變更「${name}」：資料夾或裡面的檔案正被其他程式使用（遊戲、檔案總管、看圖或壓縮軟體等），關掉後再試一次`;
   else if (e?.code === 'ENOENT') message = `找不到「${name}」的資料夾（可能已在檔案總管改名或刪除），請按「重新掃描」`;
   else return e;
   return Object.assign(new Error(message), { code: e.code });
@@ -346,7 +354,7 @@ function writeModCover(modsRoot, modPath, buf, ext) {
   const e = String(ext || '').toLowerCase();
   if (!IMAGE_EXT.has(e)) throw new Error('只支援 PNG / JPG / WebP / GIF 圖片');
   const file = path.join(modPath, `_cover${e === '.jpeg' ? '.jpg' : e}`);
-  fs.writeFileSync(file, buf);
+  try { fs.writeFileSync(file, buf); } catch (err) { throw fsError(err, file); }
   return file;
 }
 

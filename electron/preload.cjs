@@ -33,6 +33,8 @@ contextBridge.exposeInMainWorld('modhub', {
   effStatus: (opts) => ipcRenderer.invoke('eff:status', opts),
   odStatus: () => ipcRenderer.invoke('od:status'),
   odRun: () => ipcRenderer.invoke('od:run'),
+  dailyOthers: (id) => ipcRenderer.invoke('daily:others', id),
+  onDailyChanged: on('daily:changed'),
   onDailyResult: on('daily:result'),
   noticesTake: () => ipcRenderer.invoke('notices:take'),
   odZhtwInstall: () => ipcRenderer.invoke('od:zhtwInstall'),
@@ -104,7 +106,7 @@ contextBridge.exposeInMainWorld('modhub', {
   onModHealthProgress: on('mods:healthProgress'),
   undoPeek: (gameId) => ipcRenderer.invoke('mods:undoPeek', gameId),
   undoMod: (gameId) => ipcRenderer.invoke('mods:undo', gameId),
-  moveMany: (gameId, paths, target) => ipcRenderer.invoke('mods:moveMany', gameId, paths, target),
+  moveMany: (gameId, paths, target, opts) => ipcRenderer.invoke('mods:moveMany', gameId, paths, target, opts),
   trashMany: (gameId, paths) => ipcRenderer.invoke('mods:trashMany', gameId, paths),
   modConflicts: (gameId) => ipcRenderer.invoke('mods:conflicts', gameId),
   renameMod: (gameId, modPath, name) => ipcRenderer.invoke('mods:rename', gameId, modPath, name),
@@ -113,6 +115,7 @@ contextBridge.exposeInMainWorld('modhub', {
   // 本機 MOD 檢查更新
   updatesGet: (gameId) => ipcRenderer.invoke('updates:get', gameId),
   updatesCheck: (gameId) => ipcRenderer.invoke('updates:check', gameId),
+  updatesSkip: (gameId, modPath, on) => ipcRenderer.invoke('updates:skip', gameId, modPath, on),
   updatesStart: (gameId, modPath) => ipcRenderer.invoke('updates:start', gameId, modPath),
   onUpdatesProgress: on('updates:progress'),
 

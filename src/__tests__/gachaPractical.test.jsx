@@ -55,3 +55,17 @@ describe('抽卡頁切來切去', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /從遊戲更新/ }).disabled).toBe(false));
   });
 });
+
+describe('終末地抽卡規劃：本期已付費', () => {
+  const group = { key: 'char:E_CharacterGachaPoolType_Special', pityNow: 30, bigPity: { paid: 100, gotUp: false }, banners: [{ end: 100 * DAY, entries: [] }] };
+
+  it('最後一次抽的那期還在時照紀錄帶入', () => {
+    expect(startFromGroup(group, 105 * DAY).bannerPaid).toBe(100);
+  });
+
+  it('那期早就結束時不帶到新卡池，已墊照舊', () => {
+    const s = startFromGroup(group, 140 * DAY);
+    expect(s.bannerPaid).toBe(0);
+    expect(s.pity).toBe(30);
+  });
+});

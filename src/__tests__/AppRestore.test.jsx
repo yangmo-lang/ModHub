@@ -64,7 +64,7 @@ describe('主視窗重新建立後回到原處', () => {
 });
 
 describe('安裝確認什麼時候自己跳出來', () => {
-  const job = (id, extra) => ({ id, gameId: 'ZZMI', status: 'ready', title: `造型${id}`, source: 'gamebanana', fileName: 'a.zip', suggest: null, analysis: { files: [], variants: [], nestedArchives: [], executables: [], rootName: 'a' }, ...extra });
+  const job = (id, extra) => ({ id, gameId: 'ZZMI', status: 'ready', title: `造型${id}`, source: 'gamebanana', fileName: 'a.zip', suggest: null, analysis: { files: [], variants: [], nestedArchives: [], executables: [], iniCount: 1, rootName: 'a' }, ...extra });
   let push;
   const start = async (list = []) => {
     fixed.listJobs = async () => list;
@@ -119,6 +119,21 @@ describe('安裝確認什麼時候自己跳出來', () => {
     await push(job('j1', { replacePath: 'A', createdAt: 1000 }));
     expect(await screen.findByText(/2 個更新都下載好了/)).toBeTruthy();
     expect(dialog()).toBeNull();
+  });
+
+  it('一起更新的另一個失敗時，先下載好的會接著跳出來', async () => {
+    await start([job('j1', { status: 'downloading', replacePath: 'A', analysis: null, createdAt: 1000 })]);
+    await push(job('j2', { replacePath: 'B', createdAt: 2000 }));
+    expect(dialog()).toBeNull();
+    await push(job('j1', { status: 'error', error: '下架', replacePath: 'A', analysis: null, createdAt: 1000 }));
+    await waitFor(() => expect(dialog()).toBeTruthy());
+  });
+
+  it('剛剛才按「稍後」的更新，也不會擋住下一個', async () => {
+    localStorage.setItem('modhub.installLater', '["old"]');
+    await start([job('old', { replacePath: 'A', createdAt: 1000 })]);
+    await push(job('j2', { replacePath: 'B', createdAt: 2000 }));
+    await waitFor(() => expect(dialog()).toBeTruthy());
   });
 
   it('以前按過「稍後」留著的更新，不影響之後單獨更新別的 MOD', async () => {

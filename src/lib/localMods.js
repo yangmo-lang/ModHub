@@ -143,3 +143,7 @@ export function soloPlan(mods, mod) {
     enable: mod.enabled ? [] : [mod.path],
   };
 }
+
+/** 隨機換裝沒動到的分類（新角色、自己取名的資料夾） */
+export const skippedNote = (r) => (r.skipped?.length
+  ? `。${r.skipped.slice(0, 3).map((n) => `「${n}」`).join('、')}${r.skipped.length > 3 ? ` 等 ${r.skipped.length} 個` : ''}對不到圖鑑角色，沒有換；可以在側欄手動對應` : '');

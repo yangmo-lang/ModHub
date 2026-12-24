@@ -48,7 +48,9 @@ function createUndo({ max = MAX, now = () => Date.now() } = {}) {
       return top.id;
     }
     stack.push({ id: ++seq, gameId, label, steps: real, group: group || null, at: now() });
-    while (stack.length > max) stack.shift();
+    // 上限也是每款各算，在別款連續操作不會把這一款的擠掉
+    const mine = stack.filter((x) => x.gameId === gameId);
+    if (mine.length > max) stack.splice(stack.indexOf(mine[0]), 1);
     return seq;
   }
 
@@ -59,7 +61,7 @@ function createUndo({ max = MAX, now = () => Date.now() } = {}) {
 
   /**
    * 復原這個遊戲最近的一筆
-   * @param onMoved (from, to) 每改回一個資料夾後呼叫（更新預設組合的路徑）
+   * @param onMoved (from, to, step) 每改回一個資料夾後呼叫（更新預設組合的路徑）
    */
   function undo(gameId, onMoved = () => {}) {
     const top = lastOf(gameId);
@@ -76,7 +78,7 @@ function createUndo({ max = MAX, now = () => Date.now() } = {}) {
         if (nested) {
           // 移進同名分類（Mods\X → Mods\X\X）：分類資料夾是這次才建的，裡面只有封面時拿掉再搬回來
           unnest(s.from, s.to);
-          onMoved(s.to, s.from);
+          onMoved(s.to, s.from, s);
           done++;
           continue;
         }
@@ -89,7 +91,7 @@ function createUndo({ max = MAX, now = () => Date.now() } = {}) {
         } else {
           fs.renameSync(s.to, s.from);
         }
-        onMoved(s.to, s.from);
+        onMoved(s.to, s.from, s);
         done++;
       } catch (e) {
         errors.push(`${name}：${fsError(e, s.to).message}`);

@@ -12,6 +12,8 @@ const CODE_GAP_MS = 5500; // 官方限制兌換間隔約 5 秒（genshin.py 也�
 const RETRY_MIN = [2, 5, 15, 30, 60];
 /** 只有連線類的失敗值得重試；登入過期、要求驗證、官方回的錯誤碼都不算 */
 const isOffline = (message) => isTransient({ message }) || /net::ERR_|ENOTFOUND|EAI_AGAIN/.test(String(message || ''));
+/** 畫面上要顯示的錯誤：斷線的英文原文換成看得懂的話 */
+const readable = (message) => (isOffline(message) ? `連不上伺服器，請檢查網路（${message}）` : message);
 
 function register(ipcMain, ctx) {
   // ctx: { userData(), getSettings(), saveSettings(patch), emit(channel, payload), shell }
@@ -77,7 +79,7 @@ function register(ipcMain, ctx) {
   ipcMain.handle('hoyo:notes', async () => {
     const out = {};
     await Promise.all(hd.GAME_IDS.map(async (g) => {
-      try { out[g] = await note(g); } catch (e) { out[g] = { gameId: g, loggedIn: true, error: e.message }; }
+      try { out[g] = await note(g); } catch (e) { out[g] = { gameId: g, loggedIn: true, error: readable(e.message) }; }
     }));
     return out;
   });
@@ -168,14 +170,15 @@ function register(ipcMain, ctx) {
       try {
         if (g === 'EFMI') {
           const r = await efAttendance(false);
-          out[g] = r ? { loggedIn: true, ...r } : loginState(g) ? { loggedIn: true, error: LAPSED } : { loggedIn: false };
+          // 斷線時不要說「登入可能過期」：便籤那邊講的是連不上，兩邊要一致
+          out[g] = r ? { loggedIn: true, ...r } : loginState(g) ? { loggedIn: true, error: await offlineMessage(g) || LAPSED } : { loggedIn: false };
           return;
         }
         const role = await roleFor(g);
-        if (!role) { out[g] = loginState(g) ? { loggedIn: true, error: LAPSED } : { loggedIn: false }; return; }
+        if (!role) { out[g] = loginState(g) ? { loggedIn: true, error: await offlineMessage(g) || LAPSED } : { loggedIn: false }; return; }
         setLogin(g, 'ok');
         out[g] = { loggedIn: true, ...(await hd.signInfo({ gameId: g, fetchJson: fetchJson(g) })) };
-      } catch (e) { out[g] = { loggedIn: true, error: e.message }; }
+      } catch (e) { out[g] = { loggedIn: true, error: readable(e.message) }; }
     }));
     const s = ctx.getSettings();
     return { games: out, last: readState().lastSign || null, schedule: { enabled: !!s.signScheduleEnabled, time: s.signScheduleTime || '09:00', lastDate: s.signLastDate || '' } };

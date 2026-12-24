@@ -93,10 +93,35 @@ function register(ipcMain, ctx) {
   };
 
   // 外部（檔案總管等）改動 Mods 資料夾時通知介面；監看的是最近一次掃描的遊戲
-  const modsWatcher = createModsWatcher({
-    onChange: (gameId) => { for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('mods:changed', { gameId }); },
-  });
-  app.on('will-quit', () => modsWatcher.stop());
+  // 每款各自監看：主視窗在星鐵、面板叫出原神時，兩邊都要能自動更新
+  const notifyChanged = (gameId, skip = null) => {
+    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed() && (skip == null || w.webContents.id !== skip)) w.webContents.send('mods:changed', { gameId });
+  };
+  const watchers = new Map();
+  const watcherOf = (gameId) => {
+    if (!watchers.has(gameId)) watchers.set(gameId, createModsWatcher({ onChange: notifyChanged }));
+    return watchers.get(gameId);
+  };
+  app.on('will-quit', () => { for (const w of watchers.values()) w.stop(); });
+
+  // 按鍵說明要讀每個 ini；剛開機檔案還沒進快取時（防毒也會掃），幾百個 MOD 要好幾秒，全程凍住畫面。
+  // 掃描時只花 KEY_BUDGET_MS，剩下的在背景慢慢讀，讀完再通知介面更新
+  const KEY_BUDGET_MS = 250;
+  const warmed = new Set(); // 背景讀過的 MOD：不再延後，免得一直重掃
+  const warming = new Map(); // gameId → Promise
+  function warmLater(gameId, paths) {
+    if (!paths.length || warming.has(gameId)) return;
+    const run = (async () => {
+      await Promise.all(Array.from({ length: 4 }, async () => {
+        while (paths.length) {
+          const p = paths.shift();
+          try { await keybinds.warmKeyBinds(p, keyCache); } catch { /* 讀不到的當作沒有按鍵 */ }
+          warmed.add(p);
+        }
+      }));
+    })().finally(() => { warming.delete(gameId); notifyChanged(gameId); });
+    warming.set(gameId, run);
+  }
 
   // 終末地 EFF 的 MOD（gameId = 'EFF'）：角色資料沿用終末地
   function scanEffMods() {
@@ -112,10 +137,10 @@ function register(ipcMain, ctx) {
       charDbSupported: false, // 同步圖鑑在 XXMI 那邊做
     };
     if (!st.gameFound || !fs.existsSync(eff.effPaths(dir).plugin)) {
-      modsWatcher.stop();
+      watcherOf(eff.EFF_ID).stop();
       return { ...base, missing: true, categories: [], mods: [] };
     }
-    modsWatcher.set(eff.EFF_ID, eff.effPaths(dir).plugin); // 一次監看 mods 與 mods_disabled
+    watcherOf(eff.EFF_ID).set(eff.EFF_ID, eff.effPaths(dir).plugin); // 一次監看 mods 與 mods_disabled
     const result = eff.scanEff(dir, { characters: c?.data.characters, guessCharacter: c ? guessCharacter : null });
     for (const cat of result.categories) cat.displayName = cat.character ? cat.character.nameTw : chars.toTw(cat.name);
     for (const m of result.mods) {
@@ -133,8 +158,8 @@ function register(ipcMain, ctx) {
     if (gameId === eff.EFF_ID) return scanEffMods();
     gameById(gameId);
     const modsDir = config.modsDirFor(S(), gameId);
-    if (!fs.existsSync(modsDir)) { modsWatcher.stop(); return { modsDir, missing: true, categories: [], mods: [] }; }
-    modsWatcher.set(gameId, modsDir);
+    if (!fs.existsSync(modsDir)) { watcherOf(gameId).stop(); return { modsDir, missing: true, categories: [], mods: [] }; }
+    watcherOf(gameId).set(gameId, modsDir);
     const { c } = matcherFor(gameId);
     const result = scanner.scanMods(modsDir, scanOptions(gameId));
     const manual = S().manualMap?.[gameId] || {};
@@ -144,6 +169,8 @@ function register(ipcMain, ctx) {
     }
     const tagMap = tagStore().get(gameId);
     const byName = new Map(result.categories.map((cat) => [cat.name, cat]));
+    const deadline = Date.now() + KEY_BUDGET_MS;
+    const cold = [];
     for (const m of result.mods) {
       const t = tagMap[presets.modKey(modsDir, m.path)];
       m.tags = t?.tags || [];
@@ -152,8 +179,10 @@ function register(ipcMain, ctx) {
       const cat = byName.get(m.category);
       m.categoryTw = cat?.displayName || chars.toTw(m.category);
       m.searchText = searchText(m, cat?.character);
-      m.keyCount = keybinds.modKeyBinds(m.path, keyCache).length; // ini 裡的 [Key…] 按鍵數（有快取）
+      // ini 裡的 [Key…] 按鍵數（有快取）
+      if (Date.now() > deadline && !warmed.has(m.path)) { cold.push(m.path); m.keyCount = 0; } else m.keyCount = keybinds.modKeyBinds(m.path, keyCache).length;
     }
+    warmLater(gameId, cold);
     return {
       modsDir,
       ...result,
@@ -258,17 +287,27 @@ function register(ipcMain, ctx) {
     return keybinds.modKeyBinds(modPath, keyCache);
   });
 
-  const setEnabledRaw = (gameId, modPath, enabled) => {
+  /** @param who 做這件事的視窗（webContents id）：它自己會重新掃描，監看不用再通知它；系統匣做的不給 */
+  const setEnabledRaw = (gameId, modPath, enabled, who = null) => {
     if (gameId === eff.EFF_ID) return eff.setEnabled(effGameDir(), modPath, Boolean(enabled));
     const root = config.modsDirFor(S(), gameById(gameId).id);
     const to = scanner.setModEnabled(root, modPath, enabled);
+    watcherOf(gameId).own([modPath, to], who);
     try { usageStore().mark(gameId, presets.modKey(root, to || modPath), Boolean(enabled)); } catch (e) { console.warn('記錄停用時間失敗：', e); }
     return to;
   };
-  ipcMain.handle('mods:setEnabled', (_e, gameId, modPath, enabled) => {
-    const to = setEnabledRaw(gameId, modPath, enabled);
-    undo.record(gameId, `${enabled ? '啟用' : '停用'}「${nameOf(modPath)}」`, [{ from: modPath, to }]);
-    return to;
+  /** 啟用 / 停用並做成復原用的一步；啟用時記下原本的停用時間，復原後才不會變成「剛剛停用」 */
+  const enableStep = (gameId, modPath, enabled, who) => {
+    let offAt;
+    if (enabled && gameId !== eff.EFF_ID) {
+      try { offAt = usageStore().get(gameId)[presets.modKey(config.modsDirFor(S(), gameById(gameId).id), modPath)]; } catch { /* 沒有紀錄 */ }
+    }
+    return { from: modPath, to: setEnabledRaw(gameId, modPath, enabled, who), offAt };
+  };
+  ipcMain.handle('mods:setEnabled', (e, gameId, modPath, enabled) => {
+    const step = enableStep(gameId, modPath, enabled, e.sender?.id);
+    undo.record(gameId, `${enabled ? '啟用' : '停用'}「${nameOf(modPath)}」`, [step]);
+    return step.to;
   });
 
   // 透過 XXMI Launcher 啟動遊戲（opts.gui = 只開 XXMI 視窗）
@@ -364,8 +403,8 @@ function register(ipcMain, ctx) {
     if (!p) throw new Error('找不到這個組合');
     return planSummary(presets.planApply(root, p.enabled, scanOptions(gameId)));
   });
-  ipcMain.handle('presets:apply', (_e, gameId, id) => applyPreset(gameId, id));
-  function applyPreset(gameId, id) {
+  ipcMain.handle('presets:apply', (e, gameId, id) => applyPreset(gameId, id, e.sender?.id));
+  function applyPreset(gameId, id, who) {
     const root = presetRoot(gameId);
     const store = presetStore();
     const p = store.get(gameId, id);
@@ -375,7 +414,8 @@ function register(ipcMain, ctx) {
     if (!plan.toEnable.length && !plan.toDisable.length) return { enabled: 0, disabled: 0, missing: plan.missing, errors: [] };
     // 套用前先記下目前狀態，套錯了可以用「套用前的狀態」切回來
     if (id !== presets.BACKUP_ID) store.backup(gameId, presets.snapshot(root, opts));
-    const { steps, ...r } = presets.applyPlan(root, plan, (from, on) => setEnabledRaw(gameId, from, on));
+    const steps = [];
+    const { steps: _paths, ...r } = presets.applyPlan(root, plan, (from, on) => { const s = enableStep(gameId, from, on, who); steps.push(s); return s.to; });
     undo.record(gameId, `套用組合「${p.name}」`, steps);
     changed();
     return r;
@@ -483,33 +523,37 @@ ${modPath}`,
     const errors = [];
     let done = 0;
     for (const p of Array.isArray(paths) ? paths : []) {
+      // 每幾個讓一次，不然一次動很多個時整個視窗都沒反應
+      if (done % 8 === 7) await new Promise((r) => setImmediate(r));
       try { await fn(p); done++; } catch (e) { errors.push(`${path.basename(p).replace(/^DISABLED_/i, '')}：${e.message}`); }
     }
     return { done, errors };
   };
   // opts.group：同一個 group 的多次呼叫復原時算一筆（例如「只啟用這個」先停用再啟用）
-  ipcMain.handle('mods:setEnabledMany', async (_e, gameId, paths, enabled, opts = {}) => {
+  ipcMain.handle('mods:setEnabledMany', async (e, gameId, paths, enabled, opts = {}) => {
+    const who = e.sender?.id;
     const steps = [];
-    const r = await eachMod(paths, (p) => steps.push({ from: p, to: setEnabledRaw(gameId, p, enabled) }));
+    const r = await eachMod(paths, (p) => steps.push(enableStep(gameId, p, enabled, who)));
     undo.record(gameId, opts.label || `${enabled ? '啟用' : '停用'} ${steps.length} 個 MOD`, steps, opts.group);
     return r;
   });
-  ipcMain.handle('mods:moveMany', async (_e, gameId, paths, target) => {
+  ipcMain.handle('mods:moveMany', async (_e, gameId, paths, target, opts = {}) => {
     const steps = [];
     const r = await eachMod(paths, (p) => steps.push({ from: p, to: moveOne(gameId, p, target) }));
-    undo.record(gameId, `移動 ${steps.length} 個 MOD`, steps);
+    undo.record(gameId, opts.label || `移動 ${steps.length} 個 MOD`, steps, opts.group);
     return r;
   });
 
   // ---------- 復原 ----------
   ipcMain.handle('mods:undoPeek', (_e, gameId) => undo.peek(gameId));
-  ipcMain.handle('mods:undo', (_e, gameId) => undo.undo(gameId, (from, to) => {
+  ipcMain.handle('mods:undo', (e, gameId) => undo.undo(gameId, (from, to, step) => {
     if (gameId === eff.EFF_ID) return;
+    watcherOf(gameId).own([from, to], e.sender?.id);
     const root = config.modsDirFor(S(), gameById(gameId).id);
     followPresets(gameId, root, from, to);
     const on = !scanner.isDisabledName(path.basename(to));
     // 停用時間也要跟著改，不然復原後再停用會被當成很久以前就停用了
-    if (on === scanner.isDisabledName(path.basename(from))) try { usageStore().mark(gameId, presets.modKey(root, to), on); } catch (e) { console.warn('記錄停用時間失敗：', e); }
+    if (on === scanner.isDisabledName(path.basename(from))) try { usageStore().mark(gameId, presets.modKey(root, to), on, step.offAt || Date.now()); } catch (e) { console.warn('記錄停用時間失敗：', e); }
   }));
   ipcMain.handle('mods:trashMany', async (e, gameId, paths) => {
     const list = Array.isArray(paths) ? paths : [];
@@ -534,7 +578,8 @@ ${modPath}`,
   });
 
   // ---------- MOD 衝突偵測（ini 的 TextureOverride hash） ----------
-  ipcMain.handle('mods:conflicts', (_e, gameId) => {
+  ipcMain.handle('mods:conflicts', async (_e, gameId) => {
+    await warming.get(gameId); // 同一批 ini 還在背景讀：等它讀完，不要搶著同步讀而凍住畫面
     if (gameId === eff.EFF_ID) return { pairs: [], byMod: {} }; // EFF 的 MOD 格式不同，不檢查
     const root = config.modsDirFor(S(), gameById(gameId).id);
     if (!fs.existsSync(root)) return { pairs: [], byMod: {} };
@@ -576,7 +621,7 @@ ${modPath}`,
   });
 
   // ---------- 隨機換裝 ----------
-  async function randomize(gameId, { tag = '', category = '' } = {}) {
+  async function randomize(gameId, { tag = '', category = '' } = {}, who) {
     const id = gameById(gameId).id;
     const root = config.modsDirFor(S(), id);
     if (!fs.existsSync(root)) throw new Error(`找不到 Mods 資料夾：${root}`);
@@ -586,18 +631,24 @@ ${modPath}`,
     // UI、NPC 這類不是角色的分類本來就會同時開好幾個，不能每類只留一個；沒有圖鑑、分不出角色時才全部都換
     const characters = scan.categories.filter((c) => c.character).map((c) => c.name);
     const plan = randomOutfit.planRandom(mods, { tag, category, characters: characters.length ? characters : null });
+    // 新角色或自己取名的資料夾對不到圖鑑：講出來，不然只會覺得「怎麼沒換到」。標成「非角色」的與常見的 UI 類不算
+    const manual = S().manualMap?.[id] || {};
+    const count = (name) => mods.filter((m) => m.category === name).length;
+    const skipped = category || !characters.length ? [] : scan.categories
+      .filter((c) => !c.character && !c.virtual && manual[c.name] !== '__none__' && !/^(?:ui|hud|npc|other|misc|shader|effect|tool|lib|其他|其它|介面|界面|工具|特效)/i.test(c.name) && count(c.name) > 1)
+      .map((c) => c.name);
     const steps = [];
     const errors = [];
     for (const [list, on] of [[plan.disable, false], [plan.enable, true]]) {
       for (const p of list) {
-        try { steps.push({ from: p, to: setEnabledRaw(id, p, on) }); } catch (e) { errors.push(`${nameOf(p)}：${e.message}`); }
+        try { steps.push(enableStep(id, p, on, who)); } catch (e) { errors.push(`${nameOf(p)}：${e.message}`); }
       }
     }
     undo.record(id, `${category ? `隨機換裝「${chars.toTw(category)}」` : '隨機換裝'}${tag ? `（#${tag.replace(/^#/, '')}）` : ''}`, steps);
     const picked = plan.categories.map((c) => nameOf(c.picked));
-    return { categories: plan.categories.length, enabled: plan.enable.length, disabled: plan.disable.length, errors, picked };
+    return { categories: plan.categories.length, enabled: plan.enable.length, disabled: plan.disable.length, errors, picked, skipped };
   }
-  ipcMain.handle('mods:random', (_e, gameId, opts) => randomize(gameId, opts || {}));
+  ipcMain.handle('mods:random', (e, gameId, opts) => randomize(gameId, opts || {}, e.sender?.id));
 
   // ---------- 開遊戲前先檢查 ----------
   ipcMain.handle('prelaunch:check', (_e, gameId) => {
@@ -681,7 +732,7 @@ ${modPath}`,
     const modsRoot = config.modsDirFor(S(), gameId);
     // 目前裝著同一個線上 MOD → 互換（等於退回上一版）
     const current = entry.source && entry.modId && fs.existsSync(modsRoot)
-      ? scanner.scanMods(modsRoot, scanOptions(gameId, LIGHT)).mods.find((m) => m.origin && m.origin.source === entry.source && m.origin.modId === entry.modId) || null
+      ? backups.currentOf(entry, scanner.scanMods(modsRoot, scanOptions(gameId, LIGHT)).mods, modsRoot)
       : null;
     const dest = backups.restore(backupRoot(), id, { modsRoot, current });
     return { path: dest, gameId, swapped: Boolean(current) };
@@ -719,7 +770,7 @@ ${modPath}`,
         updatesCheckedAt: upd.checkedAt || null,
         pools: cx ? overviewLib.currentPools(cx.preview) : [],
         poolsFetchedAt: cx?.fetchedAt || null,
-        daily: config.hasFeature(g.id, 'daily') ? overviewLib.dailyBrief(g.id, S(), ctx.dailyResult?.(g.id)) : null,
+        daily: config.hasFeature(g.id, 'daily') ? overviewLib.dailyBrief(g.id, S(), ctx.dailyResult?.(g.id), Boolean(ctx.dailyReady?.(g.id))) : null,
       });
     }
     return out;
@@ -739,7 +790,8 @@ ${modPath}`,
   });
 
 
-  return { scanOptions, applyPreset, presetMenu, randomize };
+  // 系統匣、啟動遊戲時用：沒有「做這件事的視窗」，所有視窗都要更新
+  return { scanOptions, applyPreset: (gameId, id) => applyPreset(gameId, id), presetMenu, randomize: (gameId, opts) => randomize(gameId, opts) };
 }
 
 module.exports = { register };

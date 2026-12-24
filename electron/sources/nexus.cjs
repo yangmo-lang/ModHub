@@ -46,6 +46,12 @@ function stripBbcode(s) {
 
 const FIELDS = 'modId name summary version pictureUrl thumbnailUrl adultContent author updatedAt createdAt downloads endorsements modCategory { name }';
 
+/** 格式對不上時要講出來，不要丟「Cannot read properties of undefined」 */
+function nodesOf(d) {
+  if (Array.isArray(d?.mods?.nodes)) return d.mods.nodes;
+  throw new Error('Nexus 回應的格式和預期不同，讀不到資料（網站可能改版，請更新 ModHub）');
+}
+
 function normalize(n, domain) {
   return {
     source: 'nexus',
@@ -73,7 +79,7 @@ async function list(gameId, { sort = 'new', page = 1, search = '' } = {}) {
     `query($f: ModsFilter, $s: [ModsSort!], $o: Int, $c: Int) { mods(filter: $f, sort: $s, offset: $o, count: $c) { totalCount nodes { ${FIELDS} } } }`,
     { f: filter, s: [SORTS[sort] || SORTS.new], o: (page - 1) * PAGE, c: PAGE },
   );
-  const items = d.mods.nodes.map((n) => normalize(n, domain));
+  const items = nodesOf(d).map((n) => normalize(n, domain));
   return { items, total: d.mods.totalCount, hasMore: page * PAGE < d.mods.totalCount };
 }
 
@@ -87,7 +93,7 @@ async function details(gameId, modId) {
     }`,
     { f: { gameId: [{ value: gid, op: 'EQUALS' }], modId: [{ value: String(modId), op: 'EQUALS' }] }, m: String(modId), g: gid },
   );
-  const n = d.mods.nodes[0];
+  const n = nodesOf(d)[0];
   if (!n) throw new Error('找不到這個 Nexus MOD');
   const base = normalize(n, domain);
   const files = (d.modFiles || [])

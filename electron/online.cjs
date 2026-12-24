@@ -125,7 +125,7 @@ function register(ipcMain, ctx) {
       return {
         ...it,
         suggest: ch ? { charId: ch.id, name: ch.name, nameTw: ch.nameTw } : null,
-        installed: inst ? { path: inst.path, name: inst.name, category: inst.category, updatedAt: inst.updatedAt, fileId: inst.fileId, version: inst.version } : null,
+        installed: inst ? { path: inst.path, name: inst.name, category: inst.category, loader: inst.loader, updatedAt: inst.updatedAt, fileId: inst.fileId, version: inst.version } : null,
         hasUpdate: Boolean(inst && it.updatedAt && inst.updatedAt && it.updatedAt > inst.updatedAt + 60000),
       };
     });
@@ -256,7 +256,10 @@ function register(ipcMain, ctx) {
       } else if (isDiskFull(e)) {
         update(j, { status: 'error', error: diskFullText(j) });
         cleanup(j);
-      } else if (linking && j.source === 'nexus' && [400, 401, 403, 410].includes(e.status)) {
+      } else if (linking && j.source === 'nexus' && e.status === 401) {
+        // 金鑰無效：叫免費會員回網頁再按一次也沒用，會一直繞圈
+        update(j, { status: 'error', error: 'Nexus 不接受 API 金鑰（HTTP 401）：請到「設定」重新貼上金鑰，再按「繼續」', resumable: true, retrying: undefined });
+      } else if (linking && j.source === 'nexus' && [400, 403, 410].includes(e.status)) {
         // nxm 連結過期、或免費會員按了「繼續」：原文是英文，而且再按「繼續」只會一直失敗
         if (isPremium()) update(j, { status: 'error', error: `Nexus 不接受這次下載要求（HTTP ${e.status}）：請到「設定」確認 API 金鑰還有效`, resumable: true, retrying: undefined });
         else {
@@ -288,9 +291,11 @@ function register(ipcMain, ctx) {
   const diskFullText = (j) => `磁碟空間不足${j.total ? `（壓縮檔 ${Math.ceil(j.total / 1048576)} MB，解壓後還要更多）` : ''}。清出空間後再試；更新 MOD 的舊版備份可以在「設定 → 備份」清除。`;
 
   function cleanup(j) {
-    if (j.stagingDir) installer.removeTree(j.stagingDir);
-    if (j.archivePath) installer.removeTree(path.dirname(j.archivePath));
-    else if (!j.localPath) installer.removeTree(path.join(dirs().downloads, j.id)); // 沒下載完的 .part
+    // 暫存刪不掉（剛好被掃毒開著）不影響結果，不能讓已經裝好的 MOD 變成「安裝失敗」；下次開 ModHub 會再清
+    const rm = (p) => { try { installer.removeTree(p); } catch (e) { console.warn('清暫存失敗，下次啟動再清：', e); } };
+    if (j.stagingDir) rm(j.stagingDir);
+    if (j.archivePath) rm(path.dirname(j.archivePath));
+    else if (!j.localPath) rm(path.join(dirs().downloads, j.id)); // 沒下載完的 .part
   }
 
   /** 從清單拿掉並清掉暫存 */
@@ -422,6 +427,11 @@ function register(ipcMain, ctx) {
     }
     return checking.get(gameId);
   });
+  ipcMain.handle('updates:skip', (_e, gameId, modPath, on) => {
+    const m = installedList(gameId).find((x) => x.path === modPath);
+    if (m) modUpdates.skipUpdate(ud(), gameId, m.origin, on !== false);
+    return modUpdates.currentResult(ud(), gameId, installedList(gameId));
+  });
   // 更新一個本機 MOD：挑最新的檔案，走一般的下載 → 確認安裝流程（會取代舊版並備份）
   ipcMain.handle('updates:start', async (_e, gameId, modPath) => {
     const m = installedList(gameId).find((x) => x.path === modPath);
@@ -491,7 +501,14 @@ function register(ipcMain, ctx) {
     if (r.canceled) return [];
     return r.filePaths.map((p) => localJob(gameId, p));
   });
-  ipcMain.handle('local:fromPaths', (_e, gameId, paths) => paths.map((p) => localJob(gameId, p)));
+  // 一次拖很多個：讀不到或不支援的略過，不要讓後面的跟著消失
+  ipcMain.handle('local:fromPaths', (_e, gameId, paths) => {
+    const out = [];
+    let err = null;
+    for (const p of paths) try { out.push(localJob(gameId, p)); } catch (e) { err = err || e; }
+    if (!out.length && err) throw err;
+    return out;
+  });
 
   // ---- 工作清單 / 安裝 / 取消 ----
   ipcMain.handle('jobs:list', () => [...jobs.values()].map(publicJob));
@@ -578,6 +595,7 @@ function register(ipcMain, ctx) {
     if (j.meta) j.meta = { ...j.meta, variant: opts.variant || undefined };
     if (opts.loader === 'eff') return installEff(j, opts, analysis);
     const root = ctx.modsDirFor(j.gameId);
+    if (!fs.existsSync(root)) throw new Error(`找不到 Mods 資料夾：${root}。請先用 XXMI Launcher 啟動一次這個遊戲（它會建立資料夾），或到「設定」確認 XXMI 的位置`);
     update(j, { status: 'installing', error: undefined }); // 上次安裝失敗的訊息不要留到「已安裝」
     try {
       let categoryDir;
@@ -623,8 +641,9 @@ function register(ipcMain, ctx) {
       return target;
     } catch (e) {
       j._plan = undefined;
-      update(j, { status: 'ready', error: e.message });
-      throw e;
+      const err = isDiskFull(e) ? new Error(diskFullText(j)) : e;
+      update(j, { status: 'ready', error: err.message });
+      throw err;
     }
   });
 
@@ -665,8 +684,9 @@ function register(ipcMain, ctx) {
       return target;
     } catch (e) {
       j._plan = undefined;
-      update(j, { status: 'ready', error: e.message });
-      throw e;
+      const err = isDiskFull(e) ? new Error(diskFullText(j)) : e;
+      update(j, { status: 'ready', error: err.message });
+      throw err;
     }
   }
 

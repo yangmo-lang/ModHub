@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { img } from './common.jsx';
+import { api, img } from './common.jsx';
 
 // 卡片按鈕用的線條圖示（24×24，跟著文字顏色）
 const ICONS = {
@@ -35,7 +35,7 @@ export function Icon({ name, size = 17 }) {
  */
 export default function ModCard({
   m, busy, uncategorized, suggestedName, onToggle, onMoveSuggested, onPick, onOpen, onTrash, onKeys,
-  selected = false, selecting = false, onSelect, onDragStart, focused = false, renameRequest = 0, update, onUpdate, conflicts, onSolo, onRename, onSetPreview, onTags, onTagClick, thumbWidth = 400,
+  selected = false, selecting = false, onSelect, onDragStart, focused = false, renameRequest = 0, update, onUpdate, onSkipUpdate, conflicts, onSolo, onRename, onSetPreview, onTags, onTagClick, thumbWidth = 400,
 }) {
   // 改名：雙擊名稱進入編輯，Enter 或點別處儲存、Esc 取消
   const [editing, setEditing] = useState(false);
@@ -122,6 +122,10 @@ export default function ModCard({
         {hasUpdate && (
           <span className="chip update-chip" title={`線上有新版${update.remoteVersion ? ` ${update.remoteVersion}` : ''}（${new Date(update.remoteUpdatedAt).toLocaleDateString()} 更新）`}>
             有更新{update.remoteVersion ? ` ${update.remoteVersion}` : ''}
+            {onSkipUpdate && (
+              <button className="chip-x" title="略過這一版：作者再更新時才會提醒" aria-label={`略過「${m.name}」這一版更新`}
+                onClick={(e) => { e.stopPropagation(); onSkipUpdate(); }}>✕</button>
+            )}
           </span>
         )}
         {conflicts?.length > 0 && (
@@ -148,6 +152,7 @@ export default function ModCard({
         <div className="card-meta">
           {m.loader === 'eff' ? `EFF${m.effFormat ? ` 格式 ${m.effFormat}` : ''}${m.effId ? ` · id ${m.effId}` : ''}` : `${m.iniCount} 個 ini`} · {new Date(m.mtime).toLocaleDateString()}
           {m.origin?.version ? ` · v${String(m.origin.version).replace(/^v/i, '')}` : ''}
+          {m.origin?.url && <> · <button className="link" title={m.origin.url} onClick={(e) => { e.stopPropagation(); api.openExternal(m.origin.url); }}>線上頁面</button></>}
         </div>
         <div className="card-actions">
           <label className="switch" title={m.enabled ? '點擊停用' : '點擊啟用'}>

@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import { api, errText, img } from './common.jsx';
 import KeysDialog from './KeysDialog.jsx';
 import { useAppearance } from './theme.js';
-import { UNCAT, soloPlan } from './lib/localMods.js';
+import { UNCAT, soloPlan, skippedNote } from './lib/localMods.js';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 
@@ -156,15 +156,15 @@ export default function Overlay() {
   const randomize = (category) => run(async () => {
     const r = await api.randomOutfit(gameId, { tag: randomTag, category });
     if (r.errors?.length) setMsg({ text: `換了 ${r.categories} 個角色，${r.errors.length} 個失敗：${r.errors[0]}`, kind: 'error' });
-    else if (!r.categories) setMsg({ text: randomTag ? `沒有標籤 #${randomTag} 的 MOD 可以換` : '沒有可以換的 MOD', kind: 'info' });
+    else if (!r.categories) setMsg({ text: randomTag ? `沒有標籤 #${randomTag} 的 MOD 可以換` : `沒有可以換的 MOD${skippedNote(r)}`, kind: 'info' });
     else {
       const what = category ? `換成「${r.picked?.[0] || ''}」` : `${r.categories} 個角色換好了`;
-      setMsg({ text: `🎲 ${what}，回遊戲按 F10 重新載入`, kind: 'info', undo: true });
+      setMsg({ text: `🎲 ${what}，回遊戲按 F10 重新載入${skippedNote(r)}`, kind: 'info', undo: true });
     }
   });
   const undoLast = () => run(async () => {
     const r = await api.undoMod(gameId);
-    if (r?.errors?.length) setMsg({ text: `「${r.label}」${r.done ? `復原了 ${r.done} 個，` : '沒有復原：'}${r.errors.length} 個失敗：${r.errors[0]}`, kind: 'error' });
+    if (r?.errors?.length) setMsg({ text: `${r.label}：${r.done ? `復原了 ${r.done} 個，` : '沒有復原：'}${r.errors.length} 個失敗：${r.errors[0]}`, kind: 'error' });
     else setMsg({ text: r ? `已復原：${r.label}，回遊戲按 F10 重新載入` : '沒有可以復原的操作', kind: 'info' });
   });
 
@@ -216,27 +216,22 @@ export default function Overlay() {
     }
   };
 
-  // 絕區零一條龍：啟動第三方工具 OneDragon（設定裡選資料夾與跑完動作）
-  const runOneDragon = () => {
-    // 遊戲沒開時 ModHub 會先透過 XXMI 開遊戲，要等一陣子；先收起面板，結果顯示在主視窗
-    setMsg({ text: '一條龍準備中（遊戲沒開會先透過 XXMI 開遊戲），面板即將收起', kind: 'info' });
-    api.odRun().catch((e) => setMsg({ text: errText(e), kind: 'error' }));
-    setTimeout(() => api.overlayHide(), 1500);
+  // 遊戲沒開時 ModHub 會先透過 XXMI 開遊戲，要等一陣子；先收起面板，結果顯示在主視窗（看不到主視窗時走系統通知）。
+  // 馬上就失敗的（找不到工具…）留著面板，不然訊息一閃就不見
+  const runTool = (name, start) => {
+    setMsg({ text: `${name}準備中（遊戲沒開會先透過 XXMI 開遊戲），面板即將收起`, kind: 'info' });
+    const t = setTimeout(() => api.overlayHide(), 1500);
+    start().catch((e) => { clearTimeout(t); setMsg({ text: `${name}沒有啟動：${errText(e)}`, kind: 'error' }); });
   };
+
+  // 絕區零一條龍：啟動第三方工具 OneDragon（設定裡選資料夾與跑完動作）
+  const runOneDragon = () => runTool('一條龍', api.odRun);
 
   // 終末地：啟動第三方工具 MaaEnd（主畫面「終末地 → 自動每日」設定實例）
-  const runMaaEnd = () => {
-    setMsg({ text: 'MaaEnd 準備中（遊戲沒開會先透過 XXMI 開遊戲），面板即將收起', kind: 'info' });
-    api.meRun().catch((e) => setMsg({ text: errText(e), kind: 'error' }));
-    setTimeout(() => api.overlayHide(), 1500);
-  };
+  const runMaaEnd = () => runTool('MaaEnd', api.meRun);
 
   // 星鐵：啟動第三方工具 March7thAssistant（主畫面「星鐵 → 自動每日」設定任務）
-  const runM7a = () => {
-    setMsg({ text: '三月七小助手準備中（遊戲沒開會先透過 XXMI 開遊戲），面板即將收起', kind: 'info' });
-    api.m7aRun().catch((e) => setMsg({ text: errText(e), kind: 'error' }));
-    setTimeout(() => api.overlayHide(), 1500);
-  };
+  const runM7a = () => runTool('三月七小助手', api.m7aRun);
 
   const pickMode = (m) => { setMode(m); api.overlaySetWide(m === 'map').catch(() => {}); };
   const showMap = HAS_MAP.has(gameId) && mode === 'map';
@@ -334,7 +329,7 @@ export default function Overlay() {
                 {g.mods.map((m) => (
                   <button key={m.id} data-nav className={`ov-card ${m.enabled ? 'on' : 'off'} ${m === current ? 'ov-sel' : ''}`} disabled={busy} onClick={() => toggle(m)}
                     title={`${m.folderName}（點一下${m.enabled ? '停用' : '啟用'}）`}>
-                    {m.preview ? <img src={img(m.preview)} alt="" loading="lazy" /> : <div className="ov-noimg">無預覽圖</div>}
+                    {m.preview ? <img src={img(m.preview, { w: 320, v: m.mtime })} alt="" loading="lazy" /> : <div className="ov-noimg">無預覽圖</div>}
                     <span className="ov-state">{m.enabled ? '啟用' : '停用'}</span>
                     {m.keyCount > 0 && <KeysBadge m={m} onOpen={setKeysFor} />}
                     <span className="ov-card-name">{m.name}</span>
@@ -343,7 +338,7 @@ export default function Overlay() {
               </div>
             ) : g.mods.map((m) => (
               <label key={m.id} data-nav className={`ov-mod ${m.enabled ? 'on' : 'off'} ${m === current ? 'ov-sel' : ''}`} title={m.folderName}>
-                {m.preview ? <img className="ov-thumb" src={img(m.preview)} alt="" loading="lazy" /> : <span className="ov-thumb" />}
+                {m.preview ? <img className="ov-thumb" src={img(m.preview, { w: 160, v: m.mtime })} alt="" loading="lazy" /> : <span className="ov-thumb" />}
                 <span className="ov-name">{m.name}</span>
                 {m.keyCount > 0 && <KeysBadge m={m} onOpen={setKeysFor} />}
                 <span className="switch">

@@ -1,9 +1,33 @@
 // 監看目前遊戲的 Mods 資料夾：在檔案總管新增 / 刪除 / 改名 MOD 後自動通知介面重新掃描
 const fs = require('node:fs');
+const path = require('node:path');
+
+const OWN_MS = 3000;
 
 // 只有「結構變動」才需要重新掃描；檔案內容修改（例如 MOD 的 .ini 被編輯）不影響清單
-function createModsWatcher({ onChange, debounceMs = 800, watch = fs.watch } = {}) {
-  let current = null; // { dir, key, w, timer }
+/**
+ * @param onChange (key, skip)：skip = 這段期間的變動全是同一個視窗自己做的，它操作完已經重新掃描，不用再通知它（null = 都要通知）
+ */
+function createModsWatcher({ onChange, debounceMs = 800, watch = fs.watch, now = Date.now } = {}) {
+  let current = null; // { dir, key, w, timer, who: Set }
+  let mine = []; // ModHub 自己剛改的路徑：{ rel, who, until }
+
+  /** 記下自己改的路徑（要在檔案事件送到之前呼叫）；who = 做這件事的視窗，系統匣做的給 null */
+  function own(paths, who) {
+    if (!current) return;
+    const until = now() + OWN_MS;
+    mine = mine.filter((x) => x.until > now());
+    for (const p of paths) {
+      const rel = p && path.relative(current.dir, p).toLowerCase();
+      if (rel && !rel.startsWith('..')) mine.push({ rel, who, until });
+    }
+  }
+  function ownerOf(file) {
+    const f = file && String(file).toLowerCase();
+    // 同一個 MOD 剛被兩個視窗先後改過：算最後動手的
+    const hit = f && mine.findLast((x) => x.until > now() && (f === x.rel || f.startsWith(`${x.rel}${path.sep}`)));
+    return hit ? hit.who : null;
+  }
 
   function stop() {
     if (!current) return;
@@ -19,22 +43,29 @@ function createModsWatcher({ onChange, debounceMs = 800, watch = fs.watch } = {}
     if (!dir || !fs.existsSync(dir)) return false;
     let w;
     try {
-      w = watch(dir, { recursive: true }, (event) => {
+      w = watch(dir, { recursive: true }, (event, file) => {
         if (event !== 'rename' || !current || current.w !== w) return;
+        // 整個資料夾被刪掉時 Windows 不會發 error，而是一直送「絕對路徑」的事件，永遠等不到安靜下來
+        if (file && path.isAbsolute(String(file)) && !fs.existsSync(dir)) { stop(); onChange(key, null); return; }
         clearTimeout(current.timer);
-        const k = current.key;
-        current.timer = setTimeout(() => onChange(k), debounceMs);
+        const c = current;
+        c.who.add(ownerOf(file));
+        c.timer = setTimeout(() => {
+          const who = [...c.who];
+          c.who.clear();
+          onChange(c.key, who.length === 1 ? who[0] : null);
+        }, debounceMs);
       });
     } catch {
       return false;
     }
-    // 資料夾被刪除或權限問題：停止監看，下次掃描時會再嘗試建立
-    w.on('error', () => { if (current && current.w === w) stop(); });
-    current = { dir, key, w, timer: null };
+    // 資料夾被刪除或權限問題：停止監看並通知（清單要跟著變空），下次掃描時會再嘗試建立
+    w.on('error', () => { if (current && current.w === w) { stop(); onChange(key, null); } });
+    current = { dir, key, w, timer: null, who: new Set() };
     return true;
   }
 
-  return { set, stop, get watching() { return current ? { key: current.key, dir: current.dir } : null; } };
+  return { set, stop, own, get watching() { return current ? { key: current.key, dir: current.dir } : null; } };
 }
 
 module.exports = { createModsWatcher };

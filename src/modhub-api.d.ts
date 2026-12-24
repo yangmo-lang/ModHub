@@ -50,6 +50,10 @@ interface ModhubApi {
   odStatus(): Promise<any>;
   /** od:run */
   odRun(): Promise<any>;
+  /** daily:others */
+  dailyOthers(id?: any): Promise<any>;
+  /** 事件 daily:changed；回傳取消訂閱的函式 */
+  onDailyChanged(cb: (payload: any) => void): () => void;
   /** 事件 daily:result；回傳取消訂閱的函式 */
   onDailyResult(cb: (payload: any) => void): () => void;
   /** notices:take */
@@ -189,7 +193,7 @@ interface ModhubApi {
   /** mods:undo */
   undoMod(gameId?: any): Promise<any>;
   /** mods:moveMany */
-  moveMany(gameId?: any, paths?: any, target?: any): Promise<any>;
+  moveMany(gameId?: any, paths?: any, target?: any, opts?: any): Promise<any>;
   /** mods:trashMany */
   trashMany(gameId?: any, paths?: any): Promise<any>;
   /** mods:conflicts */
@@ -202,6 +206,8 @@ interface ModhubApi {
   updatesGet(gameId?: any): Promise<any>;
   /** updates:check */
   updatesCheck(gameId?: any): Promise<any>;
+  /** updates:skip */
+  updatesSkip(gameId?: any, modPath?: any, on?: any): Promise<any>;
   /** updates:start */
   updatesStart(gameId?: any, modPath?: any): Promise<any>;
   /** 事件 updates:progress；回傳取消訂閱的函式 */

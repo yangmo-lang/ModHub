@@ -153,7 +153,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
   };
 
   if (supported && !supported.includes(gameId)) {
-    return <div className="gacha"><div className="empty">{gameName}的抽卡紀錄還不支援（目前支援星鐵、絕區零、終末地）</div></div>;
+    return <div className="gacha"><div className="empty">{gameName}的抽卡紀錄還不支援（目前支援星鐵、絕區零、原神、終末地）</div></div>;
   }
   if (!T) return null;
   const group = vis?.groups.find((g) => g.key === groupKey) || vis?.groups[0];
@@ -179,6 +179,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
           try {
             const v = await api.gachaImport(gameId);
             if (!v) return;
+            setError(''); // 上一次更新失敗的訊息不要留在匯入好的資料上面
             const im = v.imported;
             showToast(im ? `已匯入 UIGF：${im.accounts} 個帳號、新增 ${im.added} 筆${im.skipped ? `（${im.skipped} 筆格式不符略過）` : ''}` : '已匯入');
             loadAccounts(v.account.id);

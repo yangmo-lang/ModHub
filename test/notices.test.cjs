@@ -30,3 +30,11 @@ test('最多保留 max 則（丟掉最舊的）；氣球失敗仍排隊', () => 
   for (const t of ['1', '2', '3']) n.notify({ title: t, body: '' });
   assert.deepEqual(n.take().map((x) => x.title), ['2', '3']);
 });
+
+test('replay: false 只跳氣球，不留著補看；gameId 會帶給畫面', () => {
+  const { n, balloons } = setup();
+  n.notify({ title: 'a', body: 'b', replay: false });
+  n.notify({ title: 'c', body: 'd', gameId: 'SRMI' });
+  assert.equal(balloons.length, 2);
+  assert.deepEqual(n.take().map((x) => [x.title, x.gameId]), [['c', 'SRMI']]);
+});
