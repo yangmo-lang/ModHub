@@ -21,6 +21,18 @@ const FIXES = [
   ['交易', 'ぐ勿'],
 ];
 
+/** nodes.json 裡只列簡體的：陣列只有一行、沒有結尾逗號，要用 patchTaskText 補在前一行（MaaEnd v3.7.0 起已有，不會重複加） */
+const NODE_FIXES = [{ exact: '恢复理智', to: '恢復理智' }];
+/** 先用簡單的比對看有沒有需要補的，避免每次都解析四 MB 的檔案 */
+const needsNodeFix = (text) => NODE_FIXES.some((f) => (text.match(new RegExp(`\\[[^\\[\\]]*"${f.exact}"[^\\[\\]]*\\]`, 'g')) || []).some((a) => !a.includes(`"${f.to}"`)));
+/** nodes.json 的全部補丁；回傳 { text, added } */
+function patchNodes(text, fixes) {
+  const a = patchText(text, fixes);
+  if (fixes !== FIXES || !needsNodeFix(a.text)) return a;
+  const b = patchTaskText(a.text, NODE_FIXES);
+  return { text: b.text, added: a.added + b.added };
+}
+
 /** MaaEnd 各控制器的資源資料夾（resource、resource_adb、resource_cloud…）裡的 nodes.json */
 function files(root) {
   if (!root || !fs.existsSync(root)) return [];
@@ -195,7 +207,7 @@ function status(root, fixes = FIXES, taskFixes = TASK_FIXES) {
   const list = files(root);
   const tasks = taskFiles(root);
   let pending = 0;
-  for (const f of list) pending += patchText(fs.readFileSync(f, 'utf8'), fixes).added;
+  for (const f of list) pending += patchNodes(fs.readFileSync(f, 'utf8'), fixes).added;
   for (const f of tasks) {
     try { pending += patchTaskText(fs.readFileSync(f, 'utf8'), taskFixes).added; } catch { /* 讀不到的檔案不算 */ }
   }
@@ -206,7 +218,7 @@ function status(root, fixes = FIXES, taskFixes = TASK_FIXES) {
 function apply(root, fixes = FIXES, taskFixes = TASK_FIXES) {
   let added = 0;
   for (const f of files(root)) {
-    const r = patchText(fs.readFileSync(f, 'utf8'), fixes);
+    const r = patchNodes(fs.readFileSync(f, 'utf8'), fixes);
     if (!r.added) continue;
     JSON.parse(r.text);
     writeAtomic(f, r.text);
@@ -219,7 +231,9 @@ function apply(root, fixes = FIXES, taskFixes = TASK_FIXES) {
 function remove(root, fixes = FIXES, taskFixes = TASK_FIXES) {
   let removed = 0;
   for (const f of files(root)) {
-    const r = unpatchText(fs.readFileSync(f, 'utf8'), fixes);
+    const a = unpatchText(fs.readFileSync(f, 'utf8'), fixes);
+    const b = fixes === FIXES && a.text.includes(NODE_FIXES[0].to) ? unpatchTaskText(a.text, NODE_FIXES) : { text: a.text, removed: 0 };
+    const r = { text: b.text, removed: a.removed + b.removed };
     if (!r.removed) continue;
     JSON.parse(r.text);
     writeAtomic(f, r.text);
@@ -228,4 +242,4 @@ function remove(root, fixes = FIXES, taskFixes = TASK_FIXES) {
   return removed + rewriteTasks(root, (t) => unpatchTaskText(t, taskFixes));
 }
 
-module.exports = { FIXES, TASK_FIXES, files, taskFiles, patchText, unpatchText, patchTaskText, unpatchTaskText, status, apply, remove };
+module.exports = { FIXES, TASK_FIXES, NODE_FIXES, files, taskFiles, patchText, unpatchText, patchTaskText, unpatchTaskText, status, apply, remove };

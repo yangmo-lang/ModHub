@@ -12,7 +12,7 @@ const GROUPS = [
 const SHOWN = 4;
 
 /** 一個 MOD 的問題清單；很多個時先列前幾個 */
-function IssueItem({ line, issues }) {
+function IssueItem({ line, issues, onApplyFix, busy }) {
   const [all, setAll] = useState(false);
   return (
     <div className="hc-item">
@@ -21,6 +21,9 @@ function IssueItem({ line, issues }) {
         {(all ? issues : issues.slice(0, SHOWN)).map((it, i) => (
           <li key={i}><span className={`hc-kind k-${it.kind}`}>{KIND_LABEL[it.kind] || it.kind}</span> {it.text}{it.file ? <small> · {it.file}{it.line ? `:${it.line}` : ''}</small> : null}</li>
         ))}
+        {onApplyFix && issues.some((it) => it.canApply) && (
+          <li><button className="btn small primary" disabled={busy} onClick={onApplyFix} title="只複製著色器修正檔，不會覆蓋已經有的檔案；之後可以在這裡移除">複製到 ShaderFixes</button></li>
+        )}
         {issues.length > SHOWN && <li><button className="link" onClick={() => setAll((v) => !v)}>{all ? '收起' : `…另外 ${issues.length - SHOWN} 個`}</button></li>}
       </ul>
     </div>
@@ -31,7 +34,7 @@ function IssueItem({ line, issues }) {
  * MOD 檢查：會影響遊戲的問題（分輕重）、缺少的前置 MOD、重複安裝、占用空間
  * 只讀；列表上的按鈕交給本機清單原本的動作（開啟資料夾、停用、刪除、在清單裡找）
  */
-export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, onDisable, onEnable, onTrash, refreshKey, canArchive = true, onArchived, showToast }) {
+export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, onDisable, onEnable, onTrash, refreshKey, canArchive = true, onArchived, onChanged, showToast }) {
   const dlg = useDialog({ onClose, label: 'MOD 檢查' });
   const [tab, setTab] = useState('issues');
   const [data, setData] = useState(null);
@@ -46,6 +49,22 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
     return () => { alive = false; off?.(); };
   }, [scanId, refreshKey]);
 
+  const [working, setWorking] = useState(false);
+  const work = async (fn) => {
+    setWorking(true);
+    try { showToast?.(await fn()); } catch (e) { showToast?.(errText(e), 'error'); } finally { setWorking(false); onChanged?.(); }
+  };
+  const applyFix = (m) => work(async () => {
+    const r = await api.shaderFixApply(scanId, m.path);
+    return r.copied ? `已把 ${r.copied} 個檔案複製到 ShaderFixes（遊戲內按 F10 重新載入）` : 'ShaderFixes 裡已經有一樣的檔案';
+  });
+  const removeFix = (f) => work(async () => {
+    const r = await api.shaderFixRemove(scanId, [f.name]);
+    if (r.kept.length) throw new Error(`${f.name} 之後被改過，沒有移除`);
+    return `已從 ShaderFixes 移除 ${f.name}（在資源回收筒）`;
+  });
+  // MOD 停用或刪掉了，著色器修正還在生效
+  const leftover = (data?.shaderFixes || []).filter((f) => f.mod !== 'on');
 
   const [showMinor, setShowMinor] = useState(false);
   // 啟用中的排前面：停用的有問題也不影響現在的遊戲
@@ -59,7 +78,7 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
   const ModLine = ({ m, extra }) => (
     <div className="hc-mod">
       <button className="link" onClick={() => onShow(m)} title={m.path}>{m.name}</button>
-      <small>{m.categoryTw || m.category}{m.enabled ? '' : '・停用中'}{extra ? ` · ${extra}` : ''}</small>
+      <small title={`${m.categoryTw || m.category}${extra ? ` · ${extra}` : ''}`}>{m.categoryTw || m.category}{m.enabled ? '' : '・停用中'}{extra ? ` · ${extra}` : ''}</small>
       <span className="spacer" />
       {m.origin?.url && <button className="link" title={m.origin.url} onClick={() => api.openExternal(m.origin.url)}>線上頁面</button>}
       <button className="btn small ghost" onClick={() => onOpen(m)}>📂</button>
@@ -83,7 +102,7 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
         {!data && !err && tab !== 'archive' && <div className="empty small">檢查中…{progress ? ` ${progress.done}/${progress.total}` : ''}</div>}
         {data && tab === 'issues' && (
           <div className="hc-list">
-            {withIssues.length === 0 && <div className="empty small">沒有發現會影響遊戲的問題 👍</div>}
+            {withIssues.length === 0 && leftover.length === 0 && <div className="empty small">沒有發現會影響遊戲的問題 👍</div>}
             {(data.libraries || []).map((l) => (
               <div key={l.name} className="hc-item hc-lib">
                 <b>{l.users.length} 個啟用中的 MOD 需要「{l.name}」才能套用貼圖，{l.provider ? `它在「${l.provider.name}」裡，但停用中` : '但沒有安裝'}</b>
@@ -102,10 +121,26 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
                 <React.Fragment key={level}>
                   <b className={`hc-level l-${level}`}>{title}（{list.length}）</b>
                   <span className="card-meta">{effect}</span>
-                  {list.map((m) => <IssueItem key={m.path} m={m} line={<ModLine m={m} />} issues={rest(m)} />)}
+                  {list.map((m) => <IssueItem key={m.path} m={m} line={<ModLine m={m} />} issues={rest(m)} busy={busy || working} onApplyFix={() => applyFix(m)} />)}
                 </React.Fragment>
               );
             })}
+            {data.shaderFixes?.length > 0 && (
+              <>
+                <b className="hc-level">ModHub 放進 ShaderFixes 的檔案（{data.shaderFixes.length}）</b>
+                {leftover.length > 0 && <span className="card-meta">停用或刪除 MOD 不會一起移除這些檔案，它們還在遊戲裡生效。不要的話按「移除」。</span>}
+                {data.shaderFixes.map((f) => (
+                  <div key={f.name} className="hc-item">
+                    <div className="hc-mod">
+                      <span className="hc-file">{f.name}</span>
+                      <small>{f.modName}{f.mod === 'off' ? '・停用中，但這個檔案還在生效' : f.mod === 'gone' ? '・找不到這個 MOD，但這個檔案還在生效' : ''}{f.changed ? '・之後被改過' : ''}</small>
+                      <span className="spacer" />
+                      <button className="btn small" disabled={busy || working || f.changed} title={f.changed ? '內容和 ModHub 放的不同，請自己確認後處理' : ''} onClick={() => removeFix(f)}>移除</button>
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
             {minor.length > 0 && (
               <>
                 <button className="link" onClick={() => setShowMinor((v) => !v)}>{showMinor ? '▾' : '▸'} 不影響使用的小問題（{minor.length} 個 MOD）</button>

@@ -99,3 +99,8 @@ test('dailyBrief：帶上這次執行的結果數字', () => {
   assert.equal(dailyBrief('ZZMI', {}, stuck).result.notrun, 1);
   assert.equal(dailyBrief('ZZMI', {}, { ...stuck, watching: true }).result.notrun, 0);
 });
+
+test('dailyBrief：被依序執行接手時用依序的時間與順位', () => {
+  const b = dailyBrief('ZZMI', { odScheduleTime: '06:00', chainLastScheduleKey: 'k' }, null, false, { time: '04:30', position: 2 });
+  assert.deepEqual([b.scheduled, b.time, b.lastKey, b.chain], [true, '04:30', 'k', 2]);
+});

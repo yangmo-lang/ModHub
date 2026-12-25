@@ -36,15 +36,37 @@ test('checkAll：只查有線上來源的 MOD，個別失敗不影響其他', as
   assert.equal(r.D, undefined);
 });
 
-test('pickUpdateFile：優先挑同名（去掉版本號）的最新檔案', () => {
+test('compareFiles：同名（去掉版本號）而且較晚上傳的才是新版', () => {
   const files = [
     { id: '10', name: 'Firefly_v1.0.zip', date: 100 },
     { id: '11', name: 'Firefly_Alt_v1.0.zip', date: 300 },
     { id: '12', name: 'Firefly_v1.2.zip', date: 200 },
   ];
-  assert.equal(u.pickUpdateFile(files, { fileName: 'Firefly_v1.0.zip', fileId: '10' }).id, '12');
-  assert.equal(u.pickUpdateFile(files, {}).id, '11'); // 沒有記錄檔名 → 最新的
-  assert.equal(u.pickUpdateFile([], {}), null);
+  const cmp = (list, origin) => { const r = u.compareFiles(list, origin); return [r.state, r.file?.id]; };
+  const at = (n) => n * 1e9;
+  for (const f of files) f.date = at(f.date);
+  assert.deepEqual(cmp(files, { fileName: 'Firefly_v1.0.zip', fileId: '10' }), ['new', '12']);
+  assert.deepEqual(cmp(files, { fileName: 'Firefly_Alt_v1.0.zip', fileId: '11' }), ['same', undefined]);
+  assert.deepEqual(cmp(files, {}), ['choose', undefined], '沒有記錄是哪個檔案');
+  assert.deepEqual(cmp(files, { fileId: '9', fileName: 'Firefly_v0.9.zip' }), ['choose', undefined], '原檔不在、不只一個：不猜');
+  assert.deepEqual(cmp([files[2]], { fileId: '9', fileName: 'Firefly_v0.9.zip' }), ['new', '12'], '原檔不在、只剩一個');
+  assert.deepEqual(cmp(files, { unsure: true }), ['unsure', undefined]);
+  assert.deepEqual(cmp([], { fileId: '9' }), ['same', undefined]);
+  // 版本號比較小的不是新版，即使晚一點才上傳
+  const pair = [{ id: '1', name: 'end_20.zip', version: '2.0', date: at(1) }, { id: '2', name: 'end_10.zip', version: '1.0', date: at(2) }];
+  assert.deepEqual(cmp(pair, { fileId: '1' }), ['same', undefined]);
+  // 晚上傳的同名檔案不只一個：分不出是哪一個造型的新版
+  assert.deepEqual(cmp([...pair, { id: '3', name: 'end_21.zip', version: '2.1', date: at(3) }, { id: '4', name: 'end_30.zip', version: '3.0', date: at(3) }], { fileId: '1' }), ['choose', undefined]);
+  // 同一個檔案編號換了內容
+  assert.deepEqual(cmp([{ id: '1', name: 'a.zip', md5: 'BB', date: 1 }], { fileId: '1', md5: 'aa' }), ['new', '1']);
+  assert.deepEqual(cmp([{ id: '1', name: 'a.zip', md5: 'AA', date: 1 }], { fileId: '1', md5: 'aa' }), ['same', undefined]);
+  // Nexus：舊版留在「Old files」
+  const nx = [{ id: '1', name: 'Outfit', version: '1.0', date: at(1), category: 'OLD_VERSION' }, { id: '2', name: 'Outfit', version: '1.1', date: at(2), category: 'MAIN' }, { id: '3', name: 'Outfit Nude', version: '1.0', date: at(1), category: 'OPTIONAL' }];
+  assert.deepEqual(cmp(nx, { fileId: '1' }), ['new', '2']);
+  assert.deepEqual(cmp(nx, { fileId: '3' }), ['same', undefined]);
+  // GameBanana 替重複檔名補的尾碼不算名稱的一部分；一般單字要留著
+  assert.equal(u.fileStem('packages_-_poploong_599fd.zip'), 'packagespoploong');
+  assert.equal(u.fileStem('skin_faded.zip'), 'skinfaded');
   assert.equal(u.fileStem('Acheron-Swimsuit 2.3.1.7z'), 'acheronswimsuit');
 });
 
@@ -125,4 +147,14 @@ test('檢查更新：全部回 429 / 503 是對方限流或忙線，不叫使用
   assert.match(await run(429), /^查詢太頻繁.*HTTP 429/);
   assert.match(await run(503), /^網站忙線中.*HTTP 503/);
   assert.equal(await run(429, 'GameBanana 暫時限制請求次數'), 'GameBanana 暫時限制請求次數');
+});
+
+test('compareFiles：原檔還在、檔名只差尾巴一個單純的數字時請使用者選；寫成版本的照常算新版', () => {
+  const DAY = 86400000;
+  const f = (id, name, day, x = {}) => ({ id, name, date: day * DAY, ...x });
+  const state = (a, b) => u.compareFiles([a, b], { fileId: a.id, fileName: a.name }).state;
+  assert.equal(state(f('1', 'skin_10.zip', 1), f('2', 'skin_20.zip', 9)), 'choose');
+  assert.equal(state(f('1', 'skin_v1.zip', 1), f('2', 'skin_v2.zip', 9)), 'new');
+  assert.equal(state(f('1', 'skin_1.0.zip', 1), f('2', 'skin_1.1.zip', 9)), 'new');
+  assert.equal(state(f('1', 'skin_10.zip', 1, { version: '1.0' }), f('2', 'skin_20.zip', 9, { version: '2.0' })), 'new');
 });

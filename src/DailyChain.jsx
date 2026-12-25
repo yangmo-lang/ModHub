@@ -1,7 +1,8 @@
-// 總覽的「依序執行自動每日」：順序、關機排最後、監看都在主程序（electron/daily-chain.cjs），這裡只負責挑要跑哪幾套與顯示進度
-import React, { useEffect, useState } from 'react';
+// 總覽的「依序執行自動每日」：順序、關機排最後、定時、監看都在主程序（electron/daily-chain.cjs），這裡只負責設定、挑要跑哪幾套與顯示進度
+import React, { useEffect, useRef, useState } from 'react';
 import { api, errText } from './common.jsx';
 import { sameGameDay } from './lib/gameDay.js';
+import { CHAIN_SETTINGS_EVENT, takeGotoChain } from './lib/gotoChain.js';
 
 const TOOL = { SRMI: 'm7a', ZZMI: 'od', EFMI: 'me' };
 const NAME = { m7a: '星鐵', od: '絕區零', me: '終末地' };
@@ -36,11 +37,126 @@ function confirmText(plan, skipped) {
   ].filter((l, i) => l || i === 2).join('\n');
 }
 
-export default function DailyChain({ games, chain, setChain, showToast }) {
+/** 清單上每一套今天的狀態 */
+function todayState(tool, game, chain) {
+  if (chain?.running && chain.current === tool.id) return { text: '執行中' };
+  if (!tool.ready) return { text: '找不到工具或還沒設定好，到時間會跳過', bad: true };
+  const r = game?.daily?.result;
+  if (r?.running) return { text: '執行中' };
+  if (!r || !sameGameDay(r.startedAt)) return { text: '今天還沒跑' };
+  if (succeededToday(r)) return { text: '今天已成功' };
+  return { text: r.none ? '今天沒有執行紀錄' : '今天沒有全部成功', bad: true };
+}
+
+/** 排序、勾選、定時。cfg 來自主程序的 chain.config()；save(patch) 存設定後重讀 */
+function ChainSettings({ cfg, games, chain, save }) {
+  const rows = useRef(null);
+  const moved = useRef(null);
+  const order = cfg.tools.map((t) => t.id);
+  const gameOf = (id) => games.find((g) => TOOL[g.id] === id);
+  const label = (id) => NAME[id];
+  const readyCount = cfg.tools.filter((t) => t.ready).length;
+  const picked = cfg.tools.filter((t) => t.ready && !t.skip).map((t) => t.id);
+
+  // 移動後焦點留在同一套上（移到頭尾時那顆按鈕會不能按，改停在另一顆），鍵盤才能連續調整
+  useEffect(() => {
+    const m = moved.current;
+    if (!m) return;
+    moved.current = null;
+    const buttons = [...rows.current.querySelectorAll(`[data-tool="${m.id}"] button`)];
+    (buttons.find((b) => b.dataset.dir === m.dir && !b.disabled) || buttons.find((b) => !b.disabled))?.focus();
+  });
+  const move = (i, step, dir) => {
+    const next = [...order];
+    [next[i], next[i + step]] = [next[i + step], next[i]];
+    moved.current = { id: order[i], dir };
+    save({ chainOrder: next.join(',') });
+  };
+  const toggle = (id, on) => save({ chainSkip: cfg.tools.filter((t) => (t.id === id ? !on : t.skip)).map((t) => t.id).join(',') });
+
+  return (
+    <div className="chain-panel" id="chain-panel" role="group" aria-label="依序執行的順序與定時">
+      <p className="card-meta">前一套跑完才會開下一套，不用自己估時間；ModHub 要開著（可縮在系統匣）。</p>
+      <ol className="chain-list" ref={rows}>
+        {cfg.tools.map((t, i) => {
+          const st = todayState(t, gameOf(t.id), chain);
+          return (
+            <li key={t.id} data-tool={t.id}>
+              <span className="chain-no">{i + 1}.</span>
+              <button type="button" className="btn small" data-dir="up" disabled={i === 0} onClick={() => move(i, -1, 'up')} aria-label={`${t.label}往前`} title="往前">▲</button>
+              <button type="button" className="btn small" data-dir="down" disabled={i === cfg.tools.length - 1} onClick={() => move(i, 1, 'down')} aria-label={`${t.label}往後`} title="往後">▼</button>
+              <label className="check"><input type="checkbox" checked={!t.skip} onChange={(e) => toggle(t.id, e.target.checked)} />{t.label}<span className="chain-tool">{gameOf(t.id)?.daily?.tool}</span></label>
+              <span className={st.bad ? 'error-text' : 'card-meta'}>{st.text}</span>
+              {!t.skip && t.power && <span className="card-meta warn-text">跑完會{t.power}：因為會{t.power}，實際排在最後</span>}
+            </li>
+          );
+        })}
+      </ol>
+      {cfg.run.join() !== picked.filter((id) => cfg.run.includes(id)).join() && <p className="card-meta">實際順序：{cfg.run.map(label).join(' → ')}{cfg.odClose ? '（絕區零這次只關閉遊戲）' : ''}</p>}
+      {cfg.skipped.map((s) => <p key={s.id} className="card-meta warn-text">{label(s.id)}不會執行：{s.message}</p>)}
+      {readyCount === 1 && <p className="card-meta">目前只有一套可用；其他工具設定好後，會照上面的順序接著跑。</p>}
+      {!picked.length && <p className="card-meta warn-text">沒有勾選可用的工具，到時間不會執行任何一套。</p>}
+      <div className="chain-time">
+        <label className="check"><input type="checkbox" checked={cfg.enabled} onChange={(e) => (e.target.checked ? save({ chainScheduleEnabled: true, chainScheduleTime: cfg.time }) : save({ chainScheduleEnabled: false }))} />每天自動依序執行</label>
+        <input type="time" className="od-time" aria-label="依序執行開始時間" value={cfg.time} onChange={(e) => e.target.value && save({ chainScheduleTime: e.target.value })} />
+        {cfg.enabled && cfg.next && <span className="card-meta">下一次執行：{cfg.next.day === 'today' ? '今天' : '明天'} {cfg.next.time}</span>}
+      </div>
+      <p className="card-meta">{cfg.enabled ? '有勾選的工具，自己的定時先暫停（設定保留，關掉這裡就恢復）。' : '開啟後，有勾選的工具自己的定時會暫停；今天這個時間已過的話，從明天開始。'}{chain?.running ? '正在執行的這一次不受影響。' : ''}</p>
+      {cfg.enabled && !cfg.openAtLogin && (
+        <p className="card-meta warn-text">重新開機後要先打開 ModHub，定時才會執行。<button type="button" className="link" onClick={() => save({ openAtLogin: true })}>開機時自動啟動 ModHub</button></p>
+      )}
+    </div>
+  );
+}
+
+export default function DailyChain({ games, chain, setChain, showToast, onChanged }) {
   const [asking, setAsking] = useState(false);
-  const ready = games.filter((g) => TOOL[g.id] && g.daily?.ready);
+  const [cfg, setCfg] = useState(null);
+  const [open, setOpen] = useState(false);
+  const toggleRef = useRef(null);
+  const wantFocus = useRef(false);
+  const all = games.filter((g) => TOOL[g.id] && g.daily?.ready);
   const running = Boolean(chain?.running);
-  if (!running && ready.length < 2) return null;
+  const info = (g) => cfg?.tools.find((t) => t.id === TOOL[g.id]);
+  // 手動按鈕和定時用同一份順序與勾選
+  const place = (g) => (cfg ? cfg.tools.findIndex((t) => t.id === TOOL[g.id]) : 0);
+  const ready = all.filter((g) => !info(g)?.skip).sort((a, b) => place(a) - place(b));
+
+  const loadCfg = () => Promise.resolve(api.dailyChainConfig?.()).then((c) => { if (c?.tools) setCfg(c); }).catch((e) => showToast?.(errText(e), 'error'));
+  useEffect(() => { loadCfg(); }, [games, running]);
+  useEffect(() => {
+    const show = () => { takeGotoChain(); setOpen(true); wantFocus.current = true; };
+    if (takeGotoChain()) show();
+    window.addEventListener(CHAIN_SETTINGS_EVENT, show);
+    return () => window.removeEventListener(CHAIN_SETTINGS_EVENT, show);
+  }, []);
+  useEffect(() => {
+    if (!wantFocus.current || !open || !cfg || !toggleRef.current) return;
+    wantFocus.current = false;
+    toggleRef.current.scrollIntoView?.({ block: 'nearest' });
+    toggleRef.current.focus();
+  });
+
+  if (!running && !all.length) return null;
+
+  const save = async (patch) => {
+    // 先改畫面：時間欄打到一半不能被舊值蓋掉，換順序後焦點也要馬上跟著走
+    setCfg((c) => {
+      const next = { ...c };
+      if (patch.chainScheduleTime) next.time = patch.chainScheduleTime;
+      if ('chainScheduleEnabled' in patch) next.enabled = patch.chainScheduleEnabled;
+      if (patch.chainOrder) next.tools = patch.chainOrder.split(',').map((id) => c.tools.find((t) => t.id === id));
+      if (patch.chainSkip !== undefined) next.tools = next.tools.map((t) => ({ ...t, skip: patch.chainSkip.split(',').includes(t.id) }));
+      return next;
+    });
+    try {
+      await api.saveSettings(patch);
+      onChanged?.(); // 總覽重讀後 games 換新，連帶重讀 cfg
+    } catch (e) {
+      showToast?.(errText(e), 'error');
+    }
+    await loadCfg();
+  };
 
   const start = async () => {
     setAsking(true);
@@ -76,12 +192,17 @@ export default function DailyChain({ games, chain, setChain, showToast }) {
           </span>
           <button type="button" className="btn small" disabled={chain.stopping} onClick={stop}>{chain.stopping ? '跑完這個就會停' : '跑完這個就停'}</button>
         </>
-      ) : (
+      ) : ready.length >= 2 && (
         <button type="button" className="btn small" disabled={asking} onClick={start} title={`一套跑完才開下一套：${ready.map((g) => NAME[TOOL[g.id]]).join('、')}`}>▶ 依序執行自動每日</button>
       )}
+      {cfg && (
+        <button type="button" ref={toggleRef} className="btn small" aria-expanded={open} aria-controls="chain-panel" onClick={() => setOpen((v) => !v)}>排序與定時 {open ? '▴' : '▾'}</button>
+      )}
+      {cfg?.enabled && !open && cfg.next && <span className="card-meta ov-on">下一次：{cfg.next.day === 'today' ? '今天' : '明天'} {cfg.next.time}</span>}
       {running
         ? chain.done.map((d) => <span key={d.id} className={d.state === 'ok' ? 'card-meta' : 'error-text'}>{d.text}</span>)
         : chain?.summary && <span className="card-meta">上次{chain.summary}</span>}
+      {open && cfg && <ChainSettings cfg={cfg} games={games} chain={chain} save={save} />}
     </div>
   );
 }

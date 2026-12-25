@@ -4,6 +4,7 @@ import { JobsPanel, InstallDialog, quickUpdates } from './Jobs.jsx';
 import Sidebar from './local/Sidebar.jsx';
 import LocalView from './local/LocalView.jsx';
 import { allSeen, problemKeys, saveSeen } from './lib/prelaunchSeen.js';
+import { cancelNote, markRandom } from './lib/launchCancel.js';
 import useModInsights from './local/useModInsights.js';
 import { useUpdate, UpdateBar } from './UpdateBar.jsx';
 import PageBoundary, { lazyRetry } from './PageBoundary.jsx';
@@ -11,6 +12,7 @@ import { api, img, errText } from './common.jsx';
 import { useToast } from './hooks.js';
 import { useAppearance, BG_DEFAULTS } from './theme.js';
 import useDailyToasts from './useDailyToasts.js';
+import { CHAIN_SETTINGS_EVENT } from './lib/gotoChain.js';
 import { SETTINGS_SECTIONS } from './lib/settingsSections.js';
 import { setRecordsTab } from './lib/recordsTab.js';
 import { ALL, UNCAT, EMPTY_FACET, loadSidebarPrefs, saveSidebarPrefs, facetIsActive, facetOptionsOf, splitCategories, missingCharsOf, filterMods, skippedNote } from './lib/localMods.js';
@@ -242,6 +244,12 @@ export default function App() {
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openDailyRef = useRef(null);
+  // 工具分頁的「到總覽設定」
+  useEffect(() => {
+    const go = () => setView('home');
+    window.addEventListener(CHAIN_SETTINGS_EVENT, go);
+    return () => window.removeEventListener(CHAIN_SETTINGS_EVENT, go);
+  }, []);
   useDailyToasts(showToast, (g) => openDailyRef.current?.(g)); // 自動每日工具的啟動 / 失敗 / 排隊提示
 
   // 終末地切換 XXMI / EFF
@@ -427,6 +435,7 @@ export default function App() {
   const coversToFill = data.categories.filter((c) => !c.hasOwnCover && c.character?.avatar).length;
 
   // 從電腦拖進來的壓縮檔要放哪：工作 id → { target, explicit }，給安裝確認當預設值（見 InstallDialog）
+  const launchBtn = useRef(null);
   const installPlace = useRef(new Map());
   const currentPlace = () => {
     const c = view === 'local' && !isEff ? data.categories.find((x) => x.name === category && !x.virtual) : null;
@@ -504,34 +513,51 @@ export default function App() {
   // 「先處理」要 LocalView 打開哪個視窗：{ n, gameId, open }，處理過就清掉，切分頁回來才不會又跳出來
   const [fixRequest, setFixRequest] = useState(null);
   const fixSeq = useRef(0);
-  const launchGame = async (gui, { skipCheck = false, randomDone = false } = {}) => {
+  // target：檢查視窗接著按的，要開檢查過的那一款，不是現在畫面上的
+  const launchGame = async (gui, { skipCheck = false, randomDone = false, target = gameId } = {}) => {
+    const tg = state?.games.find((g) => g.id === target);
+    let outfit = null; // 這次啟動前換的裝，取消時要改回來
+    // 檢查要一下子：途中切到別款就取消，不要跳出別款的視窗，也不要開使用者已經離開的遊戲
+    const cancelled = async () => {
+      if (gameRef.current === target) return false;
+      const note = await cancelNote(api, target, outfit);
+      setLaunching(null);
+      showToast(note.text, note.kind);
+      if (gameRef.current === target) rescan({ silent: true }); // 等的時候又切回來了
+      return true;
+    };
     // 已經在執行就先問，不要默默再開一次（開遊戲前檢查的對話框接著按的，前面已經問過）
-    if (!gui && !skipCheck && await Promise.resolve(api.gameRunning?.(gameId)).catch(() => false)
-      && !window.confirm(`「${game?.name}」已經在執行，還要再啟動一次嗎？`)) return;
+    if (!gui && !skipCheck) {
+      const already = await Promise.resolve(api.gameRunning?.(target)).catch(() => false);
+      if (await cancelled()) return;
+      if (already && !window.confirm(`「${tg?.name}」已經在執行，還要再啟動一次嗎？`)) return;
+    }
     let rnd = randomDone;
     if (!gui && !skipCheck && state?.settings?.prelaunchCheck !== false && !isEff) {
-      setLaunching(gameId);
+      setLaunching(target);
       // 設定成「每次啟動前自動換」的遊戲：先換好再檢查，檢查的才是這次真的會載入的 MOD（換過就不在啟動時再換）
-      const auto = state?.settings?.randomOnLaunch?.[gameId];
+      const auto = state?.settings?.randomOnLaunch?.[target];
       if (auto?.on && !rnd) {
-        await api.randomOutfit(gameId, { tag: auto.tag || '' }).catch(() => null);
+        outfit = await markRandom(api, target, await api.randomOutfit(target, { tag: auto.tag || '' }).catch(() => null));
+        if (await cancelled()) return;
         rnd = true;
         rescan({ silent: true }); // 自己改的，監看不會通知這個視窗
       }
-      const r = await api.prelaunchCheck(gameId).catch(() => null);
+      const r = await api.prelaunchCheck(target).catch(() => null);
+      if (await cancelled()) return;
       setLaunching(null);
       // 檢查失敗（null）時不動記住的清單
-      const skip = r ? allSeen(gameId, r) : false;
-      if (r?.total && !skip) { setPrelaunch({ ...r, gameId, randomDone: rnd }); return; }
+      const skip = r ? allSeen(target, r) : false;
+      if (r?.total && !skip) { setPrelaunch({ ...r, gameId: target, randomDone: rnd }); return; }
       if (skip) showToast(`略過 ${r.total} 個先前選擇不提醒的問題`);
     }
-    setLaunching(gameId);
+    setLaunching(target);
     let hold = 3000; // 避免連點重複啟動
     try {
-      await api.xxmiLaunch(gameId, { gui, randomDone: rnd });
+      await api.xxmiLaunch(target, { gui, randomDone: rnd });
       // XXMI 開起來到遊戲視窗出現要一陣子，按鈕多鎖一下，免得以為沒反應又按一次
       if (!gui) hold = 15000;
-      showToast(gui ? `已開啟 XXMI Launcher（${game?.short}）` : `已交給 XXMI 啟動「${game?.name}」，遊戲視窗出現前要等一下`);
+      showToast(gui ? `已開啟 XXMI Launcher（${tg?.short}）` : `已交給 XXMI 啟動「${tg?.name}」，遊戲視窗出現前要等一下`);
     } catch (e) {
       showToast(errText(e), 'error');
     } finally {
@@ -721,7 +747,7 @@ export default function App() {
           )}
           {xxmiOk && (
             <span className="launch-group">
-              <button className="btn small primary" onClick={() => launchGame(false)} disabled={Boolean(launching)}
+              <button className="btn small primary" ref={launchBtn} onClick={() => launchGame(false)} disabled={Boolean(launching)}
                 title="與 XXMI 的 Quick Start 捷徑相同：載入 MOD 並啟動遊戲">{launching === gameId ? '啟動中…' : `▶ 啟動${game?.short || ''}`}</button>
               <button className="btn small" onClick={() => launchGame(true)} disabled={Boolean(launching)} title="開啟 XXMI Launcher 視窗">XXMI</button>
             </span>
@@ -850,13 +876,13 @@ export default function App() {
       )}
 
       {prelaunch && (
-        <PrelaunchDialog result={prelaunch} gameName={game?.short || ''}
-          onClose={() => setPrelaunch(null)}
+        <PrelaunchDialog result={prelaunch} gameName={state.games.find((g) => g.id === prelaunch.gameId)?.short || ''}
+          onClose={() => { setPrelaunch(null); launchBtn.current?.focus(); }} // 檢查時按鈕是停用的，焦點已經掉了，要自己放回去
           onLaunch={(remember) => {
             const r = prelaunch;
             if (remember) saveSeen(r.gameId, problemKeys(r));
             setPrelaunch(null);
-            launchGame(false, { skipCheck: true, randomDone: r.randomDone });
+            launchGame(false, { skipCheck: true, randomDone: r.randomDone, target: r.gameId });
           }}
           onFix={(remember) => {
             const r = prelaunch;
@@ -868,12 +894,12 @@ export default function App() {
             if (open) setFixRequest({ n: ++fixSeq.current, gameId: r.gameId, open });
           }}
           onDisableCheck={async () => {
-            const done = prelaunch.randomDone;
+            const { randomDone: done, gameId: target } = prelaunch;
             setPrelaunch(null);
             await api.saveSettings({ prelaunchCheck: false }).catch((e) => showToast(`設定存檔失敗：${errText(e)}`, 'error'));
             await loadState();
             showToast('已關閉開遊戲前檢查（可以在「設定 → 啟動遊戲」再打開）');
-            launchGame(false, { skipCheck: true, randomDone: done });
+            launchGame(false, { skipCheck: true, randomDone: done, target });
           }} />
       )}
 

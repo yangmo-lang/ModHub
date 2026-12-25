@@ -1,4 +1,5 @@
 /* 無障礙：鍵盤焦點一定看得到、系統開「減少動態效果」時關掉動畫 */
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 .pal-input:focus-visible { outline: none; box-shadow: inset 0 -2px 0 var(--accent); }

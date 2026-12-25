@@ -1,5 +1,6 @@
 // 抽卡紀錄：IPC、帳號與紀錄存檔（不保存任何 token / authkey）
 const fs = require('node:fs');
+const { humanize } = require('../err-text.cjs');
 const path = require('node:path');
 const { readJson, writeJson, isObject } = require('../json-store.cjs');
 const { dialog, shell } = require('electron');
@@ -15,7 +16,8 @@ const { createLcxWindow } = require('./lcx-window.cjs');
 const schedule = require('../schedule.cjs');
 const uigf = require('./uigf.cjs');
 const { normalizeName, toTw, loadCache: loadCharCache } = require('../characters.cjs');
-const { readCodexCache } = require('../overview.cjs');
+const { readCodexCache, readRecords } = require('../overview.cjs');
+const { poolGap } = require('./gap.cjs');
 
 const SUPPORTED = { SRMI: 'hsr', EFMI: 'endfield', ZZMI: 'zzz', GIMI: 'gi' };
 
@@ -66,12 +68,26 @@ function register(ipcMain, ctx) {
     return { account: data.account, updatedAt: data.updatedAt, records: data.records, summary: summaryOf(gameId, data) };
   }
 
+  const readBanners = (gameId) => { try { return JSON.parse(fs.readFileSync(path.join(dir(gameId), '_meta', 'bannerhistory.json'), 'utf8')).pools || []; } catch { return []; } };
+  /** 紀錄更新之後有沒有開新卡池（只讀快取）；算不出來就不提醒，不能讓整頁讀不到 */
+  function gapOf(gameId, data) {
+    try {
+      return poolGap({
+        updatedAt: data.updatedAt,
+        uid: data.account.uid,
+        codex: readCodexCache(ctx.userData(), gameId),
+        banners: readBanners(gameId),
+        record: readRecords(ctx.userData())[gameId],
+      });
+    } catch { return null; }
+  }
+
   ipcMain.handle('gacha:supported', () => Object.keys(SUPPORTED));
   // 首頁總覽：每個遊戲最近更新的那個帳號的統計（不含紀錄本身）
   ipcMain.handle('gacha:overview', () => Object.fromEntries(Object.keys(SUPPORTED).map((gameId) => {
     const acc = accounts(gameId)[0];
     const d = acc ? load(gameId, acc.id) : null;
-    return [gameId, d ? { account: d.account, updatedAt: d.updatedAt, summary: summaryOf(gameId, d) } : null];
+    return [gameId, d ? { account: d.account, updatedAt: d.updatedAt, summary: summaryOf(gameId, d), gap: gapOf(gameId, d) } : null];
   })));
   ipcMain.handle('gacha:accounts', (_e, gameId) => accounts(gameId));
   ipcMain.handle('gacha:get', (_e, gameId, accountId) => {
@@ -166,7 +182,7 @@ function register(ipcMain, ctx) {
           res.data = { ...load(gameId, account.id), official };
           save(gameId, res.data);
         } catch (e) {
-          warning = joinWarn(warning, `官方統計讀取失敗（逐抽紀錄已存好）：${e.message}`);
+          warning = joinWarn(warning, `官方統計讀取失敗（逐抽紀錄已存好）：${humanize(e)}`);
         }
         results.push(res);
       }
@@ -250,7 +266,7 @@ function register(ipcMain, ctx) {
           data.account = { ...data.account, name: data.account.name || role.name };
           save(gameId, data);
         } catch (e) {
-          warning = joinWarn(warning, `官方統計讀取失敗（逐抽紀錄已存好）：${e.message}`);
+          warning = joinWarn(warning, `官方統計讀取失敗（逐抽紀錄已存好）：${humanize(e)}`);
         }
       }
       return { ...view(gameId, data), added, ...(warning ? { warning } : {}) };
@@ -345,6 +361,7 @@ function register(ipcMain, ctx) {
     return {
       account: d.account,
       updatedAt: d.updatedAt,
+      gap: gapOf(gameId, d),
       officialAt: d.official?.fetchedAt || null,
       recordCount: d.records.length,
       recordRange: d.records.length ? [d.records[0].time, d.records[d.records.length - 1].time] : null,

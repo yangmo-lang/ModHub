@@ -6,7 +6,7 @@ export const api = window.modhub;
 export const img = (p, opts) => (p
   ? `modimg://img/?p=${encodeURIComponent(p)}${opts?.w ? `&w=${opts.w}` : ''}${opts?.v ? `&v=${encodeURIComponent(opts.v)}` : ''}`
   : null);
-export const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+export { errText } from './lib/errText.js';
 export const fmtSize = (n) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(2)} GB` : n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 export function metaLine(meta) {

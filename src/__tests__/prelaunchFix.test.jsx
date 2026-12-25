@@ -70,7 +70,12 @@ describe('啟動前檢查「先處理」', () => {
     await waitFor(() => expect(document.querySelector('.modal.health')).toBeTruthy());
     fireEvent.click(document.querySelector('.modal.health').parentElement);
     fireEvent.click(screen.getByText('養成計算'));
+    // 養成頁載入完，本機 MOD 才真的卸載；馬上切回來測不到
+    await waitFor(() => expect(document.querySelector('.planner')).toBeTruthy());
+    expect(document.querySelectorAll('article.card').length).toBe(0);
     fireEvent.click(screen.getByText('本機 MOD'));
+    await waitFor(() => expect(document.querySelectorAll('article.card').length).toBe(3));
+    await new Promise((r) => setTimeout(r, 100));
     expect(document.querySelector('.modal.health')).toBeNull();
   });
 

@@ -3,6 +3,7 @@
 .online .toolbar { flex-wrap: wrap; }
 .online-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
 .online-body .grid { overflow: visible; flex: none; }
+.online-card .card-meta, .online-card .author-link { overflow-wrap: anywhere; text-align: left; } /* 作者名很長又沒有空格時不要被卡片裁掉 */
 .online-meta { padding: 10px 16px 0; color: var(--muted); font-size: 12px; display: flex; gap: 8px; }
 .online-card { cursor: pointer; transition: transform 0.12s, border-color 0.12s; }
 .online-card:hover { border-color: var(--accent); transform: translateY(-2px); }
@@ -21,8 +22,8 @@
 .detail-body { display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; min-height: 0; overflow: hidden; }
 /* min-width: 0：縮圖很多時不能把右邊的檔案清單（下載鈕）擠出視窗 */
 .gallery { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; }
-.gallery-main { width: 100%; max-height: 56vh; object-fit: contain; background: #0b0c10; border-radius: 10px; }
-.gallery-strip { display: flex; gap: 6px; overflow-x: auto; }
+.gallery-main { min-height: 0; width: 100%; max-height: 56vh; object-fit: contain; background: #0b0c10; border-radius: 10px; }
+.gallery-strip { flex: none; display: flex; gap: 6px; overflow-x: auto; }
 .gallery-strip img { width: 72px; height: 48px; object-fit: cover; border-radius: 6px; opacity: 0.55; cursor: pointer; flex: none; }
 .gallery-strip img.active, .gallery-strip img:hover { opacity: 1; }
 .detail-side { overflow-y: auto; min-height: 0; max-height: 70vh; padding-right: 4px; }
@@ -60,8 +61,19 @@
 .warn-box, .info-box { border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.5; }
 .warn-box { background: #2a1d10; border: 1px solid #b45309; color: #fcd9a8; }
 .info-box { background: #172036; border: 1px solid #334a7a; color: #c7d5f5; }
-.warn-box .check { margin-top: 6px; color: #fcd9a8; }
+.warn-box .check { margin-top: 6px; color: inherit; } /* 跟著提示框：寫死淺色的話，淺色主題會看不見 */
 .modal label.check { flex-direction: row; }
+.file-change { overflow-wrap: anywhere; }
+/* 選檔案（更新時、連結線上來源） */
+.modal.file-dialog { width: min(620px, 94vw); }
+.modal.file-dialog form .search { flex: 1; min-width: 0; }
+.file-picks { display: flex; flex-direction: column; gap: 6px; max-height: 46vh; overflow-y: auto; }
+.modal label.check.file-pick { align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); white-space: normal; }
+.file-pick input { margin-top: 3px; flex: none; }
+.file-pick span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.file-pick b { color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
+.file-pick small { font-size: 12px; overflow-wrap: anywhere; }
+.card-meta .page-updated { display: block; }
 
 /* 拖曳安裝 */
 .app.drag::after { content: ''; position: fixed; inset: 0; border: 3px dashed var(--accent); pointer-events: none; z-index: 40; }

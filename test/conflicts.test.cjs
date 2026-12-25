@@ -108,3 +108,9 @@ test('findConflicts：一邊沒寫 match_index_count / match_first_index 時和�
   const parts = Array.from({ length: 5 }, (_, i) => `aaaaaaaa|${i * 10}|10`);
   assert.deepStrictEqual(run({ A: ['aaaaaaaa||', ...other('b')], B: [...parts, ...other('c')] }), [['AB', 1, false]]);
 });
+
+test('findConflicts：超過 30 個 MOD 都用到的 hash 是共用資源，不算衝突', () => {
+  const pairs = (n) => findConflicts(Array.from({ length: n }, (_, i) => ({ path: `m${i}`, name: `m${i}`, category: 'C', enabled: true })), () => new Set(['aaaaaaaa||'])).pairs.length;
+  assert.strictEqual(pairs(30), 435);
+  assert.strictEqual(pairs(31), 0);
+});

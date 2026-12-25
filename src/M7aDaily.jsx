@@ -17,7 +17,7 @@ const TOOL = {
 /** 主畫面「星鐵 → 自動每日」：第三方工具 March7thAssistant 的資料夾、執行任務、定時與完整任務設定 */
 export default function M7aDaily({ showToast }) {
   const { st, setSt, msg, setMsg, busy, progressText, stage, starting, refresh, save, run, download } = useAutomationTool(TOOL);
-  if (!st) return null;
+  if (!st) return <div className="autodaily"><div className={msg ? 'empty error-text' : 'empty'} role={msg ? 'alert' : 'status'}>{msg ? <>讀不到狀態：{msg}<br /><button className="btn" onClick={() => { setMsg(''); refresh(); }}>重試</button></> : '讀取中…'}</div></div>;
 
   const openLauncher = async () => {
     setMsg('');
@@ -90,10 +90,10 @@ export default function M7aDaily({ showToast }) {
 
           <div className="row">
             <label className="check">
-              <input type="checkbox" checked={Boolean(st.m7aScheduleEnabled)} onChange={(e) => save({ m7aScheduleEnabled: e.target.checked })} />
+              <input type="checkbox" checked={Boolean(st.m7aScheduleEnabled)} disabled={Boolean(st.takeover)} onChange={(e) => save({ m7aScheduleEnabled: e.target.checked })} />
               每天定時執行
             </label>
-            <input type="time" className="od-time" value={st.m7aScheduleTime} disabled={!st.m7aScheduleEnabled} onChange={(e) => e.target.value && save({ m7aScheduleTime: e.target.value })} />
+            <input type="time" className="od-time" value={st.m7aScheduleTime} disabled={!st.m7aScheduleEnabled || Boolean(st.takeover)} onChange={(e) => e.target.value && save({ m7aScheduleTime: e.target.value })} />
             <ScheduleNote st={st} enabled={st.m7aScheduleEnabled} lastRunDate={st.m7aLastRunDate} save={save} />
           </div>
 

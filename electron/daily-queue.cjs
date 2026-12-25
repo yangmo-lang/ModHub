@@ -1,6 +1,6 @@
 // 自動每日的定時排隊：OneDragon、MaaEnd、三月七小助手都會模擬操作遊戲（滑鼠、鍵盤、前景視窗），
 // 同時跑會互相搶畫面而一起失敗。定時到了若有其他工具還在執行（或 ModHub 正在替另一個工具開遊戲），
-// 就先等它結束再開始；最多等 MAX_WAIT_MS，超過就照常執行（工具可能已跑完、只是視窗還開著）。
+// 就先等它結束再開始；最多等 MAX_WAIT_MS，超過就放棄這次並通知（硬開會兩套互搶滑鼠、一起失敗；已跑完只是視窗還開著的不算在忙）。
 // 手動執行不排隊：使用者自己按的就馬上做。
 // 另外，遊戲開著而且使用者剛操作過（正在玩）時也先等，不搶滑鼠鍵盤；等太久就放棄這次。
 const { execFile } = require('node:child_process');
@@ -34,6 +34,12 @@ function release(id) { if (held === id) held = null; }
 const finished = new Map(); // 工具 id → () => 這次的任務已經跑完（視窗還開著也不算在忙）
 
 function setFinishedCheck(id, fn) { finished.set(id, fn); }
+// 工具 id → () => 程序雖然不在（或快結束了），但 ModHub 還要用它（自動重跑，見 daily-retry.cjs）
+const active = new Map();
+function setActiveCheck(id, fn) { active.set(id, fn); }
+function isActive(id) {
+  try { return Boolean(active.get(id)?.()); } catch { return false; }
+}
 function isFinished(id) {
   try { return Boolean(finished.get(id)?.()); } catch { return false; }
 }
@@ -58,6 +64,7 @@ function othersBusy(selfId, names) {
   const busy = new Set();
   if (holder && holder !== selfId) busy.add(label(holder));
   if (held && held !== selfId) busy.add(label(held));
+  for (const t of TOOLS) if (t.id !== selfId && isActive(t.id)) busy.add(t.label);
   for (const n of names || []) {
     for (const t of TOOLS) if (t.id !== selfId && t.match(n) && !isFinished(t.id)) busy.add(t.label);
   }
@@ -71,11 +78,12 @@ function othersBusy(selfId, names) {
  *   due(): 現在是否到了定時（且這次還沒觸發過）
  *   claim(): 記下這次定時已觸發（寫入 *LastScheduleKey，之後 due() 不再為 true）
  *   run(): 實際執行（開遊戲、交棒），回傳 Promise
- *   onError(err)、onWaiting({ tool, others, playing? })、onResume({ tool, waitedMs, timedOut })、onLocked({ tool })
+ *   onError(err)、onWaiting({ tool, others, playing? })、onResume({ tool, waitedMs })、onLocked({ tool })
  *   restore(): 上次結束 ModHub 時還在排隊的話，回傳開始排隊的時間（ms），否則 0
  *   cancelled(): 排隊中使用者把定時關掉了；settle(): 這次定時處理完了（執行、放棄或取消）
+ *   extraBusy?(): 另外算在忙的工具名稱
  */
-function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, onLocked, restore, cancelled, settle, state = systemState, list = listProcesses, now = Date.now, intervalMs = INTERVAL_MS, maxWaitMs = MAX_WAIT_MS, autoStart = true }) {
+function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, onLocked, restore, cancelled, settle, extraBusy, state = systemState, list = listProcesses, now = Date.now, intervalMs = INTERVAL_MS, maxWaitMs = MAX_WAIT_MS, autoStart = true }) {
   // 排隊只記在記憶體的話，排隊中重開 ModHub（例如安裝更新）這次定時就無聲消失了
   let pendingSince = restore?.() || 0;
   let pending = pendingSince > 0;
@@ -105,12 +113,18 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, on
       }
       const seen = handoffs;
       const names = await list();
-      const others = othersBusy(id, names);
+      const others = [...new Set([...othersBusy(id, names), ...(extraBusy?.() || [])])];
       const sys = state();
       if (others.length) othersAt = now();
       const waited = now() - pendingSince;
-      const timedOut = others.length > 0 && waited >= maxWaitMs;
-      if (others.length && !timedOut) {
+      if (others.length) {
+        // 依序執行一套接一套，本來就可能超過上限：繼續等
+        if (waited >= maxWaitMs && !held) {
+          pending = false;
+          settle?.();
+          onError?.(new Error(`等了 ${Math.round(maxWaitMs / 3600000)} 小時，${others.join('、')}還在執行；為了不互搶滑鼠，這次沒有執行。等它結束或關掉後，再按一次執行`));
+          return;
+        }
         if (!notified) {
           notified = true;
           onWaiting?.({ tool: label(id), others });
@@ -120,8 +134,7 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, on
       // tasklist 查詢期間可能有別的工具搶先開始準備
       // 依序執行中就算等太久也不開：它自己會一套接一套，硬插會互搶滑鼠
       if (held || (holder && holder !== id) || handoffs !== seen) return;
-      // 等太久、決定照常開始時不看「在玩」：其他工具還在模擬操作，閒置時間本來就會是 0
-      if (!others.length && userPlaying(names, sys)) {
+      if (userPlaying(names, sys)) {
         // 其他工具剛跑完、遊戲還開著：那些操作是工具做的，不是使用者，安靜等到閒置就好
         if (now() - othersAt < (PLAYING_IDLE_S + 60) * 1000) return;
         playingSince ??= now();
@@ -138,7 +151,7 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, on
       pending = false;
       // 鎖定畫面時模擬操作通常無效，但判斷不保證正確，照常執行、只提醒
       if (sys?.locked) onLocked?.({ tool: label(id) });
-      if (notified || timedOut) onResume?.({ tool: label(id), waitedMs: waited, timedOut, others });
+      if (notified) onResume?.({ tool: label(id), waitedMs: waited });
       holder = id;
       try {
         await run();
@@ -160,6 +173,6 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, on
 }
 
 /** 測試用：清除共用狀態 */
-function _reset() { holder = null; held = null; finished.clear(); }
+function _reset() { holder = null; held = null; finished.clear(); active.clear(); }
 
-module.exports = { TOOLS, MAX_WAIT_MS, PLAYING_IDLE_S, othersBusy, hold, release, userPlaying, setFinishedCheck, listProcesses, createScheduler, _reset };
+module.exports = { TOOLS, MAX_WAIT_MS, PLAYING_IDLE_S, othersBusy, hold, release, userPlaying, systemState, setFinishedCheck, setActiveCheck, listProcesses, createScheduler, _reset };

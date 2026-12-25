@@ -12,12 +12,30 @@ function isNewer(remoteUpdatedAt, localUpdatedAt) {
 }
 
 /**
- * 檢查一批 MOD
- * @param installed [{ path, name, origin: { source, modId, updatedAt, version } }]
- * @param remote    async ({ source, modId }) => { updatedAt, version, name }
- * @returns { [path]: { source, modId, hasUpdate, remoteUpdatedAt, remoteVersion, localVersion, error? } }
+ * 頁面更新了，但使用者裝的那個檔案呢？state：
+ * - same：檔案沒變（作者只改了說明，或上傳了別的造型）→ 不算有更新
+ * - new：有同一個檔案的新版 → 算有更新
+ * - choose：原本的檔案不在頁面上，分不出該換哪一個 → 算有更新，但要使用者選
+ * - unsure：連結來源時就不知道裝的是哪一個 → 只提示頁面有更新
  */
-async function checkAll(installed, remote, { concurrency = 4, onProgress } = {}) {
+const updatable = (state) => state === 'new' || state === 'choose';
+
+/**
+ * 檢查一批 MOD
+ * @param installed [{ path, name, origin: { source, modId, fileId, fileName, updatedAt, version, md5, unsure } }]
+ * @param remote    async ({ source, modId }) => { updatedAt, version, name, files? }
+ * @param o.filesOf async ({ source, modId }) => files：頁面比較新、而且 remote 沒給檔案清單時才問
+ * @param o.known   (mod) => 上次的結果：頁面沒再變過就不用重問檔案清單
+ * @returns { [path]: { source, modId, fileId, hasUpdate, state?, newFile?, remoteUpdatedAt, remoteVersion, localVersion, error? } }
+ */
+async function checkAll(installed, remote, { concurrency = 4, onProgress, filesOf, known } = {}) {
+  // 同一頁可能裝了好幾個檔案：頁面只問一次
+  const asked = new Map();
+  const once = (kind, origin, fn) => {
+    const key = `${kind}|${origin.source}:${origin.modId}`;
+    if (!asked.has(key)) asked.set(key, Promise.resolve().then(() => fn({ source: origin.source, modId: String(origin.modId) })));
+    return asked.get(key);
+  };
   const queue = installed.filter((m) => m.origin && (m.origin.source === 'gamebanana' || m.origin.source === 'nexus') && m.origin.modId);
   const out = {};
   const total = queue.length; // 先記總數：同時有好幾個在查，用 done + 剩下的會漏算查詢中的
@@ -29,10 +47,18 @@ async function checkAll(installed, remote, { concurrency = 4, onProgress } = {})
   const worker = async () => {
     while (queue.length) {
       const m = queue.shift();
-      const base = { source: m.origin.source, modId: String(m.origin.modId), name: m.name, localVersion: m.origin.version || '', localUpdatedAt: m.origin.updatedAt || 0 };
+      const base = { source: m.origin.source, modId: String(m.origin.modId), fileId: m.origin.fileId || null, name: m.name, localVersion: m.origin.version || '', localUpdatedAt: m.origin.updatedAt || 0 };
       try {
-        const r = await remote({ source: m.origin.source, modId: String(m.origin.modId) });
-        out[m.path] = { ...base, hasUpdate: isNewer(r.updatedAt, m.origin.updatedAt), remoteUpdatedAt: r.updatedAt || 0, remoteVersion: r.version || '' };
+        const r = await once('info', m.origin, remote);
+        const res = { ...base, hasUpdate: isNewer(r.updatedAt, m.origin.updatedAt), remoteUpdatedAt: r.updatedAt || 0, remoteVersion: r.version || '' };
+        if (res.hasUpdate) {
+          const old = known?.(m);
+          const files = r.files || (old?.state && old.remoteUpdatedAt === res.remoteUpdatedAt ? null : filesOf && await once('files', m.origin, filesOf));
+          if (files) Object.assign(res, stateOf(files, m.origin));
+          else if (old?.state) Object.assign(res, { state: old.state, newFile: old.newFile });
+          if (res.state) res.hasUpdate = updatable(res.state);
+        }
+        out[m.path] = res;
       } catch (e) {
         out[m.path] = { ...base, hasUpdate: false, error: String(e?.message || e) };
         if (isTransient(e)) {
@@ -55,34 +81,71 @@ async function checkAll(installed, remote, { concurrency = 4, onProgress } = {})
   return out;
 }
 
+/** 去掉副檔名，和 GameBanana 替重複檔名補的尾碼（packages_599fd.zip；要有數字才算，_faded 這種是單字） */
+const bareName = (name) => String(name || '')
+  .toLowerCase()
+  .replace(/\.(zip|7z|rar)$/i, '')
+  .replace(/_(?=[a-f]*\d)[0-9a-f]{5}$/, '');
+
 /** 檔名去掉版本號與副檔名，用來找「同一個檔案的新版」：Firefly_v1.2.zip → firefly */
 function fileStem(name) {
-  return String(name || '')
-    .toLowerCase()
-    .replace(/\.(zip|7z|rar)$/i, '')
+  return bareName(name)
     .replace(/[\s_.-]*v?\d+([._-]\d+)*[a-z]?$/i, '')
     .replace(/[\s_.-]+/g, '');
 }
 
+/** 檔案的版本 [2, 0]；沒寫就 null。作者填的欄位優先，其次檔名尾巴 */
+function versionOf(f) {
+  const own = /\d+(?:\.\d+)*/.exec(String(f?.version || ''));
+  if (own) return { from: 'field', nums: own[0].split('.').map(Number) };
+  const tail = /v?(\d+(?:[._-]\d+)*)[a-z]?$/i.exec(bareName(f?.name));
+  return tail ? { from: 'name', nums: tail[1].split(/[._-]/).map(Number) } : null;
+}
+/** a 的版本號比 b 小；寫法不同（一個填欄位、一個在檔名）就不比 */
+function isLower(a, b) {
+  const [x, y] = [versionOf(a), versionOf(b)];
+  if (!x || !y || x.from !== y.from) return false;
+  for (let i = 0; i < Math.max(x.nums.length, y.nums.length); i++) {
+    const d = (x.nums[i] || 0) - (y.nums[i] || 0);
+    if (d) return d < 0;
+  }
+  return false;
+}
+
 /**
- * 更新時要下載哪個檔案：
- * 1. 和原本安裝的檔名（去掉版本號）相同的最新檔案
- * 2. 原本的檔案還在 → 沿用
- * 3. 否則日期最新的檔案
+ * 拿裝著的檔案和頁面上目前的檔案比。寧可說「沒變」或請使用者選，也不要猜：
+ * 同一頁常放好幾個造型，檔名只差一個數字（實際遇過 …_10.zip 是原版、…_20.zip 是另一個造型，同時上傳）
+ * @param files  頁面上的檔案 [{ id, name, date, version, md5, category }]
+ * @param origin 安裝時記的 { fileId, fileName, version, md5, unsure }
+ * @returns { state: 'same' | 'new' | 'choose' | 'unsure', file?: 新檔, candidates: 可以選的檔案 }
  */
-function pickUpdateFile(files, origin = {}) {
-  if (!files?.length) return null;
-  const byDate = [...files].sort((a, b) => (b.date || 0) - (a.date || 0));
-  const stem = fileStem(origin.fileName);
-  if (stem) {
-    const same = byDate.find((f) => fileStem(f.name) === stem);
-    if (same) return same;
+function compareFiles(files, origin = {}) {
+  // Nexus 的作者會把舊版留在「Old files」：那些不是新版
+  const live = (files || []).filter((f) => f.category !== 'OLD_VERSION');
+  const candidates = [...live].sort((a, b) => (b.date || 0) - (a.date || 0));
+  if (origin.unsure) return { state: 'unsure', candidates };
+  if (!candidates.length) return { state: 'same', candidates };
+  if (!origin.fileId) return { state: 'choose', candidates };
+  const cur = (files || []).find((f) => f.id === String(origin.fileId));
+  if (cur && live.includes(cur) && origin.md5 && cur.md5 && origin.md5.toLowerCase() !== cur.md5.toLowerCase()) return { state: 'new', file: cur, candidates }; // 同一個檔案換了內容
+  if (cur) {
+    const stem = fileStem(cur.name || origin.fileName);
+    const newer = stem ? candidates.filter((f) => f !== cur && fileStem(f.name) === stem && isNewer(f.date, cur.date) && !isLower(f, cur)) : [];
+    // 原檔還在、檔名只差尾巴一個單純的數字（skin_10 / skin_20）：可能是另一個造型，不是新版
+    const plain = (f) => !f.version && /(?:^|[^\dv.])\d+$/i.test(bareName(f.name).replace(/[._-]?\d+(?:[._]\d+)+$/, 'x'));
+    if (newer.length === 1 && live.includes(cur) && plain(cur) && plain(newer[0])) return { state: 'choose', candidates };
+    if (newer.length === 1) return { state: 'new', file: newer[0], candidates };
+    if (newer.length > 1) return { state: 'choose', candidates };
+    if (live.includes(cur)) return { state: 'same', candidates };
   }
-  if (origin.fileId) {
-    const keep = files.find((f) => f.id === String(origin.fileId));
-    if (keep && byDate.length === 1) return keep;
-  }
-  return byDate[0];
+  // 原本的檔案不在了：只剩一個時就是它（安裝前會寫出新舊檔名），不只一個就請使用者選
+  return candidates.length === 1 ? { state: 'new', file: candidates[0], candidates } : { state: 'choose', candidates };
+}
+
+/** 檢查結果裡要存的部分 */
+function stateOf(files, origin) {
+  const { state, file } = compareFiles(files, origin);
+  return { state, ...(file && { newFile: { id: file.id, name: file.name, version: file.version || '' } }) };
 }
 
 function storeFile(userDataDir) {
@@ -96,6 +159,28 @@ function loadStore(userDataDir) {
 /** 要寫回去的：讀不到就丟錯，不能拿空的蓋掉其他遊戲的結果和「略過這一版」 */
 const loadForSave = (userDataDir) => readJson(storeFile(userDataDir), () => ({}), { validate: isObject });
 
+const pageKey = (o) => `${o.source}:${o.modId}`;
+const fileKey = (o) => `${pageKey(o)}:${o.fileId || ''}`;
+
+/**
+ * 在上次的結果裡找某個 MOD 的那一筆：先看路徑，改名或搬移過就用來源＋檔案找回來。
+ * 同一頁裝了兩個檔案時，不能拿另一個檔案的結果來用
+ * @returns (path, { source, modId, fileId }) => 結果 | undefined
+ */
+function finder(results = {}) {
+  const list = Object.values(results || {});
+  const group = (key) => { const m = new Map(); for (const v of list) m.set(key(v), [...(m.get(key(v)) || []), v]); return m; };
+  const byFile = group(fileKey);
+  const byPage = group(pageKey);
+  return (p, o) => {
+    const at = results?.[p];
+    // 1.0.12 以前的結果沒記 fileId：那一頁只有一筆時才算數
+    const fits = (v) => v && pageKey(v) === pageKey(o) && (v.fileId === undefined ? byPage.get(pageKey(o)).length === 1 : (v.fileId || '') === (o.fileId || ''));
+    if (fits(at)) return at;
+    return byFile.get(fileKey(o))?.find(fits) || byPage.get(pageKey(o))?.find((v) => v.fileId === undefined && fits(v));
+  };
+}
+
 /** 存這次的檢查結果；檔案被占用就不存（下次檢查再存），仍回傳這次的結果給畫面用 */
 function saveResult(userDataDir, gameId, results) {
   let all;
@@ -104,27 +189,37 @@ function saveResult(userDataDir, gameId, results) {
     return { checkedAt: Date.now(), results };
   }
   // 這次剛好連不上的（例如只有 Nexus 掛了）：沿用上次查到的「有更新」，不要讓標記消失
-  const prev = new Map(Object.values(all[gameId]?.results || {}).map((v) => [`${v.source}:${v.modId}`, v]));
-  for (const v of Object.values(results)) {
-    const old = v.offline && prev.get(`${v.source}:${v.modId}`);
-    if (old) Object.assign(v, { hasUpdate: old.hasUpdate, remoteUpdatedAt: old.remoteUpdatedAt, remoteVersion: old.remoteVersion });
+  const find = finder(all[gameId]?.results);
+  for (const [p, v] of Object.entries(results)) {
+    const old = v.offline && find(p, v);
+    if (old) Object.assign(v, { hasUpdate: old.hasUpdate, remoteUpdatedAt: old.remoteUpdatedAt, remoteVersion: old.remoteVersion, state: old.state, newFile: old.newFile });
   }
   all[gameId] = { checkedAt: Date.now(), results, skipped: all[gameId]?.skipped };
   writeJsonQuiet(storeFile(userDataDir), all);
   return all[gameId];
 }
 
+/** 按「更新」時才發現檔案其實沒變：把結果補進存檔，卡片上的「有更新」就會消失 */
+function noteResult(userDataDir, gameId, mod, patch) {
+  let all;
+  try { all = loadForSave(userDataDir); } catch { return; }
+  if (!all[gameId]) return;
+  const base = { source: mod.origin.source, modId: String(mod.origin.modId), fileId: mod.origin.fileId || null, name: mod.name };
+  all[gameId].results = { ...all[gameId].results, [mod.path]: { ...base, ...patch, hasUpdate: updatable(patch.state) } };
+  writeJsonQuiet(storeFile(userDataDir), all);
+}
+
 /**
  * 略過這一版：記下線上版本的更新時間，作者之後再更新才會再提醒（不是永遠忽略）
  * @param on false = 取消略過
  */
-function skipUpdate(userDataDir, gameId, { source, modId }, on = true) {
+function skipUpdate(userDataDir, gameId, origin, on = true) {
   const all = loadForSave(userDataDir); // 讀不到就丟錯：使用者按了「略過」，沒存到要讓他知道
-  const key = `${source}:${modId}`;
-  const r = Object.values(all[gameId]?.results || {}).find((v) => `${v.source}:${v.modId}` === key);
+  const r = finder(all[gameId]?.results)('', origin);
   if (!r) return false;
   const skipped = { ...all[gameId].skipped };
-  if (on) skipped[key] = r.remoteUpdatedAt; else delete skipped[key];
+  if (on) skipped[fileKey(origin)] = r.remoteUpdatedAt;
+  else { delete skipped[fileKey(origin)]; delete skipped[pageKey(origin)]; } // 後者是 1.0.12 以前的寫法
   all[gameId] = { ...all[gameId], skipped };
   writeJson(storeFile(userDataDir), all);
   return true;
@@ -139,13 +234,16 @@ function skipUpdate(userDataDir, gameId, { source, modId }, on = true) {
 function currentResult(userDataDir, gameId, installed, r = loadStore(userDataDir)[gameId]) {
   if (!r) return { checkedAt: 0, results: {} };
   const results = {};
-  const byKey = new Map(installed.filter((m) => m.origin).map((m) => [`${m.origin.source}:${m.origin.modId}`, m]));
-  for (const v of Object.values(r.results || {})) {
-    const m = byKey.get(`${v.source}:${v.modId}`);
-    if (!m) continue; // 改名或移動後路徑會變，用來源 + modId 找回來
-    results[m.path] = { ...v, hasUpdate: v.hasUpdate && isNewer(v.remoteUpdatedAt, m.origin.updatedAt) && !(r.skipped?.[`${v.source}:${v.modId}`] >= v.remoteUpdatedAt), localVersion: m.origin.version || '' };
+  const find = finder(r.results);
+  for (const m of installed) {
+    const v = m.origin && find(m.path, m.origin);
+    if (!v) continue;
+    const seen = Math.max(r.skipped?.[fileKey(m.origin)] || 0, r.skipped?.[pageKey(m.origin)] || 0) >= v.remoteUpdatedAt;
+    const newer = isNewer(v.remoteUpdatedAt, m.origin.updatedAt) && !seen;
+    // pageUpdated：頁面有更新，但裝的檔案沒變（或不知道裝的是哪一個）
+    results[m.path] = { ...v, hasUpdate: Boolean(v.hasUpdate && newer), ...(v.state && !updatable(v.state) && { pageUpdated: newer }), localVersion: m.origin.version || '' };
   }
   return { checkedAt: r.checkedAt, results };
 }
 
-module.exports = { GRACE_MS, isNewer, checkAll, fileStem, pickUpdateFile, loadStore, saveResult, skipUpdate, currentResult };
+module.exports = { GRACE_MS, isNewer, checkAll, bareName, fileStem, compareFiles, stateOf, finder, loadStore, saveResult, noteResult, skipUpdate, currentResult };

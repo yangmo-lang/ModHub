@@ -143,6 +143,17 @@ describe('Overlay 只啟用這個', () => {
     await act(async () => { fireEvent.click(screen.getByText('B', { selector: '.ov-card-name' })); });
     expect(screen.getByText('B：檔案被占用')).toBeTruthy();
   });
+
+  it('本來就只啟用這個：不給復原（按下去會撤掉更早的操作）；真的有換才給', async () => {
+    await open();
+    const undoButton = () => screen.queryByText('復原', { selector: '.ov-msg button' });
+    await act(async () => { fireEvent.click(screen.getByText('A', { selector: '.ov-card-name' }), { shiftKey: true }); });
+    expect(screen.getByText(/現在只啟用「A」/)).toBeTruthy();
+    expect(api.setEnabledMany).not.toHaveBeenCalled();
+    expect(undoButton()).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByText('B', { selector: '.ov-card-name' }), { shiftKey: true }); });
+    expect(undoButton()).toBeTruthy();
+  });
 });
 
 describe('Overlay 按鍵頁', () => {

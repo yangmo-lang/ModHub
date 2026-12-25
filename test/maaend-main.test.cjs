@@ -211,3 +211,190 @@ test('清單裡的「電腦操作」任務：啟用中而且會關機的才回�
   assert.equal(after([power('shutdown', { enabledByController: { Win32: false } })]), '');
   assert.equal(after([power('shutdown', { enabled: false, enabledByController: { Win32: true } })]), 'shutdown');
 });
+
+// ---- MaaEnd 有更新時 ----
+const ZIP = 'cache/MaaEnd-win-x86_64-v3.7.0.zip';
+const NODE_CN = '{\n    "A": {\n        "expected": [\n            "行动手册",\n            "行動手冊",\n            "x"\n        ]\n    }\n}\n';
+function updateSetup(t, { settings = {}, ctx = {} } = {}) {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: new Date(2026, 11, 26, 5).getTime() });
+  const ended = [];
+  const h = setup(t, { settings, ctx: { onRunEnd: (r) => ended.push(r), retryDeps: { sleep: async (ms) => { t.mock.timers.setTime(Date.now() + ms); }, state: () => null }, ...ctx } });
+  const iface = (v) => { h.w('interface.json', JSON.stringify({ version: `v${v}`, task: [{ name: 'Visit', label: '拜訪好友' }, { name: 'Space', label: '⚔️協議空間' }, { name: 'CloseGamePC', label: '關閉遊戲（PC）' }] })); fs.utimesSync(path.join(h.root, 'interface.json'), Date.now() / 1000, Date.now() / 1000); };
+  iface('3.6.0');
+  h.w('resource/pipeline/nodes.json', NODE_CN);
+  h.w('config/mxu-MaaEnd.json', JSON.stringify({ settings: { secret: 'keep-me' }, instances: [{ id: 'i1', name: '日常', controllerName: 'Win32', tasks: [
+    { id: 'a', taskName: 'Visit', enabled: true, enabledByController: { Adb: false }, extra: 1 },
+    { id: 'b', taskName: 'Space', enabled: true },
+    { id: 'x', taskName: 'Visit', enabled: false },
+    { id: 'c', taskName: 'CloseGamePC', enabled: true },
+  ] }] }));
+  const runs = [];
+  const step = async () => { t.mock.timers.tick(30000); await flush(60); };
+  /** 這一輪的紀錄：[[名稱, 'success' | 'error']] */
+  const finish = async (list) => {
+    const start = Date.now();
+    runs.push({ startedAt: new Date(start).toISOString(), endedAt: new Date(start + 60000).toISOString(), tasks: [], logs: list.flatMap(([name, type], i) => [
+      { taskId: 200000001 + i, type: 'info', message: `任務開始: ${name}`, timestamp: new Date(start + i * 1000).toISOString() },
+      { taskId: 200000001 + i, type, message: `任務結束: ${name}`, timestamp: new Date(start + i * 1000 + 500).toISOString() },
+    ]) });
+    h.w('history/i1.json', JSON.stringify(runs));
+    t.mock.timers.setTime(start + 60000);
+    await step();
+  };
+  /** MaaEnd 啟動後自己裝更新：檔案全部換新，補丁不見 */
+  const selfUpdate = () => { iface('3.7.0'); h.w('resource/pipeline/nodes.json', NODE_CN); t.mock.timers.setTime(Date.now() + 10000); };
+  const enabled = () => h.config().instances[0].tasks.map((x) => `${x.id}:${x.enabled}`).join();
+  return { ...h, ended, step, finish, selfUpdate, enabled };
+}
+const FIRST = [['🤝拜訪好友', 'success'], ['⚔️協議空間', 'error'], ['關閉遊戲（PC）', 'success']];
+
+test('手動執行前有還沒裝的更新：先問；可以打開 MaaEnd、照樣執行或取消', async (t) => {
+  const h = setup(t);
+  h.w('interface.json', JSON.stringify({ version: 'v3.6.0', task: [], import: ['tasks/A.json'] }));
+  h.w('cache/MaaEnd-win-x86_64-v3.6.0.zip', 'x');
+  assert.equal(me.pendingUpdate(h.root), '', '同一版不算');
+  await h.call('me:run');
+  assert.deepEqual([h.dialogs.length, h.elevated.length], [0, 1]);
+  h.w(ZIP, 'x');
+  assert.equal((await h.call('me:status')).pendingUpdate, '3.7.0');
+  h.ctx.dialog.answer = 2;
+  assert.deepEqual(await h.call('me:run'), { cancelled: true });
+  h.ctx.dialog.answer = 0;
+  await h.call('me:run');
+  assert.deepEqual(h.shellCalls, [['open', path.join(h.root, 'MaaEnd.exe')]]);
+  assert.equal(h.elevated.length, 1);
+  h.ctx.dialog.answer = 1;
+  await h.call('me:run');
+  assert.equal(h.elevated.length, 2);
+  await h.api.run('schedule');
+  assert.equal(h.dialogs.length, 3, '定時沒有人看，不問');
+});
+
+test('定時：MaaEnd 剛更新而有項目失敗 → 補丁重新套好，只重跑沒完成的，跑完勾選還原', async (t) => {
+  const h = updateSetup(t);
+  const before = h.config().instances;
+  await h.api.run('schedule');
+  assert.match(h.read('resource/pipeline/nodes.json'), /行動手册/);
+  h.selfUpdate();
+  await h.finish(FIRST);
+  assert.equal(h.elevated.length, 2);
+  assert.equal(h.ended.length, 0, '重跑完才算結束');
+  assert.match(h.read('resource/pipeline/nodes.json'), /行動手册/, '補丁重新套上');
+  assert.equal(h.enabled(), 'a:false,b:true,x:false,c:true', '做完的先不勾，關遊戲照留');
+  state.running = ['MaaEnd.exe'];
+  await h.finish([['⚔️協議空間', 'success'], ['關閉遊戲（PC）', 'success']]);
+  assert.deepEqual([h.ended.length, h.ended[0].summary.ok, h.ended[0].summary.fail, h.ended[0].summary.retried], [1, 3, 0, 'MaaEnd 剛更新']);
+  assert.equal(h.notices.at(-1).title, '終末地 MaaEnd：自動重跑後完成了');
+  await h.step();
+  assert.equal(h.enabled(), 'a:false,b:true,x:false,c:true', 'MaaEnd 還開著時不寫它的設定');
+  state.running = [];
+  await h.step();
+  assert.deepEqual(h.config().instances, before);
+  assert.equal(h.config().settings.secret, 'keep-me');
+  assert.equal(h.settings().mePaused, null);
+});
+
+test('重跑途中 ModHub 被關掉：下次開啟時把勾選還原', async (t) => {
+  const h = updateSetup(t);
+  const before = h.config().instances;
+  await h.api.run('schedule');
+  h.selfUpdate();
+  await h.finish(FIRST);
+  h.api.stop();
+  assert.ok(h.settings().mePaused.tasks.length);
+  const app = fakeApp(h.settings(), { modsDir: () => '' });
+  const api = meMain.register(app.ipcMain, app.ctx);
+  t.after(() => api.stop());
+  await h.step();
+  assert.deepEqual(h.config().instances, before);
+});
+
+test('不該自動重跑的：手動、沒有更新、跑完不關 MaaEnd、清單對不起來；設定都不動', async (t) => {
+  for (const [name, reason, o, update, list, note] of [
+    ['手動', 'manual', {}, true, FIRST],
+    ['沒有更新', 'schedule', {}, false, FIRST],
+    ['不關 MaaEnd', 'schedule', { settings: { meQuit: false } }, true, FIRST],
+    ['對不起來', 'schedule', {}, true, [['別的任務', 'success'], ['⚔️協議空間', 'error'], ['關閉遊戲（PC）', 'success']], /對不起來/],
+  ]) {
+    await t.test(name, async (tt) => {
+      const h = updateSetup(tt, o);
+      const before = h.read('config/mxu-MaaEnd.json');
+      await h.api.run(reason);
+      if (update) h.selfUpdate();
+      await h.finish(list);
+      assert.deepEqual([h.elevated.length, h.ended.length], [1, 1]);
+      assert.equal(h.read('config/mxu-MaaEnd.json'), before);
+      assert.equal(h.ended[0].summary.cause?.id, update ? 'toolUpdated' : undefined);
+      if (note) assert.match(h.ended[0].summary.retryNote, note);
+    });
+  }
+});
+
+test('手動「重跑沒完成的項目」：沒啟動成功就馬上還原；連按兩次結果一路合起來', async (t) => {
+  const h = updateSetup(t);
+  const before = h.config().instances;
+  await assert.rejects(h.call('me:rerun'), /沒有需要重跑/);
+  await h.api.run('manual');
+  await h.finish(FIRST);
+  const start = h.ctx.startElevated;
+  h.ctx.startElevated = async () => { throw new Error('按了「否」'); };
+  await assert.rejects(h.call('me:rerun'), /按了「否」/);
+  assert.deepEqual(h.config().instances, before);
+  h.ctx.startElevated = start;
+  await h.call('me:rerun');
+  await h.finish([['⚔️協議空間', 'error'], ['關閉遊戲（PC）', 'success']]);
+  assert.deepEqual(h.api.lastResult().tasks.map((x) => x.status), ['ok', 'fail', 'ok']);
+  await h.call('me:rerun');
+  assert.equal(h.enabled(), 'a:false,b:true,x:false,c:true');
+  await h.finish([['⚔️協議空間', 'success'], ['關閉遊戲（PC）', 'success']]);
+  const r = h.api.lastResult();
+  assert.deepEqual(r.tasks.map((x) => x.status), ['ok', 'ok', 'ok']);
+});
+
+test('看失敗畫面：打開對應的截圖；沒有就說沒有', async (t) => {
+  const h = setup(t);
+  const at = new Date(2026, 11, 24, 5, 51, 35).getTime();
+  h.w('debug/on_error/2026.12.24-05.51.35.620_ProtocolSpaceOpen.png', 'x');
+  assert.deepEqual(await h.call('me:failShot', at - 20000, at), { found: true });
+  assert.match(h.shellCalls[0][1], /ProtocolSpaceOpen\.png$/);
+  assert.deepEqual(await h.call('me:failShot', at + 60000, at + 90000), { found: false });
+  assert.equal(h.shellCalls.length, 1);
+});
+
+test('判斷要不要重跑時檔案讀不到：仍然回報結束，依序執行不會卡住', async (t) => {
+  const h = updateSetup(t);
+  await h.api.run('chain');
+  h.selfUpdate();
+  const f = path.join(h.root, 'resource', 'pipeline', 'nodes.json');
+  fs.rmSync(f);
+  fs.mkdirSync(f); // 讀取會丟錯，等同被占用
+  await h.finish(FIRST);
+  await h.step();
+  assert.equal(h.ended.length, 1);
+  assert.equal(h.api.chain.preparing(), false);
+});
+
+test('重跑沒啟動成功、期間使用者自己開了 MaaEnd：等它關掉才還原勾選，不會被它蓋回去', async (t) => {
+  const h = updateSetup(t);
+  await h.api.run('manual');
+  await h.finish(FIRST);
+  const before = h.enabled();
+  let memory;
+  h.ctx.startElevated = async () => { state.running = ['MaaEnd.exe']; memory = h.read('config/mxu-MaaEnd.json'); throw new Error('沒看到遊戲視窗'); };
+  await assert.rejects(async () => h.call('me:rerun'), /沒看到遊戲視窗/);
+  assert.ok(h.settings().mePaused);
+  h.w('config/mxu-MaaEnd.json', memory); // 它關閉時用記憶體裡的設定寫回
+  state.running = [];
+  await h.step();
+  await h.step();
+  assert.equal(h.enabled(), before);
+  assert.equal(h.settings().mePaused, null);
+});
+
+test('covers：現在勾選的每一項都成功才算今天做完', async (t) => {
+  const h = updateSetup(t);
+  const r = (list) => ({ tasks: list.map(([name, status]) => ({ name, status })) });
+  assert.equal(h.api.chain.covers(r([['拜訪好友', 'ok']])), false);
+  assert.equal(h.api.chain.covers(r([['拜訪好友', 'ok'], ['協議空間', 'ok'], ['別的', 'ok']])), true);
+  assert.equal(h.api.chain.covers(r([['拜訪好友', 'ok'], ['協議空間', 'fail']])), false);
+});

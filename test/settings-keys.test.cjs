@@ -25,6 +25,6 @@ test('介面會存的設定鍵都在白名單裡', () => {
       }
     }
   }
-  for (const k of ['m7aScheduleEnabled', 'odScheduleEnabled', 'meScheduleEnabled', 'trayOnClose']) assert.ok(used.has(k), `沒有掃到 ${k}，比對的寫法可能要更新`);
+  for (const k of ['m7aScheduleEnabled', 'odScheduleEnabled', 'meScheduleEnabled', 'chainOrder', 'chainSkip', 'chainScheduleEnabled', 'chainScheduleTime', 'trayOnClose']) assert.ok(used.has(k), `沒有掃到 ${k}，比對的寫法可能要更新`);
   assert.deepEqual([...used].filter(([k]) => !allowed.has(k)), []);
 });

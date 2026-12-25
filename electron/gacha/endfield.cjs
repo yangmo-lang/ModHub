@@ -5,6 +5,7 @@
 //   2. 用 u8_token 呼叫 ef-webview 的 /api/record/char、/api/record/weapon 分頁讀取
 // u8_token 只在記憶體中使用，不寫入檔案
 const fs = require('node:fs');
+const { humanize } = require('../err-text.cjs');
 const os = require('node:os');
 const path = require('node:path');
 const { UA, retryFetch } = require('../net.cjs');
@@ -189,7 +190,7 @@ async function fetchRecords(auth, known = new Set(), onProgress) {
     pools = Array.isArray(j?.data) ? j.data : j?.data?.list || [];
   } catch (e) {
     // 角色紀錄照存，但要講明武器沒更新：不講的話畫面看起來像「已是最新」
-    warning = `武器卡池清單讀取失敗，這次只更新了角色紀錄，請稍後再更新一次（${e.message}）`;
+    warning = `武器卡池清單讀取失敗，這次只更新了角色紀錄，請稍後再更新一次（${humanize(e)}）`;
   }
   let order = 20;
   for (const p of pools) {

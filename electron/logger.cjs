@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const { readableError } = require('./err-text.cjs');
 
 const MAX_BYTES = 1024 * 1024;
 let logDir = null;
@@ -119,7 +120,7 @@ function wrapIpc(ipcMain) {
         return await fn(...args);
       } catch (e) {
         write('WARN', `ipc ${channel}:`, e);
-        throw e;
+        throw readableError(e); // 紀錄留原文，畫面給看得懂的話
       }
     });
   };

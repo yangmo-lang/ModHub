@@ -140,3 +140,13 @@ test('restore：備份搬不出來時，目前的 MOD 放回原位', (t) => {
   assert.equal(fs.readFileSync(path.join(cur, 'mod.ini'), 'utf8'), 'new');
   assert.deepEqual(fs.readdirSync(path.join(bakRoot, 'SRMI')).sort(), ['SkinA-1700000000000', 'SkinA-1700000000000.json']);
 });
+
+test('currentOf：沒有來源紀錄的舊版看原本位置，還原時才會互換而不是變成兩份', () => {
+  const root = path.join('D:', 'Mods');
+  const now = { path: path.join(root, '流萤', 'DISABLED_packages'), origin: { source: 'gamebanana', modId: '5' } };
+  const other = { path: path.join(root, '流萤', '別的') };
+  const entry = { source: '', modId: '', originalRel: path.join('流萤', 'packages') };
+  assert.equal(backups.currentOf(entry, [other, now], root), now);
+  assert.equal(backups.currentOf({ ...entry, originalRel: path.join('流萤', '不在了') }, [other, now], root), null);
+  assert.equal(backups.currentOf({ ...entry, originalRel: '' }, [other], root), null);
+});

@@ -52,6 +52,10 @@ interface ModhubApi {
   odStatus(): Promise<any>;
   /** od:run */
   odRun(): Promise<any>;
+  /** od:rerun */
+  odRerun(): Promise<any>;
+  /** od:openLogs */
+  odOpenLogs(): Promise<any>;
   /** daily:others */
   dailyOthers(id?: any): Promise<any>;
   /** 事件 app:warn；回傳取消訂閱的函式 */
@@ -70,6 +74,10 @@ interface ModhubApi {
   dailyChainStatus(): Promise<any>;
   /** 事件 daily:chain；回傳取消訂閱的函式 */
   onDailyChain(cb: (payload: any) => void): () => void;
+  /** daily:chainConfig */
+  dailyChainConfig(): Promise<any>;
+  /** 事件 chain:error；回傳取消訂閱的函式 */
+  onDailyChainError(cb: (payload: any) => void): () => void;
   /** notices:take */
   noticesTake(): Promise<any>;
   /** od:zhtwInstall */
@@ -104,6 +112,12 @@ interface ModhubApi {
   meStatus(): Promise<any>;
   /** me:run */
   meRun(): Promise<any>;
+  /** me:rerun */
+  meRerun(): Promise<any>;
+  /** me:openTool */
+  meOpenTool(): Promise<any>;
+  /** me:failShot */
+  meFailShot(from?: any, at?: any): Promise<any>;
   /** me:openConfigDir */
   meOpenConfigDir(): Promise<any>;
   /** me:tasks */
@@ -223,7 +237,11 @@ interface ModhubApi {
   /** updates:skip */
   updatesSkip(gameId?: any, modPath?: any, on?: any): Promise<any>;
   /** updates:start */
-  updatesStart(gameId?: any, modPath?: any): Promise<any>;
+  updatesStart(gameId?: any, modPath?: any, fileId?: any): Promise<any>;
+  /** shaderfix:apply */
+  shaderFixApply(gameId?: any, modPath?: any): Promise<any>;
+  /** shaderfix:remove */
+  shaderFixRemove(gameId?: any, names?: any): Promise<any>;
   /** 事件 updates:progress；回傳取消訂閱的函式 */
   onUpdatesProgress(cb: (payload: any) => void): () => void;
   /** backups:list */
@@ -393,6 +411,14 @@ interface ModhubApi {
   authorPage(gameId?: any, authorId?: any, page?: any): Promise<any>;
   /** online:translate */
   onlineTranslate(gameId?: any, texts?: any, opts?: any): Promise<any>;
+  /** link:lookup */
+  linkLookup(gameId?: any, url?: any): Promise<any>;
+  /** link:set */
+  linkSet(gameId?: any, modPath?: any, opts?: any): Promise<any>;
+  /** link:remove */
+  linkRemove(gameId?: any, modPath?: any): Promise<any>;
+  /** jobs:replaceChoices */
+  replaceChoices(id?: any): Promise<any>;
   /** online:download */
   onlineDownload(gameId?: any, source?: any, modId?: any, fileId?: any): Promise<any>;
   /** local:pick */

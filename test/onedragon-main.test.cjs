@@ -208,3 +208,139 @@ test('監看：連續失敗只提早通知一次，跑完回報結果並記下�
   assert.deepEqual(ended, ['complete']);
   assert.equal(h.api.lastResult().watching, false);
 });
+
+// ---- 遊戲剛更新時自動重跑一次 ----
+const IDS = ['random_play', 'coffee', 'charge_plan'];
+/** 定時或依序執行跑一輪、三項全失敗；quick：等待都立刻過 */
+function retrySetup(t, { settings = {}, ctx = {}, updated = true } = {}) {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: new Date(2026, 11, 24, 5).getTime() });
+  const ended = [];
+  const stages = [];
+  const quick = { sleep: async (ms) => { t.mock.timers.setTime(Date.now() + ms); }, state: () => ({ idleSeconds: 999, locked: false }) };
+  const h = setup(t, { settings, ctx: { onRunEnd: (r) => ended.push(r), retryDeps: { ...quick, ...ctx.retryDeps }, ...ctx, ...(ctx.retryDeps && { retryDeps: { ...quick, ...ctx.retryDeps } }) } });
+  state.killable = true;
+  state.killed = [];
+  h.w('src/zzz_od/application/charge_plan/charge_plan_const.py', 'APP_ID = "charge_plan"\nAPP_NAME = "体力刷本"\nDEFAULT_GROUP = True\n');
+  h.w('config/01/one_dragon/_group.yml', yaml.dump({ app_list: IDS.map((app_id) => ({ app_id, enabled: true })) }));
+  const record = (id, status) => h.w(`config/01/app_run_record/${id}.yml`, yaml.dump({ run_status: status, run_time_float: Date.now() / 1000 }));
+  const step = async () => { t.mock.timers.tick(30000); await flush(60); };
+  const rev = path.join(h.game, 'ZenlessZoneZero_Data', 'Persistent', 'data_revision');
+  /** 目前這一輪跑完，每一項都是 status */
+  const finish = async (status, again = false) => {
+    if (updated && (again || !fs.existsSync(rev))) { fs.mkdirSync(path.dirname(rev), { recursive: true }); fs.writeFileSync(rev, '1'); fs.utimesSync(rev, Date.now() / 1000 + 60, Date.now() / 1000 + 60); }
+    t.mock.timers.setTime(Date.now() + 120000);
+    for (const id of IDS) record(id, status);
+    await step();
+  };
+  return { ...h, ended, stages, step, finish, results: () => h.events.filter((e) => e[0] === 'daily:result').map((e) => e[1]) };
+}
+
+test('定時：整輪失敗又剛好遊戲更新 → 正常關掉遊戲、自動重跑一次，只回報最後的結果', async (t) => {
+  const h = retrySetup(t);
+  await h.api.run('schedule');
+  const first = h.settings().odLastRunAt;
+  state.running = ['ZenlessZoneZero.exe'];
+  await h.finish(2);
+  assert.deepEqual(state.killed, [['/im', 'ZenlessZoneZero.exe']], '不帶 /f');
+  assert.equal(h.elevated.length, 2, '重跑了一次');
+  assert.deepEqual([h.ended.length, h.results().length], [0, 0], '重跑完才算結束');
+  assert.ok(h.settings().odLastRunAt > first);
+  await h.finish(1);
+  assert.deepEqual([h.ended.length, h.ended[0].summary.ok, h.ended[0].summary.retried], [1, 3, '遊戲剛更新']);
+  assert.equal(h.notices.at(-1).title, '絕區零一條龍：自動重跑後完成了');
+  assert.equal(h.api.lastResult().retried, '遊戲剛更新');
+});
+
+test('重跑還是失敗：不會一直重來，同一天也不再自動重跑', async (t) => {
+  const h = retrySetup(t);
+  await h.api.run('schedule');
+  await h.finish(2);
+  await h.finish(2);
+  assert.equal(h.elevated.length, 2);
+  assert.match(h.notices.at(-1).body, /已經自動重跑過一次/);
+  await h.api.run('chain');
+  await h.finish(2, true);
+  assert.equal(h.ended.at(-1).summary.cause.id, 'gameUpdated', '又遇到一次更新');
+  assert.equal(h.elevated.length, 3);
+  assert.equal(h.ended.length, 2);
+});
+
+test('手動執行、不是遊戲更新、跑完會關機、按了停止：都不自動重跑', async (t) => {
+  for (const [name, reason, o] of [
+    ['手動', 'manual', {}],
+    ['沒有更新', 'schedule', { updated: false }],
+    ['會關機', 'schedule', { settings: { odAfter: 'shutdown' } }],
+    ['停止', 'chain', { ctx: { chainStopping: () => true } }],
+  ]) {
+    await t.test(name, async (tt) => {
+      const h = retrySetup(tt, o);
+      await h.api.run(reason);
+      await h.finish(2);
+      const starts = h.elevated.length + state.spawned.length;
+      assert.deepEqual([starts, h.ended.length, state.killed.length], [1, 1, 0]);
+    });
+  }
+});
+
+test('依序執行要求只關遊戲：重跑時也一樣，不會變回跑完關機', async (t) => {
+  const h = retrySetup(t, { settings: { odAfter: 'shutdown' } });
+  await h.api.run('chain', { after: 'close' });
+  await h.finish(2);
+  assert.equal(state.spawned.length, 2);
+  assert.ok(state.spawned.every((x) => /-o -c"?$/.test(x.trim()) && !/-s/.test(x)), state.spawned.join('\n'));
+  assert.equal(h.elevated.length, 0, '固定參數的工作排程會照樣關機，不能走');
+});
+
+test('遊戲關不掉、有人在用電腦：不強制結束也不重跑，結果寫明原因', async (t) => {
+  for (const [name, re, prep, retryDeps] of [
+    ['關不掉', /遊戲沒有正常關掉/, () => { state.killable = false; state.running = ['ZenlessZoneZero.exe']; }, {}],
+    ['有人在用', /你正在使用電腦/, () => {}, { state: () => ({ idleSeconds: 2, locked: false }) }],
+    ['查不到程序', /OneDragon還開著/, () => {}, { runningSet: async () => null }],
+  ]) {
+    await t.test(name, async (tt) => {
+      const h = retrySetup(tt, { ctx: { retryDeps } });
+      await h.api.run('schedule');
+      prep();
+      await h.finish(2);
+      await flush(80);
+      assert.equal(h.elevated.length, 1);
+      assert.ok(!state.killed.flat().includes('/f'));
+      assert.match(h.ended[0].summary.retryNote, re);
+      assert.match(h.notices.at(-1).body, /沒有自動重跑/);
+      assert.equal(h.api.chain.preparing(), false);
+      state.killable = true;
+    });
+  }
+});
+
+test('準備重跑的期間：別的定時要等，手動執行也擋下', async (t) => {
+  let go;
+  const h = retrySetup(t, { ctx: { retryDeps: { sleep: () => new Promise((r) => { go = r; }) } } });
+  await h.api.run('schedule');
+  assert.deepEqual(queue.othersBusy('me', []), ['OneDragon 一條龍'], '還可能重跑，程序不在也算在忙');
+  await h.finish(2);
+  assert.equal(h.api.lastResult().retrying, true);
+  assert.deepEqual(queue.othersBusy('me', []), ['OneDragon 一條龍']);
+  await assert.rejects(h.call('od:run'), /正在自動重跑/);
+  go();
+  await flush(60);
+  assert.equal(h.elevated.length, 2);
+  await h.finish(1);
+  assert.deepEqual(queue.othersBusy('me', []), []);
+});
+
+test('手動「關掉遊戲重跑」：先正常關遊戲；關不掉就說明、不執行。紀錄資料夾打得開', async (t) => {
+  const h = retrySetup(t);
+  state.running = ['ZenlessZoneZero.exe'];
+  await h.call('od:rerun');
+  assert.deepEqual([state.killed.length, h.elevated.length], [1, 1]);
+  state.killable = false;
+  state.running = ['ZenlessZoneZero.exe'];
+  await assert.rejects(h.call('od:rerun'), /遊戲沒有正常關掉/);
+  assert.equal(h.elevated.length, 1);
+  state.running = ['OneDragon-Launcher.exe'];
+  await assert.rejects(h.call('od:rerun'), /請先關掉 OneDragon/);
+  await h.call('od:openLogs');
+  assert.deepEqual(h.shellCalls.at(-1), ['open', path.join(h.root, '.log')]);
+  state.killable = true;
+});

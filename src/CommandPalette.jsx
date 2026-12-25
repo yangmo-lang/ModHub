@@ -44,7 +44,7 @@ export default function CommandPalette({ commands, onClose, note }) {
                 {head && <div className="pal-group">{head}</div>}
                 <button type="button" role="option" aria-selected={i === sel} className={`pal-item ${i === sel ? 'pal-on' : ''}`}
                   onMouseMove={() => setSel(i)} onClick={() => run(c)}>
-                  <span className="pal-label">{c.label}</span>
+                  <span className="pal-label" title={c.label}>{c.label}</span>
                   {c.hint && <small className="muted">{c.hint}</small>}
                   {q.trim() && <small className="pal-tag">{c.group}</small>}
                 </button>

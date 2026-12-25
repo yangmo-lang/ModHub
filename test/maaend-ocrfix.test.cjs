@@ -166,3 +166,22 @@ test('OCR 補丁：讀不懂的 tasks 檔跳過，其他照常', (t) => {
   assert.equal(fs.readFileSync(path.join(root, 'tasks', 'bad.json'), 'utf8'), broken);
   assert.equal(console.warn.mock.callCount(), 1);
 });
+
+test('nodes.json 只列簡體「恢复理智」的：補上繁體並可還原；新版已經有的不重複加', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-ocrnode-'));
+  const file = path.join(root, 'resource', 'pipeline', 'nodes.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const old = '{\n    "Dialog": {\n        "expected": [\n            "恢复理智"\n        ],\n        "roi": [\n            50\n        ]\n    }\n}\n';
+  fs.writeFileSync(file, old);
+  assert.equal(fix.status(root).pending, 1);
+  assert.equal(fix.apply(root), 1);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).Dialog.expected, ['恢復理智', '恢复理智']);
+  assert.equal(fix.apply(root), 0);
+  assert.equal(fix.remove(root), 1);
+  assert.equal(fs.readFileSync(file, 'utf8'), old);
+  const now = old.replace('"恢复理智"', '"恢复理智",\n            "恢復理智"');
+  fs.writeFileSync(file, now);
+  assert.equal(fix.apply(root), 0);
+  assert.equal(fix.remove(root), 0);
+  assert.equal(fs.readFileSync(file, 'utf8'), now);
+});

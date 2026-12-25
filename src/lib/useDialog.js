@@ -23,6 +23,9 @@ export function useDialog({ onClose, label } = {}) {
   const ref = useRef(null);
   const order = useRef(0);
   if (!order.current) order.current = ++seq;
+  // 第一次渲染時就記：對話框裡有 autoFocus 的話，等到 effect 才看，焦點已經被搶走了
+  const before = useRef(undefined);
+  if (before.current === undefined) before.current = typeof document !== 'undefined' ? document.activeElement : null;
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
@@ -31,7 +34,6 @@ export function useDialog({ onClose, label } = {}) {
     const token = { order: order.current };
     stack.push(token);
     const isTop = () => stack.every((t) => t.order <= token.order);
-    const before = typeof document !== 'undefined' ? document.activeElement : null;
     // 對話框裡已經有自動聚焦的欄位就不搶；否則聚焦對話框本身，螢幕閱讀器會念出標題
     if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
 
@@ -57,8 +59,9 @@ export function useDialog({ onClose, label } = {}) {
       document.removeEventListener('keydown', onKey);
       const i = stack.indexOf(token);
       if (i >= 0) stack.splice(i, 1);
-      if (before && typeof before.focus === 'function' && document.contains(before)) {
-        try { before.focus({ preventScroll: true }); } catch { /* 元素已經不能聚焦 */ }
+      const from = before.current;
+      if (from && typeof from.focus === 'function' && document.contains(from)) {
+        try { from.focus({ preventScroll: true }); } catch { /* 元素已經不能聚焦 */ }
       }
     };
   }, []);

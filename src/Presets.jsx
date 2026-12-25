@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useDialog } from './lib/useDialog.js';
 import { presetDiff } from './lib/localMods.js';
+import { errText } from './lib/errText.js';
 
 const api = window.modhub;
-const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const when = (t) => (t ? new Date(t).toLocaleString() : '');
 
 /** 預覽清單：最多列 12 個，其餘收合 */

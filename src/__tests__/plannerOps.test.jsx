@@ -131,7 +131,10 @@ describe('養成操作', () => {
     fireEvent.click(screen.getByText('養好了'));
     await waitFor(() => expect(store.SRMI.inventory.gem).toBe(5));
     view.rerender(<Planner gameId="ZZMI" gameName="絕區零" showToast={showToast} />);
+    // 等絕區零的計畫真的載入、存過一次：還沒載入時本來就不會寫錯，測不出來
+    await waitFor(() => expect(api.plannerSave.mock.calls.some(([g]) => g === 'ZZMI')).toBe(true));
     await undoLast();
+    await new Promise((r) => setTimeout(r, 350)); // 寫錯的話，自動存檔會存進絕區零
     await waitFor(() => expect(store.SRMI.inventory.gem).toBe(15));
     expect(store.SRMI.entries[0].cur.level).toBe(1);
     expect(store.ZZMI.entries.map((e) => e.key)).toEqual(['z1']);

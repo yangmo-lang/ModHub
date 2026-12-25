@@ -3,12 +3,14 @@ import { keepText, staleNotice } from './lib/gachaStale.js';
 import GachaPlanner, { PLAN_POOLS, endedBannerDays, groupForPool, lastTopUp } from './GachaPlanner.jsx';
 import { MODELS, modelKeyFor } from './lib/gachaOdds.js';
 import GachaSpend from './GachaSpend.jsx';
+import GachaGap from './GachaGap.jsx';
 import { useDialog } from './lib/useDialog.js';
+import { pressable } from './lib/a11y.js';
+import { errText } from './lib/errText.js';
 
 const api = window.modhub;
 const UIGF_GAMES = new Set(['SRMI', 'ZZMI', 'GIMI']);
 const WEAPON_WORD = { EFMI: '武器', SRMI: '光錐', ZZMI: '音擎', GIMI: '武器' };
-const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const pad2 = (n) => String(n).padStart(2, '0');
 const fmtShort = (t) => {
   if (!t) return '';
@@ -80,7 +82,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
   const T = GAME_TEXT[gameId];
   const loggedIn = (logins || []).some((l) => l.loggedIn);
 
-  useEffect(() => { api.gachaSupported().then(setSupported); }, []);
+  useEffect(() => { api.gachaSupported().then(setSupported).catch(() => { /* 問不到就照常顯示 */ }); }, []);
   useEffect(() => api.onGachaProgress((p) => p.gameId === gameId && setProgress(p)), [gameId]);
 
   const loadVisual = async (id) => {
@@ -102,7 +104,9 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
     setLoading(false);
   };
   const loadAccounts = async (preferId) => {
-    const list = await api.gachaAccounts(gameId);
+    let list;
+    // 讀不到清單時說原因，不要一直停在「讀取紀錄中…」
+    try { list = await api.gachaAccounts(gameId); } catch (e) { setLoading(false); setError(`讀不出抽卡紀錄：${errText(e)}`); return; }
     setAccounts(list);
     await loadVisual(preferId || list[0]?.id || '');
   };
@@ -158,6 +162,11 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
   }
   if (!T) return null;
   const group = vis?.groups.find((g) => g.key === groupKey) || vis?.groups[0];
+  // 和上方主要的更新按鈕做同一件事
+  const gapNote = vis && (
+    <GachaGap gap={vis.gap} updatedAt={vis.updatedAt} hideLight={Boolean(staleNotice(vis.updatedAt, undefined, gameId))}
+      updateText={busy ? '更新中…' : '現在更新'} disabled={busy} onUpdate={() => (loggedIn && !T.noAccount ? update(null, 'account') : update())} />
+  );
 
   return (
     <div className="gacha">
@@ -237,6 +246,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
           </div>
         )}
 
+        {planning && gapNote}
         {planning && <PlanView gameId={gameId} vis={vis} T={T} onClose={() => setPlanning(false)} />}
 
         {!planning && !vis && loading && <div className="card-meta center">讀取紀錄中…</div>}
@@ -255,6 +265,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
             </div>
 
             {staleNotice(vis.updatedAt, undefined, gameId) && <div className="warn-box">{staleNotice(vis.updatedAt, undefined, gameId)}</div>}
+            {gapNote}
             {vis.totals.officialStale && (
               <div className="warn-box">HoYoLAB 官方統計停在 {fmtFull(vis.totals.officialStale.at)}，之後的 {vis.totals.officialStale.newer} 抽只算進抽數與已墊；出貨清單要登入 HoYoLAB 後按「用帳號更新」才會補上。</div>
             )}
@@ -376,7 +387,7 @@ function GroupView({ gameId, group, T, onOpen }) {
       <div className="g-cols">
         {main.map((b, i) => (
           <div key={b.id} className="g-col">
-            <div className="g-col-head" onClick={() => onOpen(b)} role="button" title="查看這期的逐抽紀錄">
+            <div className="g-col-head" onClick={() => onOpen(b)} {...pressable(() => onOpen(b))} title="查看這期的逐抽紀錄">
               <b>{b.name}{b.version ? <small> {b.version}</small> : null}</b>
               <span>
                 {b.pulls != null ? <>總計 <b>{b.pulls - (b.free || 0)}</b>{b.free ? <> + <em>{b.free}</em></> : null} 抽</> : `${b.tops.reduce((s, t) => s + t.count, 0)} 個 ${T.top}`}
@@ -411,7 +422,7 @@ function GroupView({ gameId, group, T, onOpen }) {
               <div key={k} className={`g-hit ${e.isUp === false ? 'off' : ''}`}>
                 <Avatar src={e.icon} name={e.name} />
                 <div className="g-hit-name">
-                  <b>{e.name}</b>
+                  <b title={e.name}>{e.name}</b>
                   {e.isUp === false && <span className="g-wai">歪</span>}
                   {e.free && <span className="g-freetag">{T.freeText}</span>}
                 </div>
@@ -435,7 +446,7 @@ function GroupView({ gameId, group, T, onOpen }) {
           <h3 className="g-h3">過往卡池速覽</h3>
           <div className="g-past">
             {past.map((b) => (
-              <div key={b.id} className="g-past-card" onClick={() => onOpen(b)} role="button">
+              <div key={b.id} className="g-past-card" onClick={() => onOpen(b)} {...pressable(() => onOpen(b))}>
                 <div className="g-past-head">
                   <b>{b.name}{b.history ? <span className="g-src" title={b.note || ''}>{b.history}{b.note ? ' ⚠' : ''}</span> : null}</b>
                   <small>{b.version ? `v${b.version} · ` : ''}{b.pulls != null ? `總計 ${b.pulls - (b.free || 0)}${b.free ? ` + ${b.free}` : ''} 抽` : ''}</small>
@@ -507,7 +518,7 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack }) {
           {tops.map((e, k) => (
             <div key={k} className={`g-hit small ${e.isUp === false ? 'off' : ''}`}>
               <Avatar src={e.icon} name={e.name} size={44} />
-              <div className="g-hit-name"><b>{e.name}</b>{e.isUp === false && <span className="g-wai">歪</span>}</div>
+              <div className="g-hit-name"><b title={e.name}>{e.name}</b>{e.isUp === false && <span className="g-wai">歪</span>}</div>
               <div className="g-hit-num"><b className={luck(e.pity, group.pityMax)}>{e.free ? '—' : e.pity}</b><small>{fmtShort(e.time)}</small></div>
             </div>
           ))}

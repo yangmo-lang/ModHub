@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { errText } from './lib/errText.js';
 
 const api = () => window.modhub;
-const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const fmt = (t) => (t ? new Date(t).toLocaleString() : '');
 const PAGE_URL = 'https://blueprint.akedata.wiki/';
 export const REGIONS = [['cn', '國服'], ['asia', '亞服'], ['eu', '歐美服']];

@@ -56,3 +56,12 @@ describe('設定視窗', () => {
     expect(onSave.mock.calls[1][0]).toMatchObject({ openAtLogin: false });
   });
 });
+
+describe('被依序執行接手', () => {
+  it('改講依序的時間與順位，附到總覽設定', () => {
+    const { container } = render(<ScheduleNote st={{ openAtLogin: true, takeover: { time: '04:30', position: 2, next: { day: 'tomorrow', time: '04:30' } } }} enabled={false} lastRunDate="" save={() => {}} />);
+    expect(container.textContent).toContain('已由依序執行接手：每天 04:30 開始，第 2 個 · 下次：明天 04:30');
+    expect(container.textContent).not.toContain('錯過');
+    expect(container.querySelector('button').textContent).toBe('到總覽設定');
+  });
+});

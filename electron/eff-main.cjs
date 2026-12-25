@@ -1,6 +1,7 @@
 // EFF（Endfield Framework）的主程序 IPC：狀態、檢查最新版、一鍵安裝 / 更新框架本體
 // 純邏輯在 eff.cjs；這裡負責下載、確認視窗與遊戲是否執行中
 const fs = require('node:fs');
+const { humanize } = require('./err-text.cjs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
@@ -42,7 +43,7 @@ function register(ipcMain, ctx) {
       // 沒有說明的話，「安裝 EFF」只會一直是灰的
       latest = { at: Date.now(), data, error: data ? '' : '最新版沒有可以自動安裝的 DLL 套件，請到「EFF 說明」手動下載' };
     } catch (e) {
-      latest = { at: Date.now(), data: latest?.data || null, error: e.message };
+      latest = { at: Date.now(), data: latest?.data || null, error: humanize(e) };
     }
     return latest;
   }

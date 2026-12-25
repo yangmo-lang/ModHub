@@ -31,7 +31,7 @@ test('追蹤作者：新作依時間排序、看過之後不算新、單一作�
   };
   let r = await favs.authorFeed(s, 'SRMI', fetch);
   assert.deepStrictEqual(r.items.map((i) => [i.id, i.isNew]), [['b', true], ['c', true], ['a', false]]);
-  assert.match(r.errors[0], /^Z：HTTP 500/);
+  assert.match(r.errors[0], /^Z：伺服器暫時出錯（HTTP 500/);
   // 看收藏頁不會清掉作者新作的「新」
   s.markSeen('SRMI', 'mods', 1000);
   r = await favs.authorFeed(s, 'SRMI', fetch);

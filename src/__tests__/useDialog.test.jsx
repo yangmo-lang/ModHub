@@ -35,6 +35,25 @@ describe('useDialog', () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  it('裡面有 autoFocus 的輸入框，關掉後焦點一樣回到開啟它的按鈕', () => {
+    function App() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>開</button>
+          {open && <Dialog label="挑選" onClose={() => setOpen(false)}><input autoFocus aria-label="搜尋" /></Dialog>}
+        </>
+      );
+    }
+    render(<App />);
+    const opener = screen.getByText('開');
+    opener.focus();
+    fireEvent.click(opener);
+    expect(document.activeElement).toBe(screen.getByLabelText('搜尋'));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(document.activeElement).toBe(opener);
+  });
+
   it('Tab 在對話框裡循環', () => {
     render(<Dialog label="x" onClose={() => {}}><button>第一</button><input aria-label="中間" /><button>最後</button></Dialog>);
     const first = screen.getByText('第一');

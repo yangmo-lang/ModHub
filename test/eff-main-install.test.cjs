@@ -137,6 +137,6 @@ test('最新版讀取失敗只記一分鐘：網路恢復後切回來就會重�
 test('讀不到最新版就不安裝，並帶出原因', async (t) => {
   const h = setup(t);
   h.net.fail = true;
-  await assert.rejects(h.install(), /讀不到 EFF 的最新版本：HTTP 403/);
+  await assert.rejects(h.install(), /讀不到 EFF 的最新版本：伺服器拒絕.*HTTP 403/);
   assert.equal(h.dialogs.length, 0);
 });

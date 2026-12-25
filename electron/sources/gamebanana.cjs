@@ -84,6 +84,18 @@ async function list(gameId, { sort = 'new', page = 1, search = '' } = {}) {
   return { items, hasMore: r._aMetadata ? !r._aMetadata._bIsComplete : items.length > 0, total: r._aMetadata?._nRecordCount ?? null };
 }
 
+const fileOf = (f) => ({
+  id: String(f._idRow),
+  name: f._sFile,
+  size: f._nFilesize || 0,
+  date: (f._tsDateAdded || 0) * 1000,
+  description: f._sDescription || '',
+  version: f._sVersion || '',
+  md5: f._sMd5Checksum || '',
+  scan: f._sAvResult || '',
+  downloadUrl: f._sDownloadUrl,
+});
+
 async function details(modId) {
   const p = await get(`${API}/Mod/${encodeURIComponent(modId)}/ProfilePage`);
   if (!p?._idRow) throw changed();
@@ -97,17 +109,9 @@ async function details(modId) {
     images: (p._aPreviewMedia?._aImages || []).map((i) => imageUrl(i, '800') || imageUrl(i, '530')).filter(Boolean),
     description: stripHtml(p._sText),
     downloads: p._nDownloadCount || 0,
-    files: (p._aFiles || []).map((f) => ({
-      id: String(f._idRow),
-      name: f._sFile,
-      size: f._nFilesize || 0,
-      date: (f._tsDateAdded || 0) * 1000,
-      description: f._sDescription || '',
-      version: f._sVersion || '',
-      md5: f._sMd5Checksum || '',
-      scan: f._sAvResult || '',
-      downloadUrl: f._sDownloadUrl,
-    })),
+    files: (p._aFiles || []).map(fileOf),
+    // 作者封存的舊檔案：不提供下載，只用來認出使用者裝的是哪一個
+    archived: (p._aArchivedFiles || []).map(fileOf),
   };
 }
 

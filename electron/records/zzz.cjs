@@ -1,5 +1,6 @@
 // 絕區零戰績（HoYoLAB）
 const { isSignature } = require('../signature.cjs');
+const { humanize } = require('../err-text.cjs');
 const { ZZZ_RECORD, fmtTime, fmtSecs, fmtPercent, stat, compact, STARS, byRarityLevel, badgeOf, hoyoHeaders, hoyoError } = require('./shared.cjs');
 
 // 玄墨、烈霜、燎源是特殊屬性，element_type 仍是以太 / 冰 / 火（儀玄 205、雅 202、挽晝 201）；300 是流明（蕾米埃爾）
@@ -145,7 +146,7 @@ async function fetchZzz({ role, fetchJson, onProgress }) {
   };
   const rq = (extra = {}) => new URLSearchParams({ server: role.region, role_id: role.uid, ...extra });
   const uq = (extra = {}) => new URLSearchParams({ uid: role.uid, region: role.region, ...extra });
-  const soft = async (p, params, where) => { try { return await get(p, params, where); } catch (e) { warnings.push(e.message); return null; } };
+  const soft = async (p, params, where) => { try { return await get(p, params, where); } catch (e) { warnings.push(humanize(e)); return null; } };
   onProgress?.('讀取帳號概況');
   const index = await get('index', rq(), '戰績概況');
   onProgress?.('讀取代理人');
@@ -159,13 +160,13 @@ async function fetchZzz({ role, fetchJson, onProgress }) {
     onProgress?.(`讀取代理人詳情 ${i + 1}–${Math.min(ids.length, i + 8)}`);
     const batch = ids.slice(i, i + 8);
     let d = null;
-    try { d = await get('avatar/info', infoQuery(batch), '代理人詳情'); } catch (e) { infoError = e.message; }
+    try { d = await get('avatar/info', infoQuery(batch), '代理人詳情'); } catch (e) { infoError = humanize(e); }
     if (d) { for (const a of d.avatar_list || []) infos.set(String(a.id), a); continue; }
     for (const id of batch) {
       try {
         const one = await get('avatar/info', infoQuery([id]), '代理人詳情');
         for (const a of one?.avatar_list || []) infos.set(String(a.id), a);
-      } catch (e) { infoError = e.message; }
+      } catch (e) { infoError = humanize(e); }
     }
   }
   if (ids.length && infos.size < ids.length && infoError) warnings.push(`${infoError}（${ids.length - infos.size} 位代理人沒有音擎與技能資料）`);

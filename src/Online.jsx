@@ -64,11 +64,14 @@ export function markInstalled(it, job) {
   if (!it || job?.status !== 'done' || !job.meta || it.source !== job.source || String(it.id) !== String(job.modId)) return it;
   const parts = String(job.installedPath || '').split(/[\\/]/);
   const { updatedAt, fileId, version } = job.meta;
-  return {
-    ...it,
-    installed: { path: job.installedPath, name: parts.at(-1), category: parts.at(-2), updatedAt, fileId, version },
+  const mine = {
+    path: job.installedPath, name: parts.at(-1), category: parts.at(-2), loader: job.installedLoader, updatedAt, fileId, version,
     hasUpdate: Boolean(it.updatedAt && updatedAt && it.updatedAt > updatedAt + 60000),
   };
+  // 同一頁裝的其他檔案還在；取代的那一個換成新的
+  const installs = [...(it.installs || []).filter((x) => x.path !== job.installedPath && x.path !== job.replacePath), mine];
+  const installed = installs.find((x) => x.hasUpdate) || mine;
+  return { ...it, installed, installs, hasUpdate: installed.hasUpdate };
 }
 function useInstalledJobs(gameId, apply) {
   const ref = useRef(apply);
@@ -515,6 +518,7 @@ function Detail({ gameId, detail, source, onClose, onDownload, onRetry, onShowIn
   const [img, setImg] = useState(0);
   const t = useTranslation(gameId, d);
   const it = d || detail.item;
+  const installs = it.installs || (it.installed ? [{ ...it.installed, hasUpdate: it.hasUpdate }] : []); // 同一頁可能裝了好幾個檔案
   const images = d?.images?.length ? d.images : [it.thumb].filter(Boolean);
   const count = images.length;
   const shownImg = img < count ? img : 0;
@@ -556,12 +560,12 @@ function Detail({ gameId, detail, source, onClose, onDownload, onRetry, onShowIn
               {' '}· 更新 {fmtDate(it.updatedAt)} · ♥ {it.likes}{d?.downloads ? ` · ⬇ ${d.downloads}` : ''}{it.category ? ` · ${it.category}` : ''}
               {it.suggest && <> · 角色：<b>{it.suggest.nameTw}</b></>}
             </div>
-            {it.installed && (
-              <div className={`installed-note ${it.hasUpdate ? 'update' : ''}`}>
-                {it.hasUpdate ? '⬆ 網站上有較新版本，下載後可選擇取代舊版' : '✓ 已安裝'}：{it.installed.category} / {it.installed.name}
-                {onShowInstalled && it.installed.loader !== 'eff' && <> <button className="link" onClick={() => onShowInstalled(gameId, it.installed.path)}>在清單裡看</button></>}
+            {installs.map((x) => (
+              <div key={x.path} className={`installed-note ${x.hasUpdate ? 'update' : ''}`}>
+                {x.hasUpdate ? '⬆ 網站上有新檔案，下載後可選擇取代舊版' : '✓ 已安裝'}：{x.category} / {x.name}
+                {onShowInstalled && x.loader !== 'eff' && <> <button className="link" onClick={() => onShowInstalled(gameId, x.path)}>在清單裡看</button></>}
               </div>
-            )}
+            ))}
             {d?.contentRatings?.length > 0 && <div className="card-meta">內容分級：{d.contentRatings.join('、')}</div>}
           </div>
           <div className="row">
@@ -595,6 +599,7 @@ function Detail({ gameId, detail, source, onClose, onDownload, onRetry, onShowIn
                   <b title={f.name}>{f.name}</b>
                   <small>
                     {fmtSize(f.size)} · {fmtDate(f.date)}{f.version ? ` · v${f.version}` : ''}{f.category ? ` · ${f.category}` : ''}
+                    {installs.some((x) => x.fileId === f.id) && <span className="ok"> · ✓ 裝的是這個檔案</span>}
                     {f.scan && <span className={f.scan === 'clean' ? 'ok' : 'warn-text'}> · 掃毒 {f.scan === 'clean' ? '安全' : f.scan}</span>}
                   </small>
                   {f.description && <small className="file-desc">{t.active && t.tr.files?.[f.id] ? t.tr.files[f.id] : f.description}</small>}

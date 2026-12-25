@@ -10,6 +10,8 @@ const od = require('./onedragon.cjs'); // 共用 parseTime / dueNow / dateKey
 const auto = require('./automation.cjs');
 const daily = require('./daily-result.cjs');
 const queue = require('./daily-queue.cjs');
+const dailyRetry = require('./daily-retry.cjs');
+const evidence = require('./daily-evidence.cjs');
 
 const { processRunning } = auto;
 const TASK_NAME = 'MaaEnd';
@@ -50,11 +52,101 @@ function register(ipcMain, ctx) {
   // 執行後監看 MaaEnd 的執行紀錄，跑完（或停掉）時回報結果
   let watchedSince = 0;
   const report = daily.reporter(ctx, 'me', () => watchedSince);
+  const read = (since) => daily.summarizeMe(root(), { since, startVersion: ctx.getSettings().meRunVersion });
+
+  // ---- 只重跑沒完成的項目：暫時取消勾選做完的，跑完再勾回來。原本的勾選先存進設定，ModHub 中途關掉下次也會還原 ----
+  const paused = () => ctx.getSettings().mePaused || null; // { instanceId, tasks }
+  function restoreTasks() {
+    const p = paused();
+    const dir = root();
+    if (!p || !dir) return;
+    try {
+      meTasks.resumeTasks(dir, p.instanceId, p.tasks);
+      ctx.saveSettings({ mePaused: null });
+    } catch (e) {
+      console.warn('還原 MaaEnd 任務勾選失敗：', e);
+      if (/找不到這個 MaaEnd 實例/.test(e.message)) ctx.saveSettings({ mePaused: null }); // 實例被刪了，沒有東西可還原
+    }
+  }
+  /** 確定 MaaEnd 沒開著才還原：它關閉時會用記憶體裡的舊設定蓋回去，勾選就永遠回不來。查不到程序清單也當作可能開著 */
+  async function meClosed() { const set = await auto.runningSet(); return Boolean(set) && !set.has(me.EXE.toLowerCase()); }
+  async function restoreSafely() {
+    if (!paused()) return;
+    if (await meClosed()) restoreTasks(); else watchRestore();
+  }
+  // MaaEnd 開著時改它的設定會被蓋掉：等它確定關了才還原
+  let restoreTimer = null;
+  const stopRestore = () => { clearInterval(restoreTimer); restoreTimer = null; };
+  function watchRestore() {
+    if (restoreTimer || !paused()) return;
+    restoreTimer = setInterval(async () => {
+      if (!paused()) { stopRestore(); return; }
+      if (busy || retry.active() || watcher.active()) return;
+      const set = await auto.runningSet();
+      if (set && !set.has(me.EXE.toLowerCase()) && !busy && !retry.active() && !watcher.active()) restoreTasks();
+    }, 15000);
+    restoreTimer.unref?.();
+  }
+  /** 做完的先取消勾選；紀錄和現在的清單對不起來就不動，也不重跑（不能亂關使用者的任務） */
+  function pauseDone(summary) {
+    const { found, cfg, instance } = info();
+    const id = cfg.instances.find((i) => i.name === instance)?.id;
+    if (!found || !id) throw new Error('找不到 MaaEnd 的實例');
+    const list = meTasks.readDetail(found, id).tasks.filter((t) => t.enabled);
+    if (list.length !== summary.tasks.length || list.some((t, i) => daily.cleanName(t.label) !== summary.tasks[i].name)) throw new Error('任務清單和這次的紀錄對不起來，請按一次執行');
+    const done = list.filter((t, i) => summary.tasks[i].status === 'ok' && !/^CloseGame/i.test(t.name)).map((t) => t.id);
+    if (!done.length) return;
+    meTasks.pauseTasks(found, id, done, (tasks) => ctx.saveSettings({ mePaused: { instanceId: id, tasks } }));
+    watchRestore();
+  }
+  /** 只跑沒完成的；沒啟動成功就馬上勾回來 */
+  async function runUnfinished(summary, reason, opts) {
+    if (!(await meClosed())) throw new Error('MaaEnd 還開著，或查不到它是不是開著；請先關閉 MaaEnd 再重跑');
+    restoreTasks();
+    pauseDone(summary);
+    // 等遊戲的這幾分鐘裡，使用者可能自己打開了 MaaEnd
+    try { return await run(reason, opts, true); } catch (e) { await restoreSafely(); throw e; }
+  }
+
+  /** 重跑過的，和之前那幾次的結果合起來看 */
+  function view(summary, since) {
+    const r = retry.saved();
+    if (!summary || !r.at || r.at !== since) return retry.mark(summary, since);
+    const at = [...(r.prev || []), r.from, r.at];
+    let all = null;
+    for (let i = 0; i < at.length - 1; i++) {
+      const one = daily.summarizeMe(root(), { since: at[i], until: at[i + 1] });
+      all = all ? daily.mergeMe(all, one) || all : one;
+    }
+    return retry.mark(daily.mergeMe(all, summary), since);
+  }
+
+  let unfinished = null;
+  // 定時或依序執行時 MaaEnd 剛好更新：它裝完馬上接著跑，ModHub 開跑前補的繁中寫法已經被蓋掉，重新補好再跑一次沒完成的
+  const retry = dailyRetry.createRetry({
+    id: 'me',
+    ctx,
+    watching: () => watcher.active(),
+    // 新版要是已經把那些寫法都補齊了，重跑也不會不一樣
+    why: (s) => (s?.finished && s.cause?.id === 'toolUpdated' && ocrfix.status(root()).pending > 0 ? 'MaaEnd 剛更新' : ''),
+    guard: () => {
+      if (powerAfter()) return '跑完會關機或睡眠';
+      if (!me.options(ctx.getSettings()).meQuit) return '沒有勾「跑完關閉 MaaEnd」';
+      return ctx.chainStopping?.() ? '你按了「跑完這個就停」' : '';
+    },
+    prepare: async (summary) => { unfinished = summary; await dailyRetry.waitToolExit((n) => n === me.EXE.toLowerCase(), 'MaaEnd', ctx.retryDeps); },
+    rerun: (job) => runUnfinished(unfinished, job.reason, job.opts),
+    done: (summary, reason) => {
+      const s = view(summary, watchedSince);
+      ctx.onRunEnd?.({ tool: 'me', summary: s, reason });
+      report(s, reason);
+    },
+  });
   const watcher = daily.createWatcher({
-    read: (since) => daily.summarizeMe(root(), { since }),
+    read,
     check: daily.processCheck((n) => n === me.EXE.toLowerCase(), auto.runningSet),
     isComplete: daily.meComplete,
-    onEnd: (summary, reason) => { ctx.onRunEnd?.({ tool: 'me', summary, reason }); report(summary, reason); },
+    onEnd: (summary, reason) => { retry.end(summary, reason).catch((e) => console.warn('回報 MaaEnd 結果失敗：', e)); },
   });
 
   auto.resumeWatch({
@@ -62,7 +154,7 @@ function register(ipcMain, ctx) {
     reported: Number(ctx.getSettings().meReportedAt) || 0,
     maxMs: daily.MAX_MS,
     match: me.EXE.toLowerCase(),
-    read: (since) => daily.summarizeMe(root(), { since }),
+    read,
     watching: () => watcher.active(),
     start: (since) => { watchedSince = since; watcher.start(since); },
   });
@@ -70,8 +162,9 @@ function register(ipcMain, ctx) {
   /** 上次執行的結果（給介面看）；讀不到不影響其他狀態 */
   function lastResult(dir, o) {
     try {
-      const r = daily.summarizeMe(dir, { since: Number(o.meLastRunAt) || 0 });
-      return r && { ...r, watching: watcher.active() };
+      const since = Number(o.meLastRunAt) || 0;
+      const r = view(daily.summarizeMe(dir, { since, startVersion: ctx.getSettings().meRunVersion }), since);
+      return r && { ...r, watching: watcher.active(), ...(retry.active() && { retrying: true }) };
     } catch (e) {
       console.warn('讀取 MaaEnd 執行結果失敗：', e);
       return null;
@@ -83,7 +176,7 @@ function register(ipcMain, ctx) {
     restoreZhtw(found);
     let bypassState = 'missing';
     try { bypassState = found ? bypass.status(found) : 'missing'; } catch (e) { console.warn('MaaEnd 讀取 MOD 檢查略過狀態失敗：', e); }
-    return { ...o, found, exe: found ? me.exePath(found) : '', pages: me.PAGES, configuredButMissing: Boolean(o.meRoot && !found), ...cfg, instance, bypassState, launch: launchInfo(found, cfg, instance), lastResult: lastResult(found, o), catchUp: Boolean(ctx.getSettings().dailyCatchUp), openAtLogin: Boolean(ctx.getSettings().openAtLogin), nextRun: od.nextRun(new Date(), schedule(o), od.windowFor(ctx.getSettings())) };
+    return { ...o, found, exe: found ? me.exePath(found) : '', pages: me.PAGES, configuredButMissing: Boolean(o.meRoot && !found), ...cfg, instance, pendingUpdate: found ? me.pendingUpdate(found) : '', bypassState, launch: launchInfo(found, cfg, instance), lastResult: lastResult(found, o), catchUp: Boolean(ctx.getSettings().dailyCatchUp), openAtLogin: Boolean(ctx.getSettings().openAtLogin), nextRun: od.nextRun(new Date(), schedule(o), od.windowFor(ctx.getSettings())), takeover: ctx.takeover?.('me') || null };
   }
 
   // 沒勾「跑完關閉 MaaEnd」時視窗會一直開著：這次的紀錄已經完成就不讓其他定時排隊空等
@@ -100,14 +193,22 @@ function register(ipcMain, ctx) {
   }
 
   let busy = false;
-  async function run(reason = 'manual') {
+  /** @param isRetry 只重跑沒完成的那一次（清單已經先調好） */
+  async function run(reason = 'manual', opts = {}, isRetry = false) {
     const { o, found, cfg, instance } = info();
     if (!found) throw new Error('找不到 MaaEnd（MaaEnd.exe）。請到「終末地 → 自動每日」指定資料夾，或先下載。');
     if (cfg.error) throw new Error(cfg.error);
     const args = me.launchArgs(instance, o);
     if (busy) throw new Error('MaaEnd 正在準備中');
+    if (retry.active() && !isRetry) throw new Error('MaaEnd 正在自動重跑');
     // MaaEnd 只允許開一個：已經開著時再啟動只會把舊視窗叫到前面，不會自動執行
     if (await processRunning(me.EXE)) throw new Error('MaaEnd 已經開著：請先關閉 MaaEnd，或直接在 MaaEnd 裡按「開始」');
+    if (!isRetry && paused()) {
+      if (!(await meClosed())) throw new Error('查不到 MaaEnd 是不是開著，上次重跑時取消的勾選還沒還原；請再按一次');
+      restoreTasks();
+    }
+    const startVersion = me.version(found);
+    const before = { meLastRunAt: o.meLastRunAt, meRunVersion: ctx.getSettings().meRunVersion || '' };
     // 繞過「隱藏 UID MOD」檢查：MaaEnd 更新資源會蓋掉，每次執行前重新套用；同時修正會遮擋選單標題的 $uid_extended_hider
     if (o.meBypassModCheck) {
       bypass.apply(found, true);
@@ -132,11 +233,11 @@ function register(ipcMain, ctx) {
       ctx.emit('me:stage', { stage: 'maaend' });
       // 結果只算這個時間之後的紀錄；交棒前先記下，沒啟動成功（例如 UAC 按了否）就改回上一次的
       since = Date.now();
-      ctx.saveSettings({ meLastRunAt: since });
+      ctx.saveSettings({ meLastRunAt: since, meRunVersion: startVersion });
       try {
         await ctx.startElevated(TASK_NAME, me.exePath(found), args, found);
       } catch (err) {
-        ctx.saveSettings({ meLastRunAt: o.meLastRunAt });
+        ctx.saveSettings(before);
         throw err;
       }
     } finally {
@@ -146,6 +247,7 @@ function register(ipcMain, ctx) {
     ctx.saveSettings({ meLastRunDate: od.dateKey(new Date()) });
     ctx.emit('me:started', { reason, instance });
     watchedSince = since;
+    retry.begin(reason, opts, isRetry);
     watcher.start(since);
     return { args, instance };
   }
@@ -160,8 +262,55 @@ function register(ipcMain, ctx) {
     if (on) { try { bypass.fixHudTitleMask(ctx.modsDir?.()); } catch (e) { console.warn('MaaEnd 修正 HUD 標題遮罩失敗：', e); } }
     return status();
   });
-  ipcMain.handle('me:run', async () => {
-    try { if (ctx.chainBusy?.()) throw new Error('正在依序執行自動每日：等它跑完，或在總覽按「跑完這個就停」'); return await run('manual'); } catch (err) { ctx.emit('me:error', { message: err.message, reason: 'manual' }); ctx.notify?.({ title: '終末地 MaaEnd：沒有啟動', body: err.message, level: 'error', gameId: 'EFMI' }); throw err; }
+  /** 手動執行前：有下載好還沒裝的更新就先問（更新會蓋掉繁中補丁，那一次容易失敗）。回傳 false = 這次不跑 */
+  async function askUpdate(e) {
+    const dir = root();
+    const v = dir ? me.pendingUpdate(dir) : '';
+    if (!v || (await processRunning(me.EXE))) return true;
+    const r = await ctx.dialog.showMessageBox(ctx.BrowserWindow.fromWebContents(e?.sender), {
+      type: 'question',
+      title: 'MaaEnd 有更新還沒安裝',
+      message: `MaaEnd v${v} 已經下載好，下次打開就會安裝`,
+      detail: '現在直接執行的話，更新會蓋掉 ModHub 補的繁體中文辨識，這一次可能有好幾項失敗。\n建議先打開 MaaEnd 讓它裝完，關掉之後再執行。',
+      buttons: ['打開 MaaEnd 更新', '照樣執行', '取消'],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+    });
+    if (r.response === 1) return true;
+    if (r.response === 0) await openTool();
+    return false;
+  }
+  async function openTool() {
+    const err = await ctx.shell.openPath(me.exePath(need()));
+    if (err) throw new Error(`打不開 MaaEnd：${err}`);
+    return true;
+  }
+  ipcMain.handle('me:openTool', openTool);
+  // 只重跑沒完成的項目（剛更新完補丁沒套到、或個別項目失敗）
+  ipcMain.handle('me:rerun', async () => {
+    try {
+      if (ctx.chainBusy?.()) throw new Error('正在依序執行自動每日：等它跑完，或在總覽按「跑完這個就停」');
+      if (busy || retry.active() || watcher.active()) throw new Error('MaaEnd 還在執行或準備中');
+      if (await processRunning(me.EXE)) throw new Error('MaaEnd 還開著：請先關閉 MaaEnd 再重跑');
+      const since = Number(me.options(ctx.getSettings()).meLastRunAt) || 0;
+      const last = lastResult(root(), me.options(ctx.getSettings()));
+      if (!since || !last?.tasks?.some((t) => t.status !== 'ok')) throw new Error('上次沒有需要重跑的項目');
+      const r = await runUnfinished(last, 'manual', {});
+      retry.link(since);
+      return r;
+    } catch (err) { ctx.emit('me:error', { message: err.message, reason: 'manual' }); throw err; }
+  });
+  // 失敗當下的畫面：只在這台電腦上打開，不會進診斷匯出
+  ipcMain.handle('me:failShot', async (_e, from, at) => {
+    const file = evidence.meShot(need(), Number(from), Number(at));
+    if (!file) return { found: false };
+    const err = await ctx.shell.openPath(file);
+    if (err) throw new Error(`打不開圖片：${err}`);
+    return { found: true };
+  });
+  ipcMain.handle('me:run', async (e) => {
+    try { if (ctx.chainBusy?.()) throw new Error('正在依序執行自動每日：等它跑完，或在總覽按「跑完這個就停」'); if (!(await askUpdate(e))) return { cancelled: true }; return await run('manual'); } catch (err) { ctx.emit('me:error', { message: err.message, reason: 'manual' }); ctx.notify?.({ title: '終末地 MaaEnd：沒有啟動', body: err.message, level: 'error', gameId: 'EFMI' }); throw err; }
   });
   // ---- 任務清單與任務選項（讀寫 MaaEnd 的 config\mxu-MaaEnd.json） ----
   const need = () => {
@@ -173,6 +322,7 @@ function register(ipcMain, ctx) {
   async function write(fn) {
     const dir = need();
     if (await processRunning(me.EXE)) throw new Error(LOCKED);
+    if (!busy && !retry.active() && !watcher.active()) await restoreSafely();
     return { ...fn(dir), running: false };
   }
   ipcMain.handle('me:tasks', async (_e, instanceId) => ({ ...meTasks.readDetail(need(), instanceId), running: await processRunning(me.EXE) }));
@@ -200,7 +350,8 @@ function register(ipcMain, ctx) {
   // 定時（排隊、先記下不重試）見 automation.cjs startSchedule
   const scheduler = auto.startSchedule({ ctx, id: 'me', options: me.options, run: () => run('schedule') });
 
-  const stop = () => { scheduler.stop?.(); watcher.stop(); };
+  watchRestore(); // 上次重跑途中 ModHub 被關掉
+  const stop = () => { scheduler.stop?.(); watcher.stop(); stopRestore(); };
   /**
    * 要執行的實例裡啟用中的「電腦操作」任務會不會讓電腦不能接著用：'shutdown' | 'restart' | 'hibernate' | 'sleep' | ''
    * 關螢幕、靜音不影響後面的工具；沒存選項或選項不認得時 MaaEnd 會用預設的關機
@@ -228,9 +379,17 @@ function register(ipcMain, ctx) {
     label: 'MaaEnd',
     gameId: 'EFMI',
     ready: () => Boolean(taskEntry()),
-    preparing: () => busy,
+    preparing: () => busy || retry.active(),
     run,
     powerAfter,
+    result: () => lastResult(root(), me.options(ctx.getSettings())),
+    // 使用者可能只在 MaaEnd 裡跑了一兩項：現在勾選的每一項都成功才算今天做完
+    covers: (r) => {
+      const { found, cfg, instance } = info();
+      const done = (r?.tasks || []).filter((t) => t.status === 'ok').map((t) => t.name);
+      const list = meTasks.readDetail(found, cfg.instances.find((i) => i.name === instance)?.id).tasks.filter((t) => t.enabled && !/^CloseGame/i.test(t.name));
+      return list.length > 0 && list.every((t) => { const i = done.indexOf(daily.cleanName(t.label)); if (i < 0) return false; done.splice(i, 1); return true; });
+    },
   };
   return { status, run, taskEntry, stop, chain, lastResult: () => lastResult(root(), me.options(ctx.getSettings())) };
 }

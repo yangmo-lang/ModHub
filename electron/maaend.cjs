@@ -5,6 +5,7 @@
 //     --autostart 自動執行、-i 指定要執行的實例（MaaEnd 分頁）、-q 執行完自動關閉 MaaEnd
 // 實例與任務清單只讀 MaaEnd 自己的設定 config\mxu-MaaEnd.json，不修改；任務請在 MaaEnd 裡設定。
 const fs = require('node:fs');
+const { badConfig } = require('./err-text.cjs');
 const path = require('node:path');
 
 const EXE = 'MaaEnd.exe';
@@ -38,6 +39,27 @@ function launchArgs(instance, { meQuit = true } = {}) {
 }
 
 const exePath = (root) => (root ? path.join(root, EXE) : '');
+
+/** 目前的 MaaEnd 版本（interface.json 的 version，不含 v）；讀不到回傳 '' */
+function version(root) {
+  try { return /"version"\s*:\s*"v?([^"]+)"/.exec(fs.readFileSync(path.join(root, 'interface.json'), 'utf8'))?.[1] || ''; } catch { return ''; }
+}
+
+const nums = (v) => String(v).split('-')[0].split('.').map((n) => Number(n) || 0);
+const newer = (a, b) => { const [x, y] = [nums(a), nums(b)]; for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+
+/**
+ * 已經下載、下次開 MaaEnd 就會安裝的版本；沒有回傳 ''。
+ * 它把壓縮檔放在 cache\，裝完移到 cache\old。更新會蓋掉 ModHub 補的繁中寫法，而且裝完馬上接著跑任務
+ */
+function pendingUpdate(root) {
+  const cur = root ? version(root) : '';
+  if (!cur) return '';
+  let names = [];
+  try { names = fs.readdirSync(path.join(root, 'cache')); } catch { return ''; }
+  const found = names.map((n) => /^MaaEnd-win-.+-v(\d+\.\d+\.\d+[^\\/]*)\.zip$/i.exec(n)?.[1]).filter((v) => v && newer(v, cur));
+  return found.sort((a, b) => (newer(a, b) ? -1 : 1))[0] || '';
+}
 
 /** 找 MaaEnd：設定的資料夾優先，其次各磁碟根目錄、使用者資料夾底下名稱含 MaaEnd 的資料夾（往下兩層） */
 function detect(settingsRoot, { home = process.env.USERPROFILE || '', drives = ['C', 'D', 'E', 'F'], exists = fs.existsSync, readdir = (d) => fs.readdirSync(d, { withFileTypes: true }) } = {}) {
@@ -111,7 +133,7 @@ const configFile = (root) => path.join(root, 'config', 'mxu-MaaEnd.json');
 function readInstances(root, labels = taskLabels(root)) {
   let cfg;
   try { cfg = JSON.parse(fs.readFileSync(configFile(root), 'utf8').replace(/^﻿/, '')); } catch (e) {
-    return { instances: [], defaultName: '', error: e.code === 'ENOENT' ? '還沒有 MaaEnd 設定：請先打開 MaaEnd 一次，建立實例並勾選任務' : `讀不到 MaaEnd 設定：${e.message}` };
+    return { instances: [], defaultName: '', error: e.code === 'ENOENT' ? '還沒有 MaaEnd 設定：請先打開 MaaEnd 一次，建立實例並勾選任務' : badConfig(e, 'mxu-MaaEnd.json', 'MaaEnd') };
   }
   const instances = (Array.isArray(cfg.instances) ? cfg.instances : []).filter((i) => i && i.name).map((i) => ({
     id: String(i.id || ''),
@@ -166,4 +188,4 @@ function pickPackage(release, arch = process.arch) {
   };
 }
 
-module.exports = { isHidden, REGIONS, guessRegion, EXE, GAME_EXE, REPO, PAGES, DEFAULTS, options, launchArgs, checkInstance, exePath, detect, parseJsonc, taskLabels, configFile, readInstances, resolveInstance, pickPackage };
+module.exports = { isHidden, REGIONS, guessRegion, EXE, GAME_EXE, REPO, PAGES, DEFAULTS, options, launchArgs, checkInstance, exePath, version, pendingUpdate, detect, parseJsonc, taskLabels, configFile, readInstances, resolveInstance, pickPackage };

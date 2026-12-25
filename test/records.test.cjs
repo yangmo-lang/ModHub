@@ -357,6 +357,13 @@ test('角色橫幅：玩家資訊、角標、武器，內容會跳脫', () => {
   assert.ok(html.includes('UID 8001'));
 });
 
+test('角色橫幅：每一種屬性都有自己的顏色點，流明也是', () => {
+  const banner = require('../electron/records-banner.cjs');
+  const html = (element) => banner.bannerHtml({ gameId: 'ZZMI', role: {}, stats: [], characters: [{ id: '1', name: '甲', level: 60, rarity: 'S', element }] });
+  assert.match(html('流明'), /<i class="dot" style="background:#f2d98b">/);
+  assert.doesNotMatch(html('沒有這個屬性'), /class="dot" style/);
+});
+
 test('角色橫幅：可以不顯示名字或 UID', () => {
   const banner = require('../electron/records-banner.cjs');
   const data = { gameId: 'SRMI', role: { uid: '800123', name: '開拓者', server: 'Asia', level: 70 }, stats: [], characters: [] };

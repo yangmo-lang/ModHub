@@ -4,8 +4,9 @@
   --panel-2: #222631;
   --line: #2c3140;
   --text: #e6e8ee;
-  --muted: #8b92a5;
+  --muted: #979eb0;
   --accent: #7c8cff;
+  --accent-fill: #5a6ae6; /* 上面要放白字的底色（按鈕、選中的標籤）：--accent 太亮，白字只有 3:1 */
   --accent-2: #a6b0ff;
   --on: #4ade80;
   --danger: #f87171;
@@ -36,7 +37,7 @@ input { font: inherit; }
 .game { background: transparent; border: 1px solid transparent; border-radius: var(--radius); padding: 10px 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .game:hover { background: var(--panel); }
 .game.active { background: var(--panel-2); border-color: var(--accent); }
-.game.missing { opacity: 0.4; }
+.game.missing .game-logo { opacity: 0.4; }
 /* 找不到 XXMI 圖塊時的替代卡片：同比例、各遊戲一個漸層色 */
 .game-badge { display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 18px; letter-spacing: 2px; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45); }
 .badge-srmi { background: linear-gradient(135deg, #2b2d6e, #7a5cc4 60%, #e7b86a); }
@@ -55,7 +56,7 @@ input { font: inherit; }
 .cats-head p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
 .cat { cursor: pointer; }
 .cat .edit { margin-left: auto; width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); opacity: 0; flex: none; }
-.cat:hover .edit { opacity: 1; }
+.cat:hover .edit, .cat .edit:focus-visible { opacity: 1; }
 .cat .edit:hover { background: var(--panel-2); color: var(--accent-2); }
 .cat .warn { position: static; margin-left: auto; flex: none; }
 .cat .warn + .edit { margin-left: 4px; }
@@ -74,23 +75,24 @@ input { font: inherit; }
 .pick span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick-img { width: 56px; height: 56px; border-radius: 10px; object-fit: cover; object-position: center top; background: var(--panel-2); display: grid; place-items: center; color: var(--muted); font-weight: 700; }
 button.chip { border: 0; cursor: pointer; color: #fff; }
-button.chip.suggest:hover { background: var(--accent); }
+button.chip.suggest:hover { filter: brightness(1.1); }
 .chardb { margin-top: 8px; font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
 .chardb-actions { display: flex; gap: 12px; }
 .missing-toggle { background: none; border: 0; text-align: left; color: var(--muted); font-size: 12px; padding: 10px 8px 4px; }
 .missing-toggle:hover { color: var(--text); }
-.cat.ghost { opacity: 0.55; cursor: default; }
+.cat.ghost { cursor: default; color: var(--muted); }
+.cat.ghost .cat-cover { opacity: 0.55; }
 .cat.ghost:hover { opacity: 1; background: transparent; }
 .cat .add { margin-left: auto; width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); flex: none; }
 .cat .add:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-2); }
-.chip.suggest { left: auto; right: 6px; background: rgba(124, 140, 255, 0.85); }
+.chip.suggest { left: auto; right: 6px; background: var(--accent-fill); }
 .cat-list { overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
 .cat { position: relative; display: flex; align-items: center; gap: 10px; background: transparent; border: 0; border-radius: 8px; padding: 6px 8px; text-align: left; }
 .cat:hover { background: var(--panel-2); }
 .cat.active { background: #2a2f45; }
 .cat-cover { width: 36px; height: 36px; border-radius: 8px; object-fit: cover; background: var(--panel-2); display: grid; place-items: center; font-weight: 700; color: var(--muted); flex: none; }
 img.cat-cover { object-position: center top; }
-.cat-cover.all { background: var(--accent); color: #fff; }
+.cat-cover.all { background: var(--accent-fill); color: #fff; }
 .cat-text { display: flex; flex-direction: column; min-width: 0; }
 .cat-text b { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cat-text small { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -98,7 +100,8 @@ img.cat-cover { object-position: center top; }
 .warn { position: absolute; right: 10px; width: 18px; height: 18px; border-radius: 50%; background: #b45309; color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
 
 /* 主區 */
-.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow-y: auto; }
+.main > .grid { flex: 1 0 320px; } /* 視窗矮又放大字體時，工具列會佔滿畫面：清單至少留一張卡片高，整欄可以捲 */
 .toolbar { display: flex; gap: 10px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--bg); }
 .search { flex: 1; min-width: 160px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; color: var(--text); outline: none; }
 .search:focus { border-color: var(--accent); }
@@ -107,17 +110,19 @@ img.cat-cover { object-position: center top; }
 .seg button.active { background: var(--panel-2); color: var(--text); }
 .btn { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; white-space: nowrap; }
 .btn:hover:not(:disabled) { border-color: var(--accent); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
 .btn.ghost { background: transparent; }
 
 .empty { margin: auto; color: var(--muted); text-align: center; line-height: 1.8; }
-.empty code { color: var(--text); }
+.empty code { color: var(--text); overflow-wrap: anywhere; }
 
 .grid { flex: 1; min-height: 0; grid-auto-rows: max-content; overflow-y: auto; padding: 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; align-content: start; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; transition: border-color 0.15s, opacity 0.15s; }
 .card.on { border-color: rgba(74, 222, 128, 0.45); }
-.card.off { opacity: 0.62; }
-.card.off:hover { opacity: 0.9; }
+/* 停用的只淡掉圖片和標題：整張變淡的話小字會看不清楚 */
+.card.off .thumb img { opacity: 0.55; }
+.card.off:hover .thumb img { opacity: 0.9; }
+.card.off .card-title { color: var(--muted); }
 .thumb { position: relative; aspect-ratio: 4 / 3; background: #0e1015; cursor: pointer; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .noimg { height: 100%; display: grid; place-items: center; color: var(--muted); font-size: 12px; }
@@ -125,10 +130,10 @@ img.cat-cover { object-position: center top; }
 .card-body { padding: 10px; display: flex; flex-direction: column; gap: 4px; }
 .card-title { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-meta { font-size: 11px; color: var(--muted); }
-.card-actions { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
 /* 卡片右下的圖示按鈕：移動 / 按鍵 / 開啟 / 刪除 */
-.mc-tools { margin-left: auto; display: flex; align-items: center; gap: 2px; }
-.mc-btn { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 28px; height: 28px; padding: 0 6px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; transition: background 0.12s, color 0.12s, border-color 0.12s; }
+.mc-tools { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px; } /* 卡片窄或按鈕多時換行，不然最後的「刪除」會被裁掉 */
+.mc-btn { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 26px; height: 28px; padding: 0 4px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; transition: background 0.12s, color 0.12s, border-color 0.12s; }
 .mc-btn .ico { flex: none; }
 .mc-btn:hover:not(:disabled) { background: var(--panel-2); color: var(--text); border-color: var(--line); }
 .mc-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -138,7 +143,7 @@ img.cat-cover { object-position: center top; }
 .card:not(:hover) .mc-btn:not(.attn):not(.keys-btn) { opacity: 0.8; }
 .link { background: none; border: 0; padding: 0; color: var(--accent-2); font-size: 12px; }
 .link:hover:not(:disabled) { text-decoration: underline; }
-.link.danger { color: #f87171; }
+.link.danger { color: var(--danger); }
 
 /* 開關 */
 .switch { position: relative; width: 38px; height: 20px; flex: none; }
@@ -156,6 +161,7 @@ img.cat-cover { object-position: center top; }
 .modal:not(.detail):not(.codex-detail) > * { flex-shrink: 0; }
 /* 對話框最後一列的按鈕（取消 / 儲存）捲動時固定在底部 */
 .modal > .row.end:last-child { position: sticky; bottom: -20px; margin: 0 -20px -20px; padding: 12px 20px; background: var(--panel); border-top: 1px solid var(--line); z-index: 1; }
+.modal { scroll-padding-bottom: 72px; } /* 用 Tab 移動時，焦點不要停在固定的底列後面 */
 .modal h3 { margin: 0; }
 .modal label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
 .modal label.pl-remember { flex-direction: row; }
@@ -197,4 +203,11 @@ img.cat-cover { object-position: center top; }
 
 /* 總覽的「今天還沒做」 */
 .ov-todo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 14px; margin-bottom: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.chain-panel { flex-basis: 100%; border-top: 1px solid var(--line); margin-top: 4px; padding-top: 8px; }
+.chain-panel p { margin: 4px 0; }
+.chain-list { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.chain-list li, .chain-time { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.chain-no { width: 1.6em; color: var(--muted); }
+.chain-list label.check { min-width: 14em; color: var(--text); }
+.chain-tool { color: var(--muted); font-size: 12px; }
 .ov-todo button.hoyo-chip { border: 0; cursor: pointer; font: inherit; font-size: 12px; }

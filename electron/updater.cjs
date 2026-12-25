@@ -43,6 +43,9 @@ function errText(e) {
   const msg = String(e?.message || e).split('\n')[0];
   if (e?.code === 'ERR_CHECKSUM_MISMATCH' || /checksum mismatch/i.test(msg)) return '下載的更新檔不完整，請重新下載';
   if (/net::ERR_|ENOTFOUND|EAI_AGAIN|ECONNRE|ETIMEDOUT/.test(msg)) return `連不上 GitHub，請檢查網路後再試（${msg.slice(0, 80)}）`;
+  // 網站忙線或限流：electron-updater 給的是「503 Service Unavailable」這類文字
+  const status = Number(e?.statusCode || /^HTTP_ERROR_(\d{3})$/.exec(e?.code || '')?.[1] || /^(?:HttpError: )?(429|5\d\d)\b/.exec(msg)?.[1]) || 0;
+  if (status === 429 || status >= 500) return `GitHub 暫時沒有回應，請稍後再試（${status}）`;
   return msg;
 }
 

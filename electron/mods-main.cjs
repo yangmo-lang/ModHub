@@ -2,6 +2,7 @@
 // 多選批次操作、衝突偵測、備份管理、首頁總覽、開啟資料夾
 // 從 main.cjs 拆出來；main.cjs 只負責視窗、協定、其他功能的註冊與共用狀態（ctx）
 const path = require('node:path');
+const { humanize } = require('./err-text.cjs');
 const fs = require('node:fs');
 const { app, BrowserWindow, dialog, shell } = require('electron');
 const scanner = require('./scanner.cjs');
@@ -20,6 +21,7 @@ const eff = require('./eff.cjs');
 const keybinds = require('./keybinds.cjs');
 const { createUndo } = require('./undo.cjs');
 const health = require('./mod-health.cjs');
+const shaderFixes = require('./shader-fixes.cjs');
 const modOptions = require('./mod-options.cjs');
 const modTags = require('./mod-tags.cjs');
 const presetShare = require('./preset-share.cjs');
@@ -548,7 +550,7 @@ ${modPath}`,
     for (const p of Array.isArray(paths) ? paths : []) {
       // 每幾個讓一次，不然一次動很多個時整個視窗都沒反應
       if (done % 8 === 7) await new Promise((r) => setImmediate(r));
-      try { await fn(p); done++; } catch (e) { errors.push(`${path.basename(p).replace(/^DISABLED_/i, '')}：${e.message}`); }
+      try { await fn(p); done++; } catch (e) { errors.push(`${path.basename(p).replace(/^DISABLED_/i, '')}：${humanize(e)}`); }
     }
     return { done, errors };
   };
@@ -672,7 +674,7 @@ ${modPath}`,
     const usage = usageBatch(id);
     for (const [list, on] of [[plan.disable, false], [plan.enable, true]]) {
       for (const p of list) {
-        try { steps.push(enableStep(id, p, on, who, usage)); } catch (e) { errors.push(`${nameOf(p)}：${e.message}`); }
+        try { steps.push(enableStep(id, p, on, who, usage)); } catch (e) { errors.push(`${nameOf(p)}：${humanize(e)}`); }
       }
     }
     usage.save();
@@ -705,7 +707,31 @@ ${modPath}`,
     const r = await health.checkAll(mods, { importerDir, onProgress: (p) => { if (!e.sender.isDestroyed()) e.sender.send('mods:healthProgress', p); } });
     for (const m of r.mods) m.categoryTw = chars.toTw(m.category);
     for (const c of r.categories) c.categoryTw = chars.toTw(c.category);
+    // ModHub 放進 ShaderFixes 的：MOD 停用或刪掉後它們還在生效，在檢查裡列出來讓使用者決定
+    if (importerDir) {
+      const id = gameById(gameId).id;
+      const root = config.modsDirFor(S(), id);
+      const byKey = new Map(mods.map((m) => [presets.modKey(root, m.path), m]));
+      r.shaderFixes = shaderFixes.placed(app.getPath('userData'), id, importerDir).map((f) => {
+        const m = byKey.get(f.modKey);
+        return { name: f.name, modName: m?.name || f.modName, changed: f.changed, mod: m ? (m.enabled ? 'on' : 'off') : 'gone' };
+      });
+    }
     return r;
+  });
+  const fixesFor = (gameId) => {
+    if (gameId === eff.EFF_ID) throw new Error('EFF 的 MOD 不用 ShaderFixes');
+    const id = gameById(gameId).id;
+    return { userDataDir: app.getPath('userData'), gameId: id, importerDir: path.join(S().xxmiRoot, id), root: config.modsDirFor(S(), id) };
+  };
+  ipcMain.handle('shaderfix:apply', (_e, gameId, modPath) => {
+    const { root, ...at } = fixesFor(gameId);
+    scanner.assertInside(root, modPath);
+    return shaderFixes.apply({ ...at, modDir: modPath, modKey: presets.modKey(root, modPath), modName: nameOf(modPath) });
+  });
+  ipcMain.handle('shaderfix:remove', (_e, gameId, names) => {
+    const { root: _root, ...at } = fixesFor(gameId);
+    return shaderFixes.remove({ ...at, names: Array.isArray(names) ? names : [], trash: trashDir });
   });
 
   // ---------- 封存久沒用的 MOD（壓成 7z 省空間，可還原） ----------
@@ -763,7 +789,7 @@ ${modPath}`,
     const gameId = gameById(entry.gameId).id;
     const modsRoot = config.modsDirFor(S(), gameId);
     // 目前裝著同一個線上 MOD → 互換（等於退回上一版）
-    const current = entry.source && entry.modId && fs.existsSync(modsRoot)
+    const current = fs.existsSync(modsRoot)
       ? backups.currentOf(entry, scanner.scanMods(modsRoot, scanOptions(gameId, LIGHT)).mods, modsRoot)
       : null;
     const dest = backups.restore(backupRoot(), id, { modsRoot, current });
@@ -804,7 +830,7 @@ ${modPath}`,
         pools: cx ? overviewLib.currentPools(cx.preview) : [],
         poolsFetchedAt: cx?.fetchedAt || null,
         challenges: overviewLib.challengeBrief(records[g.id]),
-        daily: config.hasFeature(g.id, 'daily') ? overviewLib.dailyBrief(g.id, S(), ctx.dailyResult?.(g.id), Boolean(ctx.dailyReady?.(g.id))) : null,
+        daily: config.hasFeature(g.id, 'daily') ? overviewLib.dailyBrief(g.id, S(), ctx.dailyResult?.(g.id), Boolean(ctx.dailyReady?.(g.id)), ctx.dailyTakeover?.(g.id)) : null,
       });
     }
     return out;

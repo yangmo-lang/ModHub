@@ -4,6 +4,7 @@ import { useDialog } from './lib/useDialog.js';
 import { useFindKey } from './lib/useFindKey.js';
 import { pressable } from './lib/a11y.js';
 import { getRecordsTab, setRecordsTab } from './lib/recordsTab.js';
+import { undertrained } from './lib/undertrained.js';
 import { addCharacterToPlan, findTarget, matchCharacter } from './lib/plannerAdd.js';
 
 // 戰績：角色狀況與深淵類挑戰（星鐵、絕區零、終末地）
@@ -201,6 +202,42 @@ function ChallengePicker({ challenges, current, onPick, chId }) {
   );
 }
 
+const UNDER_FOLD = 6;
+/** 近兩期上場過、等級或武器還沒滿的角色；沒有就不顯示 */
+function Undertrained({ list, planFor }) {
+  const [all, setAll] = useState(false);
+  if (!list.length) return null;
+  const shown = all ? list : list.slice(0, UNDER_FOLD);
+  return (
+    <section className="rec-under" aria-label="上場過但沒練滿">
+      <div className="rec-under-head">
+        <b>上場過但沒練滿（{list.length}）</b>
+        <span className="card-meta">本期和上期用過的角色，只看等級和武器等級</span>
+      </div>
+      <div className="rec-under-list">
+        {shown.map(({ c, times, level, weapon }) => {
+          const plan = planFor(c);
+          return (
+            <div key={c.id} className="rec-under-row">
+              <Face m={c} size={40} />
+              <div className="rec-under-text">
+                <b>{c.name}</b>
+                <span className="card-meta">{[level && `等級 ${c.level}，差 ${level} 級`, weapon && `武器 ${c.weapon.level}，差 ${weapon} 級`].filter(Boolean).join('；')}</span>
+                <span className="card-meta">上場 {times} 次</span>
+              </div>
+              {plan && (
+                <button type="button" className={`rec-plan ${plan.key ? 'had' : ''}`} disabled={plan.disabled} title={plan.title}
+                  aria-label={`${plan.label}：${c.name}`} onClick={plan.onClick}>{plan.label}</button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {list.length > UNDER_FOLD && <button type="button" className="link" onClick={() => setAll(!all)}>{all ? '收合' : `再看 ${list.length - UNDER_FOLD} 個`}</button>}
+    </section>
+  );
+}
+
 /** 角色圖預覽：主程序產生 PNG，這裡顯示，再決定儲存或複製 */
 function BannerPreview({ gameId, ids, onClose, showToast }) {
   const dlg = useDialog({ onClose, label: '角色圖預覽' });
@@ -295,7 +332,7 @@ export function History({ gameId, uid, charMap, reloadKey }) {
           <div key={e.id} className={`rec-hist-row ${open === e.id ? 'open' : ''}`}>
             <button className="rec-hist-head" onClick={() => setOpen(open === e.id ? '' : e.id)}>
               <span className="when">{e.begin ? `${e.begin.slice(0, 10)} – ${(e.end || '').slice(0, 10)}` : e.name}</span>
-              {e.name && e.begin && <span className="name">{e.name}</span>}
+              {e.name && e.begin && <span className="name" title={e.name}>{e.name}</span>}
               <span className="stats">
                 {(e.summary || []).map((st) => {
                   const d = e.diff?.[st.label];
@@ -446,7 +483,8 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
     return true;
   });
 
-  const planFor = usePlanButtons(gameId, Boolean(T && data) && tab === 'chars', onOpenPlanner, showToast);
+  const under = useMemo(() => undertrained(gameId, data), [gameId, data]);
+  const planFor = usePlanButtons(gameId, Boolean(T && data) && (tab === 'chars' || (tab === 'challenges' && under.length > 0)), onOpenPlanner, showToast);
 
   if (!T) return <div className="gacha"><div className="empty">{gameName}還沒有戰績查詢</div></div>;
 
@@ -540,6 +578,7 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
             {tab === 'challenges' && (
               challenges.length ? (
                 <>
+                  <Undertrained key={data.role?.uid || ''} list={under} planFor={planFor} />
                   <ChallengePicker challenges={challenges} current={current} onPick={setChKey} chId={chId} />
                   {current && <Challenge ch={current} gameId={gameId} charMap={charMap} />}
                 </>

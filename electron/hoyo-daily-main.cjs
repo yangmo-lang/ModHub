@@ -1,5 +1,6 @@
 // HoYoLAB 每日的 IPC：即時便籤、每日簽到（手動＋每天固定時間自動；終末地走 SKPORT / 森空島）、兌換碼
 const path = require('node:path');
+const { humanize } = require('./err-text.cjs');
 const { readJson, writeJsonQuiet, isObject } = require('./json-store.cjs');
 const hd = require('./hoyo-daily.cjs');
 const { createCache, withFallback } = require('./offline-cache.cjs');
@@ -132,7 +133,7 @@ function register(ipcMain, ctx) {
   async function signAll(games = SIGN_GAMES, reason = 'manual') {
     const results = {};
     for (const g of games) {
-      try { results[g] = await signOne(g, reason); } catch (e) { results[g] = { gameId: g, loggedIn: true, ok: false, network: isOffline(e.message), message: e.message, page: hd.SIGN_PAGES[g] }; }
+      try { results[g] = await signOne(g, reason); } catch (e) { results[g] = { gameId: g, loggedIn: true, ok: false, network: isOffline(e.message), message: humanize(e), page: hd.SIGN_PAGES[g] }; }
     }
     return results;
   }
@@ -239,7 +240,7 @@ function register(ipcMain, ctx) {
           const wait = redeeming.lastAt + CODE_GAP_MS - Date.now();
           if (wait > 0) await new Promise((r) => setTimeout(r, wait));
           let r;
-          try { r = await hd.redeem({ gameId, role, code, fetchJson: fj }); } catch (e) { r = { code, ok: false, message: e.message }; }
+          try { r = await hd.redeem({ gameId, role, code, fetchJson: fj }); } catch (e) { r = { code, ok: false, message: humanize(e) }; }
           redeeming.lastAt = Date.now();
           results.push(r);
           // 登入失效後面的碼一定也失敗，不要每個再等 5 秒

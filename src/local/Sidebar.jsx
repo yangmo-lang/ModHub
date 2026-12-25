@@ -49,7 +49,7 @@ function CatRow({ c, active, showEdit, onSelect, onEdit, conflictCount, onDropMo
           {c.character?.meta?.preview && <span className="badge preview">前瞻</span>}
           {c.manual && <span className="badge manual" title="手動對應">手動</span>}
         </b>
-        <small>{c.enabled}/{c.total}{c.character ? ` · ${metaLine(c.character.meta) || c.character.en}` : ''}</small>
+        <small title={c.character ? metaLine(c.character.meta) || c.character.en : undefined}>{c.enabled}/{c.total}{c.character ? ` · ${metaLine(c.character.meta) || c.character.en}` : ''}</small>
       </div>
       {conflictCount > 0
         ? <span className="warn" title={`這個分類有 ${conflictCount} 個啟用中的 MOD 和其他 MOD 改到同一個模型（ini 的 hash 相同）`}>!</span>
@@ -151,7 +151,7 @@ function MissingRow({ c, busy, createCat, onDropMods, onDropFiles, onPick }) {
       <Avatar src={c.avatar} name={c.nameTw} />
       <div className="cat-text">
         <b>{c.nameTw}{c.meta?.preview && <span className="badge preview">前瞻</span>}</b>
-        <small>{metaLine(c.meta) || c.en}</small>
+        <small title={metaLine(c.meta) || c.en}>{metaLine(c.meta) || c.en}</small>
       </div>
       <button className="add" onClick={(e) => { e.stopPropagation(); createCat(c); }} disabled={busy} title={`在 Mods 建立「${c.name}」資料夾並放入頭像`}>＋</button>
     </div>

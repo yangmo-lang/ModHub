@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFindKey } from './lib/useFindKey.js';
 import { useDialog } from './lib/useDialog.js';
+import { errText } from './lib/errText.js';
 
 const api = window.modhub;
-const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const fmtDate = (t) => (t ? new Date(t).toLocaleDateString() : '');
 // 卡池 / 活動：月/日 時:分（本機時區）
 const fmtTime = (t) => (t ? new Date(t).toLocaleString(undefined, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '');

@@ -111,6 +111,10 @@ test('下載中收到錯誤事件算下載失敗；檢查丟錯只算檢查失�
   assert.equal(off.status, 'error');
   assert.ok(!off.downloadFailed);
   assert.match(off.error, /^連不上 GitHub/);
+  for (const e of [new Error('503 Service Unavailable\n"method: GET url: x"'), Object.assign(new Error('x'), { statusCode: 502 }), new Error('HttpError: 429 Too Many Requests')]) {
+    h.updater.checkForUpdates = async () => { throw e; };
+    assert.match((await h.call('check')).error, /^GitHub 暫時沒有回應，請稍後再試（(503|502|429)）$/);
+  }
   h.updater.checkForUpdates = async () => h.updater.emit('update-available', { version: '2' });
   await h.call('check');
   await h.call('download');

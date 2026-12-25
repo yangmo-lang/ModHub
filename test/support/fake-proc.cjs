@@ -3,9 +3,16 @@
 const cp = require('node:child_process');
 const { EventEmitter } = require('node:events');
 
-const state = { running: [], spawned: [], exitCode: 0 };
+// killable：taskkill（不帶 /f）關得掉的程序；killed：收到的 taskkill 參數
+const state = { running: [], spawned: [], exitCode: 0, killable: true, killed: [] };
 
 cp.execFile = (cmd, args, opts, cb) => {
+  if (cmd === 'taskkill') {
+    state.killed.push(args);
+    if (state.killable) state.running = state.running.filter((n) => !args.includes(n));
+    setImmediate(cb, null, '');
+    return;
+  }
   if (cmd !== 'tasklist') throw new Error(`測試不可以執行程式：${cmd}`);
   setImmediate(cb, null, state.running.map((n, i) => `"${n}","${100 + i}","Console","1","1,000 K"`).join('\r\n'));
 };
@@ -34,7 +41,7 @@ function fakeApp(settings, extra = {}) {
     shell: {
       trashItem: async (p) => shellCalls.push(['trash', p]),
       showItemInFolder: (p) => shellCalls.push(['show', p]),
-      openPath: async (p) => shellCalls.push(['open', p]),
+      openPath: async (p) => { shellCalls.push(['open', p]); return ''; },
       openExternal: async (p) => shellCalls.push(['external', p]),
     },
     BrowserWindow: { fromWebContents: () => null },

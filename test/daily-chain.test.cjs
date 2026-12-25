@@ -11,11 +11,14 @@ async function until(check) {
 }
 const summaryOf = (ok, fail = 0, notrun = 0) => ({ ok, fail, tasks: Array.from({ length: notrun }, () => ({ status: 'notrun' })) });
 
-function setup({ power = {}, fail = {}, procs = () => [], onSleep } = {}) {
+function setup({ power = {}, fail = {}, procs = () => [], onSleep, settings = {}, result = {}, unready = [], covers, onStart } = {}) {
   const h = { t: 0, runs: [], events: [], notices: [], sleeps: [] };
   const tool = (id, label) => ({
     id, label,
     preparing: () => false,
+    ready: () => !unready.includes(id),
+    result: () => result[id] || null,
+    ...(covers && { covers: (r) => covers(id, r) }),
     powerAfter: () => power[id] || '',
     run: async (reason, opts) => {
       h.runs.push({ id, reason, opts, at: h.t });
@@ -23,10 +26,12 @@ function setup({ power = {}, fail = {}, procs = () => [], onSleep } = {}) {
     },
   });
   h.chain = createChain({
+    getSettings: () => settings,
+    onStart,
     tools: { m7a: tool('m7a', '三月七小助手'), od: tool('od', 'OneDragon 一條龍'), me: tool('me', 'MaaEnd') },
     emit: (ch, s) => h.events.push([ch, s]),
     notify: (n) => h.notices.push(n),
-    list: async () => new Set(procs(h)),
+    list: async () => { const p = procs(h); return p && new Set(p); },
     now: () => h.t,
     sleep: (ms) => { h.sleeps.push(ms); h.t += ms; return onSleep ? onSleep(h, ms) : Promise.resolve(); },
   });
@@ -74,7 +79,7 @@ test('啟動失敗、結果失敗、沒有紀錄都繼續下一套；總結訊�
   await h.end('od', summaryOf(3, 2, 1));
   await h.finished();
   assert.deepEqual(h.chain.status().done.map((d) => [d.id, d.state, d.ok, d.fail, d.notrun]), [['m7a', 'norecord', 0, 0, 0], ['od', 'fail', 3, 2, 1], ['me', 'error', 0, 0, 0]]);
-  assert.deepEqual(h.notices, [{ title: '自動每日都跑完了', body: '星鐵沒有執行紀錄；絕區零成功 3 項、失敗 2 項、沒執行 1 項；終末地沒有啟動（MaaEnd 已經開著）', level: 'error' }]);
+  assert.deepEqual(h.notices, [{ title: '自動每日跑完，有項目失敗', body: '星鐵沒有執行紀錄；絕區零成功 3 項、失敗 2 項、沒執行 1 項；終末地沒有啟動（MaaEnd 已經開著）', level: 'error' }]);
   assert.equal(free(), true);
   assert.equal(h.events.at(-1)[0], 'daily:chain');
   assert.equal(h.events.at(-1)[1].running, false);
@@ -212,9 +217,6 @@ test('執行途中把一條龍改成跑完關機：後面還有別套就只關�
 });
 
 test('執行途中把三月七改成跑完關機：移到最後', async () => {
-  const power = { m7a: '' };
-  const h = setup({ power, fail: {} });
-  power.m7a = 'Logoff'; // 排好順序之後才改
   const c = setup({ power: { get m7a() { return c?.chain.active() ? 'Shutdown' : ''; } } });
   await c.chain.start(['m7a', 'od']);
   await c.end('od'); await c.end('m7a'); await c.finished();
@@ -277,4 +279,234 @@ test('執行途中才都改成關機：後面還有別套時誰都不會先關�
   await h.end('od'); await h.end('m7a'); await h.finished();
   assert.deepEqual(h.runs.map((r) => r.id), ['od', 'm7a']);
   assert.deepEqual(h.chain.status().done.map((d) => [d.id, d.state]), [['od', 'ok'], ['me', 'skip'], ['m7a', 'ok']]);
+});
+
+// ---------- 排序與定時 ----------
+const chainMod = require('../electron/daily-chain.cjs');
+const auto = require('../electron/automation.cjs');
+const od = require('../electron/onedragon.cjs');
+
+const noon = new Date(2026, 11, 25, 12, 0);
+const fixDate = (t, now = noon) => t.mock.timers.enable({ apis: ['Date'], now });
+
+test('順序與勾選的容錯：重複、不認得、缺少的 id 都整理成完整三個', () => {
+  assert.deepEqual(chainMod.orderOf({ chainOrder: 'me,me,x, od' }), ['me', 'od', 'm7a']);
+  assert.deepEqual(chainMod.orderOf({}), ['m7a', 'od', 'me']);
+  assert.deepEqual(chainMod.orderOf({ chainOrder: 5 }), ['m7a', 'od', 'me']);
+  assert.deepEqual(chainMod.skipOf({ chainSkip: 'od,zz,od,' }), ['od']);
+  assert.equal(chainMod.takes({ chainScheduleEnabled: true, chainSkip: 'od' }, 'od'), false);
+  assert.equal(chainMod.takes({ chainScheduleEnabled: true }, 'me'), true);
+  assert.equal(chainMod.takes({ chainScheduleEnabled: true }, 'chain'), false);
+  assert.equal(chainMod.takes({}, 'me'), false);
+});
+
+test('依序定時的時間：沒設定過用開著的定時裡最早的，都沒開 04:30', () => {
+  assert.equal(chainMod.timeOf({}), '04:30');
+  assert.equal(chainMod.timeOf({ m7aScheduleEnabled: true, m7aScheduleTime: '06:10', meScheduleEnabled: true, meScheduleTime: '05:20', odScheduleTime: '01:00' }), '05:20');
+  assert.equal(chainMod.timeOf({ chainScheduleTime: '21:00', meScheduleEnabled: true, meScheduleTime: '05:20' }), '21:00');
+  assert.equal(chainMod.timeOf({ chainScheduleTime: 'abc' }), '04:30');
+});
+
+test('使用者的順序用在手動與畫面；會關機的仍排最後', () => {
+  const settings = { chainOrder: 'me,od,m7a' };
+  const power = {};
+  const h = setup({ power, settings });
+  const ids = () => h.chain.describe(['m7a', 'od', 'me']).order.map((x) => x.id);
+  assert.deepEqual(ids(), ['me', 'od', 'm7a']);
+  power.me = 'shutdown';
+  assert.deepEqual(ids(), ['od', 'm7a', 'me']);
+  const c = h.chain.config();
+  assert.deepEqual(c.tools.map((x) => [x.id, x.ready, x.power]), [['me', true, '關機'], ['od', true, ''], ['m7a', true, '']]);
+  assert.deepEqual(c.run, ['od', 'm7a', 'me']);
+});
+
+test('執行途中改順序與勾選不影響這一次', async () => {
+  const settings = {};
+  const h = setup({ settings });
+  await h.chain.start(['m7a', 'od', 'me']);
+  Object.assign(settings, { chainOrder: 'me,od,m7a', chainSkip: 'od' });
+  await h.end('m7a'); await h.end('od'); await h.end('me'); await h.finished();
+  assert.deepEqual(h.runs.map((r) => r.id), ['m7a', 'od', 'me']);
+});
+
+test('今天已經全部成功的才算成功；遊戲日凌晨 4 點換日', () => {
+  const now = new Date(2026, 11, 25, 4, 30).getTime();
+  const r = (more) => ({ startedAt: new Date(2026, 11, 25, 4, 10).getTime(), ok: 3, fail: 0, tasks: [{ status: 'ok' }], ...more });
+  assert.equal(chainMod.succeededToday(r(), now), true);
+  assert.equal(chainMod.succeededToday(r({ startedAt: new Date(2026, 11, 25, 3, 0).getTime() }), now), false);
+  for (const bad of [{ fail: 1 }, { none: true }, { watching: true }, { tasks: [{ status: 'notrun' }] }, { tasks: [{ status: 'running' }] }]) assert.equal(chainMod.succeededToday(r(bad), now), false);
+  assert.equal(chainMod.succeededToday(null, now), false);
+});
+
+const doneNow = { startedAt: noon.getTime(), ok: 1, fail: 0, tasks: [] };
+
+test('定時開跑：照順序、跳過今天已成功與沒勾的，找不到的在通知講明', async () => {
+  const h = setup({ settings: { chainOrder: 'me,od,m7a' }, result: { od: doneNow }, unready: ['me'] });
+  h.t = noon.getTime();
+  await h.chain.startScheduled();
+  await h.end('m7a'); await h.finished();
+  assert.deepEqual(h.runs.map((r) => r.id), ['m7a']);
+  assert.equal(h.notices[0].body, '終末地這次沒有執行（找不到工具或還沒設定好）；星鐵成功 1 項');
+  assert.equal(h.notices[0].level, 'error');
+
+  queue._reset();
+  const s = setup({ settings: { chainSkip: 'm7a' } });
+  await s.chain.startScheduled();
+  await s.end('od'); await s.end('me'); await s.finished();
+  assert.deepEqual(s.runs.map((r) => r.id), ['od', 'me']);
+});
+
+test('定時開跑：全部都成功就安靜結束；沒有一套能跑才丟錯', async () => {
+  const h = setup({ result: { m7a: doneNow, od: doneNow, me: doneNow } });
+  h.t = noon.getTime();
+  await h.chain.startScheduled();
+  assert.deepEqual([h.runs, h.notices, h.chain.active()], [[], [], false]);
+  await assert.rejects(setup({ unready: ['m7a', 'od', 'me'] }).chain.startScheduled(), /找不到工具或還沒設定好/);
+  await assert.rejects(setup({ settings: { chainSkip: 'm7a,od,me' } }).chain.startScheduled(), /沒有勾選/);
+});
+
+test('takeover：時間、第幾個、下次；沒勾的不接手', (t) => {
+  fixDate(t);
+  const settings = { chainScheduleEnabled: true, chainScheduleTime: '20:00', chainOrder: 'me,od,m7a', chainSkip: 'od' };
+  const h = setup({ settings, unready: ['me'] });
+  h.t = noon.getTime();
+  assert.deepEqual(h.chain.takeover('m7a'), { time: '20:00', position: 1, next: { day: 'today', time: '20:00' } });
+  assert.equal(h.chain.takeover('me').position, 1, '自己那一套即使還沒設定好也算得出順位');
+  assert.equal(h.chain.takeover('od'), null);
+  settings.chainScheduleEnabled = false;
+  assert.equal(h.chain.takeover('m7a'), null);
+});
+
+test('改設定不會讓今天已過的時間立刻開跑', () => {
+  const now = noon;
+  const off = { chainScheduleTime: '04:30' };
+  const on = { ...off, chainScheduleEnabled: true };
+  assert.deepEqual(chainMod.holdPast(off, on, now), { chainLastScheduleKey: od.scheduleKey(now, '04:30') });
+  assert.deepEqual(chainMod.holdPast(on, { ...on, chainScheduleTime: '11:00' }, now), { chainLastScheduleKey: od.scheduleKey(now, '11:00') });
+  assert.deepEqual(chainMod.holdPast(on, { ...on, chainScheduleTime: '20:00' }, now), {});
+  assert.deepEqual(chainMod.holdPast(on, { ...on, chainOrder: 'me,od,m7a' }, now), {});
+  const own = { odScheduleEnabled: true, odScheduleTime: '05:00', meScheduleEnabled: true, meScheduleTime: '23:00', m7aScheduleTime: '05:00' };
+  // 關掉依序定時：今天已過的 od 不補開，還沒到的 me 照常，本來沒開定時的 m7a 不動
+  assert.deepEqual(chainMod.holdPast({ ...on, ...own }, { ...off, ...own }, now), { odLastScheduleKey: od.scheduleKey(now, '05:00') });
+  assert.deepEqual(chainMod.holdPast({ ...on, ...own }, { ...on, ...own, chainSkip: 'od' }, now), { odLastScheduleKey: od.scheduleKey(now, '05:00') });
+});
+
+/** 假的設定與 createScheduler：拿到 startSchedule 組出來的參數 */
+function scheduled(id, settings, options = require('../electron/onedragon.cjs').options) {
+  const h = { settings, events: [], notices: [] };
+  auto.startSchedule({
+    ctx: { getSettings: () => h.settings, saveSettings: (p) => { h.settings = { ...h.settings, ...p }; }, emit: (...a) => h.events.push(a), notify: (n) => h.notices.push(n) },
+    id, options, run: async () => {}, createScheduler: (p) => { h.p = p; return { stop() {} }; },
+  });
+  return h;
+}
+
+test('開著依序定時：有參加的工具定時暫停、排隊中的取消；關掉就恢復，原設定不動', (t) => {
+  fixDate(t, new Date(2026, 11, 25, 5, 0));
+  const h = scheduled('od', { odScheduleEnabled: true, odScheduleTime: '05:00' });
+  assert.equal(h.p.due(), true);
+  h.settings.chainScheduleEnabled = true;
+  assert.equal(h.p.due(), false);
+  assert.equal(h.p.cancelled(), true);
+  h.settings.odPendingAt = Date.now();
+  assert.equal(h.p.restore(), 0);
+  assert.equal(h.settings.odPendingAt, 0);
+  assert.equal(h.settings.odScheduleEnabled, true);
+  assert.equal(h.settings.odScheduleTime, '05:00');
+  h.settings.chainSkip = 'od';
+  assert.equal(h.p.due(), true, '沒參加的照自己的定時');
+});
+
+test('依序定時本身：到時間、錯過、補跑、claim 寫自己的欄位、排隊中手動跑過就取消', (t) => {
+  fixDate(t, new Date(2026, 11, 25, 4, 40));
+  const h = scheduled('chain', { chainScheduleEnabled: true, chainScheduleTime: '04:30' }, chainMod.scheduleSettings);
+  assert.equal(h.p.due(), true);
+  h.p.claim();
+  assert.equal(h.settings.chainLastScheduleKey, od.scheduleKey(new Date(), '04:30'));
+  assert.equal(h.p.due(), false);
+  assert.ok(h.p.restore() > 0);
+  h.settings.chainLastRunAt = Date.now() + 1;
+  assert.equal(h.p.cancelled(), true);
+  h.p.onError(new Error('x'));
+  assert.deepEqual(h.notices.at(-1), { title: '依序執行自動每日：定時沒有執行', body: 'x', level: 'error' });
+  t.mock.timers.setTime(new Date(2026, 11, 26, 9, 0).getTime());
+  assert.equal(h.p.due(), false);
+  h.settings.dailyCatchUp = true;
+  assert.equal(h.p.due(), true);
+});
+
+test('匯入設定後：依序定時今天已過就不馬上開', () => {
+  assert.equal(auto.skipToday({ chainScheduleEnabled: true, chainScheduleTime: '04:30' }, noon).chainLastScheduleKey, od.scheduleKey(noon, '04:30'));
+  assert.deepEqual(auto.skipToday({ chainScheduleEnabled: true, chainScheduleTime: '20:00' }, noon), {});
+});
+
+test('定時等滿上限還有工具在跑或在準備：放棄並通知，不硬開', async () => {
+  for (const [procs, extra] of [[['maaend.exe'], []], [[], ['三月七小助手']]]) {
+    let t = 0;
+    let runs = 0;
+    let settled = 0;
+    const errors = [];
+    const s = queue.createScheduler({ id: 'chain', due: () => true, claim: () => {}, run: async () => { runs += 1; }, list: async () => new Set(procs), extraBusy: () => extra, onError: (e) => errors.push(e.message), settle: () => { settled += 1; }, now: () => t, state: () => null, autoStart: false });
+    await s.tick();
+    assert.equal(s.pending(), true);
+    t = queue.MAX_WAIT_MS;
+    await s.tick();
+    assert.deepEqual([runs, settled, s.pending()], [0, 1, false]);
+    assert.match(errors[0], /等了 3 小時，.*還在執行.*沒有執行/);
+  }
+});
+
+test('總結寫出哪些失敗、原因與做法、工具的提醒；只有跳過的不說成失敗', async () => {
+  const h = setup();
+  await h.chain.start(['od', 'me']);
+  const failed = ['錄像店營業', '咖啡店', '每日簽到', '郵件'];
+  await h.end('od', { ok: 0, fail: 4, failed, tasks: failed.map((name) => ({ name, status: 'fail' })), cause: { text: '遊戲更新了', todo: '重開遊戲' } });
+  await h.end('me', { ok: 13, fail: 1, failed: ['協議空間'], tasks: [], streaks: { 協議空間: 3 }, warnings: ['活躍度不滿 100'] });
+  await h.finished();
+  assert.deepEqual(h.notices, [{
+    title: '自動每日跑完，有項目失敗', level: 'error',
+    body: '絕區零 4 項全部失敗（錄像店營業、咖啡店、每日簽到…等 4 項，遊戲更新了，重開遊戲）；終末地成功 13 項、失敗 1 項（協議空間（連續 3 天），活躍度不滿 100）',
+  }]);
+  assert.equal(h.chain.status().bad, true);
+  queue._reset();
+  const s = setup({ power: { m7a: 'Shutdown', me: 'restart' } });
+  await s.chain.start(['m7a', 'me']);
+  await s.end('m7a'); await s.finished();
+  assert.equal(s.notices[0].title, '自動每日跑完，有的沒有執行');
+});
+
+test('跑完或按停止時也記下時間：執行期間到點、還在排隊的依序定時不會又自己開一輪', async () => {
+  const at = [];
+  const h = setup({ onStart: (t) => at.push(t) });
+  h.t = 1000;
+  await h.chain.start(['m7a', 'od']);
+  await until(() => h.runs.length === 1);
+  h.t = 9000; // 5000 時定時到了，在排隊
+  h.chain.stop();
+  await h.end('m7a');
+  await h.finished();
+  assert.equal(h.runs.length, 1);
+  assert.deepEqual([at[0], at.at(-1) > 5000], [1000, true]);
+});
+
+test('定時當下查不到程序清單：多試一會兒；手動的馬上講，一直查不到才放棄', async () => {
+  let miss = 3;
+  const h = setup({ procs: () => (miss-- > 0 ? null : []) });
+  await h.chain.startScheduled();
+  await until(() => h.runs.length === 1);
+  assert.equal(h.chain.status().running, true);
+  queue._reset();
+  const manual = setup({ procs: () => null });
+  await assert.rejects(manual.chain.start(['od']), /查不到/);
+  assert.equal(manual.sleeps.length, 0);
+  await assert.rejects(manual.chain.startScheduled(), /查不到/);
+  assert.equal(manual.runs.length, 0);
+});
+
+test('今天只跑了其中一項：定時照跑，不當成今天已完成；判斷不了也照跑', async () => {
+  const result = { m7a: { startedAt: 6 * 3600000, ok: 1, fail: 0, tasks: [] }, me: { startedAt: 6 * 3600000, ok: 1, fail: 0, tasks: [] }, od: { startedAt: 6 * 3600000, ok: 1, fail: 0, tasks: [] } };
+  const h = setup({ result, covers: (id) => { if (id === 'me') throw new Error('讀不到'); return id === 'od'; } });
+  h.t = 7 * 3600000;
+  await h.chain.startScheduled();
+  assert.deepEqual([h.chain.status().current, ...h.chain.status().queue].filter(Boolean).sort(), ['m7a', 'me']);
 });

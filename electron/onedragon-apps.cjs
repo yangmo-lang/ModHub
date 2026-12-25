@@ -5,6 +5,7 @@
 //     - 副本：assets\game_data\compendium_data.yml 的「训练」分頁（实战模拟室 / 区域巡防 / 专业挑战室 / 恶名狩猎）
 // 只以文字讀取，不執行 OneDragon 的程式，也不含它的程式碼。
 const fs = require('node:fs');
+const { badConfig } = require('./err-text.cjs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const yaml = require('js-yaml');
@@ -30,7 +31,7 @@ const PLAN_DEFAULTS = {
 const appFile = (root, idx, appId) => path.join(root, 'config', String(idx).padStart(2, '0'), 'one_dragon', `${appId}.yml`);
 
 function readYaml(file) {
-  try { return yaml.load(fs.readFileSync(file, 'utf8')) || {}; } catch (e) { if (e.code === 'ENOENT') return null; throw new Error(`讀不懂 ${path.basename(file)}：${e.message}`); }
+  try { return yaml.load(fs.readFileSync(file, 'utf8')) || {}; } catch (e) { if (e.code === 'ENOENT') return null; throw new Error(badConfig(e, path.basename(file), 'OneDragon')); }
 }
 
 /** *_config.py 裡的 TransportPoint('區域', '傳送點') → ['區域 - 傳送點', …]（第一個是 OneDragon 的預設） */

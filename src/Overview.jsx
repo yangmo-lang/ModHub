@@ -6,6 +6,7 @@ import ChallengeBrief from './ChallengeBrief.jsx';
 import { bannerGoneDays, staleNotice } from './lib/gachaStale.js';
 import { HoyoBar, HoyoSection, signGame, useHoyoDaily } from './HoyoDaily.jsx';
 import { sameGameDay } from './lib/gameDay.js';
+import GachaGap from './GachaGap.jsx';
 import DailyChain, { useDailyChain } from './DailyChain.jsx';
 
 /** 保底進度條 */
@@ -34,15 +35,18 @@ export function dailyResultText(r) {
   if (!r || !sameGameDay(r.startedAt)) return null;
   if (r.running) return { text: '執行中' };
   if (r.none) return { text: '今天啟動過，但沒有執行紀錄', bad: true };
-  if (!r.fail && !r.notrun) return { text: r.ok ? `今天完成 ${r.ok} 項` : '今天的項目先前都已完成' };
-  return { text: `今天成功 ${r.ok}${r.fail ? `、失敗 ${r.fail}` : ''}${r.notrun ? `、沒執行 ${r.notrun}` : ''}`, bad: true };
+  const note = r.note ? `（${r.note}）` : ''; // 看得出來的原因，或工具自己的提醒
+  if (!r.fail && !r.notrun) return { text: `${r.ok ? `今天完成 ${r.ok} 項` : '今天的項目先前都已完成'}${note}` };
+  return { text: `今天成功 ${r.ok}${r.fail ? `、失敗 ${r.fail}` : ''}${r.notrun ? `、沒執行 ${r.notrun}` : ''}${note}`, bad: true };
 }
 
 function dailyText(d) {
   if (!d) return null;
   if (!d.scheduled) return `${d.tool}：沒有設定定時`;
   const ranToday = sameGameDay(d.lastRunAt); // lastKey 只代表定時到過，排隊後沒跑成也會有
-  return `${d.tool}：每天 ${d.time}${ranToday && !dailyResultText(d.result) ? ' · 今天已執行' : ''}`;
+  // chain = 被依序執行接手後排第幾個（0 = 這次排不進去）
+  const when = d.chain === undefined ? `每天 ${d.time}` : d.chain ? `依序執行 ${d.time} 開始，第 ${d.chain} 個` : `依序執行 ${d.time}，但這一套不會執行`;
+  return `${d.tool}：${when}${ranToday && !dailyResultText(d.result) ? ' · 今天已執行' : ''}`;
 }
 
 // 這些是每週或累積型的進度，不算「今天沒做」
@@ -205,6 +209,8 @@ export default function Overview({ onOpen, showToast }) {
       .then(([g, gc]) => { if (mounted.current) { setGames(g); setGacha(gc || {}); } })
       .catch((e) => { if (mounted.current) setErr(errText(e)); });
   };
+  const loadRef = useRef(load);
+  loadRef.current = load;
   useEffect(() => {
     mounted.current = true;
     load();
@@ -219,6 +225,14 @@ export default function Overview({ onOpen, showToast }) {
   reloadRef.current = reload;
   const runner = useDailyRun(() => reloadRef.current(), showToast);
   const [chain, setChain] = useDailyChain();
+  // 依序執行有一套結束、或整串結束：重讀結果，不然會把剛跑成功的又排進下一次
+  const chainWas = useRef(null);
+  useEffect(() => {
+    const was = chainWas.current;
+    const now = chain && { running: Boolean(chain.running), done: chain.done?.length || 0 };
+    chainWas.current = now;
+    if (was && now && (now.done > was.done || (was.running && !now.running))) loadRef.current();
+  }, [chain]);
   useEffect(() => {
     const onFocus = () => { if (!document.hidden && Date.now() - loadedAt.current > 5 * 60000) reloadRef.current(); };
     window.addEventListener('focus', onFocus);
@@ -245,7 +259,7 @@ export default function Overview({ onOpen, showToast }) {
       </header>
       <TodayBar games={games} hoyo={hoyo} onOpen={onOpen} showToast={showToast} />
       <HoyoBar sign={hoyo.sign} onChanged={hoyo.reload} showToast={showToast} onOpenRecords={(g) => onOpen(g, 'records')} />
-      <DailyChain games={games} chain={chain} setChain={setChain} showToast={showToast} />
+      <DailyChain games={games} chain={chain} setChain={setChain} showToast={showToast} onChanged={reload} />
       <div className="ov-grid">
         {games.map((g) => {
           const gc = gacha[g.id];
@@ -290,6 +304,7 @@ export default function Overview({ onOpen, showToast }) {
                     {pools.length ? pools.slice(0, 3).map((p) => <Pity key={p.pool || p.label} p={p} />)
                       : <span className="card-meta">{gc ? '沒有可以顯示的卡池' : '還沒有抽卡紀錄'}</span>}
                     {staleNotice(gc?.updatedAt, undefined, g.id) && <span className="card-meta warn-text">{staleNotice(gc.updatedAt, undefined, g.id)}</span>}
+                    <GachaGap gap={gc?.gap} updatedAt={gc?.updatedAt} hideLight={Boolean(staleNotice(gc?.updatedAt, undefined, g.id))} onUpdate={() => onOpen(g.id, 'gacha')} />
                     {gc?.updatedAt && <span className="card-meta">{gc.account?.name || gc.account?.uid || ''} · 更新於 {ago(gc.updatedAt)}</span>}
                   </div>
                 )}

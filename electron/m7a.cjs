@@ -4,6 +4,7 @@
 //   "March7th Assistant.exe" <task>（例如 main / daily / power / fight / universe）
 // 設定檔優先讀取 userdata\config.yaml（新版），相容舊版根目錄 config.yaml；首次寫入前備份為 .modhub-bak。
 const fs = require('node:fs');
+const { badConfig } = require('./err-text.cjs');
 const path = require('node:path');
 // 小助手只在 Windows 上跑：路徑偵測一律用 Windows 規則（在其他系統跑測試時結果也一樣）
 const wpath = path.win32;
@@ -169,7 +170,7 @@ function readYamlDoc(root) {
     if (!doc || typeof doc !== 'object') return { file, exists: true, doc: null, error: 'config.yaml 格式異常' };
     return { file, exists: true, doc };
   } catch (e) {
-    return { file, exists: true, doc: null, error: `讀不到 config.yaml：${e.message}` };
+    return { file, exists: true, doc: null, error: badConfig(e, 'config.yaml', '三月七小助手') };
   }
 }
 

@@ -30,12 +30,14 @@ export function Icon({ name, size = 17 }) {
  * 本機 MOD 卡片：預覽圖、啟用開關、移動 / 按鍵 / 開啟 / 刪除
  * - 多選：Ctrl / Shift + 點卡片，或點左上角的勾選框（selecting 時點卡片就是選取）
  * - update：有新版時顯示「有更新」與更新按鈕
+ * - update.pageUpdated：頁面有更新，但裝的檔案沒變（或不確定裝的是哪個檔案）
+ * - onLink：沒有線上來源（或來源是自己連結的）時可以貼網址連結
  * - conflicts：和這個 MOD 改到同一個模型的其他啟用中 MOD
  * - onSolo：同分類還有其他啟用中的 MOD 時，可以「只啟用這個」
  */
 export default function ModCard({
   m, busy, uncategorized, suggestedName, onToggle, onMoveSuggested, onPick, onOpen, onTrash, onKeys,
-  selected = false, selecting = false, onSelect, onDragStart, focused = false, renameRequest = 0, update, onUpdate, onSkipUpdate, conflicts, onSolo, onRename, onSetPreview, onTags, onTagClick, thumbWidth = 400,
+  selected = false, selecting = false, onSelect, onDragStart, focused = false, renameRequest = 0, update, onUpdate, onSkipUpdate, onLink, conflicts, onSolo, onRename, onSetPreview, onTags, onTagClick, thumbWidth = 400,
 }) {
   // 改名：雙擊名稱進入編輯，Enter 或點別處儲存、Esc 取消
   const [editing, setEditing] = useState(false);
@@ -120,7 +122,7 @@ export default function ModCard({
           </button>
         )}
         {hasUpdate && (
-          <span className="chip update-chip" title={`線上有新版${update.remoteVersion ? ` ${update.remoteVersion}` : ''}（${new Date(update.remoteUpdatedAt).toLocaleDateString()} 更新）`}>
+          <span className="chip update-chip" title={`${update.state === 'choose' ? '頁面上有新檔案，按更新後選要用哪一個' : `線上有新版${update.remoteVersion ? ` ${update.remoteVersion}` : ''}`}（${new Date(update.remoteUpdatedAt).toLocaleDateString()} 更新）${update.newFile ? `\n新檔案：${update.newFile.name}` : ''}`}>
             有更新{update.remoteVersion ? ` ${update.remoteVersion}` : ''}
             {onSkipUpdate && (
               <button className="chip-x" title="略過這一版：作者再更新時才會提醒" aria-label={`略過「${m.name}」這一版更新`}
@@ -152,7 +154,16 @@ export default function ModCard({
         <div className="card-meta">
           {m.loader === 'eff' ? `EFF${m.effFormat ? ` 格式 ${m.effFormat}` : ''}${m.effId ? ` · id ${m.effId}` : ''}` : `${m.iniCount} 個 ini`} · {new Date(m.mtime).toLocaleDateString()}
           {m.origin?.version ? ` · v${String(m.origin.version).replace(/^v/i, '')}` : ''}
+          {m.origin?.unsure && ' · 不確定版本'}
           {m.origin?.url && <> · <button className="link" title={m.origin.url} onClick={(e) => { e.stopPropagation(); api.openExternal(m.origin.url); }}>線上頁面</button></>}
+          {onLink && (!m.origin?.source || m.origin.linked) && (
+            <> · <button className="link" onClick={(e) => { e.stopPropagation(); onLink(); }} title={m.origin?.linked ? '改連到別的頁面、改選檔案，或解除連結' : '貼上 GameBanana 或 Nexus 的網址，之後就能檢查更新'}>{m.origin?.linked ? '改連結' : '連結線上來源…'}</button></>
+          )}
+          {update?.pageUpdated && (
+            <span className="page-updated" title={`${new Date(update.remoteUpdatedAt).toLocaleDateString()} 更新`}>
+              {update.state === 'unsure' ? <>頁面有更新 <button className="link" disabled={busy} onClick={(e) => { e.stopPropagation(); onUpdate?.(); }}>選檔案…</button></> : '頁面有更新，你的檔案沒變'}
+            </span>
+          )}
         </div>
         <div className="card-actions">
           <label className="switch" title={m.enabled ? '點擊停用' : '點擊啟用'}>

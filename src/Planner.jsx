@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import FarmDays from './FarmDays.jsx';
 import { BookDay } from './GiToday.jsx';
 import { useDialog } from './lib/useDialog.js';
+import { readPlan, savePlan } from './lib/plannerSave.js';
 import { completeEntry, restoreEntry, sameSide, singleView, targetCosts } from './lib/plannerOps.js';
+import { pressable } from './lib/a11y.js';
+import { errText } from './lib/errText.js';
 
 const api = window.modhub;
-const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const fmt = (n) => Number(n || 0).toLocaleString();
 const KIND = { character: '角色', weapon: '武器' };
 const WEAPON_LABEL = { SRMI: '光錐', WWMI: '武器', ZZMI: '音擎', EFMI: '武器', GIMI: '武器' };
@@ -77,8 +79,13 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
   const flushSave = useCallback(() => {
     const p = pendingSave.current;
     pendingSave.current = null;
-    if (p) api.plannerSave(p.g, p.plan);
-  }, []);
+    if (!p) return;
+    savePlan(api, p.g, p.plan).catch((e) => {
+      // 還在同一款、也沒有更新的修改：放回去，下次修改或離開這一頁時再存
+      if (mounted.current && !pendingSave.current && p.g === gameRef.current) pendingSave.current = p;
+      showToast(`養成計畫沒有存到：${errText(e)}。修改還留著，下次修改或切換分頁時會再存一次，先不要關掉 ModHub`, 'error');
+    });
+  }, [showToast]);
   // 存檔有延遲合併：馬上切分頁或切遊戲時，離開前要先寫掉，否則最後一次修改會不見
   useEffect(() => () => flushSave(), [gameId, flushSave]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -87,7 +94,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
   useEffect(() => {
     let alive = true;
     setLoadedFor(null); setPlan({ entries: [], inventory: {} }); setEntities(null); setEntErr(''); setModels({}); setSelected(null); setResult(null); setProgress(null); setOnlyOne(false);
-    api.plannerGet(gameId).then((p) => { if (alive) { setPlan(p); 
+    readPlan(api, gameId).then((p) => { if (alive) { setPlan(p); 
       // 從圖鑑「去調整」過來：選剛加的那個；用過就清掉，下次進來照舊選第一個
       const want = focusKey?.current;
       if (focusKey) focusKey.current = null;
@@ -186,7 +193,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
     try {
       if (live.current?.gameId === g) live.current.apply((p) => restoreEntry(p, change));
       // 讀不到存檔就會丟錯，不會把空的計畫存回去
-      else await api.plannerSave(g, restoreEntry(await api.plannerGet(g), change));
+      else await savePlan(api, g, restoreEntry(await readPlan(api, g), change));
     } catch (e) {
       showToast(`復原失敗：${errText(e)}`, 'error');
     }
@@ -319,7 +326,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
       // 同步很久，期間可能已經切到別的遊戲或分頁：只能寫回發起同步的那個遊戲
       if (mounted.current && g === gameRef.current) setPlan(apply);
       else if (live.current?.gameId === g) live.current.apply(apply);
-      else await api.plannerSave(g, apply(await api.plannerGet(g)));
+      else await savePlan(api, g, apply(await readPlan(api, g)));
       const notOwned = r.results.filter((x) => x.status === 'not-owned').length;
       const unknown = r.results.filter((x) => x.status === 'unknown').length;
       const inv = Object.keys(r.inventory).length;
@@ -397,7 +404,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
             const ent = entityMap.get(`${e.kind}:${e.id}`);
             const m = models[`${e.kind}:${e.id}`];
             return (
-              <div key={e.key} className={`pl-entry ${selected === e.key ? 'active' : ''} ${e.off ? 'off' : ''}`} onClick={() => setSelected(e.key)} role="button"
+              <div key={e.key} className={`pl-entry ${selected === e.key ? 'active' : ''} ${e.off ? 'off' : ''}`} onClick={() => setSelected(e.key)} {...pressable(() => setSelected(e.key))} aria-pressed={selected === e.key}
                 draggable onDragStart={(ev) => { dragKey.current = e.key; ev.dataTransfer?.setData('text/plain', e.key); }}
                 onDragOver={(ev) => dragKey.current && ev.preventDefault()}
                 onDrop={(ev) => { ev.preventDefault(); if (dragKey.current) moveEntry(dragKey.current, i); dragKey.current = null; }}
@@ -406,7 +413,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
                   onClick={(ev) => ev.stopPropagation()} onChange={() => updateEntry(e.key, (x) => ({ ...x, off: !x.off }))} />
                 <Icon src={ent?.icon || m?.icon} name={ent?.name || m?.name} />
                 <div className="pl-entry-text">
-                  <b>{ent?.name || m?.name || e.id}</b>
+                  <b title={ent?.name || m?.name || e.id}>{ent?.name || m?.name || e.id}</b>
                   <small>{KIND[e.kind] === '武器' ? WEAPON_LABEL[gameId] : '角色'} · Lv.{e.cur.level}→{e.tgt.level}</small>
                   {e.off ? <small>暫不計入</small> : pe?.short && (
                     shortCount || shortExp
@@ -502,7 +509,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
                 .filter((m) => summaryTab === 'all' || m.short > 0)
                 .map((m) => (
                   <div key={m.id} className={`mat ${m.short > 0 ? 'short' : 'done'}`}>
-                    <div className="mat-row" onClick={() => setOpenMat(openMat === m.id ? null : m.id)} role="button" title="點擊查看用途">
+                    <div className="mat-row" onClick={() => setOpenMat(openMat === m.id ? null : m.id)} {...pressable(() => setOpenMat(openMat === m.id ? null : m.id))} aria-expanded={openMat === m.id} title="點擊查看用途">
                       <Icon src={m.icon} name={m.name} size={34} className={`r${m.rarity || 0}`} />
                       <div className="mat-text">
                         <b>{m.name}{gameId === 'GIMI' && <BookDay name={m.name} />}</b>
@@ -516,7 +523,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
                         {m.usedBy.map((u, i) => {
                           const short = resultByKey.get(u.key)?.short?.[m.id];
                           return (
-                            <div key={i} className="used-row" onClick={() => u.key && !u.key.startsWith('exp:') && setSelected(u.key)} role="button">
+                            <div key={i} className="used-row" {...(u.key && !u.key.startsWith('exp:') ? { onClick: () => setSelected(u.key), ...pressable(() => setSelected(u.key)) } : {})}>
                               <span>{u.name}</span><span>{fmt(u.count)}{short ? <span className="bad">（缺 {fmt(short)}）</span> : null}</span>
                             </div>
                           );

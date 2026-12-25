@@ -4,6 +4,7 @@
 //              WeaponBasicTable、WeaponUpgradeTemplateTable、WeaponBreakThroughTemplateTable、WeaponExpItemTable
 // 原始表約 20 MB，下載後只保留整理好的精簡結果（planner/endfield-<版本>.json）
 const fs = require('node:fs');
+const { humanize } = require('../err-text.cjs');
 const path = require('node:path');
 const { fetchJson, UA, retryFetch } = require('../net.cjs');
 
@@ -141,14 +142,15 @@ async function loadEndfield(userDataDir, { force = false, onProgress, fetchManif
   const dir = path.join(userDataDir, 'planner');
   fs.mkdirSync(dir, { recursive: true });
   let manifest = null;
-  try { manifest = await fetchManifest(); } catch {}
+  let why = null;
+  try { manifest = await fetchManifest(); } catch (e) { why = e; }
   const latest = manifest && (manifest.versions || []).find((v) => v.id === manifest.latest);
   const cached = cachedDataFiles(dir).pop();
   const wantFile = latest ? `endfield-${latest.id.replace(/[^\w.@-]/g, '_')}.json` : cached;
   if (!force && wantFile && fs.existsSync(path.join(dir, wantFile))) return JSON.parse(fs.readFileSync(path.join(dir, wantFile), 'utf8'));
   if (!latest) {
     if (cached) return JSON.parse(fs.readFileSync(path.join(dir, cached), 'utf8'));
-    throw new Error('無法取得 akedata 版本資訊');
+    throw new Error(`讀不到終末地的養成資料（akedata）${why ? `：${humanize(why)}` : '：來源沒有可用的版本，請稍後再試'}`);
   }
   const t = {};
   for (let i = 0; i < TABLES.length; i++) {

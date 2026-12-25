@@ -2,6 +2,7 @@
 // 存在 <userData>/online-favs.json：{ mods: [...], authors: [...] }
 // 追蹤作者只支援 GameBanana（用作者 id 查；Nexus 的公開 API 沒有依作者查詢）
 const { readJson, writeJson, isObject } = require('./json-store.cjs');
+const { humanize } = require('./err-text.cjs');
 
 const MAX_MODS = 500;
 const MAX_AUTHORS = 200;
@@ -83,7 +84,7 @@ async function authorFeed(store, gameId, fetchAuthor, { limit = 60 } = {}) {
       const seen = a.seenAt?.[gameId] || a.addedAt || 0;
       for (const it of list) items.push({ ...it, isNew: (it.addedAt || 0) > seen });
     } catch (e) {
-      errors.push(`${a.name}：${e.message}`);
+      errors.push(`${a.name}：${humanize(e)}`);
     }
   }
   items.sort((x, y) => (y.addedAt || y.updatedAt || 0) - (x.addedAt || x.updatedAt || 0));

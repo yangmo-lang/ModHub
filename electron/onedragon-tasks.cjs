@@ -5,6 +5,7 @@
 // 任務名稱與「一條龍預設任務」從使用者安裝的 OneDragon 讀（src\zzz_od\application\**\*_const.py 的 APP_ID / APP_NAME / DEFAULT_GROUP），
 // 讀不到才用內建名單。ModHub 不含 OneDragon 的程式碼；只改 app_list，其他設定保留，第一次寫入前備份成 .modhub-bak。
 const fs = require('node:fs');
+const { badConfig } = require('./err-text.cjs');
 const path = require('node:path');
 const yaml = require('js-yaml');
 const { toTw } = require('./characters.cjs');
@@ -25,7 +26,7 @@ const groupFile = (root, idx) => path.join(instanceDir(root, idx), 'one_dragon',
 const legacyFile = (root, idx) => path.join(instanceDir(root, idx), 'one_dragon_app.yml');
 
 function readYaml(file) {
-  try { return yaml.load(fs.readFileSync(file, 'utf8')) || {}; } catch (e) { if (e.code === 'ENOENT') return null; throw new Error(`讀不懂 ${path.basename(file)}：${e.message}`); }
+  try { return yaml.load(fs.readFileSync(file, 'utf8')) || {}; } catch (e) { if (e.code === 'ENOENT') return null; throw new Error(badConfig(e, path.basename(file), 'OneDragon')); }
 }
 
 /** 帳號實例清單 [{ idx, name, active }]；沒有設定檔時回傳空陣列 */

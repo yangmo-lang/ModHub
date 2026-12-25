@@ -13,7 +13,7 @@ const MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000; // 超過這麼久沒動的未完�
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KEPT_STATUS = new Set(['queued', 'downloading', 'verifying', 'extracting', 'ready', 'installing', 'paused', 'error']);
 const COPY = ['id', 'gameId', 'source', 'modId', 'fileId', 'title', 'fileName', 'total', 'createdAt', 'updatedAt', 'status', 'error',
-  'needPassword', 'resumable', 'broken', 'suggest', 'replacePath', 'replaceLoader', 'meta', 'thumb', 'localPath'];
+  'needPassword', 'resumable', 'broken', 'suggest', 'replacePath', 'replaceLoader', 'replaceOf', 'meta', 'thumb', 'localPath'];
 
 /** 這個工作重開後還有沒有用（裝完、取消、失敗且暫存已清掉的不留） */
 function keepable(j) {

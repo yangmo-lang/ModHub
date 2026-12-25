@@ -1,10 +1,10 @@
 /* 絕區零一條龍 */
-.ov-od { -webkit-app-region: no-drag; background: var(--accent); color: #fff; border: none; border-radius: 6px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.ov-od { -webkit-app-region: no-drag; background: var(--accent-fill); color: #fff; border: none; border-radius: 6px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
 .ov-od:disabled { opacity: 0.6; cursor: wait; }
 .od-settings .row { align-items: center; gap: 8px; flex-wrap: wrap; }
 .od-settings label.inline { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; font-size: 13px; margin: 0; }
 .od-inst { width: 80px; }
-.od-time { width: 110px; }
+.od-time { width: 132px; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font: inherit; font-size: 13px; } /* 太窄時「上午 12:05」的分會被切掉 */
 .od-tasks { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .od-tasks-head { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
 .od-task-list { display: flex; flex-direction: column; gap: 2px; }
@@ -36,7 +36,7 @@
 .icon-btn.gear { padding: 0 10px 0 8px; font-size: 13px; color: var(--accent-2); border-color: var(--line); background: var(--panel); }
 .icon-btn.gear .ico { font-size: 17px; }
 .icon-btn.gear:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
-.icon-btn.gear.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.icon-btn.gear.active { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
 
 /* 絕區零自動每日 */
 .autodaily { display: flex; flex-direction: column; flex: 1; min-height: 0; }
@@ -58,6 +58,8 @@
 .daily-result { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
 .daily-result ul { list-style: none; margin: 0; padding: 0; }
 .daily-result summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.daily-result li .link { margin-left: 6px; }
+.daily-lines { margin: 2px 0 6px; padding-left: 8px; border-left: 2px solid var(--line); color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 
 /* 免確認啟動（工作排程） */
 .elev-list { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
@@ -94,7 +96,7 @@
 .od-plan-detail { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 0 0 6px 16px; padding: 6px 10px; border-left: 2px solid var(--line); font-size: 13px; }
 .od-plan-detail label.inline { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; }
 .od-codes { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-.od-expired { text-decoration: line-through; opacity: 0.6; }
+.od-expired { text-decoration: line-through; }
 
 
 /* 自訂背景：圖片鋪在最底層，主要面板改成半透明（--glass 由 App 依「介面遮罩」設定） */

@@ -1,5 +1,6 @@
 // 原神戰績（HoYoLAB）
 const { isSignature } = require('../signature.cjs');
+const { humanize } = require('../err-text.cjs');
 const { GI_RECORD, fmtTime, fmtSecs, stat, compact, STARS, byRarityLevel, badgeOf, hoyoHeaders, hoyoError } = require('./shared.cjs');
 
 const GI_ELEMENT = { Pyro: '火', Hydro: '水', Anemo: '風', Electro: '雷', Dendro: '草', Cryo: '冰', Geo: '岩', None: '' };
@@ -122,7 +123,7 @@ async function fetchGi({ role, fetchJson, onProgress }) {
     if (j?.retcode !== 0) throw hoyoError(where, j, '原神');
     return j.data;
   };
-  const soft = async (...a) => { try { return await call(...a); } catch (e) { warnings.push(e.message); return null; } };
+  const soft = async (...a) => { try { return await call(...a); } catch (e) { warnings.push(humanize(e)); return null; } };
   onProgress?.('讀取帳號概況');
   const index = await call('index', '戰績概況', { extra: { avatar_list_type: '1' } });
   onProgress?.('讀取角色');

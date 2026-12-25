@@ -36,7 +36,7 @@
 .ps-plan { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .ps-keys { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; background: var(--bg); font-size: 12px; }
 .ps-keys b { display: block; margin-bottom: 4px; }
-.ps-keys.on b { color: #4ade80; }
+.ps-keys.on b { color: var(--on); }
 .ps-keys.off b { color: var(--muted); }
 .ps-keys.missing b { color: var(--danger); }
 .ps-keys ul { margin: 0; padding-left: 18px; max-height: 220px; overflow: auto; word-break: break-all; }
@@ -80,14 +80,14 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .hotkey-input.recording { border-color: var(--accent); }
 .ov-games { display: flex; gap: 2px; background: var(--panel-2); border-radius: 8px; padding: 2px; -webkit-app-region: no-drag; }
 .ov-games button { background: none; border: none; color: var(--muted); padding: 3px 9px; border-radius: 6px; cursor: pointer; font-size: 12px; }
-.ov-games button.active { background: var(--accent); color: #fff; }
+.ov-games button.active { background: var(--accent-fill); color: #fff; }
 .ov-presets { flex-wrap: wrap; }
 .ov-presets > span { font-size: 12px; color: var(--muted); }
 .ov-chip { background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 999px; padding: 2px 10px; font-size: 12px; cursor: pointer; }
 .ov-chip.active { border-color: var(--accent); color: var(--accent-2); }
 .ov-view { display: flex; background: var(--panel-2); border-radius: 6px; padding: 2px; }
 .ov-view button { background: none; border: none; color: var(--muted); padding: 2px 7px; border-radius: 4px; cursor: pointer; }
-.ov-view button.active { background: var(--accent); color: #fff; }
+.ov-view button.active { background: var(--accent-fill); color: #fff; }
 .ov-group h4 { align-items: center; gap: 8px; justify-content: flex-start; }
 .ov-group h4 b { flex: 1; font-weight: 600; }
 .ov-avatar { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; flex: none; background: var(--panel-2); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); }
@@ -151,6 +151,7 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .ov-card .ov-keys { position: absolute; top: 5px; left: 5px; }
 .keys-modal.compact { width: 94vw; max-height: 92vh; padding: 14px; }
 .keys-modal.compact h3 { font-size: 15px; }
+.keys-modal.compact > .row.end:last-child { margin: 0 -14px -14px; bottom: -14px; padding: 12px 14px; } /* 底列的外距要跟著較小的內距，不然會多出橫向捲軸 */
 .keys-item { padding: 8px 4px; border-bottom: 1px solid var(--line); font-size: 13px; display: flex; flex-direction: column; gap: 3px; }
 .keys-item .muted { color: var(--muted); }
 .keys-vals { font-size: 12px; }
@@ -176,7 +177,7 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .g-avg b { color: #4f46e5; font-size: 15px; } /* 抽卡頁固定是淺色底，不跟主題 */
 
 /* 面板：停用卡片上的「只啟用這個」。平常淡、滑過或鍵盤選到才明顯，但一直可以按 */
-.ov-solo { font-size: 11px; line-height: 16px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; flex: none; white-space: nowrap; opacity: 0.55; }
+.ov-solo { font-size: 11px; line-height: 16px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; flex: none; white-space: nowrap; }
 .ov-card:hover .ov-solo, .ov-mod:hover .ov-solo, .ov-sel .ov-solo, .ov-solo:focus-visible { opacity: 1; border-color: var(--accent); }
 /* 圖片模式：貼在縮圖右下角，名稱列（約 26px）與上方兩個標記都不會被蓋到；底固定深色，字不跟主題 */
 .ov-card .ov-solo { position: absolute; right: 5px; bottom: 31px; background: rgba(0, 0, 0, 0.78); color: #fff; }

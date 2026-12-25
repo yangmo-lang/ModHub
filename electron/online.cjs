@@ -1,5 +1,6 @@
 // 線上瀏覽與下載安裝（GameBanana / Nexus Mods）
 const fs = require('node:fs');
+const { humanize } = require('./err-text.cjs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { app, dialog, shell, safeStorage, BrowserWindow } = require('electron');
@@ -12,6 +13,8 @@ const scanner = require('./scanner.cjs');
 const eff = require('./eff.cjs');
 const translator = require('./translate.cjs');
 const modUpdates = require('./mod-updates.cjs');
+const installed = require('./installed-mods.cjs');
+const modLink = require('./mod-link.cjs');
 const backups = require('./backups.cjs');
 const store = require('./jobs-store.cjs');
 const { createCache, withFallback } = require('./offline-cache.cjs');
@@ -58,11 +61,12 @@ function register(ipcMain, ctx) {
     const { analysis, ...rest } = j;
     for (const k of Object.keys(rest)) if (k.startsWith('_')) delete rest[k]; // _getUrl 等內部欄位不送到畫面
     // 上次一包多版本只裝了其中一個：更新時安裝視窗要預選同一個，預設「全部一起裝」會在遊戲裡互相衝突
-    const replaceVariant = j.status === 'ready' && j.replacePath ? installedVariant(j.replacePath) : undefined;
-    return { ...rest, replaceVariant, analysis: analysis ? { ...analysis, root: undefined } : null };
+    const old = j.status === 'ready' && j.replacePath ? installedMeta(j.replacePath) : null;
+    // replaceFile：安裝前寫出「舊檔名 → 新檔名」，換錯造型時看得出來
+    return { ...rest, replaceVariant: old?.variant || undefined, replaceFile: old ? { fileName: old.fileName || '', version: old.version || '' } : undefined, analysis: analysis ? { ...analysis, root: undefined } : null };
   };
-  const installedVariant = (dir) => {
-    try { return JSON.parse(fs.readFileSync(path.join(dir, '.modhub.json'), 'utf8')).variant || undefined; } catch { return undefined; }
+  const installedMeta = (dir) => {
+    try { return JSON.parse(fs.readFileSync(path.join(dir, '.modhub.json'), 'utf8')) || null; } catch { return null; }
   };
   const emptyArchive = () => new Error('壓縮檔裡沒有任何檔案');
   const emit = (j) => {
@@ -117,34 +121,34 @@ function register(ipcMain, ctx) {
   ipcMain.handle('nxm:unregister', () => app.removeAsDefaultProtocolClient('nxm', ...protocolArgs()));
 
   // ---- 瀏覽 ----
-  function installedIndex(gameId) {
+  /** 這款遊戲目前的所有 MOD，一個資料夾一筆（同一個網頁可能裝了好幾個檔案） */
+  function allMods(gameId) {
     const root = ctx.modsDirFor(gameId);
-    const idx = new Map();
-    if (!fs.existsSync(root)) return idx;
-    for (const m of scanner.scanMods(root, { ...(ctx.scanOptions?.(gameId) || {}), light: true }).mods) {
-      if (m.origin) idx.set(`${m.origin.source}:${m.origin.modId}`, { path: m.path, name: m.name, category: m.category, ...m.origin });
-    }
+    if (!fs.existsSync(root)) return [];
+    const list = scanner.scanMods(root, { ...(ctx.scanOptions?.(gameId) || {}), light: true }).mods;
     // 終末地：裝在 EFF 的 MOD 也算已安裝（更新時取代那一份）
     const effDir = gameId === 'EFMI' ? ctx.effGameDir?.() : '';
-    if (effDir) {
-      for (const m of eff.scanEff(effDir).mods) {
-        if (m.origin) idx.set(`${m.origin.source}:${m.origin.modId}`, { path: m.path, name: m.name, category: m.category, loader: 'eff', ...m.origin });
-      }
-    }
-    return idx;
+    if (effDir) list.push(...eff.scanEff(effDir).mods);
+    return list;
   }
+
+  /** 記得線上來源的 */
+  const tracked = (mods) => mods.filter((m) => m.origin?.source && m.origin.modId);
 
   function annotate(gameId, items) {
     const { guessCharacter } = ctx.matcherFor(gameId);
-    const idx = installedIndex(gameId);
+    const mods = tracked(allMods(gameId));
+    const checked = modUpdates.currentResult(ud(), gameId, mods).results;
     return items.map((it) => {
       const ch = guessCharacter ? guessCharacter(it.category) || guessCharacter(it.name) : null;
-      const inst = idx.get(`${it.source}:${it.id}`) || null;
+      const installs = installed.pageInstalls(mods, it, checked);
+      const inst = installs.find((x) => x.hasUpdate) || installs[0] || null; // 卡片上只寫得下一個：有更新的優先
       return {
         ...it,
         suggest: ch ? { charId: ch.id, name: ch.name, nameTw: ch.nameTw } : null,
-        installed: inst ? { path: inst.path, name: inst.name, category: inst.category, loader: inst.loader, updatedAt: inst.updatedAt, fileId: inst.fileId, version: inst.version } : null,
-        hasUpdate: Boolean(inst && it.updatedAt && inst.updatedAt && it.updatedAt > inst.updatedAt + 60000),
+        installed: inst,
+        installs,
+        hasUpdate: Boolean(inst?.hasUpdate),
       };
     });
   }
@@ -272,7 +276,7 @@ function register(ipcMain, ctx) {
       } else if (e.code === 'ARCHIVE_PASSWORD') {
         // 保留壓縮檔，在下載清單輸入密碼後重新解壓
         installer.removeTree(j.stagingDir);
-        update(j, { status: 'error', error: e.message, needPassword: true });
+        update(j, { status: 'error', error: humanize(e), needPassword: true });
       } else if (isDiskFull(e) && (downloading || j.archivePath)) {
         // 空間不夠：保留已下載的部分，清出空間後按「繼續」
         if (j.stagingDir) installer.removeTree(j.stagingDir);
@@ -293,9 +297,9 @@ function register(ipcMain, ctx) {
       } else if ((downloading || linking) && !j.localPath) {
         // 拿下載連結時離線也算：清掉的話，重開後按「繼續」會把已下載的部分丟掉
         // 下載到一半失敗：保留已下載的部分，可以按「繼續」續傳
-        update(j, { status: 'error', error: e.message, resumable: true, retrying: undefined });
+        update(j, { status: 'error', error: humanize(e), resumable: true, retrying: undefined });
       } else {
-        update(j, { status: 'error', error: e.message });
+        update(j, { status: 'error', error: humanize(e) });
         cleanup(j);
       }
     } finally {
@@ -358,27 +362,38 @@ function register(ipcMain, ctx) {
     const { source, modId } = origin || {};
     if (!['gamebanana', 'nexus'].includes(source) || !modId) throw new Error('沒有線上來源');
     const d = source === 'nexus' ? await nx.details(gameId, modId) : await gb.details(modId);
-    const f = d.files.find((x) => x.id === String(origin.fileId)) || modUpdates.pickUpdateFile(d.files, origin);
-    if (!f) throw new Error('這個 MOD 目前沒有可下載的檔案');
+    if (!d.files.length) throw new Error('這個 MOD 目前沒有可下載的檔案');
+    // 原本的檔案不在、又有好幾個可以選：不要猜，猜錯會裝成別的造型
+    const f = d.files.find((x) => x.id === String(origin.fileId)) || (d.files.length === 1 ? d.files[0] : null);
+    if (!f) throw new Error('原本的檔案已經不在頁面上，請按「網頁」自己選一個');
     return startDownload(gameId, source, modId, f.id, d);
   });
 
-  async function startDownload(gameId, source, modId, fileId, d) {
+  // Nexus 免費會員要到網頁下載，回來時（nxm 連結）只知道是哪個檔案：先記著是要更新哪一個 MOD
+  const waiting = new Map(); // 「遊戲:MOD 編號:檔案編號」→ { mod, at }
+  const waitKey = (gameId, modId, fileId) => `${gameId}:${modId}:${fileId}`;
+  const WAIT_MS = 60 * 60000;
+
+  /** @param target 按「更新」時指定要取代的 MOD；沒給就只在確定是同一個時才預設取代 */
+  async function startDownload(gameId, source, modId, fileId, d, target = null) {
     d = d || (source === 'nexus' ? await nx.details(gameId, modId) : await gb.details(modId));
     const f = d.files.find((x) => x.id === String(fileId));
     if (!f) throw new Error('找不到這個檔案');
     // 同一個檔案已經在清單裡（連按兩次、批次更新又按一次）就不重抓
     const dup = [...jobs.values()].find((j) => j.gameId === gameId && j.source === source && j.modId === d.id && j.fileId === f.id
       && (!['done', 'cancelled', 'error'].includes(j.status) || j.resumable || j.needPassword));
+    const old = target || installed.defaultReplace(tracked(allMods(gameId)), d.files, { source, modId: d.id, fileId: f.id });
+    if (dup && target && dup.status !== 'installing') Object.assign(dup, installed.replaceFields(target, tracked(allMods(gameId))));
     if (dup && !dup.needsLink) {
       resume(dup); // 停著的那份：使用者又按了一次下載，就是要它繼續
+      emit(dup);
       return { ...publicJob(dup), existing: true };
     }
-    const inst = installedIndex(gameId).get(`${source}:${d.id}`);
     const base = {
       gameId, source, modId: d.id, fileId: f.id, title: d.name, fileName: f.name, total: f.size,
-      thumb: d.thumb, suggest: suggestFor(gameId, d.category, d.name), replacePath: inst?.path || null, replaceLoader: inst?.loader || null,
-      meta: { source, modId: d.id, fileId: f.id, name: d.name, version: f.version || d.version, url: d.url, updatedAt: d.updatedAt, fileName: f.name },
+      thumb: d.thumb, suggest: suggestFor(gameId, d.category, d.name), ...installed.replaceFields(old, old ? tracked(allMods(gameId)) : []),
+      // md5：作者用同一個檔案編號換過內容時，檢查更新才認得出來
+      meta: { source, modId: d.id, fileId: f.id, name: d.name, version: f.version || d.version, url: d.url, updatedAt: d.updatedAt, fileName: f.name, ...(f.md5 && { md5: f.md5 }) },
     };
     if (source === 'gamebanana') {
       const j = newJob(base);
@@ -388,6 +403,7 @@ function register(ipcMain, ctx) {
     // Nexus
     const key = getNexusKey();
     const s = ctx.getSettings();
+    if (target && (!key || !s.nexusPremium)) waiting.set(waitKey(gameId, d.id, f.id), { mod: target, at: Date.now() });
     if (dup?.needsLink && (!key || !s.nexusPremium)) return { needsBrowser: true, pageUrl: f.pageUrl, hasKey: Boolean(key), nxmRegistered: app.isDefaultProtocolClient('nxm', ...protocolArgs()) };
     if (!key || !s.nexusPremium) {
       // 免費會員（或沒設金鑰）只能從網頁按「Mod Manager Download」
@@ -414,6 +430,7 @@ function register(ipcMain, ctx) {
       const f = (await gb.details(j.modId)).files.find((x) => x.id === j.fileId);
       if (!f) throw new Error('網站上已經沒有這個檔案了（作者可能換了新版）。移除這一項，再到 MOD 頁面下載新的檔案');
       j._opts = { ...j._opts, md5: f.md5 };
+      if (j.meta && f.md5) j.meta = { ...j.meta, md5: f.md5 };
       return f.downloadUrl;
     };
   }
@@ -428,13 +445,11 @@ function register(ipcMain, ctx) {
 
   // ---- 本機 MOD 一鍵檢查更新（electron/mod-updates.cjs） ----
   /** 目前裝著、而且記得來源的 MOD（終末地含 EFF） */
-  function installedList(gameId) {
-    return [...installedIndex(gameId).values()].map((m) => ({ path: m.path, name: m.name, loader: m.loader || 'xxmi', origin: m }));
-  }
+  const installedList = (gameId) => tracked(allMods(gameId));
   const remoteInfo = (gameId) => async ({ source, modId }) => {
     if (source === 'nexus') {
       const d = await nx.details(gameId, modId);
-      return { updatedAt: d.updatedAt, version: d.version, name: d.name };
+      return { updatedAt: d.updatedAt, version: d.version, name: d.name, files: d.files };
     }
     return gb.info(modId);
   };
@@ -445,7 +460,11 @@ function register(ipcMain, ctx) {
     if (!checking.has(gameId)) {
       const run = (async () => {
         const list = installedList(gameId);
+        const last = modUpdates.finder(modUpdates.loadStore(ud())[gameId]?.results);
         const results = await modUpdates.checkAll(list, remoteInfo(gameId), {
+          known: (m) => last(m.path, m.origin),
+          // 頁面比裝的時候新才會問：確認是檔案真的有新版，不是作者改了說明
+          filesOf: async ({ modId }) => (await gb.details(modId)).files,
           onProgress: (p) => { if (!e.sender.isDestroyed()) e.sender.send('updates:progress', { gameId, ...p }); },
         });
         // 沒存到（檔案被占用）也把這次查到的回給畫面
@@ -460,15 +479,66 @@ function register(ipcMain, ctx) {
     if (m) modUpdates.skipUpdate(ud(), gameId, m.origin, on !== false);
     return modUpdates.currentResult(ud(), gameId, installedList(gameId));
   });
-  // 更新一個本機 MOD：挑最新的檔案，走一般的下載 → 確認安裝流程（會取代舊版並備份）
-  ipcMain.handle('updates:start', async (_e, gameId, modPath) => {
+  /**
+   * 更新一個本機 MOD：確定是同一個檔案的新版才下載，之後走一般的確認安裝流程（會取代舊版並備份）
+   * @param fileId 使用者選的檔案（上次回傳 choose 之後）
+   * @returns 下載工作 | { same: true }（檔案沒變，不下載）| { choose: true, files, … }（分不出是哪一個，請使用者選）
+   */
+  ipcMain.handle('updates:start', async (_e, gameId, modPath, fileId) => {
     const m = installedList(gameId).find((x) => x.path === modPath);
     if (!m) throw new Error('這個 MOD 沒有線上來源記錄（不是從 ModHub 下載的）');
     const { source, modId } = m.origin;
     const d = source === 'nexus' ? await nx.details(gameId, modId) : await gb.details(modId);
-    const f = modUpdates.pickUpdateFile(d.files, m.origin);
-    if (!f) throw new Error('這個 MOD 目前沒有可下載的檔案');
-    return startDownload(gameId, source, modId, f.id, d);
+    if (!d.files.length) throw new Error('這個 MOD 目前沒有可下載的檔案');
+    if (fileId) return startDownload(gameId, source, modId, fileId, d, m);
+    const r = modUpdates.compareFiles(d.files, m.origin);
+    if (r.state === 'new') return startDownload(gameId, source, modId, r.file.id, d, m);
+    if (r.state === 'same') {
+      modUpdates.noteResult(ud(), gameId, m, { ...modUpdates.stateOf(d.files, m.origin), remoteUpdatedAt: d.updatedAt, remoteVersion: d.version || '' });
+      return { same: true };
+    }
+    return {
+      choose: true, title: d.name, url: d.url, fileName: m.origin.fileName, version: m.origin.version, unsure: Boolean(m.origin.unsure), known: Boolean(m.origin.fileId),
+      gone: Boolean(m.origin.fileId && !d.files.some((f) => f.id === m.origin.fileId)),
+      files: r.candidates.map((f) => ({ id: f.id, name: f.name, size: f.size, date: f.date, version: f.version, description: f.description, current: f.id === m.origin.fileId })),
+    };
+  });
+
+  // ---- 替沒有來源的 MOD 連結線上頁面（electron/mod-link.cjs） ----
+  const lookups = new Map(); // 剛讀過的頁面：確定時不用再問一次，內容也不必相信畫面送回來的
+  const modAt = (gameId, modPath) => {
+    const m = allMods(gameId).find((x) => installed.samePath(x.path, modPath));
+    if (!m) throw new Error('找不到這個 MOD（可能已經改名或移走），請重新掃描');
+    return m;
+  };
+  ipcMain.handle('link:lookup', async (_e, gameId, url) => {
+    const at = modLink.parseUrl(url);
+    if (!at) throw new Error('看不懂這個網址：請貼 GameBanana 或 Nexus 的 MOD 頁面網址');
+    const other = (name) => new Error(`這是${name ? `「${name}」` : '其他遊戲'}的 MOD，不是目前這款`);
+    if (at.domain && nx.gameIdForDomain(at.domain) !== gameId) throw other(at.domain);
+    const d = at.source === 'nexus' ? await nx.details(gameId, at.modId) : await gb.details(at.modId);
+    if (at.source === 'gamebanana' && d.game?.id !== gameId) throw other(d.game?.name);
+    lookups.set(`${gameId}|${at.source}:${d.id}`, d);
+    if (lookups.size > 5) lookups.delete(lookups.keys().next().value);
+    const brief = (f) => ({ id: f.id, name: f.name, size: f.size, date: f.date, version: f.version, description: f.description });
+    return { source: at.source, modId: d.id, name: d.name, author: d.author, url: d.url, adult: d.adult, hasThumb: Boolean(d.thumb), files: d.files.map(brief), archived: (d.archived || []).map(brief) };
+  });
+  ipcMain.handle('link:set', async (_e, gameId, modPath, o = {}) => {
+    const d = lookups.get(`${gameId}|${o.source}:${o.modId}`);
+    if (!d) throw new Error('請先讀取網址');
+    const m = modAt(gameId, modPath);
+    modLink.link(m.path, m.origin, modLink.originFor(d, o.fileId || null));
+    let previewError = '';
+    // 使用者勾了才補，而且原本真的沒有圖：不蓋掉任何既有的圖片
+    if (o.preview && d.thumb && !scanner.findPreviewDeep(m.path)) {
+      try { await saveThumb(d.thumb, m.path); } catch (e) { previewError = humanize(e); }
+    }
+    return { previewError };
+  });
+  ipcMain.handle('link:remove', (_e, gameId, modPath) => {
+    const m = modAt(gameId, modPath);
+    modLink.unlink(m.path, m.origin);
+    return true;
   });
 
   /** 處理 nxm:// 連結（免費會員從網頁按 Mod Manager Download） */
@@ -482,18 +552,23 @@ function register(ipcMain, ctx) {
     let d = null;
     try { d = await nx.details(gameId, n.modId); } catch (e) { console.warn('讀取 Nexus MOD 資訊失敗：', e); }
     const f = d?.files.find((x) => x.id === n.fileId);
-    const inst = installedIndex(gameId).get(`nexus:${n.modId}`);
+    const wait = waiting.get(waitKey(gameId, n.modId, n.fileId));
+    waiting.delete(waitKey(gameId, n.modId, n.fileId));
+    const mods = tracked(allMods(gameId));
+    const inst = (wait && Date.now() - wait.at < WAIT_MS && mods.find((m) => installed.samePath(m.path, wait.mod.path)))
+      || (d ? installed.defaultReplace(mods, d.files, { source: 'nexus', modId: n.modId, fileId: n.fileId }) : null);
     // 清單裡已經有同一個檔案（上次沒下載完、連結過期）：用這次的新連結接著下載
     const old = [...jobs.values()].find((x) => x.gameId === gameId && x.source === 'nexus' && x.modId === n.modId && x.fileId === n.fileId
       && (!['done', 'cancelled', 'error'].includes(x.status) || x.resumable || x.needPassword));
     if (old) {
+      if (wait && inst && old.status !== 'installing') Object.assign(old, installed.replaceFields(inst, mods));
       if (!controllers.has(old.id) && (old.status === 'paused' || (old.status === 'error' && old.resumable))) prepare(old, linkFor(old, n));
       return focusJob(old);
     }
     const j = newJob({
       gameId, source: 'nexus', modId: n.modId, fileId: n.fileId, title: d?.name || `Nexus #${n.modId}`,
       fileName: `${n.modId}-${n.fileId}.zip`, total: f?.size || 0, thumb: d?.thumb || null,
-      suggest: d ? suggestFor(gameId, d.category, d.name) : null, replacePath: inst?.path || null, replaceLoader: inst?.loader || null,
+      suggest: d ? suggestFor(gameId, d.category, d.name) : null, ...installed.replaceFields(inst, mods),
       // fileName 要記：之後更新靠它挑同一個檔案的新版，沒記的話一頁多檔的 MOD 會換成別的版本
       meta: { source: 'nexus', modId: n.modId, fileId: n.fileId, name: d?.name || '', version: f?.version || '', url: d?.url || '', updatedAt: d?.updatedAt || 0, fileName: f?.name || '' },
     });
@@ -517,7 +592,7 @@ function register(ipcMain, ctx) {
     const name = path.basename(filePath, ext);
     const j = newJob({
       gameId, source: 'local', title: name, fileName: path.basename(filePath), localPath: filePath,
-      total: fs.statSync(filePath).size, suggest: suggestFor(gameId, '', name), replacePath: null,
+      total: fs.statSync(filePath).size, suggest: suggestFor(gameId, '', name), ...installed.replaceFields(null),
       meta: null,
     });
     prepare(j);
@@ -536,6 +611,28 @@ function register(ipcMain, ctx) {
     for (const p of paths) try { out.push(localJob(gameId, p)); } catch (e) { err = err || e; }
     if (!out.length && err) throw err;
     return out;
+  });
+
+  /**
+   * 這次安裝要取代的 MOD；找不到回 null
+   * @param picked 安裝視窗裡選的路徑；沒選別的就是工作自己記的那一個
+   */
+  function replacedMod(j, picked) {
+    const mods = allMods(j.gameId);
+    if (!picked || (j.replacePath && installed.samePath(picked, j.replacePath))) return installed.findReplaced(tracked(mods), j);
+    return mods.find((m) => installed.samePath(m.path, picked)) || null;
+  }
+  // 安裝視窗問的：可以取代哪些（同一頁裝過的、名稱對得上但沒有來源的）
+  ipcMain.handle('jobs:replaceChoices', (_e, id) => {
+    const j = jobs.get(id);
+    if (!j) return { list: [], current: null };
+    const { matchCharacter } = ctx.matcherFor(j.gameId);
+    const mods = allMods(j.gameId).map((m) => {
+      const ch = matchCharacter?.(m.category);
+      return { ...m, charId: ch?.id || null, categoryTw: ch?.nameTw || m.category };
+    });
+    // current：工作自己記的那一個現在在哪（停用、改名後路徑會變）
+    return { list: installed.replaceChoices(mods, j, [j.fileName, j.analysis?.rootName, j.title]), current: installed.findReplaced(tracked(mods), j)?.path || null };
   });
 
   // ---- 工作清單 / 安裝 / 取消 ----
@@ -604,16 +701,16 @@ function register(ipcMain, ctx) {
     const j = jobs.get(id);
     if (!j || j.status !== 'ready') throw new Error('這個項目還不能安裝');
     if (j.analysis?.effFramework) throw new Error('這是 EFF 框架本體，不是 MOD；請到終末地「本機 MOD → EFF」用「安裝 / 更新 EFF」');
-    // 下載完到按安裝之間，舊版可能被停用或改名（路徑變了）：重新找一次，不然會裝成兩份
-    if (j.meta && !(j.replacePath && fs.existsSync(j.replacePath))) {
-      const now = installedIndex(j.gameId).get(`${j.source}:${j.modId}`);
-      if (now) { j.replacePath = now.path; j.replaceLoader = now.loader || null; }
+    // 下載完到按安裝之間，舊版可能被停用、改名或搬走（路徑變了）：重新找一次
+    const old = opts.replace ? replacedMod(j, opts.replacePath) : null;
+    const loader = opts.loader === 'eff' ? 'eff' : 'xxmi';
+    // 找不到就停下來：默默裝成新的一份，遊戲裡會同時有兩個；換掉別的造型更糟
+    if (opts.replace && (!old || (old.loader || 'xxmi') !== loader)) {
+      throw new Error(opts.updateOnly ? '找不到原本安裝的版本，請按「安裝…」自己選位置' : '找不到要取代的 MOD（可能已經移走或換過版本）。取消勾選「取代」，就會另外裝一份');
     }
-    // 「全部安裝更新」只能取代舊版：舊版不見了就停下來，不要默默裝成新的一份；有可執行檔的要逐一看過
-    if (opts.updateOnly) {
-      if (!(j.replacePath && fs.existsSync(j.replacePath))) throw new Error('找不到原本安裝的版本，請按「安裝…」自己選位置');
-      if (j.analysis.executables.length) throw new Error('含有可執行檔，請按「安裝…」確認');
-    }
+    // 「全部安裝更新」：有可執行檔的要逐一看過
+    if (opts.updateOnly && j.analysis.executables.length) throw new Error('含有可執行檔，請按「安裝…」確認');
+    if (old) Object.assign(j, { replacePath: old.path, replaceLoader: old.loader === 'eff' ? 'eff' : null });
     // 一包多個版本時只裝選的那一個
     let analysis = j.analysis;
     if (opts.variant) {
@@ -621,14 +718,14 @@ function register(ipcMain, ctx) {
       analysis = installer.analyze(path.join(analysis.root, opts.variant));
     }
     if (j.meta) j.meta = { ...j.meta, variant: opts.variant || undefined };
-    if (opts.loader === 'eff') return installEff(j, opts, analysis);
+    if (loader === 'eff') return installEff(j, opts, analysis, old?.path || null);
     const root = ctx.modsDirFor(j.gameId);
     if (!fs.existsSync(root)) throw new Error(`找不到 Mods 資料夾：${root}。請先用 XXMI Launcher 啟動一次這個遊戲（它會建立資料夾），或到「設定」確認 XXMI 的位置`);
     update(j, { status: 'installing', error: undefined }); // 上次安裝失敗的訊息不要留到「已安裝」
     try {
       let categoryDir;
-      if (opts.replace && j.replacePath && fs.existsSync(j.replacePath)) {
-        categoryDir = path.dirname(j.replacePath); // 更新裝回原本的位置，不另外建角色資料夾
+      if (old) {
+        categoryDir = path.dirname(old.path); // 更新裝回原本的位置，不另外建角色資料夾
       } else if (opts.charId) {
         const { c, byId, matchCharacter } = ctx.matcherFor(j.gameId);
         const ch = c && byId.get(String(opts.charId));
@@ -643,7 +740,7 @@ function register(ipcMain, ctx) {
       if (opts.disableOthers && categoryDir !== root) {
         for (const e of fs.readdirSync(categoryDir, { withFileTypes: true })) {
           const full = path.join(categoryDir, e.name);
-          if (e.isDirectory() && !scanner.isDisabledName(e.name) && full !== j.replacePath) scanner.setModEnabled(root, full, false);
+          if (e.isDirectory() && !scanner.isDisabledName(e.name) && full !== old?.path) scanner.setModEnabled(root, full, false);
         }
       }
       const target = installer.install({
@@ -652,7 +749,7 @@ function register(ipcMain, ctx) {
         analysis,
         folderName: opts.folderName,
         excludeExecutables: opts.excludeExecutables !== false,
-        replacePath: opts.replace ? j.replacePath : null,
+        replacePath: old?.path || null,
         backupDir: path.join(dirs().backups, j.gameId),
         onPlan: (p) => plan(j, analysis, p),
         meta: j.meta,
@@ -676,7 +773,7 @@ function register(ipcMain, ctx) {
   });
 
   /** 終末地的 EFF MOD：直接放到 <遊戲>/plugin/mods/<資料夾>（EFF 依內容判斷角色，不用分類資料夾） */
-  async function installEff(j, opts, analysis) {
+  async function installEff(j, opts, analysis, replacePath) {
     if (j.gameId !== 'EFMI') throw new Error('只有終末地支援 EFF');
     const dir = ctx.effGameDir?.();
     const st = dir ? eff.status(dir) : null;
@@ -687,7 +784,6 @@ function register(ipcMain, ctx) {
     try {
       fs.mkdirSync(p.mods, { recursive: true });
       const folderName = installer.sanitizeEntryPath(opts.folderName || analysis.rootName).split(path.sep).pop();
-      const replacePath = opts.replace && j.replacePath && eff.scanEff(dir).mods.some((m) => m.path === j.replacePath) ? j.replacePath : null;
       // 不取代時先挑一個在 mods 與 mods_disabled 都沒用過的名稱
       const categoryDir = p.mods;
       const target = installer.install({
@@ -731,6 +827,8 @@ function register(ipcMain, ctx) {
     for (const r of records) {
       const { archiveName, stagingName, md5, staged, plan: installPlan, ...fields } = r;
       const j = { received: 0, total: 0, ...fields };
+      // 1.0.12 以前的清單只憑網頁決定要取代誰，同一頁的別的檔案也會被換掉：改成讓使用者在安裝視窗選
+      if (j.replacePath && !j.replaceOf) Object.assign(j, installed.replaceFields(null));
       if (md5) j._opts = { md5 };
       const downloadDir = path.join(dirs().downloads, j.id);
       if (archiveName && fs.existsSync(path.join(downloadDir, archiveName))) j.archivePath = path.join(downloadDir, archiveName);

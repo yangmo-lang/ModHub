@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { fmtSize } from './common.jsx';
 import { useDialog } from './lib/useDialog.js';
+import { errText } from './lib/errText.js';
 
 const api = window.modhub;
-const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const STATUS = {
   queued: '等待中', downloading: '下載中', verifying: '校驗中', extracting: '解壓中', ready: '待安裝',
   installing: '安裝中', done: '已安裝', error: '失敗', cancelled: '已取消', paused: '已暫停',
@@ -11,6 +11,10 @@ const STATUS = {
 const SOURCE = { gamebanana: 'GameBanana', nexus: 'Nexus', local: '本機檔案' };
 
 const canResume = (j) => !j.needsLink && (j.status === 'paused' || (j.status === 'error' && j.resumable));
+
+const ver = (v) => (v ? `（v${String(v).replace(/^v/i, '')}）` : '');
+/** 「舊檔名 → 新檔名」：同一頁的造型常只差一個數字，要寫出來才看得出有沒有換錯 */
+const fileChange = (from, j) => (from?.fileName ? `${from.fileName}${ver(from.version)} → ${j.fileName}${ver(j.meta?.version)}` : j.fileName);
 
 /**
  * 可以不逐一確認、一次裝完的更新：取代同一個 MOD、位置照舊，而且沒有任何需要使用者選或看過的東西
@@ -37,7 +41,7 @@ export function JobsPanel({ jobs, onInstall, onDismiss, onShowInstalled, gameNam
   const finished = jobs.filter((j) => ['done', 'cancelled'].includes(j.status));
   const updates = quickUpdates(jobs);
   const installUpdates = async () => {
-    const names = updates.slice(0, 10).map((j) => `・${j.title}`).join('\n') + (updates.length > 10 ? `\n…等 ${updates.length} 個` : '');
+    const names = updates.slice(0, 10).map((j) => `・${j.title}\n　${fileChange(j.replaceFile, j)}`).join('\n') + (updates.length > 10 ? `\n…等 ${updates.length} 個` : '');
     if (!window.confirm(`一次安裝 ${updates.length} 個更新？\n${names}\n\n沿用原本的資料夾，舊版會備份到「設定 → 備份」。`)) return;
     setBulk({ busy: true, msg: '' });
     const failed = [];
@@ -125,15 +129,32 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
   const [folderName, setFolderName] = useState(() => defaultName(a));
   const pickVariant = (v) => { setVariant(v); setFolderName(v ? `${defaultName(a)}-${v}` : defaultName(a)); };
   const [excludeExec, setExcludeExec] = useState(true);
+  // replacePath 只有確定是同一個 MOD（按「更新」、重新下載、檔案的新版）才有：這時預設取代，其他都預設另外裝一份
   const [replace, setReplace] = useState(Boolean(job.replacePath));
+  const [choices, setChoices] = useState(() => (job.replacePath ? [{ path: job.replacePath, loader: job.replaceLoader === 'eff' ? 'eff' : 'xxmi', why: 'page', ...job.replaceFile }] : []));
+  const [picked, setPicked] = useState(job.replacePath || '');
+  useEffect(() => {
+    let alive = true;
+    Promise.resolve(api.replaceChoices?.(job.id)).then((r) => {
+      if (!alive || !r) return;
+      setChoices(r.list);
+      setPicked(r.current || '');
+      if (!r.current) setReplace(false);
+    }).catch(() => {}); // 讀不到就維持工作原本記的
+    return () => { alive = false; };
+  }, [job.id]);
   const [disableOthers, setDisableOthers] = useState(false);
   // 終末地的 EFF MOD：每次問要裝到 EFF 還是 XXMI（取代既有版本時預設沿用原本的位置）
   const askLoader = job.gameId === 'EFMI' && a.effMod;
   const [loader, setLoader] = useState(askLoader ? (job.replaceLoader === 'eff' ? 'eff' : '') : 'xxmi');
   const toEff = loader === 'eff';
-  const replaceMatches = Boolean(job.replacePath) && (job.replaceLoader === 'eff') === toEff;
-  const replacing = replaceMatches && replace; // 更新時位置與資料夾名稱照舊，不用再選
-  const oldParts = String(job.replacePath || '').split(/[\\/]/);
+  // 名稱相同但沒有來源的（自己放進去的舊版）：只列要裝的那個分類裡的
+  const here = (c) => (c.charId ? target === `char:${c.charId}` : target === `cat:${c.category}` || (!target && c.category === '未分類'));
+  const options = choices.filter((c) => (c.loader === 'eff') === toEff && (c.why === 'page' || here(c)));
+  const old = options.length === 1 ? options[0] : options.find((c) => c.path === picked);
+  const replacing = replace && Boolean(old); // 更新時位置與資料夾名稱照舊，不用再選
+  const oldParts = String(old?.path || '').split(/[\\/]/);
+  const label = (c) => `${c.path.split(/[\\/]/).pop().replace(/^DISABLED_?/i, '')}${c.fileName ? ` · ${c.fileName}` : c.why === 'name' ? ' · 沒有來源紀錄' : ''}`;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const unpack = async (nested) => {
@@ -157,6 +178,7 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
     setBusy(true);
     setErr('');
     const opts = { folderName, excludeExecutables: excludeExec, replace: replacing, disableOthers: disableOthers && !toEff };
+    if (replacing) opts.replacePath = old.path;
     if (variant) opts.variant = variant;
     if (toEff) opts.loader = 'eff';
     else if (target.startsWith('char:')) opts.charId = target.slice(5);
@@ -211,6 +233,7 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
             </select>
           </label>
         )}
+        {replacing && old.fileName && <div className="info-box file-change">換掉的檔案：<b>{fileChange(old, job)}</b></div>}
         {replacing && (
           <div className="card-meta">會沿用原本的資料夾「{oldParts.slice(-2).join(' / ')}」：啟用狀態、分類、標籤、預設組合和自訂預覽圖都保留。直接改在舊版 ini 裡的設定不會帶過來（舊版在「設定 → 備份」）。</div>
         )}
@@ -233,8 +256,21 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
             <input className="search" value={folderName} onChange={(e) => setFolderName(e.target.value)} />
           </label>
         )}
-        {replaceMatches && (
+        {options.length > 0 && !replace && (
+          <div className="info-box">
+            {options.some((c) => c.why === 'page') ? '這一頁你已經裝了' : '這個分類裡有名稱相同、沒有來源紀錄的 MOD，可能是舊版'}：{options.map((c) => `「${label(c)}」`).join('、')}。這次會另外裝一份。
+          </div>
+        )}
+        {options.length > 0 && (
           <label className="check"><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />取代已安裝的舊版本（舊版會備份，不會直接刪除）</label>
+        )}
+        {replace && options.length > 1 && (
+          <label>要取代哪一個
+            <select className="sel wide" value={old?.path || ''} onChange={(e) => setPicked(e.target.value)}>
+              <option value="">請選擇</option>
+              {options.map((c) => <option key={c.path} value={c.path}>{label(c)}{c.enabled === false ? '（停用中）' : ''}</option>)}
+            </select>
+          </label>
         )}
         {target && !toEff && (
           <label className="check"><input type="checkbox" checked={disableOthers} onChange={(e) => setDisableOthers(e.target.checked)} />停用同分類的其他 MOD（一角一皮）</label>
@@ -242,7 +278,7 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
         {err && <div className="error-text">{err}</div>}
         <div className="row end">
           <button className="btn ghost" onClick={onClose} disabled={busy}>稍後</button>
-          <button className="btn primary" onClick={submit} disabled={busy || !folderName.trim() || !loader || a.effFramework}>{busy ? '安裝中…' : '安裝'}</button>
+          <button className="btn primary" onClick={submit} disabled={busy || !folderName.trim() || !loader || a.effFramework || (replace && options.length > 1 && !old)}>{busy ? '安裝中…' : '安裝'}</button>
         </div>
       </div>
     </div>

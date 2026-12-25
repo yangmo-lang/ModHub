@@ -13,6 +13,7 @@ const crypto = require('node:crypto');
 const dirCache = require('./dir-cache.cjs');
 const { decodeIni, listAllInis } = require('./keybinds.cjs');
 const { parseOverrideHashes } = require('./conflicts.cjs');
+const shaderFixes = require('./shader-fixes.cjs');
 
 const MAX_INI = 16 * 1024 * 1024;
 const LEVELS = ['bad', 'warn', 'info'];
@@ -239,10 +240,19 @@ function explainNoIni(modDir, index, importerDir) {
   const files = [...index.keys()].map((f) => path.relative(path.resolve(modDir).toLowerCase(), f));
   const fixes = files.filter((f) => /(^|[\\/])shaderfixes[\\/][^\\/]+\.(txt|ini)$/i.test(f) || /-(vs|ps|cs|gs|hs|ds)(_replace)?\.txt$/i.test(f));
   if (fixes.length) {
-    const done = importerDir && fixes.every((f) => fs.existsSync(path.join(importerDir, 'ShaderFixes', path.basename(f))));
+    const placed = (f) => path.join(importerDir, 'ShaderFixes', path.basename(f));
+    const done = importerDir && fixes.every((f) => fs.existsSync(placed(f)));
+    // 同名但內容不同：生效的是另一份（舊版，或別的 MOD 放的）
+    const other = done && fixes.find((f) => { try { return shaderFixes.sha1(path.join(modDir, f)) !== shaderFixes.sha1(placed(f)); } catch { return false; } });
+    if (other) return { kind: 'shaderfix', level: 'warn', text: `ShaderFixes 裡的 ${path.basename(other)} 內容和這個 MOD 的不同（舊版，或別的 MOD 放的），生效的是那一份` };
+    const { files: ready, extra } = shaderFixes.fixesOf(modDir);
     return done
       ? { kind: 'shaderfix', level: 'info', text: '這是著色器修正，已經放在 ShaderFixes 資料夾裡生效；Mods 裡的這份不會載入' }
-      : { kind: 'shaderfix', level: 'bad', text: `這是著色器修正，放在 Mods 裡不會生效：要把 ${path.basename(fixes[0])}${fixes.length > 1 ? ` 等 ${fixes.length} 個檔案` : ''} 放到${importerDir ? ` ${path.join(importerDir, 'ShaderFixes')}` : '遊戲的 ShaderFixes 資料夾'}` };
+      : { kind: 'shaderfix', level: 'bad', ...(importerDir && ready.length && !extra && { canApply: true }), text: `這是著色器修正，放在 Mods 裡不會生效：要把 ${path.basename(fixes[0])}${fixes.length > 1 ? ` 等 ${fixes.length} 個檔案` : ''} 放到${importerDir ? ` ${path.join(importerDir, 'ShaderFixes')}` : '遊戲的 ShaderFixes 資料夾'}` };
+  }
+  if (shaderFixes.movedByUser(modDir, importerDir)) return { kind: 'shaderfix', level: 'info', text: '這是著色器修正，檔案已經搬到 ShaderFixes 資料夾裡生效' };
+  if (importerDir && shaderFixes.emptyFixesDir(modDir) && shaderFixes.hasAnyFix(importerDir)) {
+    return { kind: 'shaderfix', level: 'info', text: '這是著色器修正，檔案已經不在這裡：如果是你搬到 ShaderFixes 的，就不用處理' };
   }
   if (files.some((f) => /\.ini$/i.test(f))) return { kind: 'noini', level: 'bad', text: 'ini 都被停用了（檔名或上層資料夾以 DISABLED 開頭），3DMigoto 不會載入' };
   const zip = files.find((f) => /\.(zip|7z|rar)$/i.test(f));

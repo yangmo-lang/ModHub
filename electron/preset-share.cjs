@@ -47,13 +47,19 @@ function matchShare(share, mods) {
   const byKey = new Map();
   const byName = new Map();
   for (const m of mods) {
-    if (m.origin?.source && m.origin?.modId) byOrigin.set(`${m.origin.source}:${m.origin.modId}`, m);
+    if (m.origin?.source && m.origin?.modId) {
+      const k = `${m.origin.source}:${m.origin.modId}`;
+      byOrigin.set(k, [...(byOrigin.get(k) || []), m]);
+    }
     byKey.set(m.key.toLowerCase(), m);
     const n = cleanName(m.name).toLowerCase();
     if (!byName.has(n)) byName.set(n, m);
   }
   return share.mods.map((s) => {
-    const hit = (s.origin && byOrigin.get(`${s.origin.source}:${s.origin.modId}`))
+    // 同一個網頁可能裝了好幾個造型：先比檔案；只裝了一個時，檔案不同（版本不一樣）也算有
+    const page = (s.origin && byOrigin.get(`${s.origin.source}:${s.origin.modId}`)) || [];
+    const hit = page.find((m) => s.origin.fileId && String(m.origin.fileId || '') === String(s.origin.fileId))
+      || (page.length === 1 && page[0])
       || byKey.get(String(s.key).toLowerCase())
       || byName.get(cleanName(s.name).toLowerCase());
     if (hit) return { ...s, status: 'have', localKey: hit.key, localName: hit.name };

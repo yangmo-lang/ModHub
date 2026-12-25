@@ -148,10 +148,11 @@ async function autoPrune(root, keep, trash) {
  * 位置變了的話，只有一個同來源時才算，不然會把不相干的造型換走
  */
 function currentOf(entry, mods, modsRoot) {
-  const same = mods.filter((m) => m.origin && m.origin.source === entry.source && String(m.origin.modId) === String(entry.modId));
+  // 沒有來源紀錄的（自己放進去、後來被取代的舊版）只能看位置
+  const same = entry.source && entry.modId ? mods.filter((m) => m.origin && m.origin.source === entry.source && String(m.origin.modId) === String(entry.modId)) : null;
   const key = (rel) => path.join(path.dirname(rel), path.basename(rel).replace(/^DISABLED_?/i, '')).toLowerCase();
-  const at = entry.originalRel && same.find((m) => key(path.relative(modsRoot, m.path)) === key(entry.originalRel));
-  return at || (same.length === 1 ? same[0] : null);
+  const at = entry.originalRel && (same || mods).find((m) => key(path.relative(modsRoot, m.path)) === key(entry.originalRel));
+  return at || (same?.length === 1 ? same[0] : null);
 }
 
 /**

@@ -10,7 +10,7 @@ import OverlayHint from './OverlayHint.jsx';
 // MaaEnd「啟動遊戲」前置任務的伺服器（名稱與 MaaEnd 的繁中介面相同）
 const REGION_LABEL = { CN: '國服（官方啟動器）', Global: '國際服（官方啟動器）', Bilibili: 'B服', TapTap: 'TapTap', Steam: 'Steam', Epic: 'Epic' };
 
-const STAGE = { launching: '透過 XXMI 開遊戲…', waiting: '等遊戲開好…', maaend: '啟動 MaaEnd…' };
+const STAGE = { retry: '準備自動重跑…', launching: '透過 XXMI 開遊戲…', waiting: '等遊戲開好…', maaend: '啟動 MaaEnd…' };
 
 const TOOL = {
   status: 'meStatus', onProgress: 'onMeProgress', onStage: 'onMeStage', run: 'meRun', download: 'meDownloadPackage',
@@ -20,7 +20,7 @@ const TOOL = {
 /** 主畫面「終末地 → 自動每日」：第三方工具 MaaEnd 的資料夾、要執行的實例、定時；任務清單只讀（在 MaaEnd 裡設定） */
 export default function MaaEndDaily({ showToast }) {
   const { st, setSt, msg, setMsg, busy, setBusy, progressText, stage, starting, refresh, save, run, download } = useAutomationTool(TOOL);
-  if (!st) return null;
+  if (!st) return <div className="autodaily"><div className={msg ? 'empty error-text' : 'empty'} role={msg ? 'alert' : 'status'}>{msg ? <>讀不到狀態：{msg}<br /><button className="btn" onClick={() => { setMsg(''); refresh(); }}>重試</button></> : '讀取中…'}</div></div>;
   const inst = st.instances.find((i) => i.name === st.instance);
   return (
     <div className="autodaily">
@@ -85,8 +85,8 @@ export default function MaaEndDaily({ showToast }) {
             </div>
           )}
           <div className="row">
-            <label className="check"><input type="checkbox" checked={Boolean(st.meScheduleEnabled)} onChange={(e) => save({ meScheduleEnabled: e.target.checked })} />每天定時執行</label>
-            <input type="time" className="od-time" value={st.meScheduleTime} disabled={!st.meScheduleEnabled} onChange={(e) => e.target.value && save({ meScheduleTime: e.target.value })} />
+            <label className="check"><input type="checkbox" checked={Boolean(st.meScheduleEnabled)} disabled={Boolean(st.takeover)} onChange={(e) => save({ meScheduleEnabled: e.target.checked })} />每天定時執行</label>
+            <input type="time" className="od-time" value={st.meScheduleTime} disabled={!st.meScheduleEnabled || Boolean(st.takeover)} onChange={(e) => e.target.value && save({ meScheduleTime: e.target.value })} />
             <ScheduleNote st={st} enabled={st.meScheduleEnabled} lastRunDate={st.meLastRunDate} save={save} />
           </div>
           {/* MaaEnd v3.4.0 起移除了隱藏 UID 的 MOD 檢查（nodes.json 沒有這個節點）：沒勾過就只說明不用繞過 */}
@@ -115,7 +115,14 @@ export default function MaaEndDaily({ showToast }) {
               </span>
             </div>
           )}
-          <DailyResult tool="me" result={st.lastResult} onRefresh={refresh} />
+          {st.found && st.pendingUpdate && (
+            <div className="row od-zhtw">
+              <b>MaaEnd 更新</b>
+              <span className="card-meta">v{st.pendingUpdate} 已下載、還沒安裝。先打開 MaaEnd 讓它裝完再關掉，下次執行才套得到繁體中文補丁</span>
+              <button className="btn small" disabled={starting} onClick={() => api.meOpenTool().catch((e) => setMsg(errText(e)))}>打開 MaaEnd 更新</button>
+            </div>
+          )}
+          <DailyResult tool="me" result={st.lastResult} onRefresh={refresh} onRerun={() => { api.meRerun().catch(() => { /* 主視窗會提示 */ }); }} rerunDisabled={starting} />
           {st.found && <ElevatedSettings compact key={`${st.instance}|${st.meQuit}|${st.found}`} />}
           {msg && <div className="card-meta">{msg}</div>}
         </div>

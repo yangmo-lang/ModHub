@@ -15,6 +15,20 @@ export function staleNotice(updatedAt, now = Date.now(), gameId = '') {
     : `已經 ${days} 天沒更新，超過官方保留的${text}：中間可能有紀錄已經查不到，墊抽數也可能不準。請盡快更新。`;
 }
 
+const md = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+/**
+ * 紀錄更新之後又開了新卡池的提醒（gap 由主程序 gacha/gap.cjs 算好）；沒有就回 null
+ * strong：戰績裡已經有新池的 UP 角色，確定漏了紀錄；否則只是可能
+ */
+export function gapNotice(gap, updatedAt) {
+  if (!gap || !updatedAt) return null;
+  if (gap.owned?.length) {
+    const names = `${gap.owned.slice(0, 2).map((n) => `「${n}」`).join('、')}${gap.owned.length > 2 ? ` 等 ${gap.owned.length} 個` : ''}`;
+    return { strong: true, text: `你已經有${names}，但抽卡紀錄沒有，已墊不準` };
+  }
+  return { strong: false, text: `紀錄停在 ${md(updatedAt)}，${md(gap.newest)} 開了新卡池；之後有抽的話，已墊會不準` };
+}
+
 /**
  * 終末地：紀錄裡最後抽的那期卡池多半已經結束時，回傳距今天數；否則 0。
  * 抽卡頁的「進行中」、抽卡規劃的「本期已付費」、總覽的武器保底都用這一個判斷。

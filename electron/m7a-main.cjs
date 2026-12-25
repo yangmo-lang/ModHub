@@ -78,6 +78,7 @@ function register(ipcMain, ctx) {
       catchUp: Boolean(ctx.getSettings().dailyCatchUp),
       openAtLogin: Boolean(ctx.getSettings().openAtLogin),
       nextRun: od.nextRun(new Date(), schedule(o), od.windowFor(ctx.getSettings())),
+      takeover: ctx.takeover?.('m7a') || null,
     };
   }
 
@@ -189,6 +190,9 @@ function register(ipcMain, ctx) {
     preparing: () => busy,
     run,
     powerAfter: () => (root() ? String(m7aSettings.readAll(root()).values.after_finish || '') : ''),
+    result: () => lastResult(root()),
+    // 今天只跑過模擬宇宙之類的單項，不算每日做完
+    covers: (r) => r?.task === m7a.options(ctx.getSettings()).m7aTask,
   };
   return { status, run, taskEntry, stop, chain, lastResult: () => lastResult(root()) };
 }

@@ -57,3 +57,44 @@ describe('DailyResult：工具中途被關掉', () => {
     expect(screen.getByText('▶ 重跑沒完成的項目')).toBeTruthy();
   });
 });
+
+describe('DailyResult：原因、提醒與失敗的紀錄', () => {
+  const at = new Date(2026, 11, 24, 5, 51).getTime();
+  const fail = (over) => ({ ...result([{ id: 'a', name: '協議空間', status: 'fail', from: at - 20000, at, lines: ['選擇關卡等級'] }, { id: 'b', name: '郵件', status: 'ok' }]), ...over });
+
+  it('遊戲剛更新：寫出原因，按鈕是關掉遊戲重跑', () => {
+    const onRerun = vi.fn();
+    const { rerender } = render(<DailyResult tool="od" onRerun={onRerun} result={fail({ ok: 0, cause: { id: 'gameUpdated', text: '遊戲更新了', todo: '重開遊戲' }, retryNote: '遊戲關不掉' })} />);
+    expect(screen.getByText('原因：遊戲更新了。重開遊戲。')).toBeTruthy();
+    expect(screen.queryByText(/全部失敗通常是/)).toBeNull();
+    expect(screen.getByText('沒有自動重跑：遊戲關不掉')).toBeTruthy();
+    screen.getByText('▶ 關掉遊戲重跑').click();
+    expect(onRerun).toHaveBeenCalledWith({ reopen: true });
+    rerender(<DailyResult tool="od" onRerun={onRerun} result={fail({ retrying: true })} />);
+    expect(screen.queryByText(/重跑沒完成/)).toBeNull();
+    expect(screen.getByText(/準備自動重跑/)).toBeTruthy();
+  });
+
+  it('連續天數、卡在同一步、提醒都顯示', () => {
+    render(<DailyResult tool="me" result={fail({ streaks: { 協議空間: 3 }, step: '返回大世界', stepCount: 7, warnings: ['活躍度不滿 100'], retried: 'MaaEnd 剛更新' })} />);
+    expect(screen.getByText('失敗：協議空間（連續 3 天）')).toBeTruthy();
+    expect(screen.getByText('有 7 項都卡在「返回大世界」這一步')).toBeTruthy();
+    expect(screen.getByText('提醒：活躍度不滿 100')).toBeTruthy();
+    expect(screen.getByText(/已自動重跑一次/)).toBeTruthy();
+  });
+
+  it('看失敗畫面：找不到時說明；一條龍開紀錄資料夾', async () => {
+    window.modhub.meFailShot = vi.fn(async () => ({ found: false }));
+    window.modhub.odOpenLogs = vi.fn(async () => true);
+    const { unmount } = render(<DailyResult tool="me" result={fail()} />);
+    expect(screen.getByText('選擇關卡等級')).toBeTruthy();
+    screen.getByText('看失敗畫面').click();
+    expect(window.modhub.meFailShot).toHaveBeenCalledWith(at - 20000, at);
+    expect(await screen.findByText(/找不到「協議空間」失敗時的畫面/)).toBeTruthy();
+    unmount();
+    render(<DailyResult tool="od" result={fail()} />);
+    expect(screen.queryByText('看失敗畫面')).toBeNull();
+    screen.getByText('打開 OneDragon 的紀錄資料夾').click();
+    expect(window.modhub.odOpenLogs).toHaveBeenCalled();
+  });
+});

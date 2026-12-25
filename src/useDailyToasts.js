@@ -39,11 +39,12 @@ export default function useDailyToasts(toast, openDaily) {
     const offME = api.onMeError(({ message, reason }) => showToast(`${reason === 'schedule' ? 'MaaEnd 定時執行' : 'MaaEnd'}失敗：${message}`, 'error', see('EFMI')));
     const offM7S = api.onM7aStarted(({ reason, task }) => showToast(`${reason === 'schedule' ? '已依排程啟動' : '已啟動'}三月七小助手（${task}）`));
     const offM7E = api.onM7aError(({ message, reason }) => showToast(`${reason === 'schedule' ? '三月七小助手定時執行' : '三月七小助手'}失敗：${message}`, 'error', see('SRMI')));
+    const offCE = api.onDailyChainError?.(({ message }) => showToast(`依序執行定時沒有執行：${message}`, 'error'));
     // 定時排隊：其他自動每日工具還在跑時先等（electron/daily-queue.cjs）
     const offDW = api.onDailyWaiting(({ tool, others, playing }) => showToast(playing
       ? `${tool}的定時已到，但你正在玩遊戲；停止操作 3 分鐘後才開始`
       : `${tool}的定時已到，等 ${others.join('、')} 結束後再開始（若它已跑完但視窗還開著，關掉就會開始）`));
-    const offDR = api.onDailyResume(({ tool, waitedMs, timedOut, others }) => showToast(timedOut ? `${others.join('、')} 超過 ${Math.round(waitedMs / 3600000)} 小時還沒結束，照常開始${tool}的定時` : `${tool}的定時開始執行（等了 ${Math.max(1, Math.round(waitedMs / 60000))} 分鐘）`, timedOut ? 'error' : undefined));
+    const offDR = api.onDailyResume(({ tool, waitedMs }) => showToast(`${tool}的定時開始執行（等了 ${Math.max(1, Math.round(waitedMs / 60000))} 分鐘）`));
     // HoYoLAB 每天固定時間自動簽到的結果（electron/hoyo-daily-main.cjs）
     const NAMES = { SRMI: '星鐵', ZZMI: '絕區零', GIMI: '原神', EFMI: '終末地' };
     const offHS = api.onHoyoSigned?.(({ reason, results }) => {
@@ -55,14 +56,21 @@ export default function useDailyToasts(toast, openDaily) {
     });
     // 一條龍 / MaaEnd / 三月七跑完（或停掉）時的結果（electron/daily-result.cjs）
     const offRes = api.onDailyResult?.((r) => {
+      if (r.chain) return; // 依序執行中：全部跑完再統一說一次
       const tool = { od: '絕區零一條龍', m7a: '三月七小助手' }[r.tool] || 'MaaEnd';
       const go = see({ od: 'ZZMI', m7a: 'SRMI' }[r.tool] || 'EFMI');
       if (r.none) { showToast(`${tool}：這次沒有留下執行紀錄`, 'error', go); return; }
       const notrun = (r.tasks || []).filter((t) => t.status === 'notrun' || t.status === 'running').length;
-      if (!r.fail && !notrun) { showToast(`${tool}完成：成功 ${r.ok} 項`); return; }
+      if (!r.fail && !notrun) { showToast(`${tool}${r.retried ? '自動重跑後' : ''}完成：成功 ${r.ok} 項${r.warnings?.length ? `；${r.warnings.join('；')}` : ''}`); return; }
       const parts = [r.fail && `${r.fail} 項失敗（${r.failed.slice(0, 3).join('、')}${r.failed.length > 3 ? '…' : ''}）`, notrun && `${notrun} 項沒有執行`].filter(Boolean);
-      showToast(`${tool}：${parts.join('、')}`, 'error', go);
+      showToast(`${tool}：${parts.join('、')}${r.cause ? `；${r.cause.text}` : ''}`, 'error', go);
     });
-    return () => { offS(); offE(); offGP(); offMS(); offME(); offM7S(); offM7E(); offDW(); offDR(); offHS?.(); offRes?.(); };
+    // 依序執行全部結束：和系統通知同一段文字
+    let chainRunning = false;
+    const offChain = api.onDailyChain?.((s) => {
+      if (chainRunning && !s.running && s.summary) showToast(s.summary, s.bad ? 'error' : undefined);
+      chainRunning = Boolean(s.running);
+    });
+    return () => { offS(); offE(); offGP(); offMS(); offME(); offM7S(); offM7E(); offDW(); offDR(); offHS?.(); offRes?.(); offChain?.(); offCE?.(); };
   }, [toast]);
 }

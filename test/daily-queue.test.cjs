@@ -47,7 +47,6 @@ test('定時排隊：其他工具執行中先等，結束後才執行，等待�
   await h.s.tick();
   assert.equal(h.runs, 1);
   assert.equal(h.resumed.length, 1);
-  assert.equal(h.resumed[0].timedOut, false);
   assert.equal(h.resumed[0].waitedMs, 50 * 60000);
   assert.equal(h.s.pending(), false);
 });
@@ -58,14 +57,17 @@ test('定時排隊：自己的程序不算「其他工具」', async () => {
   assert.equal(h.runs, 1, '交給 run() 自己判斷「已經在執行」');
 });
 
-test('定時排隊：超過最長等待就照常執行並提示', async () => {
+test('定時排隊：等滿 3 小時另一套還在跑就放棄並說明，不硬開', async () => {
   const h = harness({ id: 'me', procs: ['march7th assistant.exe'] });
   await h.s.tick();
   h.t = queue.MAX_WAIT_MS;
   await h.s.tick();
-  assert.equal(h.runs, 1);
-  assert.equal(h.resumed[0].timedOut, true);
-  assert.deepEqual(h.resumed[0].others, ['三月七小助手']);
+  assert.equal(h.runs, 0);
+  assert.match(h.errors[0], /等了 3 小時，三月七小助手還在執行；.*這次沒有執行/);
+  assert.equal(h.s.pending(), false);
+  h.procs = new Set();
+  await h.s.tick();
+  assert.equal(h.runs, 0, '放棄了就不會晚點突然開');
 });
 
 test('定時排隊：另一個工具正在由 ModHub 準備（開遊戲中）時也要等', async () => {
@@ -83,6 +85,18 @@ test('定時排隊：另一個工具正在由 ModHub 準備（開遊戲中）時
   await pa;
   await b.s.tick();
   assert.equal(b.runs, 1);
+});
+
+test('定時排隊：另一套等著自動重跑時，程序不在了也算在忙', async () => {
+  let active = true;
+  queue.setActiveCheck('od', () => active);
+  const h = harness({ id: 'me' });
+  await h.s.tick();
+  assert.deepEqual([h.runs, h.waiting[0].others], [0, ['OneDragon 一條龍']]);
+  assert.deepEqual(queue.othersBusy('od', []), [], '自己不算');
+  active = false;
+  await h.s.tick();
+  assert.equal(h.runs, 1);
 });
 
 test('定時排隊：執行失敗回報錯誤，不重試', async () => {
@@ -167,12 +181,13 @@ function withPlayer(h, id = 'me') {
 }
 const HOUR = 3600000;
 
-test('其他工具跑超過 3 小時：照常開始，不會因為工具的模擬輸入被當成使用者在玩而放棄', async () => {
+test('其他工具跑超過 3 小時：放棄的原因是工具還在跑，不會誤說你在玩遊戲', async () => {
   const h = withPlayer(harness({ procs: ['march7th assistant.exe', 'starrail.exe'] }));
   await h.s.tick();
   h.t = 3 * HOUR;
   await h.s.tick();
-  assert.deepEqual([h.runs, h.errors], [1, []]);
+  assert.equal(h.runs, 0);
+  assert.match(h.errors[0], /三月七小助手還在執行/);
 });
 
 test('等使用者玩完的 3 小時從開始玩算起，不含等其他工具的時間；連續玩滿才放棄', async () => {

@@ -124,18 +124,25 @@ function countIni(dir, depth = 0) {
   return n;
 }
 
+/** 線上來源（.modhub.json）；沒有回 null。linked：使用者自己連結的，unsure：不確定裝的是哪個檔案 */
+function readOrigin(dir) {
+  try {
+    const o = JSON.parse(fs.readFileSync(path.join(dir, '.modhub.json'), 'utf8'));
+    // fileId、fileName、md5：更新時用來判斷裝的那個檔案有沒有新版（electron/mod-updates.cjs compareFiles）
+    return {
+      source: o.source, modId: String(o.modId), fileId: o.fileId ? String(o.fileId) : null, fileName: o.fileName || '', name: o.name || '', version: o.version || '', url: o.url || '', updatedAt: o.updatedAt || 0, installedAt: o.installedAt,
+      ...(o.md5 && { md5: String(o.md5) }), ...(o.linked && { linked: true }), ...(o.unsure && { unsure: true }),
+    };
+  } catch { return null; }
+}
+
 // light：只要名稱 / 啟用 / 分類 / 來源（總覽、組合、衝突、隨機換裝等），
 // 略過找預覽圖與數 ini 這兩個會往子資料夾遞迴的步驟，MOD 多的時候快很多
 function makeMod(fullPath, category, light = false) {
   const name = path.basename(fullPath);
   let mtime = 0;
   try { mtime = fs.statSync(fullPath).mtimeMs; } catch {}
-  let origin = null;
-  try {
-    const o = JSON.parse(fs.readFileSync(path.join(fullPath, '.modhub.json'), 'utf8'));
-    // fileName：更新時用來挑「同一個檔案的新版」（electron/mod-updates.cjs pickUpdateFile）
-    origin = { source: o.source, modId: String(o.modId), fileId: o.fileId ? String(o.fileId) : null, fileName: o.fileName || '', name: o.name || '', version: o.version || '', url: o.url || '', updatedAt: o.updatedAt || 0, installedAt: o.installedAt };
-  } catch {}
+  const origin = readOrigin(fullPath);
   const preview = light ? null : findPreviewDeep(fullPath);
   return {
     id: fullPath,
@@ -390,6 +397,7 @@ function enableOnly(modsRoot, modPath) {
 }
 
 module.exports = {
+  readOrigin,
   fsError,
   renameDir,
   findPreviews,

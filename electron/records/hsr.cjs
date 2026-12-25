@@ -1,5 +1,6 @@
 // 崩壞：星穹鐵道戰績（HoYoLAB）
 const { isSignature } = require('../signature.cjs');
+const { humanize } = require('../err-text.cjs');
 const { HSR_RECORD, fmtTime, stat, compact, STARS, byRarityLevel, badgeOf, hoyoHeaders, hoyoError } = require('./shared.cjs');
 
 // HoYoLAB 星鐵的屬性回的是英文小寫
@@ -104,7 +105,7 @@ async function fetchHsr({ role, fetchJson, onProgress, signatures }) {
     if (j?.retcode !== 0) throw hoyoError(where, j, '星鐵');
     return j.data;
   };
-  const soft = async (p, extra, where) => { try { return await get(p, extra, where); } catch (e) { warnings.push(e.message); return null; } };
+  const soft = async (p, extra, where) => { try { return await get(p, extra, where); } catch (e) { warnings.push(humanize(e)); return null; } };
   onProgress?.('讀取帳號概況');
   const index = await get('index', {}, '戰績概況');
   onProgress?.('讀取角色');

@@ -4,6 +4,8 @@
 //   三月七：<root>\userdata\logs\runs\<執行編號>.json（格式見它隨附的 march7th-assistant/references/troubleshooting.md：
 //           status = success / failed / blocked / stopped / interrupted / running，另有 task、error、started_at、ended_at）
 // 共同格式：{ tool: 'od' | 'me' | 'm7a', startedAt, finished, tasks: [{ id, name, status, at }], ok, fail, failed: [名稱], none? }
+//   另外可能有：warnings（工具自己的提醒，不算失敗）、streaks { 名稱: 連續失敗天數 }、step / stepCount（都卡在同一步）、
+//   cause { id, short, text, todo }（看得出來的原因與做法）、error（工具寫的原因）、retried / retryNote（自動重跑，見 daily-retry.cjs）
 //   status：'ok' 成功、'fail' 失敗、'running' 執行中、'already' 之前就完成（例如週常）、'notrun' 沒執行（interrupted = 開始了沒結束）、'skip' 依設定今天不用跑
 const fs = require('node:fs');
 const path = require('node:path');
@@ -12,6 +14,8 @@ const odTasks = require('./onedragon-tasks.cjs');
 const odApps = require('./onedragon-apps.cjs');
 const m7a = require('./m7a.cjs');
 const { toTw } = require('./characters.cjs');
+const me = require('./maaend.cjs');
+const evidence = require('./daily-evidence.cjs');
 
 const POLL_MS = 30000;
 const MAX_MS = 4 * 3600000;
@@ -32,6 +36,14 @@ const count = (tool, startedAt, tasks, finished) => ({
   fail: tasks.filter((t) => t.status === 'fail').length,
   failed: tasks.filter((t) => t.status === 'fail').map((t) => t.name),
 });
+
+// 看得出來的失敗原因：short 給總覽，text 說明發生什麼，todo 說要做什麼
+const CAUSES = {
+  gameUpdated: { short: '遊戲剛更新', text: '遊戲啟動時下載了更新，之後很可能停在要重新登入的畫面', todo: '關掉遊戲重開，再跑一次通常就好' },
+  toolUpdated: { short: 'MaaEnd 剛更新', text: 'MaaEnd 這次剛更新，ModHub 的繁體中文補丁沒套到', todo: '再跑一次沒完成的項目就會套好' },
+  covered: { short: '整輪失敗', text: '每一項都失敗，遊戲畫面可能被別的視窗擋住，或停在其他畫面', todo: '看一下失敗畫面，關掉擋住的視窗再跑' },
+};
+const causeOf = (id) => ({ id, ...CAUSES[id] });
 
 /** 有下達執行、但還沒看到任何紀錄 */
 const noRecord = (tool, since) => ({ ...count(tool, since, [], false), none: true });
@@ -90,9 +102,9 @@ function odStatusOf(appId, rec, since, ref) {
 
 /**
  * OneDragon 的結果；沒有任何紀錄回傳 null
- * @param opts { since: 這次執行的時間（ms，0 = 以最新紀錄那一天的零點起算）, odInstance }
+ * @param opts { since: 這次執行的時間（ms，0 = 以最新紀錄那一天的零點起算）, odInstance, gameDir?() → 絕區零資料夾（整輪失敗時才會問） }
  */
-function summarizeOd(root, { since = 0, odInstance = '' } = {}) {
+function summarizeOd(root, { since = 0, odInstance = '', gameDir } = {}) {
   if (!root) return null;
   const instances = odInstances(root, odInstance);
   const items = [];
@@ -125,7 +137,17 @@ function summarizeOd(root, { since = 0, odInstance = '' } = {}) {
   if (newest < from && !(tasks.length && tasks.every((t) => t.status === 'already' || t.status === 'skip'))) return noRecord('od', since);
   // 沒有記下開始時間（舊版 ModHub 或直接從 OneDragon 執行）：用第一筆紀錄的時間
   const startedAt = since || Math.min(...tasks.filter((t) => t.at >= from).map((t) => t.at));
-  return count('od', startedAt, tasks, !tasks.some((t) => t.status === 'running' || t.status === 'notrun'));
+  return odDetail(root, count('od', startedAt, tasks, !tasks.some((t) => t.status === 'running' || t.status === 'notrun')), since, gameDir);
+}
+
+/** 有失敗時補上線索：卡在哪一步、失敗前的紀錄、是不是遊戲剛更新 */
+function odDetail(root, summary, since, gameDir) {
+  if (!summary.fail) return summary;
+  const ev = evidence.odEvidence(root, summary.startedAt, summary.tasks.filter((t) => t.status === 'fail'));
+  const tasks = summary.tasks.map((t) => (t.status === 'fail' && ev.lines[t.id] ? { ...t, lines: ev.lines[t.id] } : t));
+  let updated = false;
+  try { updated = since > 0 && summary.ok === 0 && evidence.zzzUpdated(gameDir?.(), since); } catch { /* 找不到遊戲就不判斷 */ }
+  return { ...summary, tasks, ...(ev.step && { step: ev.step, stepCount: ev.count }), ...(updated && { cause: causeOf('gameUpdated') }) };
 }
 
 /** 監看用：這次一條龍跑完了沒（每個啟用的任務都有結果，或這個週期已經完成） */
@@ -139,18 +161,42 @@ const odStuck = (summary) => Boolean(summary && !summary.none && !summary.finish
 const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}|\u200D|\uFE0F|\u20E3/gu;
 const cleanName = (s) => String(s || '').replace(EMOJI, '').trim();
 
-/** 一筆執行紀錄 → { startedAt, endedAt, tasks }；逐項結果只看 type 與 taskId */
+/** MaaEnd 訊息 → 純文字（去掉標籤與表情符號） */
+const plainMsg = (s) => toTw(cleanName(String(s || '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' '));
+
+// 只認這一句：「當前遊戲語言不是簡體中文…任務可能會失敗」這種每次都有，看關鍵字會天天誤報
+const LOW_ACTIVITY = /活[躍跃]度不[滿满]/;
+const REWARD_TASK = /日常[獎奖][勵励]/;
+const STAMINA_TASK = /[協协][議议]空[間间]|基[質质]刷取/;
+
+/** 活躍度提醒的文字；用掉理智的任務排在領獎勵後面時，順便說可以怎麼排 */
+function activityWarning(tasks) {
+  const order = [...tasks].sort((a, b) => (Number(a.id) || 0) - (Number(b.id) || 0)).map((t) => t.name);
+  const reward = order.findIndex((n) => REWARD_TASK.test(n));
+  const after = reward < 0 ? undefined : order.slice(reward + 1).find((n) => STAMINA_TASK.test(n));
+  return `今天的活躍度不滿 100，獎勵可能沒領完${after ? `；把「${after}」排到「${order[reward]}」前面可能有幫助` : ''}`;
+}
+
+/** 一筆執行紀錄 → { startedAt, endedAt, tasks, warnings }；逐項結果只看 type 與 taskId */
 function parseMeRun(run) {
   const byId = new Map();
+  const said = new Map(); // taskId → 這一項裡它說過的話
+  let low = false;
   for (const log of Array.isArray(run?.logs) ? run.logs : []) {
+    if (log?.type === 'focus') {
+      if (LOW_ACTIVITY.test(String(log.message))) low = true;
+      const id = String(log.taskId || '');
+      if (id) said.set(id, [...(said.get(id) || []).slice(-30), plainMsg(log.message)].filter(Boolean));
+    }
     if (!log?.taskId || !['info', 'success', 'error'].includes(log.type)) continue;
     const id = String(log.taskId);
     const msg = String(log.message || '');
-    const t = byId.get(id) || { id, name: cleanName(msg.slice(msg.search(/[:：]/) + 1)) || id, status: 'notrun', interrupted: true, at: Date.parse(log.timestamp) || 0 };
+    const t = byId.get(id) || { id, name: cleanName(msg.slice(msg.search(/[:：]/) + 1)) || id, status: 'notrun', interrupted: true, from: Date.parse(log.timestamp) || 0, at: Date.parse(log.timestamp) || 0 };
     if (log.type !== 'info') {
       t.status = log.type === 'success' ? 'ok' : 'fail';
       t.interrupted = false;
       t.at = Date.parse(log.timestamp) || t.at;
+      if (t.status === 'fail' && said.has(id)) t.lines = evidence.lastLines(said.get(id));
     }
     byId.set(id, t);
   }
@@ -159,7 +205,8 @@ function parseMeRun(run) {
     const id = String(p?.maaTaskId ?? '');
     if (id && !byId.has(id)) byId.set(id, { id, name: cleanName(p.name) || id, status: 'notrun', at: 0 });
   }
-  return { startedAt: Date.parse(run?.startedAt) || 0, endedAt: Date.parse(run?.endedAt) || 0, tasks: [...byId.values()] };
+  const tasks = [...byId.values()];
+  return { startedAt: Date.parse(run?.startedAt) || 0, endedAt: Date.parse(run?.endedAt) || 0, tasks, warnings: low ? [activityWarning(tasks)] : [] };
 }
 
 // 紀錄檔有一兩 MB，監看時每 30 秒讀一次：檔案沒變就用上次解析的結果
@@ -182,19 +229,83 @@ function meRuns(root) {
   });
 }
 
+// 收尾用的任務，成功失敗都和遊戲裡有沒有做完無關
+const CLOSE_TASK = /[關关][閉闭][遊游][戲戏]/;
+const gameTasks = (run) => run.tasks.filter((t) => !CLOSE_TASK.test(t.name));
+const allFailed = (run) => { const list = gameTasks(run); return list.length >= STUCK_FAILS && list.every((t) => t.status === 'fail'); };
+
+/**
+ * 這次失敗的項目已經連續幾天失敗（2 天以上才列）。
+ * 遊戲日要相鄰才算連續（中間停用過的不接起來）；同一天有一次成功就算成功；整輪都失敗的那次是畫面問題，不算進個別項目
+ */
+function meStreaks(runs, last) {
+  if (allFailed(last)) return {};
+  const dayNo = (ms) => Math.round(periodOf(ms, false) / 86400000);
+  const days = new Map(); // 第幾天 → { 名稱: 'ok' | 'fail' | … }
+  for (const r of runs) {
+    if (r.startedAt > last.startedAt || allFailed(r)) continue;
+    const day = days.get(dayNo(r.startedAt)) || {};
+    const now = {};
+    for (const t of gameTasks(r)) if (now[t.name] !== 'fail') now[t.name] = t.status; // 同名的有一個失敗就算失敗
+    for (const [n, s] of Object.entries(now)) if (day[n] !== 'ok') day[n] = s;
+    days.set(dayNo(r.startedAt), day);
+  }
+  const out = {};
+  for (const t of gameTasks(last)) {
+    if (t.status !== 'fail') continue;
+    let n = 0;
+    for (let d = dayNo(last.startedAt); days.get(d)?.[t.name] === 'fail'; d--) n++;
+    if (n >= 2) out[t.name] = n;
+  }
+  return out;
+}
+
+/** MaaEnd 是不是在這次啟動後、任務開始前才裝好更新（跑完才裝的不影響這次） */
+function meUpdated(root, last, startVersion) {
+  if (!startVersion) return false;
+  const now = me.version(root);
+  if (!now || now === startVersion) return false;
+  try { return fs.statSync(path.join(root, 'interface.json')).mtimeMs <= last.startedAt + ME_TOLERANCE_MS; } catch { return false; }
+}
+
 /**
  * MaaEnd 的結果；沒有任何紀錄回傳 null
- * @param opts { since: 這次執行的時間（ms，0 = 最新一次） }
+ * @param opts { since: 這次執行的時間（ms，0 = 最新一次）, until?: 只看這之前開始的, startVersion?: 啟動前的 MaaEnd 版本 }
  */
-function summarizeMe(root, { since = 0 } = {}) {
+function summarizeMe(root, { since = 0, until = Infinity, startVersion = '' } = {}) {
   if (!root) return null;
+  const runs = meRuns(root);
   let last = null;
-  for (const r of meRuns(root)) {
+  for (const r of runs) {
     if (since && r.startedAt < since - ME_TOLERANCE_MS) continue;
+    if (r.startedAt >= until - ME_TOLERANCE_MS) continue;
     if (!last || r.startedAt > last.startedAt) last = r;
   }
   if (!last) return since ? noRecord('me', since) : null;
-  return count('me', last.startedAt, last.tasks.map((t) => ({ ...t })), Boolean(last.endedAt));
+  const summary = count('me', last.startedAt, last.tasks.map((t) => ({ ...t })), Boolean(last.endedAt));
+  const streaks = meStreaks(runs, last);
+  const unfinished = summary.fail > 0 || summary.tasks.some((t) => t.status === 'notrun');
+  const cause = unfinished && meUpdated(root, last, startVersion) ? 'toolUpdated' : allFailed(last) ? 'covered' : '';
+  return {
+    ...summary,
+    ...(last.warnings.length && { warnings: last.warnings }),
+    ...(Object.keys(streaks).length && { streaks }),
+    ...(cause && { cause: causeOf(cause) }),
+  };
+}
+
+/** 只重跑沒完成的之後，和第一次的結果合在一起：第一次成功的照留，其他換成重跑的結果 */
+function mergeMe(first, second) {
+  if (!first || first.none || !second || second.none) return second;
+  const left = [...second.tasks];
+  const tasks = first.tasks.map((t) => {
+    if (t.status === 'ok') return t;
+    const i = left.findIndex((x) => x.name === t.name);
+    return i < 0 ? t : left.splice(i, 1)[0];
+  });
+  const warnings = second.tasks.some((t) => REWARD_TASK.test(t.name)) ? second.warnings : first.warnings;
+  const { warnings: _w, ...rest } = second;
+  return { ...rest, ...count('me', second.startedAt, tasks, second.finished), ...(warnings?.length && { warnings }) };
 }
 
 const meComplete = (summary) => Boolean(summary && !summary.none && summary.finished);
@@ -232,7 +343,7 @@ function summarizeM7a(root, { since = 0 } = {}) {
   const status = M7A_STATUS[last.status];
   const name = m7a.TASKS.find((t) => t.id === last.task)?.label.replace(/（.*）$/, '') || String(last.task || '任務');
   const task = { id: String(last.run_id || last.startedAt), name, status, at: Date.parse(last.ended_at) || last.startedAt, ...(status === 'notrun' && { interrupted: true }) };
-  const summary = count('m7a', last.startedAt, [task], status !== 'running');
+  const summary = { ...count('m7a', last.startedAt, [task], status !== 'running'), task: String(last.task || '') };
   return status === 'fail' && last.error ? { ...summary, error: toTw(String(last.error).slice(0, 200)) } : summary;
 }
 
@@ -241,14 +352,34 @@ function summarizeM7a(root, { since = 0 } = {}) {
 const unrun = (summary) => summary.tasks.filter((t) => t.status === 'notrun' || t.status === 'running').map((t) => t.name);
 const listNames = (names) => (names.length > 3 ? `${names.slice(0, 3).join('、')}…等 ${names.length} 項` : names.join('、'));
 
+/** 哪些沒完成、為什麼、要做什麼（通知與依序執行的總結共用）；沒什麼好說的回傳空字串 */
+function detailOf(summary) {
+  if (!summary || summary.none) return '';
+  const days = (n) => (summary.streaks?.[n] ? `${n}（連續 ${summary.streaks[n]} 天）` : n);
+  const names = [...(summary.failed || []).map(days), ...unrun(summary)];
+  const bad = names.length > 0;
+  const c = bad ? summary.cause : null;
+  return [
+    `${listNames(names)}${summary.error ? `（${summary.error}）` : ''}`,
+    c ? c.text : bad && summary.step && `有 ${summary.stepCount} 項都卡在「${summary.step}」`,
+    c && c.todo,
+    summary.retried && (bad ? `因為「${summary.retried}」已經自動重跑過一次` : `第一次因為「${summary.retried}」沒跑完，自動重跑後都完成了`),
+    summary.retryNote && `沒有自動重跑：${summary.retryNote}`,
+    ...(summary.warnings || []),
+  ].filter(Boolean).join('；');
+}
+
 /** 有問題時的系統通知內容 { title, body, level }；一切正常回傳 null */
 function noticeOf(summary) {
   const tool = TOOL_NAME[summary.tool];
   if (summary.none) return { title: `${tool}：沒有執行紀錄`, body: '這次沒有留下執行紀錄，請確認遊戲和工具有沒有正常啟動', level: 'error' };
   const notrun = unrun(summary);
-  if (!summary.fail && !notrun.length) return null;
+  if (!summary.fail && !notrun.length) {
+    if (summary.retried) return { title: `${tool}：自動重跑後完成了`, body: detailOf(summary), level: 'info' };
+    return summary.warnings?.length ? { title: `${tool}：跑完了，有事要留意`, body: summary.warnings.join('；'), level: 'info' } : null;
+  }
   const parts = [summary.fail && `${summary.fail} 項失敗`, notrun.length && `${notrun.length} 項沒有執行`].filter(Boolean);
-  return { title: `${tool}：${parts.join('、')}`, body: `${listNames([...summary.failed, ...notrun])}${summary.error ? `（${summary.error}）` : ''}`, level: 'error' };
+  return { title: `${tool}：${parts.join('、')}`, body: detailOf(summary), level: 'error' };
 }
 
 /** 工具的程序是否在執行：true / false；查不到回傳 null（不能當成已經結束） */
@@ -305,18 +436,19 @@ function createWatcher({ read, check, isComplete, onEnd, onTick, intervalMs = PO
   return { start, stop, active: () => Boolean(current) };
 }
 
-/** 監看結束時：把結果送給介面，有問題再發系統通知 */
+/** 監看結束時：把結果送給介面，有問題再發系統通知；依序執行中只更新畫面，最後由它統一通知一則 */
 function reporter(ctx, tool, since) {
   return (summary, reason) => {
     ctx.saveSettings?.({ [`${tool}ReportedAt`]: since() }); // 重開 ModHub 時不用再監看這一次
-    const result = { ...(summary || noRecord(tool, since())), reason };
+    const inChain = Boolean(ctx.chainBusy?.());
+    const result = { ...(summary || noRecord(tool, since())), reason, ...(inChain && { chain: true }) };
     ctx.emit('daily:result', result);
-    const notice = noticeOf(result);
+    const notice = inChain ? null : noticeOf(result);
     if (notice) ctx.notify?.({ ...notice, gameId: TOOL_GAME[tool] });
   };
 }
 
 module.exports = {
-  POLL_MS, MAX_MS, readOdRecord, summarizeOd, odComplete, odStuck, parseMeRun, summarizeMe, meComplete, summarizeM7a,
-  noticeOf, processCheck, createWatcher, reporter,
+  POLL_MS, MAX_MS, readOdRecord, summarizeOd, odComplete, odStuck, parseMeRun, summarizeMe, mergeMe, meComplete, summarizeM7a,
+  cleanName, detailOf, noticeOf, processCheck, createWatcher, reporter,
 };

@@ -9,6 +9,7 @@ const { parseTasklist } = require('./overlay.cjs');
 const net = require('./net.cjs');
 const queue = require('./daily-queue.cjs');
 const od = require('./onedragon.cjs'); // dueNow / nextRun / scheduleKey / dateKey
+const chain = require('./daily-chain.cjs'); // 依序定時接手哪幾套
 
 const GAME_SETTLE_MS = 20000;
 const GAME_WAIT_MS = 240000;
@@ -178,33 +179,36 @@ function scheduleOf(o, prefix) {
  */
 function skipToday(settings, now = new Date()) {
   const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  const time = { od: od.options(settings).odScheduleTime, me: require('./maaend.cjs').options(settings).meScheduleTime, m7a: require('./m7a.cjs').options(settings).m7aScheduleTime };
+  const time = { od: od.options(settings).odScheduleTime, me: require('./maaend.cjs').options(settings).meScheduleTime, m7a: require('./m7a.cjs').options(settings).m7aScheduleTime, chain: chain.timeOf(settings) };
   return Object.fromEntries(Object.entries(time).filter(([id, t]) => settings[`${id}ScheduleEnabled`] && t && t <= hm).map(([id, t]) => [`${id}LastScheduleKey`, od.scheduleKey(now, t)]));
 }
 
-const SCHEDULE_NAME = { od: '絕區零一條龍', me: '終末地 MaaEnd', m7a: '三月七小助手' };
+const SCHEDULE_NAME = { od: '絕區零一條龍', me: '終末地 MaaEnd', m7a: '三月七小助手', chain: '依序執行自動每日' };
 
 /**
  * 定時：ModHub 開著時每 30 秒檢查一次；到時間（30 分鐘內，開了 dailyCatchUp 則當天都算）且這次還沒觸發過就啟動。
  * 定時有自己的紀錄（日期 + 時間），手動執行不影響；觸發時先記下，失敗也不重試（避免一直跳 UAC）。
  * 其他自動每日工具還在跑時先排隊（daily-queue.cjs）
- * @param p { ctx, id: 'od' | 'me' | 'm7a', options(settings) → o, run() → Promise, createScheduler? }
+ * 依序定時（id 'chain'）也用這套；它開著時，有參加的工具自己的定時暫停（設定不動）
+ * @param p { ctx, id: 'od' | 'me' | 'm7a' | 'chain', options(settings) → o, run() → Promise, createScheduler?, queueOpts?（多給 createScheduler 的選項） }
  */
-function startSchedule({ ctx, id, options, run, createScheduler = queue.createScheduler }) {
+function startSchedule({ ctx, id, options, run, createScheduler = queue.createScheduler, queueOpts }) {
+  const taken = () => chain.takes(ctx.getSettings(), id);
   const sched = () => scheduleOf(options(ctx.getSettings()), id);
   const pendingAt = () => Number(ctx.getSettings()[`${id}PendingAt`]) || 0;
   /** 排隊期間已經手動執行過：不用再跑一次 */
   const ranSince = (at) => (Number(ctx.getSettings()[`${id}LastRunAt`]) || 0) > at;
   return createScheduler({
+    ...queueOpts,
     id,
-    due: () => od.dueNow(new Date(), sched(), od.windowFor(ctx.getSettings())),
+    due: () => !taken() && od.dueNow(new Date(), sched(), od.windowFor(ctx.getSettings())),
     claim: () => ctx.saveSettings({ [`${id}LastScheduleKey`]: od.scheduleKey(new Date(), sched().odScheduleTime), [`${id}PendingAt`]: Date.now() }),
     run,
     // 排隊中重開 ModHub 接著排（太久以前的不補，避免隔天突然啟動遊戲）
     restore: () => {
       const at = pendingAt();
       if (!at) return 0;
-      if (ranSince(at)) { ctx.saveSettings({ [`${id}PendingAt`]: 0 }); return 0; }
+      if (taken() || ranSince(at)) { ctx.saveSettings({ [`${id}PendingAt`]: 0 }); return 0; }
       if (Date.now() - at < queue.MAX_WAIT_MS) return at;
       ctx.saveSettings({ [`${id}PendingAt`]: 0 });
       // 剛啟動時系統匣還沒好，等一下再通知
@@ -215,7 +219,7 @@ function startSchedule({ ctx, id, options, run, createScheduler = queue.createSc
       }, 5000).unref?.();
       return 0;
     },
-    cancelled: () => !sched().odScheduleEnabled || (pendingAt() > 0 && ranSince(pendingAt())),
+    cancelled: () => taken() || !sched().odScheduleEnabled || (pendingAt() > 0 && ranSince(pendingAt())),
     settle: () => ctx.saveSettings({ [`${id}PendingAt`]: 0 }),
     // 啟動失敗、等太久放棄都會走到這裡；視窗縮在系統匣時看不到介面上的提示，所以同時發系統通知
     onError: (err) => {

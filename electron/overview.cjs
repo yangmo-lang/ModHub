@@ -52,13 +52,13 @@ const DAILY = {
 };
 
 /** @param result daily-result.cjs 的上次執行結果（三套自動每日工具各自讀紀錄）；只留總覽要顯示的數字 */
-function dailyBrief(gameId, settings = {}, result = null, ready = false) {
+function dailyBrief(gameId, settings = {}, result = null, ready = false, takeover = null) {
   const d = DAILY[gameId];
   if (!d) return null;
   // 工具中途被關掉時紀錄會停在「執行中」：沒有在監看就是沒跑完
   const notrun = (result?.tasks || []).filter((t) => t.status === 'notrun' || (t.status === 'running' && !result.watching)).length;
   return {
-    ...(result && { result: { startedAt: result.startedAt, ok: result.ok, fail: result.fail, notrun, none: Boolean(result.none), running: Boolean(result.watching) } }),
+    ...(result && { result: { startedAt: result.startedAt, ok: result.ok, fail: result.fail, notrun, none: Boolean(result.none), running: Boolean(result.watching || result.retrying), ...((result.cause || result.warnings?.length) && { note: result.cause?.short || '活躍度不滿 100' }) } }),
     tool: d.tool,
     ...(ready && { ready: true }), // 工具裝好了，可以從總覽直接執行
     scheduled: Boolean(settings[d.enabled]),
@@ -66,6 +66,8 @@ function dailyBrief(gameId, settings = {}, result = null, ready = false) {
     lastRunDate: settings[d.ran] || '', // 最近一次由 ModHub 啟動的日期（含手動）
     ...(Number(settings[d.ran.replace('Date', 'At')]) > 0 && { lastRunAt: Number(settings[d.ran.replace('Date', 'At')]) }), // 用時間才分得出凌晨 4 點前後
     lastKey: settings[d.last] || '', // 例如「2026-12-05 04:30」：上次依定時執行的日期與時間
+    // 被依序定時接手：顯示的時間和「有沒有定時」要照依序的
+    ...(takeover && { scheduled: true, time: takeover.time, lastKey: settings.chainLastScheduleKey || '', chain: takeover.position }),
   };
 }
 

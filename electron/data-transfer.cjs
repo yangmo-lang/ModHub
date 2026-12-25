@@ -51,6 +51,7 @@ const NOT_TRANSFERRED = {
   'window-state.json': '這台電腦的視窗大小與位置',
   'record-signatures.json': '專武對照快取',
   'mod-updates.json': 'MOD 檢查更新的結果，重新檢查就有',
+  'shader-fixes.json': '放進這台電腦 ShaderFixes 的檔案',
   'download-jobs.json': '下載清單與暫存檔的對應，暫存檔只在這台電腦',
   'hoyo-notes-cache.json': '即時便籤快取',
   'characters.json': '角色資料快取',
@@ -71,7 +72,7 @@ const PATH_KEY = /(Root|Dir)$/;
 const AUTOMATION_LABEL = {
   xxmiRoot: 'XXMI Launcher 資料夾', qaqRoot: 'QAQ Manager 資料夾', effGameDir: '終末地遊戲資料夾', screenshotDir: '截圖資料夾',
   m7aRoot: '三月七小助手資料夾', odRoot: '絕區零一條龍資料夾', meRoot: 'MaaEnd 資料夾',
-  m7aScheduleEnabled: '三月七小助手定時', odScheduleEnabled: '絕區零一條龍定時', meScheduleEnabled: '終末地 MaaEnd 定時',
+  m7aScheduleEnabled: '三月七小助手定時', odScheduleEnabled: '絕區零一條龍定時', meScheduleEnabled: '終末地 MaaEnd 定時', chainScheduleEnabled: '依序執行自動每日定時',
   openAtLogin: '開機自動啟動 ModHub', dailyCatchUp: '錯過定時會補跑',
 };
 const isAutomation = (k) => PATH_KEY.test(k) || k in AUTOMATION_LABEL;

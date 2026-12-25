@@ -899,4 +899,4 @@ function markUpGuess(v, bhPools) {
   return v;
 }
 
-module.exports = { historyCarry, hasPoolKinds, EF_STANDARD_WEAPONS, markUpGuess, activeUps, matchesUp, upJudgeForBanner, learnStandardSince, mergeHistory, refineEndfieldUps, addUpAverages, upAverage, buildEndfield, buildZzz, buildZzzFromRecords, buildHsr, buildGi, pullGrid, GI_STANDARD_5, ZZZ_TYPES, HSR_STANDARD_5 };
+module.exports = { historyCarry, hasPoolKinds, isUpPool, EF_STANDARD_WEAPONS, markUpGuess, activeUps, matchesUp, upJudgeForBanner, learnStandardSince, mergeHistory, refineEndfieldUps, addUpAverages, upAverage, buildEndfield, buildZzz, buildZzzFromRecords, buildHsr, buildGi, pullGrid, GI_STANDARD_5, ZZZ_TYPES, HSR_STANDARD_5 };

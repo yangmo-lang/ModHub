@@ -24,14 +24,14 @@ export default function Picker({ picker, characters, categories, onClose, onMap,
             return (
               <button key={c.id} className={`pick ${current ? 'current' : ''}`} onClick={() => (isMap ? onMap(c.id) : onMove({ charId: c.id }, c.nameTw))}>
                 <Avatar src={c.avatar} name={c.nameTw} className="pick-img" />
-                <span>{c.nameTw}</span>
+                <span title={c.nameTw}>{c.nameTw}</span>
               </button>
             );
           })}
           {otherCats.map((c) => (
             <button key={c.name} className={`pick ${curCat?.name === c.name ? 'current' : ''}`} onClick={() => onMove({ categoryName: c.name }, c.displayName)}>
               <Avatar src={c.cover} name={c.displayName} className="pick-img" />
-              <span>{c.displayName}</span>
+              <span title={c.displayName}>{c.displayName}</span>
             </button>
           ))}
         </div>

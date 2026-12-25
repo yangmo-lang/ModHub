@@ -275,3 +275,10 @@ test('匯出再匯入：介面能改的每個設定都帶得過去（含自動�
   assert.deepStrictEqual(dt.applyImport(dst, {}, data, ['settings'], opt).settings.randomOnLaunch, { SRMI: { on: false, tag: '' } });
   fs.rmSync(dst, { recursive: true, force: true });
 });
+
+test('依序執行定時歸在「工具位置與定時」，順序與時間算一般設定', () => {
+  const keys = ['chainOrder', 'chainScheduleEnabled', 'chainScheduleTime'];
+  const s = dt.summarize({ settings: { chainOrder: 'me,od,m7a', chainScheduleEnabled: true, chainScheduleTime: '05:00' } }, { settingKeys: keys });
+  assert.deepStrictEqual(s.automation.items, ['依序執行自動每日定時：開']);
+  assert.equal(s.settings.count, 2);
+});

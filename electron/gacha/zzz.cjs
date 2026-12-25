@@ -3,6 +3,7 @@
 // 會留下含 authkey 的網址（auth_appid=webview_gacha）。用它呼叫官方 getGachaLog 分頁讀取。
 // authkey 只在記憶體中使用，不寫入檔案。
 const fs = require('node:fs');
+const { humanize } = require('../err-text.cjs');
 const os = require('node:os');
 const path = require('node:path');
 const { UA, retryFetch } = require('../net.cjs');
@@ -204,7 +205,7 @@ async function fetchRecords(auth, known = new Set(), onProgress, { knownPools } 
     } catch (e) {
       if (!pool.optional) throw e;
       // 這一池抓到一半的也不留：下次遇到已有的紀錄就會停，更早的那幾頁會永遠漏掉
-      warnings.push(`${pool.label}讀取失敗，這次沒有更新這一池，其他頻段已更新（${e.message}）`);
+      warnings.push(`${pool.label}讀取失敗，這次沒有更新這一池，其他頻段已更新（${humanize(e)}）`);
       continue;
     }
     for (const r of got) seen.add(r.id);

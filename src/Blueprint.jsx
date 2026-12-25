@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import BlueprintConvert from './BlueprintConvert.jsx';
 import { useFindKey } from './lib/useFindKey.js';
+import { errText } from './lib/errText.js';
 
 const api = window.modhub;
-const errText = (e) => String(e?.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const fmtFull = (t) => (t ? new Date(t).toLocaleString() : '');
 const SERVER_KEY = 'modhub.blueprint.server';
 const MODE_KEY = 'modhub.blueprint.mode';

@@ -2,7 +2,10 @@
 // 這些工具都模擬滑鼠鍵盤，絕對不能同時跑兩個：整串期間佔住 daily-queue（定時插不進來），
 // 換下一套前要確認上一套真的不忙了，確認不了就停下來，不硬開。
 // 進度只放在記憶體：ModHub 途中關掉就不會繼續（各工具的 resumeWatch 只會接回當下那一套的監看）。
+// 順序、要跑哪幾套、定時都是使用者設定；定時本身和各工具共用 automation.cjs startSchedule（排隊、錯過補跑、鎖定畫面同一套規則）。
 const queueMod = require('./daily-queue.cjs');
+const od = require('./onedragon.cjs'); // dueNow / nextRun / scheduleKey / parseTime
+const { detailOf } = require('./daily-result.cjs');
 
 const HOLDER = 'chain';
 const ORDER = ['m7a', 'od', 'me'];
@@ -19,10 +22,63 @@ const FIXED = new Set(['m7a', 'me']);
 const WAIT_BUSY_MS = 20 * 60000;
 const SETTLE_MS = 15000;
 const POLL_MS = 3000;
+const UNKNOWN_TRIES = 40; // 約 2 分鐘
 
 const UNKNOWN = '？'; // 查不到程序清單：不知道有沒有工具在跑，當作在忙
 
 const sleepFor = (ms) => new Promise((r) => { setTimeout(r, ms).unref?.(); });
+
+// ---------- 使用者的設定（settings.json 的 chain* 欄位） ----------
+const DEFAULTS = { chainOrder: ORDER.join(','), chainSkip: '', chainScheduleEnabled: false, chainScheduleTime: '04:30' };
+
+const idList = (s) => String(s || '').split(',').map((x) => x.trim()).filter((x) => ORDER.includes(x));
+/** 順序：重複、不認得、缺少的 id 都整理成完整的三個 */
+const orderOf = (settings) => [...new Set([...idList(settings?.chainOrder), ...ORDER])];
+const skipOf = (settings) => [...new Set(idList(settings?.chainSkip))];
+/** 這一套的定時是不是被依序定時接手（它自己的定時設定原封不動，關掉依序定時就恢復） */
+const takes = (settings, id) => Boolean(settings?.chainScheduleEnabled) && ORDER.includes(id) && !skipOf(settings).includes(id);
+
+const toolOptions = (settings) => ({ od: od.options(settings), me: require('./maaend.cjs').options(settings), m7a: require('./m7a.cjs').options(settings) });
+
+/** 依序定時的時間：沒設定過就用目前開著的各工具定時裡最早的那個 */
+function timeOf(settings) {
+  if (od.parseTime(settings?.chainScheduleTime)) return String(settings.chainScheduleTime).trim();
+  const opts = toolOptions(settings);
+  const on = ORDER.filter((id) => settings?.[`${id}ScheduleEnabled`] && od.parseTime(opts[id][`${id}ScheduleTime`])).map((id) => String(opts[id][`${id}ScheduleTime`]).trim().padStart(5, '0'));
+  return on.sort()[0] || DEFAULTS.chainScheduleTime;
+}
+
+/** automation.cjs startSchedule 用的欄位 */
+const scheduleSettings = (settings) => ({ chainScheduleEnabled: Boolean(settings?.chainScheduleEnabled), chainScheduleTime: timeOf(settings), chainLastScheduleKey: settings?.chainLastScheduleKey });
+
+const nextOf = (settings, now) => od.nextRun(now, { odScheduleEnabled: Boolean(settings?.chainScheduleEnabled), odScheduleTime: timeOf(settings), odLastScheduleKey: settings?.chainLastScheduleKey }, od.windowFor(settings));
+
+/**
+ * 介面改了依序定時的設定：今天已經過了的時間當作跑過，不能一按下去就開遊戲。
+ * 包含兩種：依序定時剛打開或改了時間；某一套交還給它自己的定時（關掉依序定時或把它移出）
+ * @returns 要併進設定的欄位
+ */
+function holdPast(before, after, now = new Date()) {
+  const patch = {};
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  const passed = (time) => { const t = od.parseTime(time); return Boolean(t) && t.h * 60 + t.m <= minutes; };
+  const time = timeOf(after);
+  if (after.chainScheduleEnabled && (!before.chainScheduleEnabled || timeOf(before) !== time) && passed(time)) patch.chainLastScheduleKey = od.scheduleKey(now, time);
+  const opts = toolOptions(after);
+  for (const id of ORDER) {
+    const own = opts[id][`${id}ScheduleTime`];
+    if (takes(before, id) && !takes(after, id) && after[`${id}ScheduleEnabled`] && passed(own)) patch[`${id}LastScheduleKey`] = od.scheduleKey(now, own);
+  }
+  return patch;
+}
+
+// 遊戲在凌晨 4 點換日，規則和介面的 src/lib/gameDay.js 一樣
+const gameDay = (t) => new Date(Number(t) - 4 * 3600000).toDateString();
+/** 這一套今天已經全部成功：定時不用再跑 */
+function succeededToday(r, now = Date.now()) {
+  if (!r?.startedAt || gameDay(r.startedAt) !== gameDay(now) || r.watching || r.none || r.fail) return false;
+  return !(r.tasks || []).some((t) => t.status === 'notrun' || t.status === 'running');
+}
 
 /** 一套跑完的結果 → { state, ok, fail, notrun, message } */
 function outcome(summary, reason) {
@@ -30,7 +86,7 @@ function outcome(summary, reason) {
   const base = { ok: summary?.ok || 0, fail: summary?.fail || 0, notrun };
   const late = reason === 'timeout' ? '超過時間上限還沒結束' : '';
   if (!summary || summary.none) return { ...base, state: 'norecord', message: late || '沒有執行紀錄' };
-  return { ...base, state: base.fail || notrun ? 'fail' : 'ok', message: late || summary.error || '' };
+  return { ...base, state: base.fail || notrun ? 'fail' : 'ok', message: late || summary.error || '', detail: detailOf(summary) };
 }
 
 function itemText(d) {
@@ -38,15 +94,17 @@ function itemText(d) {
   if (d.state === 'error') return `${name}沒有啟動（${d.message}）`;
   if (d.state === 'skip') return `${name}這次沒有執行（${d.message}）`;
   if (d.state === 'norecord') return `${name}沒有執行紀錄`;
-  if (d.state === 'ok') return d.ok ? `${name}成功 ${d.ok} 項` : `${name}的項目先前都已完成`;
-  return `${name}${[d.ok && `成功 ${d.ok} 項`, d.fail && `失敗 ${d.fail} 項`, d.notrun && `沒執行 ${d.notrun} 項`].filter(Boolean).join('、')}`;
+  const more = d.detail ? `（${d.detail.replaceAll('；', '，')}）` : ''; // 各套之間用分號隔開，裡面就不用
+  if (d.state === 'ok') return `${d.ok ? `${name}成功 ${d.ok} 項` : `${name}的項目先前都已完成`}${more}`;
+  if (d.fail > 1 && !d.ok && !d.notrun) return `${name} ${d.fail} 項全部失敗${more}`;
+  return `${name}${[d.ok && `成功 ${d.ok} 項`, d.fail && `失敗 ${d.fail} 項`, d.notrun && `沒執行 ${d.notrun} 項`].filter(Boolean).join('、')}${more}`;
 }
 
 /**
- * @param p { tools: { m7a, od, me }（各自的 { id, label, gameId, ready(), preparing(), run(reason, opts), powerAfter() }）,
- *            emit(channel, payload), notify({ title, body, level }), remember?(還沒跑的 id[]), queue?, list?, sleep?, now? }
+ * @param p { tools: { m7a, od, me }（各自的 { id, label, gameId, ready(), preparing(), run(reason, opts), powerAfter(), result() }）,
+ *            emit(channel, payload), notify({ title, body, level }), remember?(還沒跑的 id[]), getSettings?(), onStart?(開始時間), queue?, list?, sleep?, now? }
  */
-function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.listProcesses, sleep = sleepFor, now = Date.now, waitBusyMs = WAIT_BUSY_MS, settleMs = SETTLE_MS, pollMs = POLL_MS, remember = () => {} }) {
+function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.listProcesses, sleep = sleepFor, now = Date.now, waitBusyMs = WAIT_BUSY_MS, settleMs = SETTLE_MS, pollMs = POLL_MS, remember = () => {}, getSettings = () => ({}), onStart = () => {} }) {
   const idle = () => ({ running: false, stopping: false, current: null, queue: [], done: [], summary: '' });
   let state = idle();
   let starting = false;
@@ -68,7 +126,7 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
 
   /** 這次會照什麼順序跑、誰的關機類動作會執行 */
   function plan(ids) {
-    const picked = ORDER.filter((id) => tools[id] && (ids || []).includes(id));
+    const picked = orderOf(getSettings()).filter((id) => tools[id] && (ids || []).includes(id));
     const after = {};
     for (const id of picked) {
       let v = '';
@@ -87,8 +145,8 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
   }
 
   const skipText = (meText, m7aText) => `MaaEnd 清單裡啟用了「電腦操作：${meText}」，和三月七的「${m7aText}」只能留一個；要執行請先關掉其中一個`;
-  const skipDone = (message) => {
-    const done = { id: 'me', state: 'skip', ok: 0, fail: 0, notrun: 0, message };
+  const skipDone = (message, id = 'me') => {
+    const done = { id, state: 'skip', ok: 0, fail: 0, notrun: 0, message };
     return { ...done, text: itemText(done) };
   };
 
@@ -130,12 +188,15 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
   }
 
   function finish(note) {
+    // 執行期間到點、還在排隊的依序定時：這一輪就算數，不要結束或按停止後又自己開一輪
+    onStart(now());
     const left = state.queue.map((id) => SHORT[id]);
     const parts = [...state.done.map(itemText), left.length && `${left.join('、')}沒有執行`, note].filter(Boolean);
-    const title = note ? '自動每日停下來了' : state.stopping && left.length ? '自動每日已停止' : '自動每日都跑完了';
     // 三月七沒有紀錄不一定是失敗（見 daily-result.cjs），其他兩套沒有紀錄就是有問題
     const bad = note || state.done.some((d) => d.state === 'fail' || d.state === 'error' || d.state === 'skip' || (d.state === 'norecord' && d.id !== 'm7a'));
-    state = { ...state, running: false, stopping: false, current: null, queue: [], summary: `${title}：${parts.join('；') || '沒有執行任何項目'}` };
+    const skipOnly = bad && state.done.every((d) => d.state === 'ok' || d.state === 'skip' || (d.state === 'norecord' && d.id === 'm7a'));
+    const title = note ? '自動每日停下來了' : state.stopping && left.length ? '自動每日已停止' : skipOnly ? '自動每日跑完，有的沒有執行' : bad ? '自動每日跑完，有項目失敗' : '自動每日都跑完了';
+    state = { ...state, running: false, bad: Boolean(bad), stopping: false, current: null, queue: [], summary: `${title}：${parts.join('；') || '沒有執行任何項目'}` };
     push();
     notify?.({ title, body: parts.join('；') || '沒有執行任何項目', level: bad ? 'error' : 'info' });
   }
@@ -191,24 +252,78 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
     }
   }
 
-  async function start(ids) {
+  /** @param missing 定時挑不進來的工具 [{ id, message }]：結束時的通知要講明 */
+  async function start(ids, missing = [], { patient = false } = {}) {
     if (state.running || starting) throw new Error('已經在依序執行自動每日');
     const p = plan(ids);
     if (!p.order.length) throw new Error('沒有可以執行的自動每日');
     starting = true;
     try {
-      const busy = await busyTools();
+      let busy = await busyTools();
+      // 定時沒有人可以再按一次：查不到程序清單多半是電腦剛開機很忙，多試一會兒
+      for (let i = 0; patient && busy.includes(UNKNOWN) && i < UNKNOWN_TRIES; i++) { await sleep(pollMs); busy = await busyTools(); }
       if (busy.includes(UNKNOWN)) throw new Error('查不到電腦上有哪些程式在執行，不確定有沒有別的工具在跑，先不開始；請再按一次');
       if (busy.length) throw new Error(`${busy.join('、')}還在跑或正在準備，同時執行會互搶滑鼠；等它結束或關掉後再按`);
       queue.hold(HOLDER);
     } finally {
       starting = false;
     }
-    state = { ...idle(), running: true, queue: [...p.order], done: p.skipped.map((s) => skipDone(s.message)) };
+    // 排隊中的依序定時看到這個就知道已經跑過了
+    onStart(now());
+    state = { ...idle(), running: true, queue: [...p.order], done: [...p.skipped, ...missing].map((s) => skipDone(s.message, s.id)) };
     remember([...p.order]);
     stopped = new Promise((r) => { wake = r; });
     loop(p).catch((e) => console.warn('依序執行自動每日失敗：', e));
     return status();
+  }
+
+  const isReady = (id) => { try { return Boolean(tools[id]?.ready()); } catch { return false; } };
+  /** 依使用者順序、有勾選的 id */
+  const participating = (s = getSettings()) => orderOf(s).filter((id) => tools[id] && !skipOf(s).includes(id));
+
+  /** 今天成功的那次是不是就是每日要跑的內容（有的只是跑了其中一項）；分不出來就照跑，工具自己會跳過做完的 */
+  const covers = (id, result) => { try { return tools[id].covers ? Boolean(tools[id].covers(result)) : true; } catch { return false; } };
+
+  /** 定時到了：今天已經全部成功的跳過，找不到的跳過並講明；全部都成功就安靜結束 */
+  async function startScheduled() {
+    const ids = participating();
+    if (!ids.length) throw new Error('沒有勾選任何一套自動每日');
+    const todo = [];
+    const missing = [];
+    for (const id of ids) {
+      if (!isReady(id)) { missing.push({ id, message: '找不到工具或還沒設定好' }); continue; }
+      let result = null;
+      try { result = tools[id].result?.(); } catch { /* 讀不到紀錄就當還沒跑 */ }
+      if (!succeededToday(result, now()) || !covers(id, result)) todo.push(id);
+    }
+    if (todo.length) await start(todo, missing, { patient: true });
+    else if (missing.length) throw new Error(`${missing.map((m) => SHORT[m.id]).join('、')}沒有執行：${missing[0].message}`);
+  }
+
+  /** 工具分頁、總覽卡片用：這一套被依序定時接手時回傳 { time, position（0 = 這次排不進去）, next } */
+  function takeover(id) {
+    const s = getSettings();
+    if (!takes(s, id)) return null;
+    const ids = participating(s).filter((x) => x === id || isReady(x));
+    return { time: timeOf(s), position: plan(ids).order.indexOf(id) + 1, next: nextOf(s, new Date(now())) };
+  }
+
+  /** 總覽「排序與定時」用 */
+  function config() {
+    const s = getSettings();
+    const skip = skipOf(s);
+    const list3 = orderOf(s).filter((id) => tools[id]).map((id) => ({ id, label: SHORT[id], ready: isReady(id), skip: skip.includes(id), power: powerOf(id) }));
+    const p = plan(list3.filter((t) => t.ready && !t.skip).map((t) => t.id));
+    return {
+      tools: list3,
+      run: p.order,
+      skipped: p.skipped,
+      odClose: p.odClose,
+      enabled: Boolean(s.chainScheduleEnabled),
+      time: timeOf(s),
+      next: nextOf(s, new Date(now())),
+      openAtLogin: Boolean(s.openAtLogin),
+    };
   }
 
   /** 目前這套跑完就停（不強制關工具） */
@@ -226,7 +341,10 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
     if (waiter?.id === tool) waiter.resolve({ summary, reason });
   }
 
-  return { start, stop, status, describe, onRunEnd, active: () => state.running || starting };
+  /** 正在開遊戲、等視窗的工具（定時要等它，不能當沒事直接放棄這次） */
+  const preparing = () => Object.values(tools).filter((t) => t.preparing?.()).map((t) => t.label);
+
+  return { start, startScheduled, stop, status, describe, config, takeover, preparing, onRunEnd, active: () => state.running || starting };
 }
 
 function register(ipcMain, chain) {
@@ -234,6 +352,7 @@ function register(ipcMain, chain) {
   ipcMain.handle('daily:chainStart', (_e, ids) => chain.start(Array.isArray(ids) ? ids.map(String) : []));
   ipcMain.handle('daily:chainStop', () => chain.stop());
   ipcMain.handle('daily:chainStatus', () => chain.status());
+  ipcMain.handle('daily:chainConfig', () => chain.config());
 }
 
-module.exports = { SHORT, createChain, register, ORDER, WAIT_BUSY_MS, SETTLE_MS };
+module.exports = { SHORT, createChain, register, ORDER, WAIT_BUSY_MS, SETTLE_MS, DEFAULTS, orderOf, skipOf, takes, timeOf, scheduleSettings, holdPast, succeededToday };

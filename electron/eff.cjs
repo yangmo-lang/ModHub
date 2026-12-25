@@ -10,7 +10,7 @@
 // 這裡只依公開文件與檔案結構實作，不含 EFF（AGPL-3.0）的任何程式碼。
 const fs = require('node:fs');
 const path = require('node:path');
-const { findPreviewDeep, fsError } = require('./scanner.cjs');
+const { findPreviewDeep, fsError, readOrigin } = require('./scanner.cjs');
 
 const EFF_ID = 'EFF';
 const GAME_EXE = 'Endfield.exe';
@@ -138,11 +138,7 @@ function makeEffMod(dir, root, enabled, { characters, guessCharacter }) {
   const ini = readText(path.join(dir, 'mod.ini'));
   let mtime = 0;
   try { mtime = fs.statSync(dir).mtimeMs; } catch {}
-  let origin = null;
-  try {
-    const o = JSON.parse(fs.readFileSync(path.join(dir, '.modhub.json'), 'utf8'));
-    origin = { source: o.source, modId: String(o.modId), fileId: o.fileId ? String(o.fileId) : null, fileName: o.fileName || '', name: o.name || '', version: o.version || '', url: o.url || '', updatedAt: o.updatedAt || 0, installedAt: o.installedAt };
-  } catch {}
+  const origin = readOrigin(dir);
   const name = path.basename(dir);
   const ch = (guessCharacter && guessCharacter(name))
     || actorKeys(ini).map((k) => characterForKey(k, characters)).find(Boolean)

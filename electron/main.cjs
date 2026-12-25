@@ -384,11 +384,14 @@ app.whenReady().then(() => {
 
   // 介面只能改這些設定；金鑰等由專用 IPC 處理
   const RENDERER_KEYS = new Set(['xxmiRoot', 'qaqRoot', 'lastGame', 'showAdult', 'trayOnMinimize', 'trayOnClose', 'effGameDir', 'odRoot', 'odAfter', 'odInstance', 'odLaunchVia', 'odScheduleEnabled', 'odScheduleTime', 'meRoot', 'meInstance', 'meQuit', 'meLaunchVia', 'meScheduleEnabled', 'meScheduleTime', 'meBypassModCheck', 'meRegion', 'backupKeep', 'prelaunchCheck', 'randomOnLaunch', 'theme', 'fontSize', 'screenshotDir', 'onboarded', 'signScheduleEnabled', 'signScheduleTime', 'openAtLogin', 'dailyCatchUp',
-    'm7aRoot', 'm7aTask', 'm7aLaunchVia', 'm7aScheduleEnabled', 'm7aScheduleTime']);
+    'm7aRoot', 'm7aTask', 'm7aLaunchVia', 'm7aScheduleEnabled', 'm7aScheduleTime',
+    'chainOrder', 'chainSkip', 'chainScheduleEnabled', 'chainScheduleTime']);
   ipcMain.handle('settings:save', (_e, patch) => {
     const clean = Object.fromEntries(Object.entries(patch || {}).filter(([k]) => RENDERER_KEYS.has(k)));
     if ('qaqRoot' in clean && clean.qaqRoot !== settings.qaqRoot) charCache.clear(); // 角色別名是從 QAQ 資料夾讀的
-    settings = { ...settings, ...clean };
+    const next = { ...settings, ...clean };
+    // 依序定時相關的改動不能讓今天已過的時間立刻開跑
+    settings = { ...next, ...dailyChainMod.holdPast(settings, next) };
     config.saveSettings(app.getPath('userData'), settings);
     if ('openAtLogin' in clean) {
       try { startup.applyLoginItem(app, settings.openAtLogin); } catch (e) { logger.write('WARN', '開機啟動設定失敗', e); }
@@ -426,7 +429,7 @@ app.whenReady().then(() => {
   // 介面可改的設定 + 背景樣式 + 三月七小助手設定；不帶「上次執行」這類每台電腦自己的狀態
   const TRANSFER_KEYS = [...RENDERER_KEYS, 'bgDim', 'bgBlur', 'overlayHotkey', ...Object.keys(require('./m7a.cjs').DEFAULTS)]
     .filter((k) => !/Last(RunDate|RunAt|ScheduleKey)$/.test(k));
-  const transferDefaults = Object.assign({}, ...['./config.cjs', './m7a.cjs', './onedragon.cjs', './maaend.cjs'].map((f) => { const m = require(f); return m.DEFAULT_SETTINGS || m.DEFAULTS; }));
+  const transferDefaults = Object.assign({}, ...['./config.cjs', './m7a.cjs', './onedragon.cjs', './maaend.cjs', './daily-chain.cjs'].map((f) => { const m = require(f); return m.DEFAULT_SETTINGS || m.DEFAULTS; }));
   let pendingImport = null;
   ipcMain.handle('data:export', async () => {
     const d = new Date();
@@ -578,7 +581,7 @@ app.whenReady().then(() => {
   let meApi = null;
   let m7aApi = null;
   let dailyChain = null; // 一鍵依序執行（三套都註冊完才建立）
-  const chainHooks = { chainBusy: () => Boolean(dailyChain?.active()), onRunEnd: (e) => dailyChain?.onRunEnd(e) };
+  const chainHooks = { chainBusy: () => Boolean(dailyChain?.active()), chainStopping: () => Boolean(dailyChain?.status().stopping), onRunEnd: (e) => dailyChain?.onRunEnd(e), takeover: (id) => dailyChain?.takeover(id) || null };
   const elevApi = elevatedMain.register(ipcMain, {
     entries: () => {
       const list = [];
@@ -672,8 +675,16 @@ app.whenReady().then(() => {
   });
 
   // ---- 一鍵依序執行三套自動每日 ----
-  dailyChain = dailyChainMod.createChain({ tools: { m7a: m7aApi.chain, od: odApi.chain, me: meApi.chain }, emit: emitAll, notify, remember: (ids) => { if (ids.join() !== (settings.chainLeft || []).join()) saveQuiet({ chainLeft: ids }); } });
+  dailyChain = dailyChainMod.createChain({ tools: { m7a: m7aApi.chain, od: odApi.chain, me: meApi.chain }, emit: emitAll, notify, remember: (ids) => { if (ids.join() !== (settings.chainLeft || []).join()) saveQuiet({ chainLeft: ids }); }, getSettings: () => settings, onStart: (at) => saveQuiet({ chainLastRunAt: at }) });
   dailyChainMod.register(ipcMain, dailyChain);
+  // 依序定時：和各工具的定時同一套規則；等太久放棄、不硬開
+  require('./automation.cjs').startSchedule({
+    ctx: { getSettings: () => settings, saveSettings: saveQuiet, emit: emitAll, notify },
+    id: 'chain',
+    options: dailyChainMod.scheduleSettings,
+    run: () => dailyChain.startScheduled(),
+    queueOpts: { extraBusy: () => dailyChain.preparing() },
+  });
   if (settings.chainLeft?.length) {
     const left = settings.chainLeft.map((id) => dailyChainMod.SHORT[id]).filter(Boolean).join('、');
     saveQuiet({ chainLeft: [] });
@@ -704,6 +715,7 @@ app.whenReady().then(() => {
     clearChars: (gameId) => charCache.delete(gameId),
     dailyReady: (gameId) => { try { return Boolean(({ SRMI: m7aApi, ZZMI: odApi, EFMI: meApi })[gameId]?.taskEntry()); } catch { return false; } },
     dailyResult: (gameId) => ({ SRMI: m7aApi, ZZMI: odApi, EFMI: meApi })[gameId]?.lastResult() || null,
+    dailyTakeover: (gameId) => { try { return dailyChain.takeover(({ SRMI: 'm7a', ZZMI: 'od', EFMI: 'me' })[gameId]); } catch { return null; } },
     launchXxmi,
   });
 

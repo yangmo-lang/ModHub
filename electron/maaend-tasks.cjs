@@ -190,6 +190,37 @@ const setEnabled = (inst, t, on) => {
   if (inst.controllerName) t.enabledByController = { ...(t.enabledByController || {}), [inst.controllerName]: Boolean(on) };
 };
 
+/**
+ * 暫時取消勾選幾個任務（只重跑沒完成的項目時用）；寫檔前先把原本的狀態交給 remember 存起來，中途當掉也還原得了
+ * @returns [{ id, enabled, by（enabledByController 裡的值，沒有就是 null） }]
+ */
+function pauseTasks(root, instanceId, ids, remember) {
+  const want = new Set(ids.map(String));
+  let saved = [];
+  mutate(root, instanceId, (inst) => {
+    const list = inst.tasks.filter((t) => t && want.has(String(t.id)));
+    saved = list.map((t) => ({ id: String(t.id), enabled: Boolean(t.enabled), by: t.enabledByController?.[inst.controllerName] ?? null }));
+    remember(saved);
+    for (const t of list) setEnabled(inst, t, false);
+  });
+  return saved;
+}
+
+/** 還原 pauseTasks 取消的勾選；期間被使用者重新勾選、刪掉的不動，其他任務一律不碰 */
+function resumeTasks(root, instanceId, saved) {
+  mutate(root, instanceId, (inst) => {
+    for (const s of saved) {
+      const t = inst.tasks.find((x) => x && String(x.id) === s.id);
+      if (!t || isEnabled(inst, t)) continue;
+      t.enabled = s.enabled;
+      if (!t.enabledByController || !inst.controllerName) continue;
+      if (s.by === null) delete t.enabledByController[inst.controllerName];
+      else t.enabledByController[inst.controllerName] = s.by;
+      if (!Object.keys(t.enabledByController).length) delete t.enabledByController;
+    }
+  });
+}
+
 /** 勾選與順序：list = [{ id, enabled }]（只含顯示的任務）；隱藏的任務維持在最前面、內容不動 */
 function setTasks(root, instanceId, list) {
   return mutate(root, instanceId, (inst) => {
@@ -313,4 +344,4 @@ function ensureLaunchPretask(root, instanceId, region) {
   return true;
 }
 
-module.exports = { PRETASK, readLaunchPretask, ensureLaunchPretask, isHidden, defaultValue, activeCases, initValues, reachable, loadInterface, readDetail, setTasks, setOption, addTask, removeTask, cleanValue };
+module.exports = { PRETASK, readLaunchPretask, ensureLaunchPretask, isHidden, defaultValue, activeCases, initValues, reachable, loadInterface, readDetail, pauseTasks, resumeTasks, setTasks, setOption, addTask, removeTask, cleanValue };

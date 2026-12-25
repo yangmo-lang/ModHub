@@ -10,7 +10,7 @@ import OverlayHint from './OverlayHint.jsx';
 
 /** 絕區零一條龍（第三方工具 OneDragon）：資料夾、跑完動作、帳號實例、定時；改了就直接存 */
 const OD_AFTER = [['close', '關閉遊戲'], ['none', '不動作'], ['shutdown', '關閉遊戲並關機（60 秒後）'], ['sleep', '關閉遊戲並睡眠'], ['hibernate', '關閉遊戲並休眠']];
-export function OneDragonSettings({ onRun, starting = false, onFound }) {
+export function OneDragonSettings({ onRun, onReopen = onRun, starting = false, onFound }) {
   const [st, setSt] = useState(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
@@ -76,8 +76,8 @@ export function OneDragonSettings({ onRun, starting = false, onFound }) {
         </label>
       </div>
       <div className="row">
-        <label className="check"><input type="checkbox" checked={Boolean(st.odScheduleEnabled)} onChange={(e) => save({ odScheduleEnabled: e.target.checked })} />每天定時執行</label>
-        <input type="time" className="od-time" value={st.odScheduleTime} disabled={!st.odScheduleEnabled} onChange={(e) => e.target.value && save({ odScheduleTime: e.target.value })} />
+        <label className="check"><input type="checkbox" checked={Boolean(st.odScheduleEnabled)} disabled={Boolean(st.takeover)} onChange={(e) => save({ odScheduleEnabled: e.target.checked })} />每天定時執行</label>
+        <input type="time" className="od-time" value={st.odScheduleTime} disabled={!st.odScheduleEnabled || Boolean(st.takeover)} onChange={(e) => e.target.value && save({ odScheduleTime: e.target.value })} />
         <ScheduleNote st={st} enabled={st.odScheduleEnabled} lastRunDate={st.odLastRunDate} save={save} />
       </div>
       {st.found && st.gamePath && (() => {
@@ -132,7 +132,7 @@ export function OneDragonSettings({ onRun, starting = false, onFound }) {
           )}
         </div>
       )}
-      <DailyResult tool="od" result={st.lastResult} onRefresh={refresh} onRerun={onRun} rerunDisabled={starting} refreshOnFocus />
+      <DailyResult tool="od" result={st.lastResult} onRefresh={refresh} onRerun={({ reopen }) => (reopen ? onReopen() : onRun())} rerunDisabled={starting} refreshOnFocus />
       {st.found && <ElevatedSettings compact key={savedKey} />}
       {msg && <div className="card-meta">{msg}</div>}
     </div>
@@ -281,7 +281,7 @@ function TaskDetail({ idx, appId }) {
 }
 
 /** 主畫面「絕區零 → 自動每日」：OneDragon 設定、任務勾選與順序、各任務的設定 */
-const STAGE = { launching: '透過 XXMI 開遊戲…', waiting: '等遊戲開好…', onedragon: '啟動 OneDragon…' };
+const STAGE = { retry: '準備自動重跑…', closing: '關閉遊戲…', launching: '透過 XXMI 開遊戲…', waiting: '等遊戲開好…', onedragon: '啟動 OneDragon…' };
 const OD_TOOL = { onStage: 'onOdStage', run: 'odRun' }; // 狀態與設定由 OneDragonSettings 自己讀
 
 export default function AutoDaily({ showToast }) {
@@ -296,7 +296,7 @@ export default function AutoDaily({ showToast }) {
         <button className="btn primary" disabled={starting} onClick={run}>{starting ? '啟動中…' : '▶ 執行一條龍'}</button>
       </header>
       <div className="ad-body">
-        <OneDragonSettings onRun={run} starting={starting} onFound={setFound} />
+        <OneDragonSettings onRun={run} onReopen={() => { api.odRerun().catch(() => { /* 主視窗會提示 */ }); }} starting={starting} onFound={setFound} />
         <div className="update-settings">
           <OneDragonTasks key={found} detail={(t, idx) => (SETTINGS_APPS.has(t.id) ? <TaskDetail idx={idx} appId={t.id} /> : null)} />
         </div>

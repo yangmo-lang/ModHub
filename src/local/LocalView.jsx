@@ -10,6 +10,8 @@ import { ALL, UNCAT, nextSelection, pruneSelection, followId, soloPlan, skippedN
 import { MOD_MIME, dragPaths } from '../lib/dragMods.js';
 import { moveFocus, columnsOf } from '../lib/kbNav.js';
 import ShotPicker from './ShotPicker.jsx';
+import UpdateFileDialog from './UpdateFileDialog.jsx';
+import LinkDialog from './LinkDialog.jsx';
 import { useDialog } from '../lib/useDialog.js';
 
 const DENSITY_KEY = 'modhub.cardDensity';
@@ -96,6 +98,9 @@ export default function LocalView({
   const [focusId, setFocusId] = useState(null); // 鍵盤焦點所在的卡片
   const [shotFor, setShotFor] = useState(null); // 換預覽圖的 MOD
   const [healthKey, setHealthKey] = useState(0);
+  const [picks, setPicks] = useState([]); // 要使用者選檔案的更新，一個一個問
+  const [linking, setLinking] = useState(null); // 連結線上來源的 MOD
+  useEffect(() => { setPicks([]); setLinking(null); }, [scanId]);
   const [density, setDensityState] = useState(() => localStorage.getItem(DENSITY_KEY) || 'large');
   const setDensity = (d) => { setDensityState(d); localStorage.setItem(DENSITY_KEY, d); };
 
@@ -127,7 +132,7 @@ export default function LocalView({
   useEffect(() => {
     const el = sentinel.current;
     if (!el || typeof IntersectionObserver === 'undefined') return undefined;
-    const io = new IntersectionObserver((ents) => { if (ents.some((x) => x.isIntersecting)) setLimit((l) => l + PAGE); }, { rootMargin: '600px' });
+    const io = new IntersectionObserver((ents) => { if (ents.some((x) => x.isIntersecting)) setLimit((l) => l + PAGE); }, { root: el.parentElement, rootMargin: '600px' }); // 以清單自己的捲動區為準：小視窗時清單下緣會在畫面外
     io.observe(el);
     return () => io.disconnect();
   }, [limit, visibleMods.length]);
@@ -249,10 +254,13 @@ export default function LocalView({
   function trashSelected() { return bulk(() => api.trashMany(scanId, paths()), '刪除', true); }
 
   // quiet：批次更新時不逐個開網頁、跳提示，結果交給 updateMany 一次處理
-  const startUpdate = async (m, { quiet = false } = {}) => {
+  const startUpdate = async (m, { quiet = false, fileId } = {}) => {
     try {
-      const r = await api.updatesStart(gameId, m.path);
+      const r = await (fileId ? api.updatesStart(gameId, m.path, fileId) : api.updatesStart(gameId, m.path));
+      if (r?.same) insights.reloadUpdates?.();
       if (quiet) return r;
+      if (r?.same) { showToast(`「${m.name}」的檔案沒有變，作者只更新了頁面，不用更新`); return r; }
+      if (r?.choose) { setPicks([{ mod: m, ...r }]); return r; }
       if (r?.needsBrowser) {
         showToast('Nexus 免費會員要從網頁按「Mod Manager Download」，已開啟 MOD 頁面', 'error');
         if (r.pageUrl) api.openExternal(r.pageUrl);
@@ -261,6 +269,7 @@ export default function LocalView({
       } else showToast(`開始下載「${m.name}」的新版，下載完會請你確認安裝`);
       return r;
     } catch (e) {
+      if (fileId) throw e; // 選檔案的視窗自己顯示
       showToast(`「${m.name}」更新失敗：${errText(e)}`, 'error');
       return null;
     }
@@ -271,13 +280,19 @@ export default function LocalView({
     const manual = [];
     let started = 0;
     let existing = 0;
+    let same = 0;
+    const choose = [];
     for (const m of list) {
       const r = await startUpdate(m, { quiet: true });
-      if (r?.needsBrowser) manual.push({ m, url: r.pageUrl });
+      if (r?.same) same++;
+      else if (r?.choose) choose.push({ mod: m, ...r });
+      else if (r?.needsBrowser) manual.push({ m, url: r.pageUrl });
       else if (r?.existing) existing++;
       else if (r) started++;
     }
     if (started || existing) showToast(`${started ? `開始下載 ${started} 個 MOD 的新版，全部好了可以在右下角一次安裝` : '選取的更新'}${existing ? `${started ? '；另外 ' : ''}${existing} 個已經在右下角的清單裡` : ''}`);
+    if (same && !started && !existing) showToast(`${same} 個 MOD 的檔案沒有變，不用更新`);
+    if (choose.length) setPicks(choose);
     if (!manual.length) return;
     const names = manual.slice(0, 8).map((x) => `・${x.m.name}`).join('\n') + (manual.length > 8 ? `\n…等 ${manual.length} 個` : '');
     if (window.confirm(`Nexus 免費會員要到網頁按「Mod Manager Download」，有 ${manual.length} 個：\n${names}\n\n要一次開啟 ${manual.length} 個網頁嗎？按「取消」的話，可以在各張卡片上按「更新」一個一個開。`)) {
@@ -462,6 +477,7 @@ export default function LocalView({
                 e.dataTransfer.effectAllowed = 'move';
               }}
               update={updates.get(m.path)} onUpdate={() => startUpdate(m)} onSkipUpdate={insights.skipUpdate && (() => insights.skipUpdate(m))}
+              onLink={() => setLinking(m)}
               conflicts={conflictsOf(m.path)}
               onSolo={m.category !== UNCAT && (enabledInCat.get(m.category) || 0) - (m.enabled ? 1 : 0) > 0 ? () => solo(m) : null}
               onToggle={() => toggle(m)}
@@ -485,6 +501,15 @@ export default function LocalView({
       {shotFor && (
         <ShotPicker scanId={scanId} mod={shotFor} onClose={() => setShotFor(null)}
           onPick={(src) => { const m = shotFor; setShotFor(null); setPreview(m, src); }} />
+      )}
+
+      {picks.length > 0 && (
+        <UpdateFileDialog key={picks[0].mod.path} pick={picks[0]} rest={picks.length - 1} onClose={() => setPicks((l) => l.slice(1))}
+          onPick={async (m, fileId) => { await startUpdate(m, { fileId }); setPicks((l) => l.slice(1)); }} />
+      )}
+      {linking && (
+        <LinkDialog gameId={gameId} mod={linking} showToast={showToast} onClose={() => setLinking(null)}
+          onDone={() => { setLinking(null); rescan({ silent: true }); }} />
       )}
 
       {showRandom && (
@@ -518,6 +543,7 @@ export default function LocalView({
           onDisable={async (m) => { await act(() => api.setEnabled(scanId, m.path, false), `已停用：${m.name}（遊戲內按 F10 重新載入）`); setHealthKey((k) => k + 1); }}
           onEnable={async (m) => { await act(() => api.setEnabled(scanId, m.path, true), `已啟用：${m.name}（遊戲內按 F10 重新載入）`); setHealthKey((k) => k + 1); }}
           onTrash={async (m) => { await trash(m); setHealthKey((k) => k + 1); }}
+          onChanged={() => setHealthKey((k) => k + 1)}
           canArchive={!isEff} showToast={showToast} onArchived={() => { rescan({ silent: true }); setHealthKey((k) => k + 1); }} />
       )}
 

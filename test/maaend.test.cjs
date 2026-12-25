@@ -75,7 +75,7 @@ test('實例：讀 config\\mxu-MaaEnd.json（依控制器的勾選）、自動�
   assert.equal(me.resolveInstance('', { ...r, defaultName: '' }), '日常', '都沒有 → 第一個');
   assert.equal(me.resolveInstance('', { instances: [], defaultName: '' }), '');
   fs.writeFileSync(me.configFile(root), '{bad');
-  assert.match(me.readInstances(root).error, /讀不到/);
+  assert.match(me.readInstances(root).error, /讀不懂 mxu-MaaEnd\.json.*MaaEnd/);
 });
 
 test('尋找 MaaEnd：設定的資料夾優先，否則找名稱含 MaaEnd 的資料夾', () => {

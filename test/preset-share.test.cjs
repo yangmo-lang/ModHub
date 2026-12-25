@@ -36,3 +36,12 @@ test('validateShare 擋掉別的檔案與別的遊戲', () => {
   assert.throws(() => ps.validateShare({ app: 'ModHub', kind: 'preset', format: 1, gameId: 'ZZMI', mods: [] }, 'SRMI'), /其他遊戲（ZZMI）/);
   assert.strictEqual(ps.safeFileName('a/b:c'), 'a_b_c');
 });
+
+test('matchShare：同一個網頁裝了兩個造型時，對到同一個檔案的那個', () => {
+  const o = (fileId) => ({ source: 'gamebanana', modId: '5', fileId });
+  const mods = [{ key: '挽昼/A', name: 'A', category: '挽昼', origin: o('1') }, { key: '挽昼/B', name: 'B', category: '挽昼', origin: o('2') }];
+  const hit = (origin) => { const r = ps.matchShare({ mods: [{ key: 'x/甲', name: '甲', origin }] }, mods)[0]; return [r.status, r.localKey]; };
+  assert.deepEqual(hit(o('1')), ['have', '挽昼/A']);
+  assert.deepEqual(hit(o('2')), ['have', '挽昼/B']);
+  assert.deepEqual(hit(o('3')), ['download', null], '沒裝過的造型不能說成已經有');
+});

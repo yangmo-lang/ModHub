@@ -43,7 +43,8 @@ export default function useModInsights({ gameId, scanId, data, showToast, attach
       const offline = list.filter((x) => x.offline).length;
       if (!list.length) showToast('沒有可以檢查的 MOD：只有從 ModHub「線上下載」安裝的 MOD 會記錄來源');
       else {
-        const parts = [n ? `${n} 個有更新` : '', failed ? `${failed} 個查不到（可能已下架）` : '', offline ? `${offline} 個連不上，請稍後再查` : '', !n && failed + offline < list.length ? `${failed + offline ? '其他' : ''}都是最新版` : ''].filter(Boolean);
+        const same = list.filter((x) => x.pageUpdated && x.state === 'same').length;
+        const parts = [n ? `${n} 個有更新` : '', same ? `${same} 個只有頁面更新、你的檔案沒變` : '', failed ? `${failed} 個查不到（可能已下架）` : '', offline ? `${offline} 個連不上，請稍後再查` : '', !n && failed + offline < list.length ? `${failed + offline ? '其他' : ''}都是最新版` : ''].filter(Boolean);
         showToast(`檢查了 ${list.length} 個 MOD：${parts.join('，')}`, failed + offline && !n ? 'error' : 'info');
       }
     } catch (e) {
@@ -53,6 +54,12 @@ export default function useModInsights({ gameId, scanId, data, showToast, attach
     }
     return found;
   }, [showToast]);
+
+  /** 重讀檢查結果（連結來源、按更新才發現檔案沒變之後） */
+  const reloadUpdates = useCallback(() => {
+    const g = gameRef.current;
+    return api.updatesGet(g).then((r) => { if (g === gameRef.current) setUpdates(r); }).catch(() => {});
+  }, []);
 
   /** 略過這一版更新：作者再更新時才會再提醒 */
   const skipUpdate = async (m) => {
@@ -92,6 +99,7 @@ export default function useModInsights({ gameId, scanId, data, showToast, attach
     updateCount: [...updateMap.values()].filter((x) => x.hasUpdate).length,
     checking,
     checkUpdates,
+    reloadUpdates,
     skipUpdate,
     conflicts: conflictMap,
     conflictPairs: conflicts.pairs || [],

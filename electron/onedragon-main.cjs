@@ -8,9 +8,12 @@ const odSettings = require('./onedragon-settings.cjs');
 const { toTw } = require('./characters.cjs');
 const auto = require('./automation.cjs');
 const daily = require('./daily-result.cjs');
+const dailyRetry = require('./daily-retry.cjs');
 
 const TASK_NAME = 'OneDragon';
 const GAME_TITLES = ['ZenlessZoneZero', '绝区零'];
+// 跑完就關機、睡眠：不能再自動重跑
+const POWER = { shutdown: '關機', sleep: '睡眠', hibernate: '休眠' };
 
 /** OneDragon 是否在執行（啟動器與它帶起來的程序名稱都以 OneDragon 開頭） */
 const oneDragonRunning = () => auto.processRunning((n) => n.startsWith('onedragon'));
@@ -42,17 +45,50 @@ function register(ipcMain, ctx) {
     if (!daily.odStuck(summary) || warned === watched.since) return;
     warned = watched.since;
     ctx.saveSettings({ odWarnedAt: warned });
-    const message = `前 ${summary.fail} 項都失敗（${summary.failed.slice(0, 3).join('、')}），遊戲可能卡在登入、更新或公告畫面；請看一下遊戲，要重來的話，先處理好畫面、關掉 OneDragon，再按「重跑沒完成的項目」`;
+    const why = summary.cause ? summary.cause.text : '遊戲可能卡在登入、更新或公告畫面';
+    // 跑完會自己重來一次的就不叫使用者動手（自己關掉 OneDragon 的話，就不會自動重跑）
+    const message = summary.cause && retry.mayRetry() && !guard()
+      ? `前 ${summary.fail} 項都失敗，${why}；這一輪跑完會自動重開遊戲再跑一次`
+      : `前 ${summary.fail} 項都失敗（${summary.failed.slice(0, 3).join('、')}），${why}；請看一下遊戲，要重來的話，先處理好畫面、關掉 OneDragon，再按「重跑沒完成的項目」`;
     ctx.emit('od:error', { message, reason: 'early' });
     ctx.notify?.({ title: '絕區零一條龍：可能整輪都會失敗', body: message, level: 'error' });
   }
   const report = daily.reporter(ctx, 'od', () => watched.since);
+  const gameDir = () => { const exe = odGame.findGameExe(ctx.xxmiRoot?.() || ''); return exe && require('node:path').dirname(exe); };
+  const read = (since, odInstance) => daily.summarizeOd(root(), { since, odInstance, gameDir });
+
+  let lastOpts = {}; // 這次執行的參數（依序執行會要求只關遊戲）
+  let ranAfter = ''; // 這次跑完會做什麼
+  /** 不能自動重跑的原因；空字串 = 可以 */
+  function guard() {
+    const after = lastOpts.after || od.options(ctx.getSettings()).odAfter;
+    if (POWER[ranAfter] || POWER[after]) return `跑完會${POWER[ranAfter] || POWER[after]}`;
+    return ctx.chainStopping?.() ? '你按了「跑完這個就停」' : '';
+  }
+  // 定時或依序執行時遊戲剛好更新：停在重新登入的畫面，整輪都會失敗。重開遊戲（已經更新好）再跑一次
+  const retry = dailyRetry.createRetry({
+    id: 'od',
+    ctx,
+    watching: () => watcher.active(),
+    why: (s) => (s?.finished && s.cause?.id === 'gameUpdated' ? '遊戲剛更新' : ''),
+    guard,
+    prepare: async () => {
+      await dailyRetry.waitToolExit((n) => n.startsWith('onedragon'), 'OneDragon', ctx.retryDeps);
+      await dailyRetry.closeGame(od.GAME_EXE, ctx.retryDeps);
+    },
+    rerun: (job) => run(job.reason, job.opts, true),
+    done: (summary, reason) => {
+      const s = retry.mark(summary, watched.since);
+      ctx.onRunEnd?.({ tool: 'od', summary: s, reason });
+      report(s, reason);
+    },
+  });
   const watcher = daily.createWatcher({
-    read: (since) => daily.summarizeOd(root(), { since, odInstance: watched.odInstance }),
+    read: (since) => read(since, watched.odInstance),
     check: daily.processCheck((n) => n.startsWith('onedragon'), auto.runningSet),
     isComplete: daily.odComplete,
     onTick: warnStuck,
-    onEnd: (summary, reason) => { ctx.onRunEnd?.({ tool: 'od', summary, reason }); report(summary, reason); },
+    onEnd: (summary, reason) => { retry.end(summary, reason).catch((e) => console.warn('回報一條龍結果失敗：', e)); },
   });
 
   {
@@ -62,7 +98,7 @@ function register(ipcMain, ctx) {
       reported: Number(ctx.getSettings().odReportedAt) || 0,
       maxMs: daily.MAX_MS,
       match: (n) => n.startsWith('onedragon'),
-      read: (since) => daily.summarizeOd(root(), { since, odInstance: o.odInstance }),
+      read: (since) => read(since, o.odInstance),
       watching: () => watcher.active(),
       start: (since) => { watched = { since, odInstance: o.odInstance }; watcher.start(since); },
     });
@@ -71,8 +107,9 @@ function register(ipcMain, ctx) {
   /** 上次執行的結果（給介面看）；讀不到不影響其他狀態 */
   function lastResult(dir, o) {
     try {
-      const r = daily.summarizeOd(dir, { since: Number(o.odLastRunAt) || 0, odInstance: o.odInstance });
-      return r && { ...r, watching: watcher.active() };
+      const since = Number(o.odLastRunAt) || 0;
+      const r = retry.mark(daily.summarizeOd(dir, { since, odInstance: o.odInstance, gameDir }), since);
+      return r && { ...r, watching: watcher.active(), ...(retry.active() && { retrying: true }) };
     } catch (e) {
       console.warn('讀取一條龍執行結果失敗：', e);
       return null;
@@ -82,15 +119,16 @@ function register(ipcMain, ctx) {
   function status() {
     const o = od.options(ctx.getSettings());
     const found = root();
-    return { ...o, found, exe: found ? od.launcherPath(found) : '', pages: od.PAGES, configuredButMissing: Boolean(o.odRoot && !found), zhtw: found ? zhtw.status(found) : { installed: false }, gamePath: gamePathStatus(found), lastResult: lastResult(found, o), catchUp: Boolean(ctx.getSettings().dailyCatchUp), openAtLogin: Boolean(ctx.getSettings().openAtLogin), nextRun: od.nextRun(new Date(), o, od.windowFor(ctx.getSettings())) };
+    return { ...o, found, exe: found ? od.launcherPath(found) : '', pages: od.PAGES, configuredButMissing: Boolean(o.odRoot && !found), zhtw: found ? zhtw.status(found) : { installed: false }, gamePath: gamePathStatus(found), lastResult: lastResult(found, o), catchUp: Boolean(ctx.getSettings().dailyCatchUp), openAtLogin: Boolean(ctx.getSettings().openAtLogin), nextRun: od.nextRun(new Date(), o, od.windowFor(ctx.getSettings())), takeover: ctx.takeover?.('od') || null };
   }
 
   let busy = false;
-  /** @param opts { after? }：只覆寫這一次的跑完動作（依序執行時用），不改使用者存的設定 */
-  async function run(reason = 'manual', opts = {}) {
+  /** @param opts { after? }：只覆寫這一次的跑完動作（依序執行時用），不改使用者存的設定；isRetry：自動重跑的那一次 */
+  async function run(reason = 'manual', opts = {}, isRetry = false) {
     const dir = root();
     if (!dir) throw new Error('找不到 OneDragon（OneDragon-Launcher.exe 或 OneDragon-RuntimeLauncher.exe）。請到「自動每日」指定資料夾，或先下載安裝。');
     if (busy) throw new Error('一條龍正在準備中');
+    if (retry.active() && !isRetry) throw new Error('一條龍正在自動重跑');
     // 上一次由 ModHub 啟動的還沒跑完時再開一個，兩邊會搶滑鼠（只開著 OneDragon 設定畫面不擋）
     if (watcher.active() && (await oneDragonRunning())) throw new Error('上一次的一條龍還在執行：請等它跑完，或先關掉 OneDragon 再執行');
     const o = od.options(ctx.getSettings());
@@ -132,6 +170,9 @@ function register(ipcMain, ctx) {
     ctx.saveSettings({ odLastRunDate: od.dateKey(new Date()) });
     ctx.emit('od:started', { reason, args });
     watched = { since, odInstance: o.odInstance };
+    lastOpts = opts;
+    ranAfter = opts.after || o.odAfter;
+    retry.begin(reason, opts, isRetry);
     watcher.start(since);
     return { args };
   }
@@ -153,6 +194,26 @@ function register(ipcMain, ctx) {
   });
   ipcMain.handle('od:run', async () => {
     try { if (ctx.chainBusy?.()) throw new Error('正在依序執行自動每日：等它跑完，或在總覽按「跑完這個就停」'); return await run('manual'); } catch (err) { ctx.emit('od:error', { message: err.message, reason: 'manual' }); ctx.notify?.({ title: '絕區零一條龍：沒有啟動', body: err.message, level: 'error', gameId: 'ZZMI' }); throw err; }
+  });
+
+  // 遊戲更新後卡住時的「關掉遊戲重跑」：遊戲還開著就先正常關掉（關不掉就請使用者自己關）
+  ipcMain.handle('od:rerun', async () => {
+    try {
+      if (ctx.chainBusy?.()) throw new Error('正在依序執行自動每日：等它跑完，或在總覽按「跑完這個就停」');
+      if (busy || retry.active()) throw new Error('一條龍正在準備中');
+      if (await oneDragonRunning()) throw new Error('OneDragon 還開著：請先關掉 OneDragon 再重跑');
+      ctx.emit('od:stage', { stage: 'closing' });
+      try { await dailyRetry.closeGame(od.GAME_EXE, ctx.retryDeps); } finally { ctx.emit('od:stage', null); }
+      return await run('manual');
+    } catch (err) { ctx.emit('od:error', { message: err.message, reason: 'manual' }); throw err; }
+  });
+  // 一條龍自己的紀錄檔（失敗原因通常在裡面）；只在這台電腦上開資料夾
+  ipcMain.handle('od:openLogs', async () => {
+    const dir = root();
+    if (!dir) throw new Error('找不到 OneDragon');
+    const err = await ctx.shell.openPath(require('node:path').join(dir, '.log'));
+    if (err) throw new Error('打不開 OneDragon 的紀錄資料夾（可能還沒執行過）');
+    return true;
   });
 
   // ---- 一條龍任務清單（讀寫 OneDragon 自己的 one_dragon\_group.yml） ----
@@ -237,9 +298,10 @@ function register(ipcMain, ctx) {
     label: 'OneDragon 一條龍',
     gameId: 'ZZMI',
     ready: () => Boolean(taskEntry()),
-    preparing: () => busy,
+    preparing: () => busy || retry.active(),
     run,
     powerAfter: () => od.options(ctx.getSettings()).odAfter,
+    result: () => lastResult(root(), od.options(ctx.getSettings())),
   };
   return { status, run, taskEntry, stop, chain, lastResult: () => lastResult(root(), od.options(ctx.getSettings())) };
 }

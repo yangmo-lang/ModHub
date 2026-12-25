@@ -191,6 +191,13 @@ test('reporter 送出結果並通知', () => {
   assert.equal(notices.length, 1);
 });
 
+test('依序執行中：每一套只更新畫面，不各自通知', () => {
+  const sent = [];
+  const notices = [];
+  d.reporter({ emit: (_c, p) => sent.push(p), notify: (n) => notices.push(n), chainBusy: () => true }, 'od', () => 5)(null, 'exited');
+  assert.deepEqual([sent[0].chain, sent[0].none, notices.length], [true, true, 0]);
+});
+
 test('一條龍跑到一半：好幾項失敗、沒有任何成功才算卡住', () => {
   const s = (ok, fail, finished = false) => ({ ok, fail, finished });
   assert.equal(d.odStuck(s(0, 3)), true);
