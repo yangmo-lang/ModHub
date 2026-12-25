@@ -40,7 +40,7 @@ const count = (tool, startedAt, tasks, finished) => ({
 // 看得出來的失敗原因：short 給總覽，text 說明發生什麼，todo 說要做什麼
 const CAUSES = {
   gameUpdated: { short: '遊戲剛更新', text: '遊戲啟動時下載了更新，之後很可能停在要重新登入的畫面', todo: '關掉遊戲重開，再跑一次通常就好' },
-  toolUpdated: { short: 'MaaEnd 剛更新', text: 'MaaEnd 這次剛更新，ModHub 的繁體中文補丁沒套到', todo: '再跑一次沒完成的項目就會套好' },
+  toolUpdated: { short: 'MaaEnd 剛更新', text: 'MaaEnd 這次剛更新，ModHub 的繁體中文補丁可能沒來得及套上', todo: '再跑一次沒完成的項目就會套好' },
   covered: { short: '整輪失敗', text: '每一項都失敗，遊戲畫面可能被別的視窗擋住，或停在其他畫面', todo: '看一下失敗畫面，關掉擋住的視窗再跑' },
 };
 const causeOf = (id) => ({ id, ...CAUSES[id] });

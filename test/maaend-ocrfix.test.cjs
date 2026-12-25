@@ -167,6 +167,22 @@ test('OCR 補丁：讀不懂的 tasks 檔跳過，其他照常', (t) => {
   assert.equal(console.warn.mock.callCount(), 1);
 });
 
+test('協議空間的分頁名稱：庫存規劃（nodes.json）與任務選項只列簡體的都補上', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-ocrtab-'));
+  const w = (rel, value) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(value, null, 4)); return f; };
+  const tab = (name, en) => ({ patch: { SwitchTab: { expected: [name, en] } } });
+  const nodes = w('resource/pipeline/nodes.json', { A: tab('员养成', 'Operator Progression'), B: tab('武器养成', 'Weapon Progression'), C: tab('危境预演', 'Crisis Drills') });
+  const task = w('tasks/ProtocolSpace.json', { option: tab('危境预演', 'Crisis Drills') });
+  const before = [nodes, task].map((f) => fs.readFileSync(f, 'utf8'));
+  assert.equal(fix.apply(root), 4);
+  const n = JSON.parse(fs.readFileSync(nodes, 'utf8'));
+  assert.deepEqual(['A', 'B', 'C'].map((k) => n[k].patch.SwitchTab.expected[0]), ['員養成', '武器養成', '危境預演']);
+  assert.equal(JSON.parse(fs.readFileSync(task, 'utf8')).option.patch.SwitchTab.expected[0], '危境預演');
+  assert.equal(fix.status(root).pending, 0);
+  assert.equal(fix.remove(root), 4);
+  assert.deepEqual([nodes, task].map((f) => fs.readFileSync(f, 'utf8')), before);
+});
+
 test('nodes.json 只列簡體「恢复理智」的：補上繁體並可還原；新版已經有的不重複加', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-ocrnode-'));
   const file = path.join(root, 'resource', 'pipeline', 'nodes.json');

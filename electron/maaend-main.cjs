@@ -5,6 +5,7 @@ const meTasks = require('./maaend-tasks.cjs');
 const bypass = require('./maaend-bypass.cjs');
 const zhtw = require('./maaend-zhtw.cjs');
 const ocrfix = require('./maaend-ocrfix.cjs');
+const { createKeeper } = require('./maaend-keep.cjs');
 const eff = require('./eff.cjs');
 const od = require('./onedragon.cjs'); // 共用 parseTime / dueNow / dateKey
 const auto = require('./automation.cjs');
@@ -48,6 +49,23 @@ function register(ipcMain, ctx) {
     const chosen = me.options(ctx.getSettings()).meRegion;
     return { gameDir, guess, pretask, region: (me.REGIONS.includes(chosen) && chosen) || guess || pretask?.region || '' };
   }
+
+  // MaaEnd 更新會蓋掉補丁，而且裝完馬上重開、接著跑任務：一換新就補回去，直接打開 MaaEnd 也有效。沒用 ModHub 跑過的不動它
+  let autoDir = ''; // 沒指定資料夾時找到就記著，不用每分鐘掃一次磁碟
+  const keeper = createKeeper({
+    root: () => {
+      const o = me.options(ctx.getSettings());
+      if (!(Number(o.meLastRunAt) > 0)) return '';
+      if (o.meRoot) return root();
+      if (!autoDir || !fs.existsSync(me.exePath(autoDir))) autoDir = root() || autoDir;
+      return autoDir;
+    },
+    apply: (dir) => {
+      const added = ocrfix.apply(dir);
+      if (me.options(ctx.getSettings()).meBypassModCheck) { try { bypass.apply(dir, true); } catch (e) { console.warn('MaaEnd 更新後重新略過 MOD 檢查失敗：', e); } }
+      return { added, left: ocrfix.status(dir).pending };
+    },
+  });
 
   // 執行後監看 MaaEnd 的執行紀錄，跑完（或停掉）時回報結果
   let watchedSince = 0;
@@ -127,8 +145,8 @@ function register(ipcMain, ctx) {
     id: 'me',
     ctx,
     watching: () => watcher.active(),
-    // 新版要是已經把那些寫法都補齊了，重跑也不會不一樣
-    why: (s) => (s?.finished && s.cause?.id === 'toolUpdated' && ocrfix.status(root()).pending > 0 ? 'MaaEnd 剛更新' : ''),
+    // 新版要是已經把那些寫法都補齊了，或開跑前就補好了，重跑也不會不一樣
+    why: (s) => (s?.finished && s.cause?.id === 'toolUpdated' && (keeper.late(s) || ocrfix.status(root()).pending > 0) ? 'MaaEnd 剛更新' : ''),
     guard: () => {
       if (powerAfter()) return '跑完會關機或睡眠';
       if (!me.options(ctx.getSettings()).meQuit) return '沒有勾「跑完關閉 MaaEnd」';
@@ -288,7 +306,7 @@ function register(ipcMain, ctx) {
   }
   ipcMain.handle('me:openTool', openTool);
   // 只重跑沒完成的項目（剛更新完補丁沒套到、或個別項目失敗）
-  ipcMain.handle('me:rerun', async () => {
+  ipcMain.handle('me:rerun', async (e) => {
     try {
       if (ctx.chainBusy?.()) throw new Error('正在依序執行自動每日：等它跑完，或在總覽按「跑完這個就停」');
       if (busy || retry.active() || watcher.active()) throw new Error('MaaEnd 還在執行或準備中');
@@ -296,6 +314,7 @@ function register(ipcMain, ctx) {
       const since = Number(me.options(ctx.getSettings()).meLastRunAt) || 0;
       const last = lastResult(root(), me.options(ctx.getSettings()));
       if (!since || !last?.tasks?.some((t) => t.status !== 'ok')) throw new Error('上次沒有需要重跑的項目');
+      if (!(await askUpdate(e))) return { cancelled: true };
       const r = await runUnfinished(last, 'manual', {});
       retry.link(since);
       return r;
@@ -351,7 +370,8 @@ function register(ipcMain, ctx) {
   const scheduler = auto.startSchedule({ ctx, id: 'me', options: me.options, run: () => run('schedule') });
 
   watchRestore(); // 上次重跑途中 ModHub 被關掉
-  const stop = () => { scheduler.stop?.(); watcher.stop(); stopRestore(); };
+  keeper.start();
+  const stop = () => { scheduler.stop?.(); watcher.stop(); stopRestore(); keeper.stop(); };
   /**
    * 要執行的實例裡啟用中的「電腦操作」任務會不會讓電腦不能接著用：'shutdown' | 'restart' | 'hibernate' | 'sleep' | ''
    * 關螢幕、靜音不影響後面的工具；沒存選項或選項不認得時 MaaEnd 會用預設的關機

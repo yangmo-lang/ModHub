@@ -8,6 +8,7 @@ const path = require('node:path');
 const meMain = require('../electron/maaend-main.cjs');
 const me = require('../electron/maaend.cjs');
 const queue = require('../electron/daily-queue.cjs');
+const ocrfix = require('../electron/maaend-ocrfix.cjs');
 
 const tmp = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `modhub-memain-${name}-`));
 const LOCKED = /MaaEnd 正在執行/;
@@ -349,6 +350,35 @@ test('手動「重跑沒完成的項目」：沒啟動成功就馬上還原；�
   await h.finish([['⚔️協議空間', 'success'], ['關閉遊戲（PC）', 'success']]);
   const r = h.api.lastResult();
   assert.deepEqual(r.tasks.map((x) => x.status), ['ok', 'ok', 'ok']);
+});
+
+test('MaaEnd 在開跑前裝完更新：ModHub 馬上補回繁中寫法，不用等下一次執行；跑過才會動它', async (t) => {
+  const h = updateSetup(t);
+  const missing = () => ocrfix.status(h.root).pending;
+  t.mock.timers.tick(5000);
+  assert.ok(missing() > 0, '還沒用 ModHub 跑過，不改 MaaEnd 的檔案');
+  await h.api.run('schedule');
+  assert.equal(missing(), 0);
+  t.mock.timers.tick(61000);
+  h.selfUpdate();
+  assert.ok(missing() > 0);
+  t.mock.timers.tick(3000);
+  assert.equal(missing(), 0);
+});
+
+test('手動重跑時有下載好還沒裝的更新：先問，選打開 MaaEnd 就不跑', async (t) => {
+  const h = updateSetup(t);
+  await h.api.run('manual');
+  await h.finish(FIRST);
+  h.w('cache/MaaEnd-win-x86_64-v99.0.0.zip', '');
+  h.ctx.dialog.answer = 0;
+  const n = h.elevated.length;
+  assert.deepEqual(await h.call('me:rerun'), { cancelled: true });
+  assert.equal(h.elevated.length, n);
+  assert.match(h.shellCalls.at(-1)[1], /MaaEnd\.exe$/);
+  h.ctx.dialog.answer = 1;
+  await h.call('me:rerun');
+  assert.equal(h.elevated.length, n + 1);
 });
 
 test('看失敗畫面：打開對應的截圖；沒有就說沒有', async (t) => {

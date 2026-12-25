@@ -21,8 +21,14 @@ const FIXES = [
   ['交易', 'ぐ勿'],
 ];
 
-/** nodes.json 裡只列簡體的：陣列只有一行、沒有結尾逗號，要用 patchTaskText 補在前一行（MaaEnd v3.7.0 起已有，不會重複加） */
-const NODE_FIXES = [{ exact: '恢复理智', to: '恢復理智' }];
+/** nodes.json 裡只列簡體的：陣列沒有結尾逗號，要用 patchTaskText 補在前一行（MaaEnd 新版已經有的不會重複加） */
+const NODE_FIXES = [
+  { exact: '恢复理智', to: '恢復理智' },
+  // 協議空間「庫存規劃」（SupplyPlanOverride_*）切換左側分頁用的名稱
+  { exact: '员养成', to: '員養成' },
+  { exact: '武器养成', to: '武器養成' },
+  { exact: '危境预演', to: '危境預演' },
+];
 /** 先用簡單的比對看有沒有需要補的，避免每次都解析四 MB 的檔案 */
 const needsNodeFix = (text) => NODE_FIXES.some((f) => (text.match(new RegExp(`\\[[^\\[\\]]*"${f.exact}"[^\\[\\]]*\\]`, 'g')) || []).some((a) => !a.includes(`"${f.to}"`)));
 /** nodes.json 的全部補丁；回傳 { text, added } */
@@ -46,6 +52,7 @@ function files(root) {
 const TASK_FIXES = [
   { exact: '员养成', to: '員養成' },
   { exact: '武器养成', to: '武器養成' },
+  { exact: '危境预演', to: '危境預演' },
   { part: '小时', to: '小時' },
 ];
 
@@ -198,8 +205,13 @@ function unpatchText(text, fixes = FIXES) {
 
 function writeAtomic(file, text) {
   const tmp = `${file}.modhub-tmp`;
-  fs.writeFileSync(tmp, text, 'utf8');
-  fs.renameSync(tmp, file);
+  try {
+    fs.writeFileSync(tmp, text, 'utf8');
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* 留著也不影響 MaaEnd */ }
+    throw e;
+  }
 }
 
 /** { found, pending }：pending = 還沒補上的位置數（0 表示已全部套用或沒有需要補的節點） */
@@ -232,7 +244,7 @@ function remove(root, fixes = FIXES, taskFixes = TASK_FIXES) {
   let removed = 0;
   for (const f of files(root)) {
     const a = unpatchText(fs.readFileSync(f, 'utf8'), fixes);
-    const b = fixes === FIXES && a.text.includes(NODE_FIXES[0].to) ? unpatchTaskText(a.text, NODE_FIXES) : { text: a.text, removed: 0 };
+    const b = fixes === FIXES && NODE_FIXES.some((x) => a.text.includes(x.to)) ? unpatchTaskText(a.text, NODE_FIXES) : { text: a.text, removed: 0 };
     const r = { text: b.text, removed: a.removed + b.removed };
     if (!r.removed) continue;
     JSON.parse(r.text);
