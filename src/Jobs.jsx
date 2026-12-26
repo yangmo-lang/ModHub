@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { fmtSize } from './common.jsx';
 import { useDialog } from './lib/useDialog.js';
 import { errText } from './lib/errText.js';
@@ -30,12 +30,32 @@ export function quickUpdates(jobs) {
   return list.filter((j) => jobs.filter((x) => x.status === 'ready' && x.replacePath === j.replacePath).length === 1);
 }
 
-/** 下載 / 安裝佇列（右下角） */
-export function JobsPanel({ jobs, onInstall, onDismiss, onShowInstalled, gameNames }) {
-  const [open, setOpen] = useState(true);
+const activeCount = (jobs) => jobs.filter((j) => !['done', 'cancelled'].includes(j.status)).length;
+
+/** 清單開著沒：有新的工作（或一開始就有還沒做完的）才自動打開，使用者收起來之後不再彈出 */
+export function useJobsOpen(jobs) {
+  const [open, setOpen] = useState(false);
+  const seen = useRef(new Set());
+  useEffect(() => {
+    const fresh = jobs.filter((j) => !seen.current.has(j.id));
+    seen.current = new Set(jobs.map((j) => j.id));
+    if (activeCount(fresh)) setOpen(true);
+  }, [jobs]);
+  return [open, setOpen];
+}
+
+/** 左側欄的「下載」按鈕：清單收起來時只剩它，不會浮在內容上擋住卡片的按鈕 */
+export function JobsButton({ jobs, open, onToggle }) {
+  if (!jobs.length) return null;
+  const active = activeCount(jobs);
+  return <button className={`game settings-btn ${open ? 'on' : ''}`} aria-expanded={open} onClick={onToggle} title="下載 / 安裝清單">⇩ 下載{active ? <span className="tab-badge">{active}</span> : null}</button>;
+}
+
+/** 下載 / 安裝佇列（右下角），收起來時不佔畫面 */
+export function JobsPanel({ jobs, open, onClose, onInstall, onDismiss, onShowInstalled, gameNames }) {
   const [passwords, setPasswords] = useState({});
   const [bulk, setBulk] = useState({ busy: false, msg: '' });
-  if (!jobs.length) return null;
+  if (!jobs.length || !open) return null;
   const downloading = jobs.filter((j) => j.status === 'downloading');
   const resumable = jobs.filter(canResume);
   const finished = jobs.filter((j) => ['done', 'cancelled'].includes(j.status));
@@ -54,13 +74,13 @@ export function JobsPanel({ jobs, onInstall, onDismiss, onShowInstalled, gameNam
     }
     setBulk({ busy: false, msg: `已更新 ${updates.length - failed.length} 個（遊戲內按 F10 重新載入）${failed.length ? `；${failed.length} 個沒裝成功：${failed[0]}` : ''}` });
   };
-  const active = jobs.filter((j) => !['done', 'cancelled'].includes(j.status)).length;
+  const active = activeCount(jobs);
   return (
-    <div className={`jobs ${open ? 'open' : ''}`}>
-      <button className="jobs-head" onClick={() => setOpen((v) => !v)}>
-        下載 / 安裝 {active ? `（${active}）` : ''} <span>{open ? '▾' : '▴'}</span>
+    <div className="jobs open">
+      <button className="jobs-head" onClick={onClose} title="收起來（左側欄的「下載」可以再打開）">
+        下載 / 安裝 {active ? `（${active}）` : ''} <span>▾</span>
       </button>
-      {open && (downloading.length > 1 || resumable.length > 1 || finished.length > 1 || updates.length > 1 || bulk.msg || bulk.busy) && (
+      {(downloading.length > 1 || resumable.length > 1 || finished.length > 1 || updates.length > 1 || bulk.msg || bulk.busy) && (
         <div className="jobs-bulk">
           {updates.length > 1 && !bulk.busy && <button className="link" onClick={installUpdates}>全部安裝更新（{updates.length}）</button>}
           {bulk.busy && <span>安裝中…</span>}
@@ -70,46 +90,44 @@ export function JobsPanel({ jobs, onInstall, onDismiss, onShowInstalled, gameNam
           {bulk.msg && <span role="status">{bulk.msg}</span>}
         </div>
       )}
-      {open && (
-        <div className="jobs-list">
-          {jobs.map((j) => {
-            const pct = j.total ? Math.min(100, Math.round((j.received / j.total) * 100)) : 0;
-            return (
-              <div key={j.id} className={`job ${j.status}`}>
-                <div className="job-title" title={j.title}>{j.title}</div>
-                <div className="job-sub">
-                  {gameNames[j.gameId]} · {SOURCE[j.source]} · {STATUS[j.status]}
-                  {['downloading', 'paused'].includes(j.status) || j.resumable ? ` ${pct}%（${fmtSize(j.received)} / ${fmtSize(j.total || 0)}）` : ''}
-                  {j.status === 'downloading' && j.retrying ? ` · 連線中斷，第 ${j.retrying} 次重新連線…` : ''}
-                </div>
-                {(['downloading', 'paused'].includes(j.status) || j.resumable) && <div className={`bar ${j.status !== 'downloading' ? 'paused' : ''}`}><span style={{ width: `${pct}%` }} /></div>}
-                {j.note && <div className="job-sub">{j.note}</div>}
-                {j.error && <div className="error-text">{j.error}</div>}
-                {j.needPassword && (
-                  <form className="job-password" onSubmit={(e) => { e.preventDefault(); if (passwords[j.id]) api.unpackJob(j.id, { password: passwords[j.id] }); }}>
-                    <input className="search" aria-label="壓縮檔密碼" placeholder="壓縮檔密碼" value={passwords[j.id] || ''} onChange={(e) => setPasswords((p) => ({ ...p, [j.id]: e.target.value }))} />
-                    <button type="submit" className="btn small">解壓</button>
-                  </form>
-                )}
-                <div className="job-actions">
-                  {j.status === 'ready' && <button className="link" onClick={() => onInstall(j)}>安裝…</button>}
-                  {j.status === 'downloading' && <button className="link" onClick={() => api.pauseJob(j.id)}>暫停</button>}
-                  {j.needsLink && <button className="link" onClick={() => api.openExternal(j.pageUrl)}>開啟網頁</button>}
-                  {canResume(j) && <button className="link" onClick={() => api.resumeJob(j.id)}>{j.status === 'paused' ? '繼續' : '從中斷處繼續'}</button>}
-                  {j.status === 'done' && onShowInstalled && j.installedPath && j.installedLoader !== 'eff' && <button className="link" onClick={() => onShowInstalled(j.gameId, j.installedPath)}>在清單裡看</button>}
-                  {j.status === 'done' && <button className="link" onClick={() => api.openPath(j.installedLoader === 'eff' ? 'EFF' : j.gameId, j.installedPath)}>開啟資料夾</button>}
-                  {/* 安裝中主程序不接受移除：按了沒反應的按鈕不要放 */}
-                  {j.status !== 'installing' && (
-                    <button className="link" onClick={() => onDismiss(j)}>
-                      {['downloading', 'verifying', 'queued'].includes(j.status) ? '取消' : '移除'}
-                    </button>
-                  )}
-                </div>
+      <div className="jobs-list">
+        {jobs.map((j) => {
+          const pct = j.total ? Math.min(100, Math.round((j.received / j.total) * 100)) : 0;
+          return (
+            <div key={j.id} className={`job ${j.status}`}>
+              <div className="job-title" title={j.title}>{j.title}</div>
+              <div className="job-sub">
+                {gameNames[j.gameId]} · {SOURCE[j.source]} · {STATUS[j.status]}
+                {['downloading', 'paused'].includes(j.status) || j.resumable ? ` ${pct}%（${fmtSize(j.received)} / ${fmtSize(j.total || 0)}）` : ''}
+                {j.status === 'downloading' && j.retrying ? ` · 連線中斷，第 ${j.retrying} 次重新連線…` : ''}
               </div>
-            );
-          })}
-        </div>
-      )}
+              {(['downloading', 'paused'].includes(j.status) || j.resumable) && <div className={`bar ${j.status !== 'downloading' ? 'paused' : ''}`}><span style={{ width: `${pct}%` }} /></div>}
+              {j.note && <div className="job-sub">{j.note}</div>}
+              {j.error && <div className="error-text">{j.error}</div>}
+              {j.needPassword && (
+                <form className="job-password" onSubmit={(e) => { e.preventDefault(); if (passwords[j.id]) api.unpackJob(j.id, { password: passwords[j.id] }); }}>
+                  <input className="search" aria-label="壓縮檔密碼" placeholder="壓縮檔密碼" value={passwords[j.id] || ''} onChange={(e) => setPasswords((p) => ({ ...p, [j.id]: e.target.value }))} />
+                  <button type="submit" className="btn small">解壓</button>
+                </form>
+              )}
+              <div className="job-actions">
+                {j.status === 'ready' && <button className="link" onClick={() => onInstall(j)}>安裝…</button>}
+                {j.status === 'downloading' && <button className="link" onClick={() => api.pauseJob(j.id)}>暫停</button>}
+                {j.needsLink && <button className="link" onClick={() => api.openExternal(j.pageUrl)}>開啟網頁</button>}
+                {canResume(j) && <button className="link" onClick={() => api.resumeJob(j.id)}>{j.status === 'paused' ? '繼續' : '從中斷處繼續'}</button>}
+                {j.status === 'done' && onShowInstalled && j.installedPath && j.installedLoader !== 'eff' && <button className="link" onClick={() => onShowInstalled(j.gameId, j.installedPath)}>在清單裡看</button>}
+                {j.status === 'done' && <button className="link" onClick={() => api.openPath(j.installedLoader === 'eff' ? 'EFF' : j.gameId, j.installedPath)}>開啟資料夾</button>}
+                {/* 安裝中主程序不接受移除：按了沒反應的按鈕不要放 */}
+                {j.status !== 'installing' && (
+                  <button className="link" onClick={() => onDismiss(j)}>
+                    {['downloading', 'verifying', 'queued'].includes(j.status) ? '取消' : '移除'}
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

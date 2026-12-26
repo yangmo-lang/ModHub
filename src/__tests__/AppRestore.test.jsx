@@ -85,7 +85,7 @@ describe('安裝確認什麼時候自己跳出來', () => {
     cleanup();
     save(JSON.stringify({ gameId: 'SRMI', view: 'planner' }));
     await start([job('j1')]);
-    await screen.findByText(/還沒安裝，在右下角的清單/);
+    await screen.findByText(/還沒安裝，在左邊的「下載」清單/);
     expect(dialog()).toBeNull();
     expect(activeGame()).toBe('SRMI');
   });

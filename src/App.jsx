@@ -1,6 +1,6 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Overview from './Overview.jsx';
-import { JobsPanel, InstallDialog, quickUpdates } from './Jobs.jsx';
+import { JobsButton, JobsPanel, InstallDialog, quickUpdates, useJobsOpen } from './Jobs.jsx';
 import Sidebar from './local/Sidebar.jsx';
 import LocalView from './local/LocalView.jsx';
 import { allSeen, problemKeys, saveSeen } from './lib/prelaunchSeen.js';
@@ -104,6 +104,7 @@ export default function App() {
   const [showRedeem, setShowRedeem] = useState(false); // Ctrl+K「兌換碼」
   const onlineMemo = useRef(null); // 線上下載上次的搜尋條件（切分頁會卸載那一頁）
   const [jobs, setJobs] = useState([]);
+  const [jobsOpen, setJobsOpen] = useJobsOpen(jobs);
   const [installing, setInstalling] = useState(null); // job
   const [dragOver, setDragOver] = useState(false);
   const [showAdult, setShowAdultState] = useState(false);
@@ -119,7 +120,7 @@ export default function App() {
   const jobsRef = useRef([]);
   jobsRef.current = jobs;
   /**
-   * 解壓完自動跳出安裝確認；下面的情況只提示，讓使用者自己按右下角的「安裝…」：
+   * 解壓完自動跳出安裝確認；下面的情況只提示，讓使用者自己按下載清單的「安裝…」：
    * - 正開著別的對話框（例如在設定裡打字）：安裝視窗會搶走焦點，還會把背後的遊戲切走
    * - 一次更新好幾個 MOD：一個一個跳很煩，清單上有「全部安裝更新」。只看差不多同時按的；以前按過「稍後」留著的不算
    */
@@ -136,8 +137,8 @@ export default function App() {
     // 「全部安裝更新」只在有兩個以上可以直接裝的時候才出現；沒有那個按鈕就照常跳視窗
     const ready = quickUpdates([j, ...together]).length;
     if (busy) { showToast(`「${j.title}」下載好了，還有 ${busy} 個更新在下載`); return; }
-    if (ready > 1) { showToast(`${ready} 個更新都下載好了：按右下角清單的「全部安裝更新」`); return; }
-    if (document.querySelector('.modal-bg:not([data-install-ok])')) { showToast(`「${j.title}」可以安裝了：按右下角清單的「安裝…」`); return; }
+    if (ready > 1) { setJobsOpen(true); showToast(`${ready} 個更新都下載好了：按「下載」清單的「全部安裝更新」`); return; }
+    if (document.querySelector('.modal-bg:not([data-install-ok])')) { setJobsOpen(true); showToast(`「${j.title}」可以安裝了：按「下載」清單的「安裝…」`); return; }
     openInstall(j);
   };
   const installingRef = useRef(null);
@@ -151,21 +152,21 @@ export default function App() {
       const later = laterIds();
       const fresh = window.location.hash === '#restore' ? ready.find((j) => !later.includes(j.id)) : null;
       if (fresh) autoInstall(fresh);
-      else if (ready.length) showToast(`有 ${ready.length} 個下載好的 MOD 還沒安裝，在右下角的清單`);
+      else if (ready.length) showToast(`有 ${ready.length} 個下載好的 MOD 還沒安裝，在左邊的「下載」清單`);
+      jobsRef.current = list;
     });
     const offU = api.onJobUpdate((j) => {
-      setJobs((prev) => {
-        const i = prev.findIndex((x) => x.id === j.id);
-        const was = i >= 0 ? prev[i].status : null;
-        // 剛解壓完 → 自動跳出安裝確認
-        if (j.status === 'ready' && was !== 'ready' && !j.error) setTimeout(() => autoInstall(j), 0);
-        if (j.status === 'error' && was !== 'error') {
-          showToast(`${j.title}：${j.error}`, 'error');
-          // 一起更新的最後一個失敗了：先好的那個還在等，要接著問
-          if (i >= 0) setTimeout(() => { const w = sameBatch(j).find((x) => x.status === 'ready' && !x.error); if (w) autoInstall(w); }, 0);
-        }
-        return i >= 0 ? prev.map((x) => (x.id === j.id ? j : x)) : [j, ...prev];
-      });
+      const put = (list) => (list.some((x) => x.id === j.id) ? list.map((x) => (x.id === j.id ? j : x)) : [j, ...list]);
+      const was = jobsRef.current.find((x) => x.id === j.id)?.status;
+      jobsRef.current = put(jobsRef.current); // 不等畫面更新：下面判斷「還有沒有在下載的」要看最新狀態
+      setJobs(put);
+      // 剛解壓完 → 自動跳出安裝確認
+      if (j.status === 'ready' && was !== 'ready' && !j.error) setTimeout(() => autoInstall(j), 0);
+      if (j.status === 'error' && was !== 'error') {
+        showToast(`${j.title}：${j.error}`, 'error');
+        // 一起更新的最後一個失敗了：先好的那個還在等，要接著問
+        if (was) setTimeout(() => { const w = sameBatch(j).find((x) => x.status === 'ready' && !x.error); if (w) autoInstall(w); }, 0);
+      }
     });
     const offR = api.onJobRemoved((id) => setJobs((prev) => prev.filter((x) => x.id !== id)));
     const offF = api.onJobFocus(() => setView('online'));
@@ -704,6 +705,7 @@ export default function App() {
           </button>
         ))}
         <div className="spacer" />
+        <JobsButton jobs={jobs} open={jobsOpen} onToggle={() => setJobsOpen((v) => !v)} />
         <button className="game settings-btn" onClick={() => setShowPalette(true)} title="指令面板：切遊戲、跳分頁、找角色或 MOD、執行動作（Ctrl+K）">🔍 搜尋</button>
         <button className="game settings-btn" onClick={() => setShowSettings(true)}>⚙ 設定</button>
       </nav>
@@ -804,7 +806,7 @@ export default function App() {
         )}
       </main>
 
-      <JobsPanel jobs={jobs} gameNames={gameNames} onInstall={openInstall} onDismiss={dismissJob} onShowInstalled={showInstalled} />
+      <JobsPanel jobs={jobs} open={jobsOpen} onClose={() => setJobsOpen(false)} gameNames={gameNames} onInstall={openInstall} onDismiss={dismissJob} onShowInstalled={showInstalled} />
 
       <PageBoundary label="對話框" floating resetKey={dialogKey}
         onClose={() => { setInstalling(null); setKeysFor(null); setPicker(null); setShowPresets(false); setShowSettings(false); setPrelaunch(null); setWelcome(false); setShowPalette(false); setShowRedeem(false); }}>

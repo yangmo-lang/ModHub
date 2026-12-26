@@ -266,7 +266,7 @@ export default function LocalView({
         showToast('Nexus 免費會員要從網頁按「Mod Manager Download」，已開啟 MOD 頁面', 'error');
         if (r.pageUrl) api.openExternal(r.pageUrl);
       } else if (r?.existing) {
-        showToast(r.status === 'ready' ? `「${m.name}」的新版已經下載好了：按右下角清單的「安裝…」` : `「${m.name}」的新版已經在右下角的下載清單裡`);
+        showToast(r.status === 'ready' ? `「${m.name}」的新版已經下載好了：按「下載」清單的「安裝…」` : `「${m.name}」的新版已經在「下載」清單裡`);
       } else showToast(`開始下載「${m.name}」的新版，下載完會請你確認安裝`);
       return r;
     } catch (e) {
@@ -291,7 +291,7 @@ export default function LocalView({
       else if (r?.existing) existing++;
       else if (r) started++;
     }
-    if (started || existing) showToast(`${started ? `開始下載 ${started} 個 MOD 的新版，全部好了可以在右下角一次安裝` : '選取的更新'}${existing ? `${started ? '；另外 ' : ''}${existing} 個已經在右下角的清單裡` : ''}`);
+    if (started || existing) showToast(`${started ? `開始下載 ${started} 個 MOD 的新版，全部好了可以在「下載」清單一次安裝` : '選取的更新'}${existing ? `${started ? '；另外 ' : ''}${existing} 個已經在「下載」清單裡` : ''}`);
     if (same && !started && !existing) showToast(`${same} 個 MOD 的檔案沒有變，不用更新`);
     if (choose.length) setPicks(choose);
     if (!manual.length) return;

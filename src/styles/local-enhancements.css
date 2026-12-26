@@ -135,6 +135,8 @@
 .grid.density-list .card-actions { margin: 0; padding: 0; border: 0; flex: none; }
 .grid.density-list .mc-tools { min-width: 170px; justify-content: flex-end; } /* 按鈕數不同時，開關仍對齊 */
 .grid.density-list .sel-box { left: 4px; top: 4px; }
+/* 有背景圖時工具列和卡片都有 backdrop-filter，各自成一層：打開選單時把工具列墊高，不然會被後面的卡片蓋住 */
+.toolbar:has(.more-list) { position: relative; z-index: 15; }
 .more-menu { position: relative; display: flex; }
 .more-menu > .btn { margin: 0; }
 .more-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; display: flex; flex-direction: column; min-width: 170px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35); }

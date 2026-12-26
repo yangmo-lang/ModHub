@@ -302,7 +302,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
         setDetail((cur) => (cur ? { ...cur, nexusHint: { ...r, fileId: f.id, opened } } : cur)); // 下載途中關掉詳細資料就不要再打開
         return;
       }
-      showToast(r.existing ? `「${f.name}」已經在右下角的下載清單裡` : `開始下載：${f.name}`);
+      showToast(r.existing ? `「${f.name}」已經在「下載」清單裡` : `開始下載：${f.name}`);
     } catch (e) {
       showToast(`下載失敗：${errText(e)}`, 'error');
     }

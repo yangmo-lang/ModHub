@@ -4,10 +4,12 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 
 const api = { pauseJob: vi.fn(), resumeJob: vi.fn(), openPath: vi.fn(), unpackJob: vi.fn(), installJob: vi.fn() };
 let JobsPanel;
+let JobsButton;
+let useJobsOpen;
 let InstallDialog;
 beforeAll(async () => {
   window.modhub = api;
-  ({ JobsPanel, InstallDialog } = await import('../Jobs.jsx'));
+  ({ JobsPanel, JobsButton, useJobsOpen, InstallDialog } = await import('../Jobs.jsx'));
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -23,14 +25,14 @@ const names = { SRMI: '星鐵', ZZMI: '絕區零', GIMI: '原神' };
 
 describe('JobsPanel', () => {
   it('沒有工作時不顯示', () => {
-    const { container } = render(<JobsPanel jobs={[]} onInstall={() => {}} onDismiss={() => {}} gameNames={names} />);
+    const { container } = render(<JobsPanel open jobs={[]} onInstall={() => {}} onDismiss={() => {}} gameNames={names} />);
     expect(container.innerHTML).toBe('');
   });
 
   it('顯示進度、重新連線、錯誤；按鈕呼叫對應動作', () => {
     const onInstall = vi.fn();
     const onDismiss = vi.fn();
-    render(<JobsPanel jobs={jobs} onInstall={onInstall} onDismiss={onDismiss} gameNames={names} />);
+    render(<JobsPanel open jobs={jobs} onInstall={onInstall} onDismiss={onDismiss} gameNames={names} />);
     expect(screen.getByText(/下載 \/ 安裝\s*（4）/)).toBeTruthy();
     expect(screen.getByText('下載中的 MOD').nextSibling.textContent).toMatch(/星鐵 · GameBanana · 下載中 50%/);
     expect(screen.getByText(/第 2 次重新連線/)).toBeTruthy();
@@ -51,7 +53,7 @@ describe('JobsPanel', () => {
 
   it('需要重新取得連結的項目給「開啟網頁」，不給「繼續」', () => {
     api.openExternal = vi.fn();
-    render(<JobsPanel jobs={[{ id: 'n', title: '過期的', gameId: 'SRMI', source: 'nexus', status: 'paused', needsLink: true, pageUrl: 'https://www.nexusmods.com/x', note: '下載連結已經過期', received: 1, total: 2 }]} onInstall={() => {}} onDismiss={() => {}} gameNames={names} />);
+    render(<JobsPanel open jobs={[{ id: 'n', title: '過期的', gameId: 'SRMI', source: 'nexus', status: 'paused', needsLink: true, pageUrl: 'https://www.nexusmods.com/x', note: '下載連結已經過期', received: 1, total: 2 }]} onInstall={() => {}} onDismiss={() => {}} gameNames={names} />);
     expect(screen.queryByText('繼續')).toBeNull();
     expect(screen.getByText('下載連結已經過期')).toBeTruthy();
     fireEvent.click(screen.getByText('開啟網頁'));
@@ -66,7 +68,7 @@ describe('JobsPanel', () => {
       { id: '3', title: 'c', gameId: 'SRMI', source: 'local', status: 'done' },
       { id: '4', title: 'd', gameId: 'SRMI', source: 'local', status: 'cancelled' },
     ];
-    render(<JobsPanel jobs={list} onInstall={() => {}} onDismiss={onDismiss} gameNames={names} />);
+    render(<JobsPanel open jobs={list} onInstall={() => {}} onDismiss={onDismiss} gameNames={names} />);
     fireEvent.click(screen.getByText('全部繼續（2）'));
     expect(api.resumeJob.mock.calls).toEqual([['1'], ['2']]);
     fireEvent.click(screen.getByText('清除已完成（2）'));
@@ -79,23 +81,37 @@ describe('JobsPanel', () => {
     const list = [up('u1'), up('u2'), up('exe', { analysis: { ...a, executables: ['x.dll'] } }), up('multi', { analysis: { ...a, variants: ['紅', '藍'] } }), up('new', { replacePath: null })];
     window.confirm = vi.fn(() => true);
     api.installJob.mockResolvedValue('x');
-    render(<JobsPanel jobs={list} onInstall={() => {}} onDismiss={() => {}} gameNames={names} />);
+    render(<JobsPanel open jobs={list} onInstall={() => {}} onDismiss={() => {}} gameNames={names} />);
     fireEvent.click(screen.getByText('全部安裝更新（2）'));
     expect(await screen.findByText(/已更新 2 個/)).toBeTruthy();
     expect(api.installJob.mock.calls.map((c) => c[0])).toEqual(['u1', 'u2']);
     expect(api.installJob).toHaveBeenCalledWith('u1', { replace: true, updateOnly: true, excludeExecutables: true });
   });
 
-  it('可以收合', () => {
-    render(<JobsPanel jobs={jobs} onInstall={() => {}} onDismiss={() => {}} gameNames={names} />);
+  it('收起來時不浮在內容上，從側欄的「下載」再打開；有新的工作才自動打開', () => {
+    const Host = ({ list }) => {
+      const [open, setOpen] = useJobsOpen(list);
+      return <><JobsButton jobs={list} open={open} onToggle={() => setOpen((v) => !v)} /><JobsPanel jobs={list} open={open} onClose={() => setOpen(false)} onInstall={() => {}} onDismiss={() => {}} gameNames={names} /></>;
+    };
+    const { container, rerender } = render(<Host list={[]} />);
+    expect(container.innerHTML).toBe('');
+    rerender(<Host list={[jobs[3]]} />); // 只有做完的：不自動打開
+    expect(container.querySelector('.jobs')).toBeNull();
+    rerender(<Host list={jobs} />);
+    expect(container.querySelector('.jobs')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /下載 \/ 安裝/ }));
-    expect(screen.queryByText('暫停')).toBeNull();
+    expect(container.querySelector('.jobs')).toBeNull();
+    expect(screen.getByTitle('下載 / 安裝清單').textContent).toBe('⇩ 下載4');
+    rerender(<Host list={jobs.map((j) => ({ ...j, received: 3 }))} />); // 進度更新不會再彈出
+    expect(container.querySelector('.jobs')).toBeNull();
+    fireEvent.click(screen.getByTitle('下載 / 安裝清單'));
+    expect(container.querySelector('.jobs')).toBeTruthy();
   });
 });
 
 describe('壓縮檔密碼與安裝確認', () => {
   it('需要密碼時可以直接在清單輸入', () => {
-    render(<JobsPanel jobs={[{ id: 'p', title: '鎖住的', gameId: 'SRMI', source: 'local', status: 'error', needPassword: true, error: '這個壓縮檔有密碼' }]} onInstall={() => {}} onDismiss={() => {}} gameNames={names} />);
+    render(<JobsPanel open jobs={[{ id: 'p', title: '鎖住的', gameId: 'SRMI', source: 'local', status: 'error', needPassword: true, error: '這個壓縮檔有密碼' }]} onInstall={() => {}} onDismiss={() => {}} gameNames={names} />);
     fireEvent.change(screen.getByLabelText('壓縮檔密碼'), { target: { value: 'abc' } });
     fireEvent.click(screen.getByText('解壓'));
     expect(api.unpackJob).toHaveBeenCalledWith('p', { password: 'abc' });
