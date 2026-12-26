@@ -14,7 +14,7 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const WAIT_MS = Number(process.env.SMOKE_WAIT_MS) || 1500;
 
-function fixture() {
+function fixture(language) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-smoke-'));
   const userData = path.join(base, 'userData');
   const xxmi = path.join(base, 'XXMI');
@@ -24,13 +24,14 @@ function fixture() {
     fs.writeFileSync(path.join(mod, 'mod.ini'), '[TextureOverrideSmoke]\nhash = 12345678\n');
   }
   fs.mkdirSync(userData, { recursive: true });
-  fs.writeFileSync(path.join(userData, 'settings.json'), JSON.stringify({ xxmiRoot: xxmi, onboarded: true, prelaunchCheck: false }));
+  fs.writeFileSync(path.join(userData, 'settings.json'), JSON.stringify({ xxmiRoot: xxmi, onboarded: true, prelaunchCheck: false, language }));
   return { base, userData };
 }
 
-async function main() {
+/** 走一遍；語言要指定：沒設定會跟 Windows 走，CI 的機器是英文 */
+async function walk(language) {
   const { _electron: electron } = require('playwright-core');
-  const { base, userData } = fixture();
+  const { base, userData } = fixture(language);
   const env = { ...process.env, MODHUB_USER_DATA: userData };
   delete env.ELECTRON_RUN_AS_NODE;
   // 視窗開在螢幕外，使用者同時在用電腦也不會互相干擾（原因見 smoke-window.cjs）
@@ -43,6 +44,8 @@ async function main() {
     page.on('pageerror', (e) => problems.push(`未處理的錯誤：${e.message}`));
     page.on('console', (m) => { if (m.type() === 'error') console.log(`  [console] ${m.text().slice(0, 200)}`); });
     await page.waitForSelector('nav button', { timeout: 30000 });
+    const shown = await page.evaluate('window.modhub.lang');
+    if (shown !== language) problems.push(`介面語言是 ${shown}`);
 
     const crashed = async (where) => {
       const n = await page.locator('.crash').count();
@@ -72,7 +75,7 @@ async function main() {
     }
 
     // 設定與指令面板
-    await page.getByRole('button', { name: '⚙ 設定' }).click();
+    await page.locator('nav .settings-btn').last().click();
     await settle();
     await crashed('設定');
     await page.keyboard.press('Escape');
@@ -87,7 +90,13 @@ async function main() {
     fs.rmSync(base, { recursive: true, force: true });
   }
 
-  console.log(`走過 ${visited.length} 個畫面：${visited.join('、')}`);
+  console.log(`[${language}] 走過 ${visited.length} 個畫面：${visited.join('、')}`);
+  return problems.map((p) => `[${language}] ${p}`);
+}
+
+async function main() {
+  // 兩種語言同時走：文字長短與翻譯的寫法不同，壞的地方可能不一樣
+  const problems = (await Promise.all(['zh-TW', 'en'].map(walk))).flat();
   if (problems.length) {
     console.error(`\n冒煙測試失敗（${problems.length}）：\n- ${problems.join('\n- ')}`);
     process.exit(1);
