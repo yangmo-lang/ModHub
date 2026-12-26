@@ -5,6 +5,8 @@ const { readJson, writeJson, writeJsonQuiet, isObject } = require('./json-store.
 const records = require('./records.cjs');
 const { retryFetch } = require('./net.cjs');
 const history = require('./records-history.cjs');
+const miyoushe = require('./gacha/miyoushe.cjs');
+const { toTw } = require('./characters.cjs');
 
 const HOYO_BIZ = { SRMI: 'hkrpg_global', ZZMI: 'nap_global', GIMI: 'hk4e_global' };
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36';
@@ -20,6 +22,14 @@ async function httpJson(url, { once = false, ...init } = {}) {
   });
   const text = await r.text();
   try { return JSON.parse(text); } catch { throw new Error(`${new URL(url).hostname} 回應不是 JSON（HTTP ${r.status}）`); }
+}
+
+/** 國服資料是簡體：換成繁體顯示（暱稱、伺服器、網址不動） */
+function toTwDeep(v, key = '') {
+  if (typeof v === 'string') return /^(uid|id|key|begin|end|server|icon|art|image)$/i.test(key) || /^https?:/.test(v) ? v : toTw(v);
+  if (Array.isArray(v)) return v.map((x) => toTwDeep(x, key));
+  if (!v || typeof v !== 'object') return v;
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'role' || k === 'roles' ? x : toTwDeep(x, k)]));
 }
 
 /** 查到一半斷線時，底層丟的是「TypeError: fetch failed」「net::ERR_…」：換成看得懂的話 */
@@ -81,16 +91,20 @@ function register(ipcMain, ctx) {
     if (HOYO_BIZ[gameId]) {
       const biz = HOYO_BIZ[gameId];
       const roles = await login.hoyoRoles(biz);
-      if (!roles) await throwIfOffline(login, [login.hoyoProviderFor?.(biz)], 'HoYoLAB');
-      if (!roles) throw new Error('還沒登入 HoYoLAB：請先按上方「登入」');
-      if (!roles.length) throw new Error('這個 HoYoLAB 帳號沒有綁定遊戲角色');
-      const role = roles.find((r) => opts.uid && r.uid === String(opts.uid)) || roles[0];
-      const fetchJson = (url, init) => login.hoyoFetchJson(url, init, biz);
+      if (!roles) await throwIfOffline(login, login.hoyoProvidersFor?.(biz) || [login.hoyoProviderFor?.(biz)], '官方伺服器');
+      if (!roles) throw new Error('還沒登入官方帳號：請先按上方「登入」（國際服 HoYoLAB 或國服米游社）');
+      if (!roles.length) throw new Error('這個官方帳號沒有綁定遊戲角色');
+      const wanted = roles.find((r) => opts.uid && r.uid === String(opts.uid));
+      // 指定的角色所在的伺服器剛好連不上：不能改查另一服的角色，還把上次的結果蓋掉
+      if (opts.uid && !wanted && roles.offline?.length) throw new Error('連不上官方伺服器，請檢查網路後再試');
+      const role = wanted || roles[0];
+      const fetchJson = (url, init) => login.hoyoFetchJson(url, init, role.cn ? role : biz);
       const fetcher = { SRMI: records.fetchHsr, ZZMI: records.fetchZzz, GIMI: records.fetchGi }[gameId];
       // 星鐵的專武對照：向 nanoka 查一次後存在 record-signatures.json
       const sigFile = path.join(ctx.userData(), 'record-signatures.json');
       const signatures = (ids) => require('./signature.cjs').hsrSignatures(ids, { file: sigFile, fetchJson: require('./net.cjs').fetchJson });
-      result = await fetcher({ role, fetchJson, onProgress, signatures });
+      result = await miyoushe.asCn(role, () => fetcher({ role, fetchJson, onProgress, signatures }));
+      if (role.cn) result = toTwDeep({ ...result, warnings: (result.warnings || []).map(miyoushe.text), cn: true });
       result.roles = roles.map((r) => ({ uid: r.uid, name: r.name, server: r.server }));
     } else {
       let lastErr = null;
@@ -182,4 +196,4 @@ function register(ipcMain, ctx) {
   });
 }
 
-module.exports = { register, httpJson, keepPrevious };
+module.exports = { register, httpJson, keepPrevious, toTwDeep };

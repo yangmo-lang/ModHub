@@ -1,3 +1,4 @@
+import { locale } from './i18n/index.js';
 import { useCallback, useEffect, useState } from 'react';
 
 const MAX_TOASTS = 3;
@@ -55,5 +56,5 @@ export function ago(t, now = Date.now()) {
   if (d < 3600000) return `${Math.floor(d / 60000)} 分鐘前`;
   if (d < 86400000) return `${Math.floor(d / 3600000)} 小時前`;
   if (d < 7 * 86400000) return `${Math.floor(d / 86400000)} 天前`;
-  return new Date(t).toLocaleDateString();
+  return new Date(t).toLocaleDateString(locale());
 }

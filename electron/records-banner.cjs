@@ -1,6 +1,7 @@
 // 戰績角色匯出成橫幅圖：產生一頁 HTML，在隱藏的離屏視窗載入（遠端頭像照常顯示），等圖片載完後截圖存成 PNG
 const { createPng } = require('./png-stream.cjs');
 
+const { t } = require('./i18n/main.cjs');
 const GAME_NAME = { SRMI: '崩壞：星穹鐵道', ZZMI: '絕區零', EFMI: '明日方舟：終末地', GIMI: '原神' };
 const CHARS_WORD = { SRMI: '角色', ZZMI: '代理人', EFMI: '幹員', GIMI: '角色' };
 const BANNER_WIDTH = 1600; // CSS 寬度；實際輸出 × SCALE
@@ -27,7 +28,8 @@ const ART_OF = { ZZMI: { 1211: '0 0 0 24%' } }; // 麗娜在右側
 /** 立繪網址；HoYoLAB 的星鐵立繪一張超過 1 MB，請圖床轉成 webp（約十分之一），其他照原網址 */
 const artUrl = (u) => (/^https:\/\/act-webstatic\.hoyoverse\.com\/game_record\/hkrpg\/.+\.png$/.test(u || '') ? `${u}?x-oss-process=image/format,webp` : u || '');
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const escRaw = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const esc = (s) => escRaw(typeof s === 'string' ? t(s) : s); // 圖上的字跟著介面語言；暱稱用 escRaw，不能翻
 
 // 各遊戲的色調與標頭圖紋：accent 重點色、bg 底色、card 卡片底色（上、下）、pattern 卡片背景的細紋、motif 是標頭右側的線條圖
 const ring = (r, o, extra = '') => `<circle cx="620" cy="60" r="${r}" opacity="${o}"${extra}/>`;
@@ -292,7 +294,7 @@ function bannerHtml(data, characters = data?.characters || [], opts = {}) {
   <header>
     <div class="who">
       <span class="game">${esc(GAME_NAME[gid] || '')}</span>
-      ${showName ? `<h1>${esc(role.name || '—')}</h1>` : `<h1>${esc(CHARS_WORD[gid] || '角色')}一覽</h1>`}
+      ${showName ? `<h1>${escRaw(role.name || '—')}</h1>` : `<h1>${esc(`${CHARS_WORD[gid] || '角色'}一覽`)}</h1>`}
       ${showUid && role.uid ? `<p>UID ${esc(role.uid)}</p>` : ''}
       ${hero ? resHtml : ''}
     </div>

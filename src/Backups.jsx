@@ -63,7 +63,7 @@ export default function BackupSettings({ keep: keepInit = 0, onSaved }) {
           {list.map((b) => (
             <div key={b.id} className="bk-row">
               <div className="bk-main">
-                <b title={b.path}>{b.name}{b.version ? <small> v{String(b.version).replace(/^v/i, '')}</small> : null}</b>
+                <b title={b.path}><span translate="no">{b.name}</span>{b.version ? <small> v{String(b.version).replace(/^v/i, '')}</small> : null}</b>
                 <small>{GAME_NAME[b.gameId] || b.gameId}{b.originalRel ? ` · ${b.originalRel.split(/[\\/]/)[0]}` : ''} · {ago(b.createdAt)} · {formatSize(b.size)}</small>
               </div>
               {b.restorable

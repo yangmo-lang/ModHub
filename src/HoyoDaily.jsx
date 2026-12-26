@@ -7,8 +7,8 @@ import { useDialog } from './lib/useDialog.js';
 
 export const HOYO_GAMES = ['SRMI', 'ZZMI', 'GIMI'];
 const GAME_NAME = { SRMI: '星鐵', ZZMI: '絕區零', GIMI: '原神', EFMI: '終末地' };
-/** 每日簽到的來源：終末地走 SKPORT（國服：森空島），其他是 HoYoLAB */
-const SIGN_SOURCE = (gameId) => (gameId === 'EFMI' ? 'SKPORT' : 'HoYoLAB');
+/** 每日簽到的來源：終末地走 SKPORT（國服：森空島），其他是 HoYoLAB（國服：米游社） */
+const SIGN_SOURCE = (gameId, cn) => (gameId === 'EFMI' ? 'SKPORT' : cn ? '米游社' : 'HoYoLAB');
 
 const pad2 = (n) => String(n).padStart(2, '0');
 /** 回滿時間：今天 14:30／明天 02:10／12/7 08:00 */
@@ -23,7 +23,7 @@ export function fullAtText(t, now = Date.now()) {
 /** 剩多久：3 小時 20 分 */
 export function leftText(t, now = Date.now()) {
   const m = Math.max(0, Math.round((t - now) / 60000));
-  return m >= 60 ? `${Math.floor(m / 60)} 小時${m % 60 ? ` ${m % 60} 分` : ''}` : `${m} 分`;
+  return m >= 60 ? `${Math.floor(m / 60)} 小時${m % 60 ? ` ${m % 60} 分` : ''}` : `${m} 分鐘`;
 }
 
 /** 便籤與簽到資料（首頁載入時讀一次，按重新整理再讀） */
@@ -54,8 +54,8 @@ export async function signGame(gameId, showToast) {
 export async function signAllGames(showToast) {
   try {
     const r = await api.hoyoSign();
-    const lines = Object.values(r).filter((x) => x.loggedIn).map((x) => `${GAME_NAME[x.gameId]}${x.ok ? (x.already ? '已簽過' : '簽到成功') : `失敗：${x.message}`}`);
-    showToast?.(lines.length ? lines.join('，') : '還沒有登入任何 HoYoLAB 帳號', lines.some((l) => l.includes('失敗')) ? 'error' : 'info');
+    const lines = Object.values(r).filter((x) => x.loggedIn).map((x) => `${GAME_NAME[x.gameId]}：${x.ok ? (x.already ? '已簽過' : '簽到成功') : `失敗，${x.message}`}`);
+    showToast?.(lines.length ? lines.join('，') : '還沒有登入任何官方帳號', lines.some((l) => l.includes('失敗')) ? 'error' : 'info');
   } catch (e) { showToast?.(errText(e), 'error'); }
 }
 
@@ -67,7 +67,7 @@ export function HoyoSection({ gameId, note, sign, onSigned, showToast, onLogin }
     return (
       <div className="ov-section">
         <div className="ov-label">即時便籤</div>
-        <span className="card-meta">{onLogin ? <button className="link" onClick={onLogin}>到「戰績」登入 {SIGN_SOURCE(gameId)}</button> : `登入 ${SIGN_SOURCE(gameId)}`}後，這裡會顯示體力和每日進度</span>
+        <span className="card-meta">{onLogin ? <button className="link" onClick={onLogin}>到「戰績」登入官方帳號</button> : '登入官方帳號'}後，這裡會顯示體力和每日進度</span>
       </div>
     );
   }
@@ -110,7 +110,7 @@ export function HoyoSection({ gameId, note, sign, onSigned, showToast, onLogin }
       {/* 還沒簽的在上面「今天還沒做」和簽到列都看得到，這裡只講出了什麼問題 */}
       {g && g.loggedIn !== false && g.error && (
         <div className="ov-section">
-          <div className="ov-label">{SIGN_SOURCE(gameId)} 簽到
+          <div className="ov-label">{SIGN_SOURCE(gameId, g.cn)} 簽到
             <button className="link" disabled={busy} onClick={doSign}>{busy ? '簽到中…' : '再試一次'}</button>
           </div>
           <span className="card-meta error-text">{g.error}</span>
@@ -194,7 +194,7 @@ export function RedeemDialog({ onClose, showToast, initialGame, onOpenRecords })
             : !roles?.length ? <span className="card-meta error-text">這個遊戲還沒登入 HoYoLAB{onOpenRecords ? <> · <button className="link" onClick={() => { onClose(); onOpenRecords(gameId); }}>去登入</button></> : '（到抽卡紀錄或戰績分頁登入）'}</span>
               : (
                 <select className="sel" value={uid} disabled={busy} onChange={(e) => setUid(e.target.value)}>
-                  {roles.map((r) => <option key={r.uid} value={r.uid}>{r.name || r.uid} · {r.uid}{r.server ? ` · ${r.server}` : ''}</option>)}
+                  {roles.map((r) => <option key={r.uid} value={r.uid} translate="no">{r.name || r.uid} · {r.uid}{r.server ? ` · ${r.server}` : ''}</option>)}
                 </select>
               )}
         </div>

@@ -108,6 +108,13 @@ function addZzzOwned(inventory, data) {
   }
 }
 
+/** 養成計算器的登入：用登入中的帳號換這個角色的票（放在 cookie 裡） */
+const badgeLogin = (role, gameBiz, fetchJson) => fetchJson(ZZZ_BADGE_LOGIN, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ game_biz: gameBiz, lang: 'zh-tw', region: role.region, uid: role.uid }),
+});
+
 /**
  * 絕區零背包：badge 登入後，對每個養成目標呼叫一次 avatar_calc，合併各次回傳的持有數量
  * 音擎需要掛在某個代理人底下計算：依序和養成目標的代理人配對，代理人不夠時用 fallbackAvatarId
@@ -115,11 +122,7 @@ function addZzzOwned(inventory, data) {
  */
 async function zzzInventory({ role, cultFetchJson, charIds, weaponIds, fallbackAvatarId, onProgress, sleep }) {
   const headers = { 'Content-Type': 'application/json', 'x-rpc-cultivate_source': 'pc', 'x-rpc-is_teaser': '1' };
-  const login = await cultFetchJson(ZZZ_BADGE_LOGIN, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ game_biz: 'nap_global', lang: 'zh-tw', region: role.region, uid: role.uid }),
-  });
+  const login = await badgeLogin(role, 'nap_global', cultFetchJson);
   if (login.retcode !== 0) throw apiError('養成計算器登入', login, '絕區零');
   const q = new URLSearchParams({ uid: role.uid, region: role.region });
   const inventory = {};
@@ -452,4 +455,4 @@ async function giSync({ roles, fetchJson, entries, modelOf, onProgress }) {
   return { results: out, inventory, atLeast: [...atLeast], inventoryError: errors[0] || '', role: { uid: role.uid, name: role.name, server: role.server } };
 }
 
-module.exports = { giSync, giCharacterProgress, addGiOwned, giCalcItem, giAvatarId, GI_CALC_PAGE, hsrSync, zzzSync, zzzInventory, zzzCalcBody, addZzzOwned, hsrCharacterProgress, zzzCharacterProgress, weaponProgress, applyProgress, ZZZ_SKILL, ZZZ_CULT_PAGE };
+module.exports = { badgeLogin, giSync, giCharacterProgress, addGiOwned, giCalcItem, giAvatarId, GI_CALC_PAGE, hsrSync, zzzSync, zzzInventory, zzzCalcBody, addZzzOwned, hsrCharacterProgress, zzzCharacterProgress, weaponProgress, applyProgress, ZZZ_SKILL, ZZZ_CULT_PAGE };

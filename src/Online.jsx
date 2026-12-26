@@ -1,9 +1,10 @@
+import { locale } from './i18n/index.js';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, errText, fmtSize } from './common.jsx';
 import { useDialog } from './lib/useDialog.js';
 import { pressable } from './lib/a11y.js';
 
-const fmtDate = (t) => (t ? new Date(t).toLocaleDateString() : '');
+const fmtDate = (t) => (t ? new Date(t).toLocaleDateString(locale()) : '');
 const SOURCES = [['gamebanana', 'GameBanana'], ['nexus', 'Nexus Mods']];
 const AUTO_TR_KEY = 'modhub.autoTranslate';
 const HIDE_INSTALLED_KEY = 'modhub.hideInstalled';
@@ -407,7 +408,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
         {error && <div className="empty">讀取失敗：{error}<br /><button className="btn" onClick={() => load(1, false)} disabled={loading}>重試</button></div>}
         {!error && stale && (
           <div className="warn-box stale-box">
-            網路暫時連不上（{stale.error}），先顯示 {new Date(stale.at).toLocaleString('zh-TW', { hour12: false })} 存下來的列表。
+            網路暫時連不上（{stale.error}），先顯示 {new Date(stale.at).toLocaleString(locale(), { hour12: false })} 存下來的列表。
             <button className="btn small" onClick={() => load(1, false)} disabled={loading}>重新整理</button>
           </div>
         )}
@@ -615,7 +616,7 @@ function Detail({ gameId, detail, source, onClose, onDownload, onRetry, onShowIn
               <React.Fragment key={f.id}>
               <div className="file-row">
                 <div className="file-info">
-                  <b title={f.name}>{f.name}</b>
+                  <b translate="no" title={f.name}>{f.name}</b>
                   <small>
                     {fmtSize(f.size)} · {fmtDate(f.date)}{f.version ? ` · v${f.version}` : ''}{f.category ? ` · ${f.category}` : ''}
                     {installs.some((x) => x.fileId === f.id) && <span className="ok"> · ✓ 裝的是這個檔案</span>}
@@ -670,7 +671,7 @@ function AuthorName({ it, onAuthor }) {
   );
 }
 
-const fmtJoin = (t) => (t ? new Date(t).toLocaleDateString('zh-TW', { year: 'numeric', month: 'long' }) : '');
+const fmtJoin = (t) => (t ? new Date(t).toLocaleDateString(locale(), { year: 'numeric', month: 'long' }) : '');
 
 /** 作者頁：作者資料 + 他在這個遊戲發布的 MOD */
 function AuthorPage({ gameId, author, showAdult, onBack, following, onFollow, isFav, onFav, onOpen }) {

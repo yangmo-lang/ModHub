@@ -1,3 +1,5 @@
+import { searchable, t } from '../i18n/index.js';
+
 /**
  * Ctrl+K 指令面板的搜尋：每個字（空白分開）都要出現在指令的文字裡
  * 分數：標題開頭符合 > 標題某個字開頭符合 > 標題包含 > 只有關鍵字符合；同分照原本順序
@@ -5,8 +7,9 @@
 export function scoreCommand(cmd, q) {
   const words = String(q || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return 1;
-  const label = String(cmd.label || '').toLowerCase();
-  const hay = `${label} ${String(cmd.keywords || '').toLowerCase()} ${String(cmd.hint || '').toLowerCase()}`;
+  const label = String(t(cmd.label || '')).toLowerCase(); // 照畫面上看到的字排名
+  // 關鍵字（MOD 的標籤、備註…）只比原文：幾百個 MOD 每個都翻，第一次按會卡住
+  const hay = `${searchable(cmd.label, cmd.hint)} ${String(cmd.keywords || '').toLowerCase()}`;
   let score = 0;
   for (const w of words) {
     if (!hay.includes(w)) return 0;

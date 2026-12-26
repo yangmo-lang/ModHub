@@ -174,7 +174,7 @@ function register(ipcMain, ctx) {
     const glossary = chars.map((c) => ({ en: c.en, zh: c.nameTw || c.name, primary: primaryId !== null && String(c.id) === primaryId }));
     const out = [];
     for (const t of (Array.isArray(texts) ? texts : []).slice(0, 40)) {
-      out.push(await translator.translate(String(t || '').slice(0, 20000), { glossary }));
+      out.push(await translator.translate(String(t || '').slice(0, 20000), { glossary, to: require('./i18n/main.cjs').lang() === 'en' ? 'en' : 'zh-TW' }));
     }
     return out;
   });

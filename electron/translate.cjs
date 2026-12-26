@@ -7,7 +7,8 @@
 // - 結果快取在記憶體（同一段文字不重複翻譯）
 const { UA } = require('./net.cjs');
 
-const ENDPOINT = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-TW&dt=t';
+const endpoint = (to) => `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${to}&dt=t`;
+const ENDPOINT = endpoint('zh-TW');
 const CHUNK = 1800;
 const cache = new Map();
 
@@ -72,8 +73,8 @@ function applyGlossary(text, glossary) {
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function googleTranslate(text, fetchImpl, retryDelay = 1500) {
-  const send = () => fetchImpl(ENDPOINT, {
+async function googleTranslate(text, fetchImpl, retryDelay = 1500, to = 'zh-TW') {
+  const send = () => fetchImpl(endpoint(to), {
     method: 'POST',
     headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
     body: new URLSearchParams({ q: text }).toString(),
@@ -87,27 +88,36 @@ async function googleTranslate(text, fetchImpl, retryDelay = 1500) {
   return { text: j[0].map((s) => (Array.isArray(s) ? s[0] || '' : '')).join(''), lang: typeof j[2] === 'string' ? j[2] : '' };
 }
 
+/** 幾乎都是英文字母：英文介面不用再翻 */
+function isLatin(text) {
+  const letters = text.match(/\p{L}/gu) || [];
+  return !letters.length || letters.filter((c) => /[A-Za-z]/.test(c)).length / letters.length >= 0.95;
+}
+
 /**
- * 翻譯一段純文字
+ * 翻譯一段純文字；to：'zh-TW'（簡中介面也用這個，顯示時再轉簡體）或 'en'
  * @returns {{ text, lang, engine: 'opencc' | 'google' | 'none' }}
  */
-async function translate(text, { glossary, fetchImpl = fetch, retryDelay } = {}) {
+async function translate(text, { glossary, fetchImpl = fetch, retryDelay, to = 'zh-TW' } = {}) {
   const src = String(text || '');
   if (!src.trim()) return { text: src, lang: '', engine: 'none' };
-  if (isChinese(src)) return { text: toTraditional(src), lang: 'zh', engine: 'opencc' };
-  const prepared = applyGlossary(src, glossary);
-  if (cache.has(prepared)) return cache.get(prepared);
+  const en = to === 'en';
+  if (en && isLatin(src)) return { text: src, lang: 'en', engine: 'none' };
+  if (!en && isChinese(src)) return { text: toTraditional(src), lang: 'zh', engine: 'opencc' };
+  const prepared = en ? src : applyGlossary(src, glossary);
+  const key = `${to}|${prepared}`;
+  if (cache.has(key)) return cache.get(key);
   let lang = '';
   const out = [];
   for (const c of chunks(prepared)) {
     if (!c.trim()) { out.push(c); continue; }
-    const r = await googleTranslate(c, fetchImpl, retryDelay);
+    const r = await googleTranslate(c, fetchImpl, retryDelay, to);
     out.push(r.text);
     lang = lang || r.lang;
   }
-  const result = { text: toTraditional(out.join('\n')), lang, engine: 'google' };
+  const result = { text: en ? out.join('\n') : toTraditional(out.join('\n')), lang, engine: 'google' };
   if (cache.size > 300) cache.delete(cache.keys().next().value);
-  cache.set(prepared, result);
+  cache.set(key, result);
   return result;
 }
 

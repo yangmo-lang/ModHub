@@ -49,8 +49,8 @@ describe('養成計算', () => {
     api.plannerHoyoSync = vi.fn(() => new Promise((r) => { done = r; }));
     api.plannerGet = vi.fn(async (g) => ({ entries: [entry(`k-${g}`, '1001')], inventory: {} }));
     const view = render(<Planner gameId="SRMI" gameName="星鐵" showToast={() => {}} />);
-    await waitFor(() => expect(screen.getByText('↻ 從 HoYoLAB 同步').disabled).toBe(false));
-    fireEvent.click(screen.getByText('↻ 從 HoYoLAB 同步'));
+    await waitFor(() => expect(screen.getByText('↻ 從官方帳號同步').disabled).toBe(false));
+    fireEvent.click(screen.getByText('↻ 從官方帳號同步'));
     view.rerender(<Planner gameId="ZZMI" gameName="絕區零" showToast={() => {}} />);
     await act(async () => { done({ results: [], inventory: { mat: 5 } }); });
     await waitFor(() => expect(api.plannerSave).toHaveBeenCalledWith('SRMI', expect.objectContaining({ inventory: { mat: 5 } })));
@@ -61,8 +61,8 @@ describe('養成計算', () => {
     let done;
     api.plannerHoyoSync = vi.fn(() => new Promise((r) => { done = r; }));
     const first = render(<Planner gameId="SRMI" gameName="星鐵" showToast={() => {}} />);
-    await waitFor(() => expect(screen.getByText('↻ 從 HoYoLAB 同步').disabled).toBe(false));
-    fireEvent.click(screen.getByText('↻ 從 HoYoLAB 同步'));
+    await waitFor(() => expect(screen.getByText('↻ 從官方帳號同步').disabled).toBe(false));
+    fireEvent.click(screen.getByText('↻ 從官方帳號同步'));
     first.unmount();
     render(<Planner gameId="SRMI" gameName="星鐵" showToast={() => {}} />);
     await waitFor(() => screen.getByTitle('移除'));
@@ -161,7 +161,7 @@ describe('養成：同步與突破階段', () => {
     api.plannerHoyoSync = vi.fn(() => new Promise((r) => { done = r; }));
     render(<Planner gameId="ZZMI" gameName="絕區零" showToast={() => {}} />);
     await waitFor(() => expect(screen.getAllByRole('combobox').length).toBeGreaterThan(1));
-    fireEvent.click(screen.getByText('↻ 從 HoYoLAB 同步'));
+    fireEvent.click(screen.getByText('↻ 從官方帳號同步'));
     fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: '3' } });
     await act(async () => { done({ results: [{ key: 'k1', status: 'ok', cfg: { ...full(), cur: { level: 30, stage: 2, skills: {}, nodes: [] } } }], inventory: {} }); });
     await waitFor(() => expect(api.plannerSave.mock.calls.at(-1)?.[1].entries[0]).toMatchObject({ cur: { level: 30 }, tgt: { stage: 3, level: 50 } }));

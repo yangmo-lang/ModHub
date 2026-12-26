@@ -92,10 +92,10 @@
 .bk-main > small { font-size: 11px; color: var(--muted); }
 .ok-text { color: var(--on); }
 .toolbar { flex-wrap: wrap; row-gap: 8px; }
-.toolbar .search { min-width: 140px; flex: 1 1 160px; }
+.toolbar .search { min-width: 110px; flex: 1 1 110px; }
 .ps-now { color: var(--on); font-weight: 600; }
 :root[data-theme='light'] .ps-now { color: #15803d; }
-.search-wrap { position: relative; display: flex; min-width: 140px; flex: 1 1 140px; }
+.search-wrap { position: relative; display: flex; min-width: 110px; flex: 1 1 110px; }
 .toolbar .search-wrap .search { min-width: 0; width: 100%; padding-right: 32px; }
 .search-clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); background: none; border: 0; border-radius: 6px; padding: 2px 7px; color: var(--muted); cursor: pointer; }
 .search-clear:hover, .search-clear:focus-visible { color: var(--text); background: var(--panel-2); }
@@ -148,6 +148,7 @@
 .grid-more { grid-column: 1 / -1; text-align: center; color: var(--muted); font-size: 12px; padding: 12px; }
 /* 清單模式把「有更新」「衝突」改成名稱後面的小標籤 */
 .grid.density-list .card.has-update .card-title::after { content: '有更新'; margin-left: 8px; padding: 1px 6px; border-radius: 99px; background: rgba(180, 83, 9, 0.95); color: #fff; font-size: 10px; font-weight: 600; vertical-align: 2px; }
+:root[lang='en'] .grid.density-list .card.has-update .card-title::after { content: 'Update'; }
 .grid.density-list .card.has-conflict .card-title::before { content: '⚠ '; color: #fca5a5; }
 
 /* ---------- 改名、換預覽圖 ---------- */

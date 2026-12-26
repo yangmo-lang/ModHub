@@ -50,7 +50,7 @@ describe('HoyoDaily', () => {
 
   it('沒登入時提示去登入', () => {
     render(<M.HoyoSection gameId="ZZMI" note={{ loggedIn: false }} sign={null} />);
-    expect(screen.getByText(/登入 HoYoLAB/)).toBeTruthy();
+    expect(screen.getByText(/登入官方帳號/)).toBeTruthy();
   });
 
   it('兌換碼：選角色、貼多個碼、顯示每個結果', async () => {

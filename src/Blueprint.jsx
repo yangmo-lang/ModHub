@@ -1,10 +1,12 @@
+import { locale, searchable } from './i18n/index.js';
 import React, { useEffect, useRef, useState } from 'react';
 import BlueprintConvert from './BlueprintConvert.jsx';
+import BlueprintSites from './BlueprintSites.jsx';
 import { useFindKey } from './lib/useFindKey.js';
 import { errText } from './lib/errText.js';
 
 const api = window.modhub;
-const fmtFull = (t) => (t ? new Date(t).toLocaleString() : '');
+const fmtFull = (t) => (t ? new Date(t).toLocaleString(locale()) : '');
 const SERVER_KEY = 'modhub.blueprint.server';
 const MODE_KEY = 'modhub.blueprint.mode';
 const FAV_KEY = 'modhub.blueprint.favs';
@@ -25,20 +27,20 @@ export function filterEntries(entries, q, favs, onlyFav) {
   for (const e of entries) {
     if (e.type === 'section') {
       section = e;
-      sectionHit = Boolean(qq) && e.title.toLowerCase().includes(qq);
+      sectionHit = Boolean(qq) && searchable(e.title).includes(qq);
       continue;
     }
     if (onlyFav && !favs.has(e.code)) continue;
-    if (qq && !sectionHit && !String(e.label).toLowerCase().includes(qq)) continue;
+    if (qq && !sectionHit && !searchable(e.label).includes(qq)) continue;
     if (section) { out.push(section); section = null; }
     out.push(e);
   }
   return out;
 }
 
-/** 藍圖分頁：藍圖庫（一圖流）／跨服轉換（AKEBluePrint） */
+/** 藍圖分頁：藍圖庫（一圖流）／更多網站（社群網站的原始網頁）／跨服轉換（AKEBluePrint） */
 export default function Blueprint({ showToast }) {
-  const [mode, setMode] = useState(() => (localStorage.getItem(MODE_KEY) === 'convert' ? 'convert' : 'library'));
+  const [mode, setMode] = useState(() => (['convert', 'sites'].includes(localStorage.getItem(MODE_KEY)) ? localStorage.getItem(MODE_KEY) : 'library'));
   const [prefill, setPrefill] = useState(null);
   const pick = (m) => { setMode(m); localStorage.setItem(MODE_KEY, m); };
   // 藍圖庫的碼按「轉換」：帶到跨服轉換（一圖流的歐美服 key 是 eu-us）
@@ -46,9 +48,11 @@ export default function Blueprint({ showToast }) {
   const modeSwitch = (
     <div className="seg">
       <button className={mode === 'library' ? 'active' : ''} onClick={() => pick('library')}>藍圖庫</button>
+      <button className={mode === 'sites' ? 'active' : ''} onClick={() => pick('sites')}>更多網站</button>
       <button className={mode === 'convert' ? 'active' : ''} onClick={() => pick('convert')}>跨服轉換</button>
     </div>
   );
+  if (mode === 'sites') return <BlueprintSites showToast={showToast} modeSwitch={modeSwitch} onConvert={toConvert} />;
   return mode === 'convert'
     ? <BlueprintConvert showToast={showToast} modeSwitch={modeSwitch} prefill={prefill} />
     : <BlueprintLibrary showToast={showToast} modeSwitch={modeSwitch} onConvert={toConvert} />;

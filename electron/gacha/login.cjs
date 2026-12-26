@@ -6,6 +6,7 @@
 const https = require('node:https');
 const { BrowserWindow, session } = require('electron');
 const { UA, retryFetch, withRetry, fetchWithTimeout } = require('../net.cjs');
+const miyoushe = require('./miyoushe.cjs');
 
 const PROVIDERS = {
   // 終末地（鷹角通行證）
@@ -25,7 +26,7 @@ const PROVIDERS = {
   },
   // 絕區零（HoYoLAB）
   hoyolab: {
-    label: 'HoYoLAB',
+    label: 'HoYoLAB（國際服）',
     partition: 'persist:modhub-hoyolab',
     loginUrl: 'https://www.hoyolab.com/home',
     bindingBases: ['https://api-account-os.hoyolab.com', 'https://api-account-os.hoyoverse.com'],
@@ -33,7 +34,7 @@ const PROVIDERS = {
   },
   // 星鐵（HoYoLAB，獨立登入：星鐵和絕區零可以是不同的 HoYoLAB 帳號）
   'hoyolab-sr': {
-    label: 'HoYoLAB',
+    label: 'HoYoLAB（國際服）',
     partition: 'persist:modhub-hoyolab-sr',
     loginUrl: 'https://www.hoyolab.com/home',
     bindingBases: ['https://api-account-os.hoyolab.com', 'https://api-account-os.hoyoverse.com'],
@@ -41,17 +42,23 @@ const PROVIDERS = {
   },
   // 原神（HoYoLAB，獨立登入；只用在養成計算同步）
   'hoyolab-gi': {
-    label: 'HoYoLAB',
+    label: 'HoYoLAB（國際服）',
     partition: 'persist:modhub-hoyolab-gi',
     loginUrl: 'https://www.hoyolab.com/home',
     bindingBases: ['https://api-account-os.hoyolab.com', 'https://api-account-os.hoyoverse.com'],
     gameBiz: 'hk4e_global',
   },
+  // 中國大陸服（米游社），同樣每款遊戲各自登入
+  ...miyoushe.PROVIDERS,
 };
 
-const isHoyo = (provider) => provider === 'hoyolab' || provider === 'hoyolab-sr' || provider === 'hoyolab-gi';
+const isCn = (provider) => Boolean(PROVIDERS[provider]?.cn);
+const isHoyo = (provider) => provider === 'hoyolab' || provider === 'hoyolab-sr' || provider === 'hoyolab-gi' || isCn(provider);
 /** 遊戲（game_biz）→ 用哪個 HoYoLAB 登入分區 */
 const hoyoProviderFor = (gameBiz) => (gameBiz === 'hkrpg_global' ? 'hoyolab-sr' : gameBiz === 'hk4e_global' ? 'hoyolab-gi' : 'hoyolab');
+
+/** 同一款遊戲可以用的登入：國際服、國服 */
+const hoyoProvidersFor = (gameBiz) => [hoyoProviderFor(gameBiz), miyoushe.PROVIDER_OF[gameBiz]].filter(Boolean);
 
 const ses = (provider) => session.fromPartition(PROVIDERS[provider].partition);
 
@@ -105,6 +112,7 @@ async function netRequestJson(provider, url, method, headers, body) {
           return reject(new Error(`HTTP ${res.statusCode}`));
         }
         try {
+          if (isCn(provider)) keepCookies(provider, url, res.headers['set-cookie']);
           scheduleFlush(provider);
           resolve(JSON.parse(text));
         } catch (e) {
@@ -118,6 +126,38 @@ async function netRequestJson(provider, url, method, headers, body) {
     if (payload) req.write(payload);
     req.end();
   });
+}
+
+/** 國服的養成計算器要先換一張票（放在回應的 cookie 裡），之後的請求才認得 */
+function keepCookies(provider, url, list) {
+  for (const line of list || []) {
+    const [pair, ...attrs] = String(line).split(';');
+    const at = pair.indexOf('=');
+    if (at < 1) continue;
+    const value = pair.slice(at + 1).trim();
+    if (!value) continue;
+    const age = Number(/max-age=(\d+)/i.exec(attrs.join(';'))?.[1]) || 0;
+    ses(provider).cookies.set({ url, name: pair.slice(0, at).trim(), value, domain: '.mihoyo.com', path: '/', secure: true, httpOnly: true, sameSite: 'no_restriction', ...(age && { expirationDate: Date.now() / 1000 + age }) }).catch(() => {});
+  }
+}
+
+const isLoginCookie = (name) => /^(ltoken|cookie_token)/i.test(name);
+/** 國服登入分區裡的 cookie：米游社網頁登入後放在 .miyoushe.com，查詢的網址在 .mihoyo.com，瀏覽器不會自己帶過去 */
+async function cnCookies(provider) {
+  const byName = new Map();
+  for (const c of await ses(provider).cookies.get({})) if (c.value && /(^|\.)(mihoyo|miyoushe)\.com$/i.test(String(c.domain || ''))) byName.set(c.name, c.value);
+  return byName;
+}
+/** 送國服請求；role 可以只有 { provider }（查角色清單時還不知道角色） */
+async function cnFetchJson(role, url, init = {}, { raw = false } = {}) {
+  const { provider } = role;
+  const cookies = await cnCookies(provider);
+  if (![...cookies.keys()].some(isLoginCookie)) return { retcode: -100, message: '還沒登入米游社', data: null };
+  const req = raw ? { url, init } : miyoushe.translate(url, init, { role, device: { id: cookies.get('_MHYUUID'), fp: cookies.get('DEVICEFP') } });
+  const method = String(req.init.method || 'GET').toUpperCase();
+  const headers = { 'User-Agent': UA, Accept: 'application/json', ...(req.init.headers || {}), Cookie: [...cookies].map(([k, v]) => `${k}=${v}`).join('; ') };
+  const send = () => netRequestJson(provider, req.url, method, headers, req.init.body);
+  return method === 'GET' ? withRetry(send) : send();
 }
 
 async function sfetchJson(provider, url, init = {}) {
@@ -206,12 +246,24 @@ async function hgU8Token(provider, uid, oauth) {
 
 /** HoYoLAB 帳號底下某個遊戲的角色（gameBiz：nap_global 絕區零、hkrpg_global 星鐵） */
 async function hoyoRoles(gameBiz = 'nap_global') {
-  try { return await queryHoyoRoles(gameBiz); } catch { return null; }
+  const offline = [];
+  const lists = await Promise.all(hoyoProvidersFor(gameBiz).map((p) => queryHoyoRoles(p).catch(() => { offline.push(p); return null; })));
+  const got = lists.filter(Boolean);
+  if (!got.length) return null;
+  // offline：有哪個登入這次連不上（不是沒登入）。要找的角色不在清單裡時，呼叫端才知道不能拿另一服的頂替
+  return Object.defineProperty(got.flat(), 'offline', { value: offline });
 }
 
 /** 同上，但每個網址都連不上時丟錯（回 null 只代表沒登入） */
-async function queryHoyoRoles(gameBiz) {
-  const provider = hoyoProviderFor(gameBiz);
+async function queryHoyoRoles(provider) {
+  const { gameBiz } = PROVIDERS[provider];
+  if (isCn(provider)) {
+    const j = await cnFetchJson({ provider }, miyoushe.ROLES_URL(gameBiz), {}, { raw: true });
+    if (j.retcode === -100 || j.retcode === 10001 || /登录|login/i.test(j.message || '')) return null;
+    // 官方暫時出錯：不是登入過期，不能叫使用者重新登入，更不能把還有效的登入清掉
+    if (j.retcode !== 0) throw Object.assign(new Error(`米游社暫時讀不到角色（${j.retcode} ${j.message || ''}）`), { transient: true });
+    return (j.data?.list || []).map((r) => ({ uid: String(r.game_uid), name: r.nickname || '', region: r.region, server: r.region_name || r.region, level: r.level, gameBiz, provider, cn: true }));
+  }
   let offline = null;
   for (const base of PROVIDERS[provider].bindingBases) {
     try {
@@ -274,7 +326,7 @@ async function hoyoOfficial(role) {
 async function status(provider) {
   try {
     if (isHoyo(provider)) {
-      const roles = await queryHoyoRoles(PROVIDERS[provider].gameBiz);
+      const roles = await queryHoyoRoles(provider);
       return roles ? { loggedIn: true, roles } : { loggedIn: false };
     }
     const r = await hgRoles(provider);
@@ -305,9 +357,13 @@ async function openLogin(provider, parent) {
   if (!isHoyo(provider) && (await hgTokenState(provider)) === 'invalid') {
     await ses(provider).clearStorageData().catch(() => {});
   }
+  // 米游社也一樣：有登入的 cookie 但官方說沒登入（不是連不上）＝過期，留著的話網頁不會再跳出登入框
+  if (isCn(provider) && [...(await cnCookies(provider)).keys()].some(isLoginCookie) && (await queryHoyoRoles(provider).catch(() => 'offline')) === null) {
+    await ses(provider).clearStorageData().catch(() => {});
+  }
   return new Promise((resolve) => {
     const win = new BrowserWindow({
-      width: 520, height: 760, parent, modal: false, autoHideMenuBar: true,
+      width: p.cn ? 1080 : 520, height: 760, parent, modal: false, autoHideMenuBar: true,
       title: `登入 ${p.label}（官方頁面）`,
       webPreferences: { partition: p.partition, contextIsolation: true, nodeIntegration: false, sandbox: true },
     });
@@ -322,7 +378,7 @@ async function openLogin(provider, parent) {
       resolve(ok);
     };
     // 只允許官方網域與第三方登入（Google / Apple / Facebook / X）的彈出視窗，同樣留在這個獨立分區
-    const ALLOWED = /^https:\/\/([a-z0-9-]+\.)*(gryphline|hypergryph|hoyolab|hoyoverse|mihoyo|google|apple|facebook|twitter|x)\.com\//i;
+    const ALLOWED = /^https:\/\/([a-z0-9-]+\.)*(gryphline|hypergryph|hoyolab|hoyoverse|mihoyo|miyoushe|google|apple|facebook|twitter|x)\.com\//i;
     win.webContents.setWindowOpenHandler(({ url }) => {
       if (!ALLOWED.test(url)) return { action: 'deny' };
       return {
@@ -334,10 +390,12 @@ async function openLogin(provider, parent) {
       };
     });
     win.loadURL(p.loginUrl);
+    // 米游社首頁不會自己跳出登入：替使用者按一下右上角的頭像，帳密、簡訊碼、掃碼仍由使用者自己操作
+    if (p.cn) win.webContents.once('did-finish-load', () => setTimeout(() => { if (!win.isDestroyed()) win.webContents.executeJavaScript("document.querySelector('.header__avatar')?.click()").catch(() => {}); }, 1500));
     // 輪詢是否已登入：鷹角查帳號 token 並確認能換到授權，HoYoLAB 查角色列表
     const timer = setInterval(async () => {
       if (win.isDestroyed()) return finish(false);
-      const ok = isHoyo(provider) ? Boolean(await hoyoRoles(p.gameBiz)) : (await hgTokenState(provider)) === 'ok';
+      const ok = isHoyo(provider) ? Boolean(await queryHoyoRoles(provider).catch(() => null)) : (await hgTokenState(provider)) === 'ok';
       if (ok) finish(true);
     }, 2000);
     win.on('closed', () => finish(false));
@@ -360,8 +418,13 @@ function flushAll() {
   return Promise.all(Object.keys(PROVIDERS).map((p) => ses(p).cookies.flushStore().catch(() => {})));
 }
 
-/** 用某個遊戲的 HoYoLAB 登入分區送出請求（給其他模組用，例如養成同步） */
-function hoyoFetchJson(url, init, gameBiz = 'nap_global') {
+/**
+ * 用某個遊戲的 HoYoLAB 登入分區送出請求（給其他模組用，例如養成同步）
+ * @param to 遊戲的 game_biz，或 hoyoRoles 查到的角色（國服角色會換成米游社的網址與簽名）
+ */
+function hoyoFetchJson(url, init, to = 'nap_global') {
+  if (to?.cn) return cnFetchJson(to, url, init);
+  const gameBiz = to?.gameBiz || to;
   return sfetchJson(hoyoProviderFor(gameBiz), url, { ...init, headers: { 'x-rpc-language': 'zh-tw', ...(init?.headers || {}) } });
 }
 
@@ -420,4 +483,4 @@ async function withHoyoPage(gameBiz, pageUrl, fn) {
   }
 }
 
-module.exports = { PROVIDERS, isHoyo, hoyoProviderFor, flushAll, status, openLogin, logout, onLogout, hgAccountToken, hgRoles, hgU8Token, hoyoRoles, hoyoAuthKey, hoyoOfficial, hoyoFetchJson, hoyoCookieFetchJson, withHoyoPage };
+module.exports = { PROVIDERS, isHoyo, hoyoProviderFor, hoyoProvidersFor, rolesOf: queryHoyoRoles, flushAll, status, openLogin, logout, onLogout, hgAccountToken, hgRoles, hgU8Token, hoyoRoles, hoyoAuthKey, hoyoOfficial, hoyoFetchJson, hoyoCookieFetchJson, withHoyoPage };

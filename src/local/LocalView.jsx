@@ -54,7 +54,7 @@ function ConflictsDialog({ pairs, pending, busy, catLabel = (x) => x, onDisable,
         <React.Fragment key={m.path}>
           {i === 1 && <span className="cf-vs" title={`有 ${p.shared} 個部位重疊`}>⇄ {p.shared}</span>}
           <div className="cf-mod">
-            <button className="link" onClick={() => onShow(m)} title={m.path}>{m.name}</button>
+            <button className="link" translate="no" onClick={() => onShow(m)} title={m.path}>{m.name}</button>
             <small>{catLabel(m.category)}</small>
             <button className="btn small" disabled={busy} onClick={() => onDisable(m)}>停用</button>
           </div>
@@ -228,8 +228,9 @@ export default function LocalView({
   const paths = () => selectedMods.map((m) => m.path);
   const report = (r, verb) => {
     if (r.cancelled) return;
-    if (r.errors.length) showToast(`${verb} ${r.done} 個，${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
-    else showToast(`已${verb} ${r.done} 個 MOD${verb === '刪除' ? '（在資源回收筒）' : '（遊戲內按 F10 重新載入）'}`);
+    const did = { 啟用: '已啟用', 停用: '已停用', 刪除: '已刪除' }[verb] || verb;
+    if (r.errors.length) showToast(`${did} ${r.done} 個，${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
+    else showToast(`${did} ${r.done} 個 MOD${verb === '刪除' ? '（在資源回收筒）' : '（遊戲內按 F10 重新載入）'}`);
   };
   const bulk = (fn, verb, clear = false) => act(async () => {
     const r = await fn();

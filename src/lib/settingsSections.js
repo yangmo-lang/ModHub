@@ -1,6 +1,6 @@
 // 設定視窗的區段：頂端的跳轉列與 Ctrl+K 共用。title 是區段裡的標題文字，用它找到要捲到的位置
 export const SETTINGS_SECTIONS = [
-  { title: '外觀', label: '外觀', keywords: 'theme 主題 字體 深色 淺色 截圖資料夾' },
+  { title: '外觀', label: '外觀', keywords: 'language 語言 english 簡體 theme 主題 字體 深色 淺色 截圖資料夾' },
   { title: '自訂背景', label: '背景', keywords: 'background 桌布' },
   { title: '資料夾', label: '資料夾', keywords: 'xxmi qaq 路徑 終末地 安裝位置' },
   { title: '啟動遊戲', label: '啟動', keywords: '開遊戲前檢查 prelaunch' },

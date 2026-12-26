@@ -1,8 +1,9 @@
+import { locale } from './i18n/index.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { errText } from './lib/errText.js';
 
 const api = () => window.modhub;
-const fmt = (t) => (t ? new Date(t).toLocaleString() : '');
+const fmt = (t) => (t ? new Date(t).toLocaleString(locale()) : '');
 const PAGE_URL = 'https://blueprint.akedata.wiki/';
 export const REGIONS = [['cn', '國服'], ['asia', '亞服'], ['eu', '歐美服']];
 const regionName = (k) => REGIONS.find(([key]) => key === k)?.[1] || k;

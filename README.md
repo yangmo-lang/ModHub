@@ -401,6 +401,18 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 
 ## 介面與設定
 
+### 語言
+
+設定 → 外觀 → 語言：繁體中文、簡體中文、英文，選了立刻套用；沒選過就跟 Windows 走（中文以外的 Windows 用英文）。
+
+- 程式碼一律寫繁體中文，比對、存檔都不受語言影響，只在顯示的那一刻翻譯（`electron/i18n/core.cjs`，主程序與介面共用）
+  - 介面：編譯時由 `scripts/i18n-babel.cjs` 把 JSX 裡的文字包上翻譯函式，整句一起翻（`今天完成 {0} 項`）
+  - 系統對話框、系統匣選單、通知：`electron/i18n/main.cjs` 在送給 Windows 之前翻譯
+  - 使用者自己的內容（MOD 名稱、檔名）標 `translate="no"`，不會被翻
+- 簡中：字表加台灣用語對照（`electron/i18n/t2s.json`，自動產生；手動校正在 `terms-cn.json`）
+- 英文：`electron/i18n/en.json`；角色與武器用圖鑑裡的官方英文名。卡池名稱、技能說明等遊戲內容仍是中文
+- 改了介面文字之後：`node scripts/i18n-extract.cjs 清單.json` 會更新簡中並列出還沒有英文的句子，補進 `en.json`；測試會檢查有沒有漏
+
 ### 指令面板（Ctrl+K）
 
 任何畫面按 **Ctrl+K**（或遊戲欄的「🔍 搜尋」）打開指令面板（`src/CommandPalette.jsx`、`src/lib/palette.js`），輸入幾個字就能：
@@ -645,6 +657,16 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 - 原神：逐抽紀錄沒有卡池 id，限定池依 [bannerhistory](https://bannerhistory.app/tw/genshin-pickup-history) 的分期（版本上 / 下半）分組，查不到分期時依月份；保底跨期累計
   - 角色活動祈願：當時開放中的 UP 都算 UP（兩個角色活動祈願共用保底），其他 5★ 算歪；讀不到 bannerhistory 時改看是不是常駐 5★
   - 武器活動祈願：常駐 5★（迪盧克、琴、莫娜、七七、刻晴、提納里、迪希雅、夢見月瑞希與 10 把常駐武器）判定為歪
+
+### 國服（米游社）
+
+星鐵、絕區零、原神的「官方帳號」有兩個登入：HoYoLAB（國際服）與米游社（國服），登入一個就能用。
+
+- 米游社登入可用在戰績、即時便籤、每日簽到、養成計算同步；兌換碼國服沒有網頁兌換，只能在遊戲裡輸入
+- **抽卡紀錄**：米游社不提供網頁登入的抽卡憑證，國服請用「從遊戲更新」或「貼上網址」（終末地國服可以直接用鷹角通行證）
+- 登入在獨立視窗開官方網頁 `www.miyoushe.com`，每款遊戲各自一個分區（`persist:modhub-miyoushe*`），帳密、簡訊碼、掃碼都由使用者自己操作，ModHub 不保存
+- `electron/gacha/miyoushe.cjs` 把 HoYoLAB 的請求換成國服的網址、活動代碼與 DS 簽名（照 [genshin.py](https://github.com/seriaati/genshin.py)，MIT），各遊戲的查詢與整理和國際服共用；不認得的網址一律不送
+- 官方要求驗證（1034 等）時，請先在米游社打開戰績或簽到頁通過驗證
 
 ## 戰績
 
@@ -961,7 +983,8 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 
 `electron/bp-convert.cjs`、`src/BlueprintConvert.jsx`：
 
-- 藍圖分頁上方切換「藍圖庫 / 跨服轉換」；藍圖庫裡每個藍圖碼也有「轉換」按鈕，會把碼帶到跨服轉換
+- 藍圖分頁上方切換「藍圖庫 / 更多網站 / 跨服轉換」；藍圖庫裡每個藍圖碼也有「轉換」按鈕，會把碼帶到跨服轉換
+- 「更多網站」：在 ModHub 裡直接打開其他社群藍圖網站的網頁（Talos Pioneers、EndfieldTools、GameWith、Gamerch），自己瀏覽、按網站上的複製；ModHub 不抓取、不轉載他們的內容（有的網站條款明文禁止）。複製到別的伺服器的碼時按「轉換剛複製的碼」帶去跨服轉換，剪貼簿只在按下時讀一次，而且只認藍圖碼
 - 選來源與目標伺服器（國服 / 亞服 / 歐美服）、貼上藍圖碼，按「轉換」產生目標伺服器的新藍圖碼；「預覽」先看藍圖名稱、大小與設施數量
   - 國服碼以 `EF01` 開頭，亞服 / 歐美服以 `EFO01` 開頭；貼上的碼和來源對不上時自動改來源
   - 新的碼要經過遊戲的分享審核，畫面每 3 秒更新進度，完成後可直接複製
@@ -1078,7 +1101,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `M7aDaily.jsx`、`M7aTasks.jsx` | 星鐵三月七小助手：分頁、任務清單與細項設定 |
 | `AutoDaily.jsx`、`OneDragonTasks.jsx`、`OneDragonSettingsForm.jsx` | 絕區零一條龍：分頁與副本計畫、任務清單、任務設定表單 |
 | `MaaEndDaily.jsx`、`MaaEndTasks.jsx` | 終末地 MaaEnd：分頁、任務清單與選項 |
-| `EffBar.jsx`、`Blueprint.jsx`、`BlueprintConvert.jsx`、`MapView.jsx` | 終末地 EFF 狀態與安裝；AIC 藍圖；藍圖跨服轉換；互動地圖（主視窗與疊加介面共用） |
+| `EffBar.jsx`、`Blueprint.jsx`、`BlueprintConvert.jsx`、`BlueprintSites.jsx`、`MapView.jsx` | 終末地 EFF 狀態與安裝；AIC 藍圖；藍圖跨服轉換；互動地圖（主視窗與疊加介面共用） |
 | `lib/localMods.js` | 本機 MOD 的純函式（分類排序、篩選、多選） |
 | `lib/kbNav.js`、`lib/dragMods.js` | 本機 MOD 的鍵盤操作、拖曳移動 |
 | `lib/palette.js` | 指令面板的搜尋排序 |

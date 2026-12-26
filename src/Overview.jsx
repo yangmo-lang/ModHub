@@ -1,3 +1,4 @@
+import { locale } from './i18n/index.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { api, errText, img } from './common.jsx';
 import { ago } from './hooks.js';
@@ -294,7 +295,7 @@ export default function Overview({ onOpen, showToast }) {
                       <div key={i} className={`ov-pool ${p.upcoming ? 'upcoming' : ''}`}>
                         <span className="ov-pool-name" title={`${p.type} · ${p.name}`}>{p.items.length ? p.items.map((x) => x.name).join('、') : p.name || p.type}</span>
                         <span className={`ov-pool-time ${!p.upcoming && p.daysLeft <= 3 ? 'soon' : ''}`}>
-                          {p.upcoming ? `${new Date(p.start).toLocaleDateString([], { month: 'numeric', day: 'numeric' })} 開始` : p.daysLeft <= 0 ? '今天結束' : `剩 ${p.daysLeft} 天`}
+                          {p.upcoming ? `${new Date(p.start).toLocaleDateString(locale(), { month: 'numeric', day: 'numeric' })} 開始` : p.daysLeft <= 0 ? '今天結束' : `剩 ${p.daysLeft} 天`}
                         </span>
                       </div>
                     )) : <span className="card-meta">{noPoolsText(g.poolsFetchedAt)}</span>}

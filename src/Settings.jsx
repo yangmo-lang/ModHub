@@ -3,7 +3,8 @@ import { api, errText, img } from './common.jsx';
 import ElevatedSettings from './Elevated.jsx';
 import BackupSettings from './Backups.jsx';
 import DataTransfer from './DataTransfer.jsx';
-import { THEMES, FONT_SIZES, BG_DEFAULTS } from './theme.js';
+import { locale, t } from './i18n/index.js';
+import { LANGUAGES, THEMES, FONT_SIZES, BG_DEFAULTS } from './theme.js';
 import { useUpdate } from './UpdateBar.jsx';
 import { useDialog } from './lib/useDialog.js';
 import { SETTINGS_SECTIONS } from './lib/settingsSections.js';
@@ -141,16 +142,23 @@ function DiagSettings() {
 /** 自訂背景：選圖、移除，遮罩濃度與模糊立即套用 */
 
 /** 外觀：主題與字體大小，選了立刻套用並存檔 */
-export function AppearanceSettings({ settings, onChange, onShowWelcome }) {
+export function AppearanceSettings({ settings, onChange, onShowWelcome, mayReload = () => true }) {
   const set = (patch) => {
     onChange({ ...settings, ...patch });
     api.saveSettings(patch).catch(() => {});
   };
   const theme = settings.theme || 'dark';
+  const language = api.lang || 'zh-TW'; // 目前真的在用的語言；存好後整頁重新載入才會變
   const fontSize = settings.fontSize || 'normal';
   return (
     <div className="update-settings appearance">
       <b>外觀</b>
+      <div className="row">
+        <span className="card-meta">語言</span>
+        <div className="seg small" role="group" aria-label="語言">
+          {LANGUAGES.map(([k, label]) => <button key={k} type="button" translate="no" className={language === k ? 'active' : ''} onClick={() => { if (k !== language && mayReload()) set({ language: k }); }}>{label}</button>)}
+        </div>
+      </div>
       <div className="row">
         <span className="card-meta">主題</span>
         <div className="seg small" role="group" aria-label="主題">
@@ -243,7 +251,7 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
   const dlg = useDialog({ onClose: dismiss, label: '設定' });
   const [saveErr, setSaveErr] = useState('');
   const jump = (title) => {
-    const head = [...(dlg.ref.current?.querySelectorAll('.update-settings > b, .ns-title') || [])].find((el) => el.textContent === title);
+    const head = [...(dlg.ref.current?.querySelectorAll('.update-settings > b, .ns-title') || [])].find((el) => el.textContent === t(title));
     head?.parentElement.scrollIntoView?.({ block: 'start' });
   };
   // 從 Ctrl+K 指定區段打開；上面的區段（免確認啟動、Nexus…）是讀到資料才長出來的，稍後再對一次位置
@@ -310,7 +318,7 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
         <nav className="set-jump" aria-label="跳到設定區段">
           {SETTINGS_SECTIONS.map((x) => <button key={x.title} type="button" className="btn small" onClick={() => jump(x.title)}>{x.label}</button>)}
         </nav>
-        {onBgChange && <AppearanceSettings settings={settings} onChange={onBgChange} onShowWelcome={onShowWelcome && (() => { if (mayDiscard()) onShowWelcome(); })} />}
+        {onBgChange && <AppearanceSettings settings={settings} onChange={onBgChange} mayReload={mayDiscard} onShowWelcome={onShowWelcome && (() => { if (mayDiscard()) onShowWelcome(); })} />}
         {onBgChange && <BackgroundSettings settings={settings} onChange={onBgChange} />}
         <div className="update-settings">
           <b>資料夾</b>
@@ -381,8 +389,8 @@ function UpdateSettings() {
   const checked = s.checkedAt ? new Date(s.checkedAt) : null;
   const checkedText = checked
     ? (checked.toDateString() === new Date().toDateString()
-      ? checked.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      : checked.toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }))
+      ? checked.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
+      : checked.toLocaleString(locale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }))
     : '';
   return (
     <div className="update-settings">

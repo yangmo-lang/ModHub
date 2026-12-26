@@ -1,3 +1,4 @@
+import { locale } from './i18n/index.js';
 import { useEffect, useRef } from 'react';
 import { api } from './common.jsx';
 
@@ -17,7 +18,7 @@ export default function useDailyToasts(toast, openDaily) {
       api.noticesTake?.()
         .then((list) => {
           (Array.isArray(list) ? list : []).forEach((n, i) => {
-            const t = setTimeout(() => { timers.delete(t); toast(`${n.at ? `${new Date(n.at).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })} ` : ''}${n.title}：${n.body}`, n.level === 'error' ? 'error' : undefined, see(n.gameId)); }, i * 3600);
+            const t = setTimeout(() => { timers.delete(t); toast(`${n.at ? `${new Date(n.at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', hour12: false })} ` : ''}${n.title}：${n.body}`, n.level === 'error' ? 'error' : undefined, see(n.gameId)); }, i * 3600);
             timers.add(t);
           });
         })
@@ -52,7 +53,7 @@ export default function useDailyToasts(toast, openDaily) {
       const list = Object.values(results || {}).filter((r) => r.loggedIn);
       if (!list.length) return;
       const bad = list.filter((r) => !r.ok);
-      showToast(`HoYoLAB 自動簽到：${list.map((r) => `${NAMES[r.gameId]}${r.ok ? (r.already ? '已簽過' : '成功') : `失敗（${r.message}）`}`).join('，')}`, bad.length ? 'error' : undefined);
+      showToast(`自動簽到：${list.map((r) => `${NAMES[r.gameId]}：${r.ok ? (r.already ? '已簽過' : '簽到成功') : `失敗，${r.message}`}`).join('，')}`, bad.length ? 'error' : undefined);
     });
     // 一條龍 / MaaEnd / 三月七跑完（或停掉）時的結果（electron/daily-result.cjs）
     const offRes = api.onDailyResult?.((r) => {

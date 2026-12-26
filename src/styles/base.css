@@ -48,6 +48,7 @@ input { font: inherit; }
 .game-id { font-size: 11px; color: var(--muted); }
 .spacer { flex: 1; }
 .settings-btn { font-size: 13px; }
+:root[lang='en'] .game-badge { font-size: 13px; letter-spacing: 0; text-align: center; line-height: 1.15; }
 .settings-btn.on { background: var(--panel-2); }
 
 /* 分類欄 */

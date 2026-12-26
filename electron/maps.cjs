@@ -9,6 +9,31 @@ const MAPS = {
 };
 const MAP_HOST_RE = /^([a-z0-9-]+\.)*zmdmap\.com$/i;
 
+// 終末地的社群藍圖網站：內容屬於各網站與作者，有的明文禁止別的程式轉載或自動讀取，
+// 所以只在 ModHub 裡打開他們自己的網頁讓使用者瀏覽、複製，不抓資料、不改內容、不擋廣告
+const BLUEPRINT_PARTITION = 'persist:modhub-blueprints';
+const BLUEPRINT_SITES = [
+  { id: 'talos', name: 'Talos Pioneers', url: 'https://talospioneers.com/{lang}/blueprints', host: 'talospioneers.com', note: '亞服、歐美服的社群藍圖，可以依產物、大小篩選，附截圖' },
+  { id: 'eftools', name: 'EndfieldTools', url: 'https://endfieldtools.dev/community-factories/', host: 'endfieldtools.dev', note: '英文，數量最多，分亞服、歐美服、國服，可以依版本篩選' },
+  { id: 'gamewith', name: 'GameWith', url: 'https://gamewith.net/akendfield/72615', host: 'gamewith.net', note: '英文攻略站整理的精選，每張都有亞服和歐美服兩組碼' },
+  { id: 'gamerch', name: 'Gamerch', url: 'https://gamerch.com/endfield/959290', host: 'gamerch.com', note: '日文攻略 wiki，只有亞服的碼' },
+];
+const SITE_LANG = { 'zh-TW': 'zh-TW', 'zh-CN': 'zh-CN', en: 'en' };
+const blueprintSites = (lang) => BLUEPRINT_SITES.map(({ host, ...s }) => ({ ...s, site: host, url: s.url.replace('{lang}', SITE_LANG[lang] || 'en') }));
+/** 是不是藍圖網站的網址（https，網域完全相同或子網域） */
+function isBlueprintUrl(url) {
+  try {
+    const u = new URL(String(url));
+    return u.protocol === 'https:' && BLUEPRINT_SITES.some((s) => u.hostname === s.host || u.hostname.endsWith(`.${s.host}`));
+  } catch { return false; }
+}
+/** 藍圖網站裡的外部連結：只放行影片、社群、文件這些常見的，廣告自己跳出來的視窗不理 */
+const OUTSIDE_RE = /^([a-z0-9-]+\.)*(youtube\.com|youtu\.be|bilibili\.com|b23\.tv|discord\.(com|gg)|github\.com|reddit\.com|x\.com|twitter\.com|docs\.google\.com|skport\.com|gryphline\.com|yituliu\.cn|akedata\.wiki)$/i;
+const allowOutside = (url) => { try { return OUTSIDE_RE.test(new URL(String(url)).hostname); } catch { return false; } };
+
+/** 剪貼簿裡的藍圖碼；其他內容一律不回傳 */
+const codeIn = (text) => /(?<![A-Za-z0-9])EFO?01[A-Za-z0-9]{8,60}(?![A-Za-z0-9])/.exec(String(text || '').slice(0, 5000))?.[0] || '';
+
 /** 是否為允許在內嵌地圖裡開啟的網址（https + zmdmap.com 與其子網域） */
 function isMapUrl(url) {
   try {
@@ -31,31 +56,40 @@ function setupMapWebviews({ app, session, shell }) {
   // 地圖不需要任何權限（定位、通知、相機…）
   ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   ses.setPermissionCheckHandler(() => false);
+  // 藍圖網站只多給「寫入剪貼簿」（按網站上的複製鈕要用），其他一樣全擋
+  const bpSes = session.fromPartition(BLUEPRINT_PARTITION);
+  const writeOnly = (perm) => perm === 'clipboard-sanitized-write';
+  bpSes.setPermissionRequestHandler((_wc, perm, cb) => cb(writeOnly(perm)));
+  bpSes.setPermissionCheckHandler((_wc, perm) => writeOnly(perm));
 
   const openOutside = (url) => { if (isWebUrl(url)) shell.openExternal(url); };
 
   app.on('web-contents-created', (_e, contents) => {
     contents.on('will-attach-webview', (ev, webPreferences, params) => {
-      if (!isMapUrl(params.src)) { ev.preventDefault(); return; }
+      const blueprint = isBlueprintUrl(params.src);
+      if (!blueprint && !isMapUrl(params.src)) { ev.preventDefault(); return; }
       delete webPreferences.preload;
       webPreferences.nodeIntegration = false;
       webPreferences.contextIsolation = true;
       webPreferences.sandbox = true;
       webPreferences.webSecurity = true;
-      params.partition = MAP_PARTITION;
+      params.partition = blueprint ? BLUEPRINT_PARTITION : MAP_PARTITION;
       params.allowpopups = '';
     });
     contents.on('did-attach-webview', (_ev, guest) => {
+      const blueprint = guest.session === bpSes;
+      const inside = blueprint ? isBlueprintUrl : isMapUrl; // 地圖和藍圖網站各待在自己的範圍
+      const leave = (url) => { if (!blueprint || allowOutside(url)) openOutside(url); };
       guest.setWindowOpenHandler(({ url }) => {
-        if (isMapUrl(url)) guest.loadURL(url);
-        else openOutside(url);
+        if (inside(url)) guest.loadURL(url);
+        else leave(url);
         return { action: 'deny' };
       });
       guest.on('will-navigate', (ev, url) => {
-        if (!isMapUrl(url)) { ev.preventDefault(); openOutside(url); }
+        if (!inside(url)) { ev.preventDefault(); leave(url); }
       });
     });
   });
 }
 
-module.exports = { MAPS, MAP_PARTITION, isMapUrl, isWebUrl, setupMapWebviews };
+module.exports = { BLUEPRINT_SITES, BLUEPRINT_PARTITION, blueprintSites, isBlueprintUrl, codeIn, MAPS, MAP_PARTITION, isMapUrl, isWebUrl, setupMapWebviews };

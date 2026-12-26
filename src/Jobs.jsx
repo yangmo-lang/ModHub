@@ -95,7 +95,7 @@ export function JobsPanel({ jobs, open, onClose, onInstall, onDismiss, onShowIns
           const pct = j.total ? Math.min(100, Math.round((j.received / j.total) * 100)) : 0;
           return (
             <div key={j.id} className={`job ${j.status}`}>
-              <div className="job-title" title={j.title}>{j.title}</div>
+              <div className="job-title" translate="no" title={j.title}>{j.title}</div>
               <div className="job-sub">
                 {gameNames[j.gameId]} · {SOURCE[j.source]} · {STATUS[j.status]}
                 {['downloading', 'paused'].includes(j.status) || j.resumable ? ` ${pct}%（${fmtSize(j.received)} / ${fmtSize(j.total || 0)}）` : ''}

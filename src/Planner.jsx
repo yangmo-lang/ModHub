@@ -1,3 +1,4 @@
+import { searchable } from './i18n/index.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import FarmDays from './FarmDays.jsx';
 import { BookDay } from './GiToday.jsx';
@@ -282,33 +283,35 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
 
   // 從 HoYoLAB 同步目前進度與背包（星鐵 / 絕區零 / 原神）
   const canHoyo = gameId === 'SRMI' || gameId === 'ZZMI' || gameId === 'GIMI' || gameId === 'EFMI';
-  // 原神沒有抽卡紀錄分頁，HoYoLAB 登入放在這裡
+  // 原神的登入也放在這裡（國際服 HoYoLAB、國服米游社）
   const ownLogin = gameId === 'GIMI';
-  const [hoyoAcc, setHoyoAcc] = useState(null); // { provider, loggedIn, roles } | null
-  const [loggingIn, setLoggingIn] = useState(false);
+  const [hoyoAccs, setHoyoAccs] = useState([]); // [{ provider, label, loggedIn, roles }]
+  const hoyoAcc = hoyoAccs.find((a) => a.loggedIn) || null;
+  const setAcc = (r) => setHoyoAccs((l) => l.map((a) => (a.provider === r.provider ? { ...a, ...r } : a)));
+  const [loggingIn, setLoggingIn] = useState('');
   useEffect(() => {
-    setHoyoAcc(null);
+    setHoyoAccs([]);
     if (!ownLogin) return;
     let alive = true;
-    api.gachaLoginStatus(gameId).then((r) => alive && setHoyoAcc(r[0] || null)).catch(() => {});
+    api.gachaLoginStatus(gameId).then((r) => alive && setHoyoAccs(r)).catch(() => {});
     return () => { alive = false; };
   }, [gameId, ownLogin]);
-  const hoyoLogin = async () => {
-    setLoggingIn(true);
+  const hoyoLogin = async (provider) => {
+    setLoggingIn(provider);
     try {
-      const r = await api.gachaLogin(gameId, hoyoAcc?.provider || 'hoyolab-gi');
-      setHoyoAcc(r);
-      if (r.loggedIn) showToast(`已登入 HoYoLAB${r.roles?.[0] ? `：${r.roles[0].name}（${r.roles[0].uid}）` : ''}`);
+      const r = await api.gachaLogin(gameId, provider);
+      setAcc(r);
+      if (r.loggedIn) showToast(`已登入 ${r.label}${r.roles?.[0] ? `：${r.roles[0].name}（${r.roles[0].uid}）` : ''}`);
     } catch (e) {
       showToast(`登入失敗：${errText(e)}`, 'error');
     } finally {
-      setLoggingIn(false);
+      setLoggingIn('');
     }
   };
   const hoyoLogout = async () => {
     try {
-      await api.gachaLogout(gameId, hoyoAcc?.provider || 'hoyolab-gi');
-      setHoyoAcc((a) => (a ? { ...a, loggedIn: false, roles: [] } : a));
+      await api.gachaLogout(gameId, hoyoAcc.provider);
+      setAcc({ provider: hoyoAcc.provider, loggedIn: false, roles: [] });
     } catch (e) {
       showToast(`登出失敗：${errText(e)}`, 'error');
     }
@@ -380,22 +383,22 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
           <div className="pl-sync">
             <button className="btn small" disabled={syncing || !plan.entries.length} onClick={hoyoSync}
               title={gameId === 'EFMI' ? '從 SKPORT（國服：森空島）讀取幹員等級、突破、技能和武器等級；名片沒有背包，材料數量要自己填（和戰績共用鷹角通行證登入）'
-                : gameId === 'SRMI' ? '從 HoYoLAB 讀取目前等級、技能、行跡，以及背包裡相關材料的數量'
-                : gameId === 'GIMI' ? '從 HoYoLAB 養成計算器讀取目前等級、天賦與武器等級，以及背包裡相關材料的數量（需先在 HoYoLAB 開啟養成計算器同步）'
-                  : '從 HoYoLAB 戰績讀取目前等級、技能與音擎等級，並從養成計算器讀取背包裡相關材料的數量'}>
-              {syncing ? '同步中…' : gameId === 'EFMI' ? '↻ 從 SKPORT 同步' : '↻ 從 HoYoLAB 同步'}
+                : gameId === 'SRMI' ? '從 HoYoLAB（國服：米游社）讀取目前等級、技能、行跡，以及背包裡相關材料的數量'
+                : gameId === 'GIMI' ? '從 HoYoLAB（國服：米游社）養成計算器讀取目前等級、天賦與武器等級，以及背包裡相關材料的數量（需先在養成計算器開啟同步）'
+                  : '從 HoYoLAB（國服：米游社）戰績讀取目前等級、技能與音擎等級，並從養成計算器讀取背包裡相關材料的數量'}>
+              {syncing ? '同步中…' : gameId === 'EFMI' ? '↻ 從 SKPORT 同步' : '↻ 從官方帳號同步'}
             </button>
             <small>{gameId === 'EFMI' ? '只有進度' : '進度＋背包'}</small>
           </div>
         )}
         {ownLogin && (
           <div className="pl-sync">
-            <small title="原神的 HoYoLAB 登入獨立保存，只用在養成計算同步">
-              HoYoLAB 帳號：{hoyoAcc?.loggedIn ? (hoyoAcc.roles?.[0] ? `${hoyoAcc.roles[0].name}（${hoyoAcc.roles[0].uid}）` : '已登入（沒有綁定原神角色）') : '未登入'}
+            <small title="和抽卡紀錄、戰績共用同一個登入">
+              {hoyoAcc ? `${hoyoAcc.label}：${hoyoAcc.roles?.[0] ? `${hoyoAcc.roles[0].name}（${hoyoAcc.roles[0].uid}）` : '沒有綁定原神角色'}` : '官方帳號未登入：'}
             </small>
-            {hoyoAcc?.loggedIn
+            {hoyoAcc
               ? <button className="link" onClick={hoyoLogout}>登出</button>
-              : <button className="link" disabled={loggingIn} onClick={hoyoLogin}>{loggingIn ? '登入中…' : '登入'}</button>}
+              : hoyoAccs.map((a) => <button key={a.provider} className="link" disabled={Boolean(loggingIn)} onClick={() => hoyoLogin(a.provider)}>{loggingIn === a.provider ? '登入中…' : a.label}</button>)}
           </div>
         )}
         {entErr && <div className="error-text pad">讀不到角色清單：{entErr} <button className="link" onClick={retry}>重試</button></div>}
@@ -696,7 +699,7 @@ function EntityPicker({ kind, gameId, entities, taken, onPick, onClose }) {
   const rarities = [...new Set(entities.map((e) => e.rarityLabel || (e.rarity ? String(e.rarity) : '')).filter(Boolean))].sort().reverse();
   const list = entities.filter((e) => {
     const qq = q.trim().toLowerCase();
-    return (!qq || `${e.name} ${e.en || ''}`.toLowerCase().includes(qq)) && (!rarity || (e.rarityLabel || String(e.rarity)) === rarity);
+    return (!qq || searchable(e.name, e.en).includes(qq)) && (!rarity || (e.rarityLabel || String(e.rarity)) === rarity);
   });
   return (
     <div className="modal-bg" onClick={onClose}>

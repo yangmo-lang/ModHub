@@ -224,7 +224,7 @@ function parseMeRun(run) {
     if (log?.type === 'focus') {
       if (LOW_ACTIVITY.test(String(log.message))) low = true;
       const id = String(log.taskId || '');
-      if (id) said.set(id, [...(said.get(id) || []).slice(-30), plainMsg(log.message)].filter(Boolean));
+      if (id) { if (!said.has(id)) said.set(id, []); said.get(id).push(log.message); } // 只有失敗的要整理，先存原文（紀錄很長時快三倍）
     }
     if (log?.type === 'agent' && LAG.test(String(log.message))) lags.push(Date.parse(log.timestamp) || 0);
     if (!log?.taskId || !['info', 'success', 'error'].includes(log.type)) continue;
@@ -235,7 +235,7 @@ function parseMeRun(run) {
       t.status = log.type === 'success' ? 'ok' : 'fail';
       t.interrupted = false;
       t.at = Date.parse(log.timestamp) || t.at;
-      if (t.status === 'fail' && said.has(id)) t.lines = evidence.lastLines(said.get(id).filter((s) => !LANG_NOTE.test(s)));
+      if (t.status === 'fail' && said.has(id)) t.lines = evidence.lastLines(said.get(id).slice(-31).map(plainMsg).filter((s) => s && !LANG_NOTE.test(s)));
     }
     byId.set(id, t);
   }

@@ -27,7 +27,7 @@ const challenge = (begin) => ({ key: 'moc', title: '忘卻之庭', hasData: true
 test('沒登入、沒綁角色、不支援的遊戲都有清楚的錯誤', async () => {
   const { call } = setup();
   fakeLogin.roles = null;
-  await assert.rejects(call('records:refresh', 'SRMI'), /還沒登入 HoYoLAB/);
+  await assert.rejects(call('records:refresh', 'SRMI'), /還沒登入官方帳號/);
   fakeLogin.roles = [];
   await assert.rejects(call('records:refresh', 'SRMI'), /沒有綁定遊戲角色/);
   await assert.rejects(call('records:refresh', 'WWMI'), /沒有戰績查詢/);

@@ -166,9 +166,12 @@ function register(ipcMain, ctx) {
       // 星鐵：HoYoLAB 產生的 authkey 會被 getGachaLog 拒絕（-100 authkey error），官方工具也只能從遊戲內開啟
       if (!H.account) throw new Error(`${H.game}的${H.label}只能從遊戲讀取：官方不接受 HoYoLAB 登入產生的憑證。請在${H.open}後按「從遊戲更新」，或「貼上網址」`);
       const roles = await login.hoyoRoles(H.biz);
-      if (!roles) throw new Error('HoYoLAB 尚未登入或登入已過期，請重新登入');
-      if (!roles.length) throw new Error(`這個 HoYoLAB 帳號沒有${H.game}角色`);
-      for (const role of roles) {
+      if (!roles) throw new Error('官方帳號尚未登入或登入已過期，請重新登入');
+      if (!roles.length) throw new Error(`這個官方帳號沒有${H.game}角色`);
+      // 米游社網頁登入換不到抽卡憑證（官方只給手機 App）：國服從遊戲快取讀
+      const usable = roles.filter((r) => !r.cn);
+      if (!usable.length) throw new Error(`國服的${H.label}要從遊戲讀取：米游社不提供網頁登入的抽卡憑證。請在${H.open}後按「從遊戲更新」，或「貼上網址」`);
+      for (const role of usable) {
         progress({ stage: `${role.name || role.uid}：產生${H.label}憑證` });
         const key = await login.hoyoAuthKey(role);
         const auth = { ...key, game_biz: H.biz, region: role.region, lang: 'zh-tw', host: H.host, via: 'account' };
@@ -257,7 +260,7 @@ function register(ipcMain, ctx) {
       const old = load(gameId, uid);
       let { data, added, warning = '' } = await pullHoyo(gameId, auth, { id: uid, uid, server: old?.account?.server || auth.region || auth.game_biz }, progress);
       // 有登入 HoYoLAB 且是同一個 uid：順便更新官方統計（每期卡池、UP 判定、全部版本）
-      const role = H.official ? (await login.hoyoRoles(H.biz).catch(() => null))?.find((r) => r.uid === uid) : null;
+      const role = H.official ? (await login.hoyoRoles(H.biz).catch(() => null))?.find((r) => r.uid === uid && !r.cn) : null;
       if (role) {
         progress({ stage: '讀取 HoYoLAB 官方統計' });
         try {
@@ -382,7 +385,7 @@ function register(ipcMain, ctx) {
 
   // ---- 官方帳號登入 ----
   // 原神沒有抽卡紀錄，登入只給養成計算同步用
-  const providersOf = (gameId) => (gameId === 'EFMI' ? ['gryphline', 'hypergryph'] : HOYO[gameId] ? [login.hoyoProviderFor(HOYO[gameId].biz)] : []);
+  const providersOf = (gameId) => (gameId === 'EFMI' ? ['gryphline', 'hypergryph'] : HOYO[gameId] ? login.hoyoProvidersFor(HOYO[gameId].biz) : []);
   ipcMain.handle('gacha:loginStatus', async (_e, gameId) => Promise.all(providersOf(gameId).map(async (p) => ({ provider: p, label: login.PROVIDERS[p].label, ...(await login.status(p)) }))));
   ipcMain.handle('gacha:login', async (e, gameId, provider) => {
     if (!providersOf(gameId).includes(provider)) throw new Error('不支援的帳號類型');

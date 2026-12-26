@@ -93,7 +93,7 @@
 .pl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); }
 .pl-head .btn.small { margin: 0; }
 .pad { padding: 12px; }
-.pl-sync { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.pl-sync { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .pl-sync .btn.small { margin: 0; }
 .pl-sync small { color: var(--muted); font-size: 11px; }
 .pl-list { overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px; }

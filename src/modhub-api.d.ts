@@ -2,6 +2,9 @@
 // 參數型別都是 any：這裡只管「有沒有這個函式、最多幾個參數、對應哪個 IPC 頻道」
 /* eslint-disable */
 interface ModhubApi {
+  lang(): any;
+  /** i18n:names */
+  i18nNames(): Promise<any>;
   /** state:get */
   getState(): Promise<any>;
   /** settings:save */
@@ -44,6 +47,10 @@ interface ModhubApi {
   overlaySetWide(on?: any): Promise<any>;
   /** maps:list */
   mapsList(): Promise<any>;
+  /** blueprint:sites */
+  blueprintSites(): Promise<any>;
+  /** blueprint:copied */
+  blueprintCopied(): Promise<any>;
   /** mods:keys */
   modKeys(gameId?: any, modPath?: any): Promise<any>;
   /** eff:status */

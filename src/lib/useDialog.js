@@ -9,6 +9,7 @@
 // onClose 傳 null 表示目前不能用 Esc 關閉（例如正在處理中）。
 // 對話框裡的輸入框自己處理 Esc 時呼叫 e.preventDefault()，就不會連對話框一起關掉。
 import { useEffect, useRef } from 'react';
+import { t } from '../i18n/index.js';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
 const stack = []; // 目前開著的對話框
@@ -66,7 +67,7 @@ export function useDialog({ onClose, label } = {}) {
     };
   }, []);
 
-  return { ref, role: 'dialog', 'aria-modal': 'true', 'aria-label': label, tabIndex: -1 };
+  return { ref, role: 'dialog', 'aria-modal': 'true', 'aria-label': t(label), tabIndex: -1 };
 }
 
 /** 給 onClick 用：點對話框內容不要傳到背景（背景點一下是關閉） */

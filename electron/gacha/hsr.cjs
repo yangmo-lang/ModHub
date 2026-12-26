@@ -60,7 +60,7 @@ function parseAuthUrl(url) {
     sign_type: p.get('sign_type') || '2',
     game_biz: biz,
     region: p.get('region') || '',
-    lang: 'zh-tw',
+    lang: /_cn$/.test(biz) ? 'zh-cn' : 'zh-tw', // 國服只有簡體；存的時候會轉繁體
     host: API_HOST[biz] || API_HOST.hkrpg_global,
   };
 }

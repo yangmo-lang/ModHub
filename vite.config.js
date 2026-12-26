@@ -1,8 +1,16 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import i18n from './scripts/i18n-babel.cjs';
+
+/** 翻譯核心和主程序共用同一個檔案（CommonJS）：給介面用時改成 ES 模組 */
+const sharedCore = {
+  name: 'modhub-i18n-core',
+  enforce: 'pre',
+  transform: (code, id) => (/electron[\\/]i18n[\\/]core\.cjs$/.test(id) ? { code: code.replace('module.exports =', 'export default'), map: null } : null),
+};
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [sharedCore, react({ babel: { plugins: [i18n] } })],
   base: './',
   server: { port: 5173, strictPort: true },
   build: { outDir: 'dist', emptyOutDir: true },

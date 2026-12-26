@@ -1,3 +1,4 @@
+import { locale } from './i18n/index.js';
 import React, { useState } from 'react';
 import { api, errText } from './common.jsx';
 
@@ -83,7 +84,7 @@ export default function DataTransfer({ onImported = () => window.location.reload
         <div className="dt-import" role="group" aria-label="要匯入的項目">
           <span className="card-meta">
             {pending.file}
-            {pending.exportedAt ? ` · 匯出於 ${new Date(pending.exportedAt).toLocaleString()}` : ''}
+            {pending.exportedAt ? ` · 匯出於 ${new Date(pending.exportedAt).toLocaleString(locale())}` : ''}
             {pending.version ? ` · v${pending.version}` : ''}
           </span>
           {SECTIONS.map(([k, label]) => (

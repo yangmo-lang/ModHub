@@ -1,5 +1,6 @@
 // 戰績共用常數與工具（時間、排名、稀有度排序、專武角標、HoYoLAB DS 簽名與錯誤處理）
 const crypto = require('node:crypto');
+const { apiLang } = require('../i18n/main.cjs');
 
 const HSR_RECORD = 'https://bbs-api-os.hoyolab.com/game_record/hkrpg/api';
 const ZZZ_RECORD = 'https://sg-act-public-api.hoyolab.com/event/game_record_zzz/api/zzz';
@@ -89,8 +90,8 @@ function hoyoHeaders() {
     ds: hoyoDs(),
     'x-rpc-app_version': '1.5.0',
     'x-rpc-client_type': '5',
-    'x-rpc-language': 'zh-tw',
-    'x-rpc-lang': 'zh-tw',
+    'x-rpc-language': apiLang(),
+    'x-rpc-lang': apiLang(),
   };
 }
 

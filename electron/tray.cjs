@@ -3,6 +3,7 @@
 // 設定（settings.json）：
 //   trayOnMinimize  最小化時縮到系統匣（預設 true）
 //   trayOnClose     按 ✕ 時縮到系統匣而不是結束（預設 true）
+const { t } = require('./i18n/main.cjs');
 const DEFAULTS = { trayOnMinimize: true, trayOnClose: true };
 
 const trayOptions = (settings) => ({
@@ -62,7 +63,7 @@ function createTray(ctx) {
   }
 
   function balloon(title, content, iconType = 'info') {
-    try { tray.displayBalloon({ iconType, title, content }); } catch { /* 部分系統不支援氣球提示 */ }
+    try { tray.displayBalloon({ iconType, title: t(title), content: t(content) }); } catch { /* 部分系統不支援氣球提示 */ }
   }
 
   const now = ctx.now || Date.now;

@@ -1,3 +1,4 @@
+import { locale } from '../i18n/index.js';
 import React, { useEffect, useState } from 'react';
 import { api, img, errText } from '../common.jsx';
 import { useDialog } from '../lib/useDialog.js';
@@ -7,7 +8,7 @@ const ago = (t) => {
   if (m < 1) return '剛剛';
   if (m < 60) return `${m} 分鐘前`;
   if (m < 60 * 24) return `${Math.round(m / 60)} 小時前`;
-  return new Date(t).toLocaleDateString();
+  return new Date(t).toLocaleDateString(locale());
 };
 
 /**

@@ -1,3 +1,4 @@
+import { locale } from './i18n/index.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { keepText, staleNotice } from './lib/gachaStale.js';
 import GachaPlanner, { PLAN_POOLS, endedBannerDays, groupForPool, lastTopUp } from './GachaPlanner.jsx';
@@ -22,7 +23,7 @@ const fmtDay = (t) => {
   const d = new Date(t);
   return `${String(d.getFullYear()).slice(2)}/${pad2(d.getMonth() + 1)}/${pad2(d.getDate())}`;
 };
-const fmtFull = (t) => (t ? new Date(t).toLocaleString() : '');
+const fmtFull = (t) => (t ? new Date(t).toLocaleString(locale()) : '');
 const HOYO = (g) => g === 'ZZMI' || g === 'SRMI' || g === 'GIMI';
 const SPEND = '__spend'; // 抽卡分頁「💰 花費」
 const pct = (x) => (x == null ? '—' : `${(x * 100).toFixed(2)}%`);
@@ -80,7 +81,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
     setDetail(null);
   }, [planReq]);
   const T = GAME_TEXT[gameId];
-  const loggedIn = (logins || []).some((l) => l.loggedIn);
+  const loggedIn = (logins || []).some((l) => l.loggedIn && !l.provider.startsWith('miyoushe')); // 米游社的登入換不到抽卡憑證，國服只能從遊戲更新
 
   useEffect(() => { api.gachaSupported().then(setSupported).catch(() => { /* 問不到就照常顯示 */ }); }, []);
   useEffect(() => api.onGachaProgress((p) => p.gameId === gameId && setProgress(p)), [gameId]);
@@ -348,7 +349,7 @@ function Intro({ gameId, gameName, T }) {
         <>
           <p><b>方法一：登入官方帳號（不用開遊戲）</b></p>
           <ol>
-            <li>在上方「官方帳號」按「登入」，會開啟{gameId === 'EFMI' ? '鷹角通行證' : 'HoYoLAB'}官方登入頁，在官方頁面輸入帳號密碼。</li>
+            <li>在上方「官方帳號」按「登入」{gameId === 'EFMI' ? '' : '（國際服）'}，會開啟{gameId === 'EFMI' ? '鷹角通行證' : 'HoYoLAB'}官方登入頁，在官方頁面輸入帳號密碼。</li>
             <li>登入後按「↻ 用帳號更新」，帳號底下的每個角色都會自動下載紀錄。</li>
           </ol>
         </>
@@ -358,9 +359,10 @@ function Intro({ gameId, gameName, T }) {
         <li>開啟遊戲，進入 {T.where}，等紀錄頁面載入完成。</li>
         <li>回到 ModHub 按「從遊戲更新」。</li>
       </ol>
+      {gameId !== 'EFMI' && <p className="card-meta">國服請用「從遊戲更新」：米游社不提供網頁登入的抽卡憑證。上方的米游社登入用在戰績、簽到和養成同步。</p>}
       <p className="card-meta">還沒有紀錄也能先按上方「🎯 抽卡規劃」，算存的抽數抽到 UP 的機率。</p>
       {T.noAccount && (
-        <p className="card-meta">官方不接受 HoYoLAB 登入產生的{T.page}憑證，所以只能從遊戲讀取，或用「貼上網址」貼上遊戲內紀錄頁的網址。上方的 HoYoLAB 登入仍可用於「養成計算」同步。</p>
+        <p className="card-meta">官方不接受 HoYoLAB 登入產生的{T.page}憑證，所以只能從遊戲讀取，或用「貼上網址」貼上遊戲內紀錄頁的網址。上方的登入用在戰績、簽到和養成同步。</p>
       )}
       <p className="card-meta">紀錄存在本機，之後只下載新的；token / 連結本身不會被保存。</p>
     </div>

@@ -62,6 +62,7 @@ const { createNotices } = require('./notices.cjs');
 const windowState = require('./window-state.cjs');
 const { trimCaches } = require('./cache-trim.cjs');
 const { restrictAllSessions } = require('./permissions.cjs');
+const i18n = require('./i18n/main.cjs');
 
 const isDev = process.argv.includes('--dev');
 // 冒煙測試（scripts/smoke.cjs）用另一個資料夾當 userData，不碰使用者真正的設定；要在單一實例鎖之前設定
@@ -76,6 +77,7 @@ logger.wrapIpc(ipcMain);
 // 用內建顯示卡畫：不然縮在系統匣時也一直佔著獨立顯示卡的記憶體，那是遊戲要用的
 app.commandLine.appendSwitch('force_low_power_gpu');
 restrictAllSessions(app);
+i18n.install({ dialog, Menu });
 let settings;
 
 // 只允許一個 ModHub；第二次啟動（例如點 nxm:// 連結）把參數交給既有視窗
@@ -308,6 +310,29 @@ function saveQuiet(patch) {
   }
 }
 
+/** 各遊戲角色、武器的英文名：英文介面用來顯示 */
+function gameNames() {
+  const out = [];
+  const add = (x) => { if (x?.en) for (const n of [x.nameTw, x.name, x.zh]) if (n && n !== x.en) out.push([n, x.en]); };
+  for (const g of config.GAMES) {
+    try { getChars(g.id)?.data.characters.forEach(add); } catch { /* 還沒同步過 */ }
+    try { for (const s of require('./overview.cjs').readCodexCache(app.getPath('userData'), g.id)?.sections || []) s.items.forEach(add); } catch { /* 還沒有圖鑑 */ }
+  }
+  return out;
+}
+function applyLang() {
+  const lang = i18n.resolve(settings?.language, app.getLocale());
+  i18n.setLang(lang, lang === 'en' ? gameNames() : []);
+}
+/** 換語言：介面的文字在載入時決定，主視窗和遊戲內面板各重新載入一次。main=false：主視窗會自己重新載入（匯入設定，要先讓人看完結果） */
+function changeLang({ main = true } = {}) {
+  const was = i18n.lang();
+  applyLang();
+  if (i18n.lang() === was) return;
+  tray?.refreshMenu();
+  setTimeout(() => { for (const w of [main && mainWin, overlay?.window]) if (w && !w.isDestroyed()) w.webContents.reload(); }, 100);
+}
+
 app.whenReady().then(() => {
   if (!gotLock) return;
   // 檔案損毀：另存保留、能用備份就還原，並講出來，不然只會看到東西突然不見
@@ -322,6 +347,10 @@ app.whenReady().then(() => {
       if (r === 1) { app.exit(0); return; }
     }
   }
+  applyLang();
+  // 介面載入時同步問一次，第一個畫面就是對的語言
+  ipcMain.on('i18n:lang', (e) => { e.returnValue = i18n.lang(); });
+  ipcMain.handle('i18n:names', () => gameNames());
   logger.init(path.join(app.getPath('userData'), 'logs'));
   logger.write('INFO', `ModHub ${app.getVersion()} 啟動`);
   app.on('render-process-gone', (_e, _wc, d) => logger.write('ERROR', 'render-process-gone', d));
@@ -383,7 +412,7 @@ app.whenReady().then(() => {
   }));
 
   // 介面只能改這些設定；金鑰等由專用 IPC 處理
-  const RENDERER_KEYS = new Set(['xxmiRoot', 'qaqRoot', 'lastGame', 'showAdult', 'trayOnMinimize', 'trayOnClose', 'effGameDir', 'odRoot', 'odAfter', 'odInstance', 'odLaunchVia', 'odScheduleEnabled', 'odScheduleTime', 'meRoot', 'meInstance', 'meQuit', 'meLaunchVia', 'meScheduleEnabled', 'meScheduleTime', 'meBypassModCheck', 'meRegion', 'backupKeep', 'prelaunchCheck', 'randomOnLaunch', 'theme', 'fontSize', 'screenshotDir', 'onboarded', 'signScheduleEnabled', 'signScheduleTime', 'openAtLogin', 'dailyCatchUp',
+  const RENDERER_KEYS = new Set(['xxmiRoot', 'qaqRoot', 'lastGame', 'showAdult', 'trayOnMinimize', 'trayOnClose', 'effGameDir', 'odRoot', 'odAfter', 'odInstance', 'odLaunchVia', 'odScheduleEnabled', 'odScheduleTime', 'meRoot', 'meInstance', 'meQuit', 'meLaunchVia', 'meScheduleEnabled', 'meScheduleTime', 'meBypassModCheck', 'meRegion', 'backupKeep', 'language', 'prelaunchCheck', 'randomOnLaunch', 'theme', 'fontSize', 'screenshotDir', 'onboarded', 'signScheduleEnabled', 'signScheduleTime', 'openAtLogin', 'dailyCatchUp',
     'm7aRoot', 'm7aTask', 'm7aLaunchVia', 'm7aScheduleEnabled', 'm7aScheduleTime',
     'chainOrder', 'chainSkip', 'chainScheduleEnabled', 'chainScheduleTime']);
   ipcMain.handle('settings:save', (_e, patch) => {
@@ -393,6 +422,7 @@ app.whenReady().then(() => {
     // 依序定時相關的改動不能讓今天已過的時間立刻開跑
     settings = { ...next, ...dailyChainMod.holdPast(settings, next) };
     config.saveSettings(app.getPath('userData'), settings);
+    if ('language' in clean) changeLang();
     if ('openAtLogin' in clean) {
       try { startup.applyLoginItem(app, settings.openAtLogin); } catch (e) { logger.write('WARN', '開機啟動設定失敗', e); }
     }
@@ -466,6 +496,7 @@ app.whenReady().then(() => {
     config.saveSettings(app.getPath('userData'), settings);
     // 這些設定不是用到才讀，匯入後要立刻套用
     if (before.qaqRoot !== settings.qaqRoot) charCache.clear();
+    if (before.language !== settings.language) changeLang({ main: false });
     if (before.openAtLogin !== settings.openAtLogin) {
       try { startup.applyLoginItem(app, settings.openAtLogin); } catch (e) { logger.write('WARN', '開機啟動設定失敗', e); }
     }
@@ -725,6 +756,9 @@ app.whenReady().then(() => {
   maps.setupMapWebviews({ app, session, shell });
   setTimeout(trimCache, 60000);
   ipcMain.handle('maps:list', () => maps.MAPS);
+  ipcMain.handle('blueprint:sites', () => maps.blueprintSites(i18n.lang()));
+  // 按「轉換剛複製的碼」才讀一次剪貼簿，而且只回傳藍圖碼
+  ipcMain.handle('blueprint:copied', async () => maps.codeIn(await require('electron').clipboard.readText()));
 
   // ---------- 遊戲內疊加介面（全域快捷鍵） ----------
   overlay = overlayMod.createOverlay({

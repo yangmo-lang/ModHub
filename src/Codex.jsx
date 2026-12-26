@@ -1,12 +1,13 @@
+import { locale } from './i18n/index.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFindKey } from './lib/useFindKey.js';
 import { useDialog } from './lib/useDialog.js';
 import { errText } from './lib/errText.js';
 
 const api = window.modhub;
-const fmtDate = (t) => (t ? new Date(t).toLocaleDateString() : '');
+const fmtDate = (t) => (t ? new Date(t).toLocaleDateString(locale()) : '');
 // 卡池 / 活動：月/日 時:分（本機時區）
-const fmtTime = (t) => (t ? new Date(t).toLocaleString(undefined, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '');
+const fmtTime = (t) => (t ? new Date(t).toLocaleString(locale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '');
 function poolStatus(p, now = Date.now()) {
   if (p.unannounced) return { cls: 'soon', text: '時間未公布' };
   if (p.start && p.start > now) return { cls: 'soon', text: '即將開始' };
@@ -137,20 +138,20 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
             {options.element.length > 1 && (
               <select className="sel" value={facet.element} onChange={(e) => setView({ facet: { ...facet, element: e.target.value } })}>
                 <option value="">全部屬性</option>
-                {options.element.map((x) => <option key={x}>{x}</option>)}
+                {options.element.map((x) => <option key={x} value={x}>{x}</option>)}
               </select>
             )}
             {options.role.length > 1 && (
               <select className="sel" value={facet.role} onChange={(e) => setView({ facet: { ...facet, role: e.target.value } })}>
                 <option value="">全部類型</option>
-                {options.role.map((x) => <option key={x}>{x}</option>)}
+                {options.role.map((x) => <option key={x} value={x}>{x}</option>)}
               </select>
             )}
           </>
         )}
         <div className="spacer" />
         {codex && (
-          <span className="codex-src" title={`更新於 ${new Date(codex.fetchedAt).toLocaleString()}`}>
+          <span className="codex-src" title={`更新於 ${new Date(codex.fetchedAt).toLocaleString(locale())}`}>
             {codex.source === 'nanoka.cc' ? 'nanoka.cc' : '森空島 wiki'}
             {codex.versions ? ` · 正式服 ${codex.versions.live}${codex.versions.hasBeta ? ` / 前瞻 ${codex.versions.latest}` : ''}` : ''}
           </span>
@@ -162,7 +163,7 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
       <div className="codex-body">
         {error && <div className="empty">讀取圖鑑失敗：{error}</div>}
         {!codex && !error && <div className="empty">{loading ? `正在讀取${gameName}圖鑑…（要下載資料時可能需要一點時間）` : ''}</div>}
-        {codex?.stale && <div className="warn-box">讀不到最新資料（{codex.error}），先顯示 {new Date(codex.fetchedAt).toLocaleString()} 的內容。連上網路後按「↻ 更新」。</div>}
+        {codex?.stale && <div className="warn-box">讀不到最新資料（{codex.error}），先顯示 {new Date(codex.fetchedAt).toLocaleString(locale())} 的內容。連上網路後按「↻ 更新」。</div>}
 
         {codex && tab === PREVIEW && (
           <PreviewPage codex={codex} modCount={modCount} onSelect={setSelected} />

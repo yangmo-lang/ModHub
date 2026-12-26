@@ -5,6 +5,7 @@ const { readJson, writeJsonQuiet, isObject } = require('./json-store.cjs');
 const hd = require('./hoyo-daily.cjs');
 const { createCache, withFallback } = require('./offline-cache.cjs');
 const { isTransient } = require('./net.cjs');
+const miyoushe = require('./gacha/miyoushe.cjs');
 
 const CHECK_MS = 60000;
 const SIGN_GAMES = [...hd.GAME_IDS, 'EFMI']; // 每日簽到：HoYoLAB 三款加上終末地（SKPORT）
@@ -38,45 +39,64 @@ function register(ipcMain, ctx) {
 
   // 使用者自己登出：不是登入過期，忘掉登入過的紀錄，之後就不報失敗
   login().onLogout?.((provider) => {
-    const games = ['gryphline', 'hypergryph'].includes(provider) ? ['EFMI'] : hd.GAME_IDS.filter((g) => login().hoyoProviderFor?.(hd.GAMES[g].biz) === provider);
+    const keys = ['gryphline', 'hypergryph'].includes(provider) ? ['EFMI'] : hd.GAME_IDS.flatMap((g) => sidesOf(g).filter((s) => s.provider === provider).map((s) => s.key));
     const left = { ...(readState().login || {}) };
-    for (const g of games) delete left[g];
+    for (const k of keys) delete left[k];
     writeState({ login: left });
   });
 
-  /** 這個遊戲登入的 HoYoLAB 角色（uid 指定就用那個，否則第一個）；沒登入回傳 null */
-  async function roleFor(gameId, uid) {
-    const roles = await login().hoyoRoles(hd.GAMES[gameId].biz);
+  /**
+   * 這個遊戲可以用的登入：國際服（HoYoLAB）、國服（米游社）。兩邊都登入時各自簽到、各自記登入狀態
+   * key：記登入狀態用；國際服沿用原本的遊戲代碼
+   */
+  const sidesOf = (gameId) => {
+    const l = login();
+    const { biz } = hd.GAMES[gameId];
+    const list = l.rolesOf ? l.hoyoProvidersFor(biz) : [l.hoyoProviderFor?.(biz)];
+    return list.map((provider, i) => ({ key: i ? `${gameId}|cn` : gameId, provider, cn: i > 0 }));
+  };
+  /** 某一邊登入的角色（uid 指定就用那個，否則第一個）；沒登入、連不上都回傳 null */
+  async function roleOn(gameId, side, uid) {
+    const l = login();
+    const roles = await (l.rolesOf ? l.rolesOf(side.provider).catch(() => null) : l.hoyoRoles(hd.GAMES[gameId].biz));
     if (!roles?.length) return null;
     return roles.find((r) => uid && r.uid === String(uid)) || roles[0];
   }
-  const fetchJson = (gameId) => (url, init) => login().hoyoFetchJson(url, init, hd.GAMES[gameId].biz);
+  const fetchJson = (gameId, role) => (url, init) => login().hoyoFetchJson(url, init, role?.cn ? role : hd.GAMES[gameId].biz);
+  const pageOf = (gameId, cn) => (cn ? miyoushe.SIGN_PAGES : hd.SIGN_PAGES)[gameId];
 
   /**
-   * 讀不到角色時分辨是不是網路問題（hoyoRoles / hgAccountToken 把連不上和沒登入都回成空值）；
+   * 讀不到角色時分辨是不是網路問題（roleOn / hgAccountToken 把連不上和沒登入都回成空值）；
    * 是的話回傳要給使用者看的訊息
    */
-  async function offlineMessage(gameId) {
+  async function offlineMessage(gameId, side) {
     const l = login();
-    const providers = gameId === 'EFMI' ? ['gryphline', 'hypergryph'] : [l.hoyoProviderFor?.(hd.GAMES[gameId].biz)];
-    for (const p of providers) {
+    const name = gameId === 'EFMI' ? '鷹角' : side.cn ? '米游社' : ' HoYoLAB';
+    for (const p of gameId === 'EFMI' ? ['gryphline', 'hypergryph'] : [side.provider]) {
       const s = await l.status?.(p);
-      if (s?.error && isOffline(s.error)) return `連不上${gameId === 'EFMI' ? '鷹角' : ' HoYoLAB'}，請檢查網路（${s.error}）`;
+      if (s?.error) return isOffline(s.error) ? `連不上${name}，請檢查網路（${s.error}）` : s.error; // 官方暫時出錯也不是登入過期
       // 剛才讀不到、現在又讀得到角色：是網路剛好恢復（開機時常見），不是登入過期
-      if (s?.loggedIn && s.roles?.length) return `剛才連不上${gameId === 'EFMI' ? '鷹角' : ' HoYoLAB'}（網路不穩）`;
+      if (s?.loggedIn && s.roles?.length) return `剛才連不上${name}（網路不穩）`;
     }
     return '';
+  }
+  /** 便籤要顯示哪個帳號：國際服優先；登入過但這次連不上的，不能默默換成另一服的 */
+  async function accountOf(gameId) {
+    for (const side of sidesOf(gameId)) {
+      const role = await roleOn(gameId, side);
+      if (role) return { role, side };
+      const off = loginState(side.key) ? await offlineMessage(gameId, side) : '';
+      if (off) return { role: null, side, off };
+    }
+    return { role: null };
   }
 
   // ---- 即時便籤 ----
   async function note(gameId) {
-    const role = await roleFor(gameId);
-    if (!role) {
-      const off = loginState(gameId) ? await offlineMessage(gameId) : '';
-      return off ? { gameId, loggedIn: true, error: off } : { gameId, loggedIn: false };
-    }
+    const { role, off } = await accountOf(gameId);
+    if (!role) return off ? { gameId, loggedIn: true, error: off } : { gameId, loggedIn: false };
     noteCache = noteCache || createCache(path.join(ctx.userData(), 'hoyo-notes-cache.json'), { max: 10 });
-    const r = await withFallback(noteCache, `${gameId}|${role.uid}`, () => hd.fetchNote({ gameId, role, fetchJson: fetchJson(gameId) }));
+    const r = await withFallback(noteCache, `${gameId}|${role.uid}`, () => miyoushe.asCn(role, () => hd.fetchNote({ gameId, role, fetchJson: fetchJson(gameId, role) })));
     return { ...r, loggedIn: true };
   }
   ipcMain.handle('hoyo:notes', async () => {
@@ -103,31 +123,65 @@ function register(ipcMain, ctx) {
 
   // ---- 每日簽到 ----
   /** 沒讀到帳號：以前登入過就當成失敗講清楚（定時只提醒一次，手動每次都說） */
-  async function missing(gameId, reason, never) {
-    const was = loginState(gameId);
+  async function missing(gameId, side, reason, never) {
+    const was = loginState(side.key);
     // 網路問題不是登入過期：不要改登入狀態，定時簽到之後重試
-    const off = await offlineMessage(gameId);
+    const off = await offlineMessage(gameId, side);
     if (off) return { gameId, loggedIn: !!was, ok: false, network: true, message: off };
     if (!was || (reason === 'schedule' && was === 'lapsed')) return { gameId, loggedIn: false, ok: false, message: never };
-    setLogin(gameId, 'lapsed');
-    return { gameId, loggedIn: true, ok: false, message: LAPSED };
+    // 記成「提醒過了」要等確定會回報（signOne）：這一輪若因為另一邊連不上而排重試，使用者根本沒看到
+    return { gameId, loggedIn: true, ok: false, lapsed: side.key, message: LAPSED };
   }
+  /** 簽其中一邊；失敗也回傳結果，另一邊照樣要簽 */
+  async function signSide(gameId, side, reason) {
+    const tag = { gameId, ...(side.cn && { cn: true }) };
+    const page = pageOf(gameId, side.cn);
+    try {
+      const role = await roleOn(gameId, side);
+      if (!role) return { ...await missing(gameId, side, reason, '還沒登入官方帳號'), ...tag };
+      setLogin(side.key, 'ok');
+      const fj = fetchJson(gameId, role);
+      const r = await miyoushe.asCn(role, () => hd.signIn({ gameId, fetchJson: fj }));
+      if (role.cn) r.message = miyoushe.text(r.message);
+      let info = null;
+      try { info = await hd.signInfo({ gameId, fetchJson: fj }); } catch (e) { console.warn(`HoYoLAB ${gameId} 簽到狀態讀取失敗：`, e); }
+      return { loggedIn: true, ...r, info, page, ...tag };
+    } catch (e) {
+      return { loggedIn: true, ok: false, network: isOffline(e.message), message: humanize(e), page, ...tag };
+    }
+  }
+  /** 登入過期已經回報給使用者：定時簽到之後不再每天提醒 */
+  const told = ({ lapsed, ...r }) => { if (lapsed) setLogin(lapsed, 'lapsed'); return r; };
+  const sideName = (r) => (r.cn ? '國服' : '國際服');
   async function signOne(gameId, reason) {
     if (gameId === 'EFMI') {
       const r = await efAttendance(true);
-      if (!r) return missing(gameId, reason, '還沒登入鷹角通行證');
+      if (!r) return told(await missing(gameId, { key: 'EFMI' }, reason, '還沒登入鷹角通行證'));
       setLogin(gameId, 'ok');
       const { ok, already, message, ...info } = r;
       return { gameId, loggedIn: true, ok, already, message, info };
     }
-    const role = await roleFor(gameId);
-    if (!role) return missing(gameId, reason, '還沒登入 HoYoLAB');
-    setLogin(gameId, 'ok');
-    const fj = fetchJson(gameId);
-    const r = await hd.signIn({ gameId, fetchJson: fj });
-    let info = null;
-    try { info = await hd.signInfo({ gameId, fetchJson: fj }); } catch (e) { console.warn(`HoYoLAB ${gameId} 簽到狀態讀取失敗：`, e); }
-    return { gameId, loggedIn: true, ...r, info, page: hd.SIGN_PAGES[gameId] };
+    const all = [];
+    for (const side of sidesOf(gameId)) all.push(await signSide(gameId, side, reason));
+    let mine = all.filter((r) => r.loggedIn);
+    if (!mine.length) return all.find((r) => r.network) || all[0];
+    if (mine.length === 1) return told(mine[0]);
+    // 一邊過期、另一邊照常（例如從國際服換成用國服）：以還在用的那邊為準，過期的只在第一次附帶說一聲
+    const old = mine.find((r) => r.lapsed);
+    if (old && mine.some((r) => !r.lapsed)) {
+      const now = mine.find((r) => !r.lapsed);
+      if (now.network) return now;
+      const first = loginState(old.lapsed) !== 'lapsed';
+      told(old);
+      return first ? { ...now, message: `${now.message}（${sideName(old)}的登入可能已過期，還要用的話請重新登入）` } : now;
+    }
+    mine = mine.map(told);
+    // 兩邊都登入：都簽到才算成功，訊息分開寫；有一邊連不上就整個重試（已經簽過的那邊官方會回「簽過了」）
+    const trouble = mine.find((r) => r.captcha) || mine.find((r) => !r.ok) || mine[0];
+    return {
+      ...trouble, ok: mine.every((r) => r.ok), already: mine.every((r) => r.already), network: mine.some((r) => r.network),
+      info: mine[0].info, message: mine.map((r) => `${sideName(r)}：${r.message}`).join('；'),
+    };
   }
   /** 簽一輪：games 沒給就簽所有已登入的遊戲；結果存起來給畫面看 */
   async function signAll(games = SIGN_GAMES, reason = 'manual') {
@@ -174,20 +228,38 @@ function register(ipcMain, ctx) {
         if (g === 'EFMI') {
           const r = await efAttendance(false);
           // 斷線時不要說「登入可能過期」：便籤那邊講的是連不上，兩邊要一致
-          out[g] = r ? { loggedIn: true, ...r } : loginState(g) ? { loggedIn: true, error: await offlineMessage(g) || LAPSED } : { loggedIn: false };
+          out[g] = r ? { loggedIn: true, ...r } : loginState(g) ? { loggedIn: true, error: await offlineMessage(g, { key: g }) || LAPSED } : { loggedIn: false };
           return;
         }
-        const role = await roleFor(g);
-        if (!role) { out[g] = loginState(g) ? { loggedIn: true, error: await offlineMessage(g) || LAPSED } : { loggedIn: false }; return; }
-        setLogin(g, 'ok');
-        out[g] = { loggedIn: true, ...(await hd.signInfo({ gameId: g, fetchJson: fetchJson(g) })) };
+        const all = [];
+        for (const side of sidesOf(g)) {
+          const tag = side.cn ? { cn: true } : {};
+          try {
+            const role = await roleOn(g, side);
+            if (!role) {
+              if (!loginState(side.key)) continue;
+              const off = await offlineMessage(g, side);
+              all.push({ ...tag, error: off || LAPSED, lapsed: !off });
+              continue;
+            }
+            setLogin(side.key, 'ok');
+            all.push({ ...tag, ...(await miyoushe.asCn(role, () => hd.signInfo({ gameId: g, fetchJson: fetchJson(g, role) }))) });
+          } catch (e) { all.push({ ...tag, error: readable(e.message) }); }
+        }
+        if (!all.length) { out[g] = { loggedIn: false }; return; }
+        // 兩邊都登入：都簽了才算簽了；其中一邊有問題就講那一邊。過期的那邊不算，除非兩邊都不能用
+        const live = all.filter((x) => !x.lapsed);
+        const list = live.length ? live : all;
+        const bad = list.find((x) => x.error);
+        const { lapsed: _l, ...one } = bad || list.find((x) => !x.signed) || list[0];
+        out[g] = { loggedIn: true, ...one, ...(!bad && { signed: list.every((x) => x.signed) }) };
       } catch (e) { out[g] = { loggedIn: true, error: readable(e.message) }; }
     }));
     const s = ctx.getSettings();
     return { games: out, last: readState().lastSign || null, schedule: { enabled: !!s.signScheduleEnabled, time: s.signScheduleTime || '09:00', lastDate: s.signLastDate || '' } };
   });
   ipcMain.handle('hoyo:sign', (_e, gameId) => signNow(gameId && SIGN_GAMES.includes(gameId) ? [gameId] : SIGN_GAMES));
-  ipcMain.handle('hoyo:openSignPage', (_e, gameId) => { if (hd.SIGN_PAGES[gameId]) ctx.shell.openExternal(hd.SIGN_PAGES[gameId]); });
+  ipcMain.handle('hoyo:openSignPage', async (_e, gameId) => { const page = pageOf(gameId, readState().lastSign?.results?.[gameId]?.cn); if (page) ctx.shell.openExternal(page); });
 
   // 定時：每分鐘檢查一次；今天的時間到了而且今天還沒自動簽過就簽（晚開 ModHub 也會補簽）
   let signing = false;
@@ -212,7 +284,8 @@ function register(ipcMain, ctx) {
   ipcMain.handle('hoyo:roles', async (_e, gameId) => {
     if (!hd.GAMES[gameId]) return null;
     const roles = await login().hoyoRoles(hd.GAMES[gameId].biz);
-    return roles ? roles.map((r) => ({ uid: r.uid, name: r.name, server: r.server, region: r.region })) : null;
+    // 國服沒有網頁兌換，只能在遊戲裡輸入
+    return roles ? roles.filter((r) => !r.cn).map((r) => ({ uid: r.uid, name: r.name, server: r.server, region: r.region })) : null;
   });
   ipcMain.handle('hoyo:codesUsed', (_e, gameId, uid) => readState().codes?.[`${gameId}|${uid}`] || {});
   // lastAt：上一次真的送出兌換的時間。間隔限制是跨批次的：一次貼一個、接著貼下一個也要等
@@ -222,8 +295,10 @@ function register(ipcMain, ctx) {
     if (redeeming.busy) throw new Error('正在兌換中，請等上一批完成');
     const codes = hd.parseCodes(text);
     if (!codes.length) throw new Error('沒有找到兌換碼（英數字 5～20 碼）');
-    const role = await roleFor(gameId, uid);
-    if (!role) throw new Error(await offlineMessage(gameId) || '還沒登入 HoYoLAB：請先到抽卡紀錄或戰績登入');
+    const [os, cn] = sidesOf(gameId);
+    const role = await roleOn(gameId, os, uid);
+    if (!role && cn && await roleOn(gameId, cn)) throw new Error('國服的兌換碼只能在遊戲裡輸入');
+    if (!role) throw new Error(await offlineMessage(gameId, os) || '還沒登入 HoYoLAB：請先到抽卡紀錄或戰績登入');
     const key = `${gameId}|${role.uid}`;
     const fj = (url, init) => login().hoyoCookieFetchJson(url, init, hd.GAMES[gameId].biz);
     redeeming.busy = true;

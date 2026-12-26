@@ -4,6 +4,7 @@ import App from './App.jsx';
 // 遊戲內疊加介面只有 #overlay 視窗用得到，主視窗不載入
 const Overlay = lazy(() => import('./Overlay.jsx'));
 import './styles.css';
+import { addNames, initI18n } from './i18n/index.js';
 
 // 介面的錯誤寫進主程序的紀錄檔（%APPDATA%\modhub\logs）
 const report = (level, e) => {
@@ -33,4 +34,8 @@ class ErrorBoundary extends React.Component {
 // 同一份前端：#overlay 是遊戲內疊加介面
 const isOverlay = window.location.hash === '#overlay';
 if (isOverlay) document.body.classList.add('overlay-body');
-createRoot(document.getElementById('root')).render(<ErrorBoundary>{isOverlay ? <Suspense fallback={null}><Overlay /></Suspense> : <App />}</ErrorBoundary>);
+const root = createRoot(document.getElementById('root'));
+// 翻譯檔要先載好：畫面不會先閃一下中文（繁體中文不用載）
+initI18n(window.modhub?.lang).then(async () => {
+  if (window.modhub?.lang === 'en') addNames(await window.modhub.i18nNames?.().catch(() => []));
+}).catch((e) => report('error', e)).finally(() => root.render(<ErrorBoundary>{isOverlay ? <Suspense fallback={null}><Overlay /></Suspense> : <App />}</ErrorBoundary>));

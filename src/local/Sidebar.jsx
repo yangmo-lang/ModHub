@@ -1,3 +1,4 @@
+import { locale } from '../i18n/index.js';
 import React, { useState } from 'react';
 import { hasMods as dragsMods, readPaths } from '../lib/dragMods.js';
 import { api } from '../common.jsx';
@@ -87,7 +88,7 @@ export default function Sidebar({
         <p>{data.mods.length} 個 MOD · {totalOn} 個啟用</p>
         {data.charDbSupported && (
           <div className="chardb">
-            <span title={data.charDb ? `同步於 ${new Date(data.charDb.syncedAt).toLocaleString()}` : ''}>
+            <span title={data.charDb ? `同步於 ${new Date(data.charDb.syncedAt).toLocaleString(locale())}` : ''}>
               {syncing
                 ? `同步圖鑑中… ${syncing.total ? `${syncing.done}/${syncing.total}` : ''}`
                 : data.charDb
@@ -113,11 +114,11 @@ export default function Sidebar({
             </select>
             <select value={facet.element} onChange={(e) => setFacet((f) => ({ ...f, element: e.target.value }))}>
               <option value="">全部屬性</option>
-              {facetOptions.element.map((x) => <option key={x}>{x}</option>)}
+              {facetOptions.element.map((x) => <option key={x} value={x}>{x}</option>)}
             </select>
             <select value={facet.role} onChange={(e) => setFacet((f) => ({ ...f, role: e.target.value }))}>
               <option value="">全部{roleLabel}</option>
-              {facetOptions.role.map((x) => <option key={x}>{x}</option>)}
+              {facetOptions.role.map((x) => <option key={x} value={x}>{x}</option>)}
             </select>
             <label className="check"><input type="checkbox" checked={facet.hasMods} onChange={(e) => setFacet((f) => ({ ...f, hasMods: e.target.checked }))} />只看有 MOD</label>
             {(facetActive || facet.hasMods) && <button className="link" onClick={() => setFacet(EMPTY_FACET)}>清除</button>}

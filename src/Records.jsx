@@ -1,3 +1,4 @@
+import { searchable } from './i18n/index.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, errText } from './common.jsx';
 import { useDialog } from './lib/useDialog.js';
@@ -10,9 +11,9 @@ import { addCharacterToPlan, findTarget, matchCharacter } from './lib/plannerAdd
 
 // 戰績：角色狀況與深淵類挑戰（星鐵、絕區零、終末地）
 const TEXT = {
-  SRMI: { source: 'HoYoLAB 戰績', chars: '角色', challenges: '忘卻之庭、虛構敘事、末日幻影、異相仲裁', setting: 'HoYoLAB「戰績 → 設定」打開「在戰績上展示」與「角色詳情」' },
-  ZZMI: { source: 'HoYoLAB 戰績', chars: '代理人', challenges: '式輿防衛戰、危局強襲戰', setting: 'HoYoLAB「戰績 → 設定」打開「在戰績上展示」與「角色詳情」' },
-  GIMI: { source: 'HoYoLAB 戰績', chars: '角色', challenges: '深境螺旋、幻想真境劇詩、幽境危戰', setting: 'HoYoLAB「戰績 → 設定」打開「在戰績上展示」與「角色詳情」' },
+  SRMI: { source: 'HoYoLAB 戰績', chars: '角色', challenges: '忘卻之庭、虛構敘事、末日幻影、異相仲裁', setting: 'HoYoLAB（國服：米游社）「戰績 → 設定」打開「在戰績上展示」與「角色詳情」' },
+  ZZMI: { source: 'HoYoLAB 戰績', chars: '代理人', challenges: '式輿防衛戰、危局強襲戰', setting: 'HoYoLAB（國服：米游社）「戰績 → 設定」打開「在戰績上展示」與「角色詳情」' },
+  GIMI: { source: 'HoYoLAB 戰績', chars: '角色', challenges: '深境螺旋、幻想真境劇詩、幽境危戰', setting: 'HoYoLAB（國服：米游社）「戰績 → 設定」打開「在戰績上展示」與「角色詳情」' },
   EFMI: { source: 'SKPORT（國服：森空島）', chars: '幹員', challenges: '', setting: '' },
 };
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -500,7 +501,7 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
   const chars = useMemo(() => {
     const list = data?.characters || [];
     const s = q.trim().toLowerCase();
-    const found = s ? list.filter((c) => `${c.name} ${c.element || ''} ${c.profession || ''} ${c.weapon?.name || ''}`.toLowerCase().includes(s)) : list;
+    const found = s ? list.filter((c) => searchable(c.name, c.element, c.profession, c.weapon?.name).includes(s)) : list;
     // 原本的順序就是稀有度；同等級的照原順序（sort 是穩定的）
     return sort === 'level' ? [...found].sort((a, b) => (a.level || 0) - (b.level || 0)) : found;
   }, [data, q, sort]);
@@ -536,7 +537,7 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
         <button className="btn primary" onClick={() => query(data?.role?.uid)} disabled={busy || logins === null || !loggedIn}>{busy ? '查詢中…' : data ? '↻ 重新查詢' : '查詢戰績'}</button>
         {busy && stage && <span className="codex-src">{stage}</span>}
         <div className="spacer" />
-        {data?.fetchedAt && !busy && <span className="codex-src">資料時間 {fmtAt(data.fetchedAt)} · 來源 {T.source}</span>}
+        {data?.fetchedAt && !busy && <span className="codex-src">資料時間 {fmtAt(data.fetchedAt)} · 來源 {data.cn ? '米游社戰績' : T.source}</span>}
       </header>
 
       <div className="account-bar">
@@ -570,7 +571,7 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
             <h3>{gameName}戰績</h3>
             <p>查看{T.chars}的等級、{{ EFMI: '潛能、突破', SRMI: '星魂', ZZMI: '影畫', GIMI: '命座' }[gameId]}與裝備{T.challenges ? `，以及${T.challenges}每一層的星數和隊伍` : '，以及理智、通行證、地區發展等帳號概況'}。</p>
             <ol>
-              <li>先在上方登入{gameId === 'EFMI' ? '鷹角通行證' : ' HoYoLAB'}（和抽卡紀錄是同一個登入）。</li>
+              <li>先在上方登入{gameId === 'EFMI' ? '鷹角通行證' : '官方帳號：國際服選 HoYoLAB，國服選米游社'}（和抽卡紀錄是同一個登入）。</li>
               {T.setting && <li>確認 {T.setting}。</li>}
               <li>按「查詢戰績」。資料會留在本機，下次打開直接看得到。</li>
             </ol>
@@ -581,7 +582,7 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
           <>
             <div className="rec-role">
               <div>
-                <b className="rec-role-name">{data.role?.name || '—'}</b>
+                <b className="rec-role-name" translate="no">{data.role?.name || '—'}</b>
                 <span className="card-meta">UID {data.role?.uid}{data.role?.server ? ` · ${data.role.server}` : ''}{data.role?.level ? ` · Lv.${data.role.level}` : ''}</span>
               </div>
               <div className="rec-stats">

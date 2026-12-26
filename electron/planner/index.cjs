@@ -208,6 +208,21 @@ function register(ipcMain, ctx) {
       notes: [...new Set([...list.flatMap((x) => x.model.notes || []), ...(note ? [note] : [])])],
     };
   });
+  async function cnSync({ gameId, role, login, hoyosync, plan, onProgress }) {
+    const miyoushe = require('../gacha/miyoushe.cjs');
+    const fetchJson = (url, init) => login.hoyoFetchJson(url, init, role);
+    const args = { roles: [role], fetchJson, entries: plan.entries || [], modelOf: (e) => model(gameId, e.kind, e.id), onProgress };
+    const run = {
+      SRMI: async () => {
+        await hoyosync.badgeLogin(role, 'hkrpg_global', fetchJson).catch(() => {}); // 換養成計算器的票；失敗時後面的查詢會講原因
+        return hoyosync.hsrSync(args);
+      },
+      ZZMI: () => hoyosync.zzzSync({ ...args, cultFetchJson: fetchJson }),
+      GIMI: () => hoyosync.giSync(args),
+    }[gameId];
+    const r = await miyoushe.asCn(role, run);
+    return JSON.parse(miyoushe.text(JSON.stringify(r)));
+  }
   // 從 HoYoLAB 同步目前進度與背包（星鐵、絕區零、原神）；不修改存檔，回傳結果讓介面套用
   ipcMain.handle('planner:hoyoSync', async (_e, gameId, plan) => {
     const login = require('../gacha/login.cjs');
@@ -238,14 +253,20 @@ function register(ipcMain, ctx) {
     const biz = { SRMI: 'hkrpg_global', ZZMI: 'nap_global', GIMI: 'hk4e_global' }[gameId];
     if (!biz) throw new Error('這個遊戲沒有 HoYoLAB 同步');
     const gameName = { SRMI: '星鐵', ZZMI: '絕區零', GIMI: '原神' }[gameId];
-    const roles = await login.hoyoRoles(biz);
+    let roles = await login.hoyoRoles(biz);
     if (!roles) {
-      await offline([login.hoyoProviderFor?.(biz)], ' HoYoLAB');
+      await offline(login.hoyoProvidersFor?.(biz) || [login.hoyoProviderFor?.(biz)], '官方伺服器');
       throw new Error(gameId === 'GIMI'
-        ? 'HoYoLAB 尚未登入：請按養成計算左上的「HoYoLAB 帳號 → 登入」'
-        : 'HoYoLAB 尚未登入：請到這個遊戲的「抽卡紀錄」→「官方帳號」登入 HoYoLAB（星鐵、絕區零、原神分開登入）');
+        ? '官方帳號尚未登入：請按養成計算左上的「登入」'
+        : '官方帳號尚未登入：請到這個遊戲的「抽卡紀錄」→「官方帳號」登入（星鐵、絕區零、原神分開登入）');
     }
-    if (!roles.length) throw new Error(`這個 HoYoLAB 帳號沒有綁定${gameName}角色`);
+    if (!roles.length) throw new Error(`這個官方帳號沒有綁定${gameName}角色`);
+    // 有好幾個角色（或國際服、國服都登入）時，用戰績目前看的那個
+    const last = String(require('../overview.cjs').readRecords(ctx.userData())?.[gameId]?.role?.uid || '');
+    if (last && !roles.some((r) => r.uid === last) && roles.offline?.length) throw new Error('連不上官方伺服器，請檢查網路後再試');
+    roles = [...roles].sort((a, b) => (b.uid === last) - (a.uid === last));
+    // 國服（米游社）：同一套查詢換成國服網址，不用開 HoYoLAB 的頁面
+    if (roles[0].cn) return cnSync({ gameId, role: roles[0], login, hoyosync, plan, onProgress: (stage) => ctx.emit('planner:progress', { gameId, stage, done: 0, total: 1 }) });
     const args = {
       roles,
       fetchJson: (url, init) => login.hoyoFetchJson(url, init, biz), // 星鐵、絕區零各用自己的 HoYoLAB 登入

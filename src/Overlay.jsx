@@ -123,7 +123,7 @@ export default function Overlay() {
       const group = `solo-${Date.now()}`;
       const r = await api.setEnabledMany(gameId, [m.path], !m.enabled, { group, label: `${m.enabled ? '停用' : '啟用'}「${m.name}」` });
       if (r?.errors?.length) { setMsg({ text: r.errors[0], kind: 'error' }); return; }
-      let text = `已${m.enabled ? '停用' : '啟用'}「${m.name}」，回遊戲按 F10 重新載入才會生效`;
+      let text = `${m.enabled ? '已停用' : '已啟用'}「${m.name}」，回遊戲按 F10 重新載入才會生效`;
       // 同角色同時啟用兩個以上通常會衝突：講出來，並給一鍵「只啟用這個」
       const others = !m.enabled && m.category !== UNCAT ? soloPlan(data.mods, m).disable : [];
       if (others.length) {
@@ -378,10 +378,10 @@ export default function Overlay() {
                   <button key={m.id} data-nav className={`ov-card ${m.enabled ? 'on' : 'off'} ${m === current ? 'ov-sel' : ''}`} disabled={busy} onClick={(e) => pick(m, e.shiftKey)}
                     title={`${m.folderName}（點一下${m.enabled ? '停用' : '啟用'}${m.category !== UNCAT ? '，Shift+點只啟用這個' : ''}）`}>
                     {m.preview ? <img src={img(m.preview, { w: 320, v: m.mtime })} alt="" loading="lazy" /> : <div className="ov-noimg">無預覽圖</div>}
-                    <span className="ov-state">{m.enabled ? '啟用' : '停用'}</span>
+                    <span className="ov-state">{m.enabled ? '啟用中' : '停用中'}</span>
                     {m.keyCount > 0 && <KeysBadge m={m} onOpen={setKeysFor} />}
                     {canSolo(m) && <SoloButton m={m} disabled={busy} onSolo={solo} />}
-                    <span className="ov-card-name">{m.name}</span>
+                    <span className="ov-card-name" translate="no">{m.name}</span>
                   </button>
                 ))}
               </div>
@@ -393,7 +393,7 @@ export default function Overlay() {
                 pick(m, true);
               }}>
                 {m.preview ? <img className="ov-thumb" src={img(m.preview, { w: 160, v: m.mtime })} alt="" loading="lazy" /> : <span className="ov-thumb" />}
-                <span className="ov-name">{m.name}</span>
+                <span className="ov-name" translate="no">{m.name}</span>
                 {canSolo(m) && <SoloButton m={m} disabled={busy} onSolo={solo} />}
                 {m.keyCount > 0 && <KeysBadge m={m} onOpen={setKeysFor} />}
                 <span className="switch">
@@ -442,7 +442,7 @@ function ModKeys({ gameId, mod }) {
   const binds = (list || []).filter((b) => b.kind !== 'control');
   return (
     <div className="ov-keymod">
-      <div className="ov-keymod-name">{mod.name}</div>
+      <div className="ov-keymod-name" translate="no">{mod.name}</div>
       {!list && <div className="card-meta">讀取按鍵中…</div>}
       {err && <div className="error-text">讀取按鍵失敗：{err}</div>}
       {list && !err && !binds.length && <div className="card-meta">沒有讀到按鍵設定</div>}

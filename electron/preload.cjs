@@ -7,6 +7,9 @@ const on = (channel) => (cb) => {
 };
 
 contextBridge.exposeInMainWorld('modhub', {
+  /** 介面語言：'zh-TW' | 'zh-CN' | 'en' */
+  lang: ipcRenderer.sendSync('i18n:lang'),
+  i18nNames: () => ipcRenderer.invoke('i18n:names'),
   getState: () => ipcRenderer.invoke('state:get'),
   saveSettings: (patch) => ipcRenderer.invoke('settings:save', patch),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
@@ -30,6 +33,8 @@ contextBridge.exposeInMainWorld('modhub', {
   overlayHide: () => ipcRenderer.invoke('overlay:hide'),
   overlaySetWide: (on) => ipcRenderer.invoke('overlay:setWide', on),
   mapsList: () => ipcRenderer.invoke('maps:list'),
+  blueprintSites: () => ipcRenderer.invoke('blueprint:sites'),
+  blueprintCopied: () => ipcRenderer.invoke('blueprint:copied'),
   modKeys: (gameId, modPath) => ipcRenderer.invoke('mods:keys', gameId, modPath),
   effStatus: (opts) => ipcRenderer.invoke('eff:status', opts),
   odStatus: () => ipcRenderer.invoke('od:status'),

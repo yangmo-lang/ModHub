@@ -2,6 +2,7 @@
 // 端點與欄位照 genshin.py 1.7.x（routes.py、daily.py、hoyolab.py、models/*/chronicle/notes.py），
 // 這裡只放純邏輯：請求由呼叫端注入（fetchJson = 帶 HoYoLAB 登入 cookie 的請求）
 const crypto = require('node:crypto');
+const { apiLang } = require('./i18n/main.cjs');
 
 const DS_SALT_OS = '6s25p5ox5y14umn1p61aqyyvbvvl3lrt';
 function ds(now = Date.now(), rand = Math.random) {
@@ -119,7 +120,7 @@ const signHeaders = (g) => ({ 'x-rpc-signgame': g.sign.game, Referer: 'https://a
 /** 今天簽了沒、這個月簽了幾天、今天的獎勵 */
 async function signInfo({ gameId, fetchJson }) {
   const g = GAMES[gameId];
-  const q = `act_id=${g.sign.act}&lang=zh-tw`;
+  const q = `act_id=${g.sign.act}&lang=${apiLang()}`;
   const j = await fetchJson(`${g.sign.base}/info?${q}`, { headers: signHeaders(g) });
   if (j?.retcode !== 0) throw apiError(`${g.name}簽到狀態`, j);
   if (typeof j.data?.is_sign !== 'boolean') throw new Error(`${g.name}簽到狀態：HoYoLAB 回應的格式和預期不同（請更新 ModHub）`);

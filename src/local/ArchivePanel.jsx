@@ -1,9 +1,10 @@
+import { locale } from '../i18n/index.js';
 import React, { useEffect, useState } from 'react';
 import { api, errText } from '../common.jsx';
 import { formatSize } from '../hooks.js';
 
 const DAYS = [[30, '停用超過 30 天'], [90, '停用超過 90 天'], [180, '停用超過半年'], [0, '所有停用中的']];
-const fmtDay = (t) => (t ? new Date(t).toLocaleDateString() : '');
+const fmtDay = (t) => (t ? new Date(t).toLocaleDateString(locale()) : '');
 
 /**
  * MOD 檢查 →「封存」：停用很久的 MOD 壓成 7z 收起來（原資料夾刪掉省空間），需要時還原回原本的位置
@@ -70,7 +71,7 @@ export default function ArchivePanel({ scanId, busy, onChanged, showToast }) {
         cands.map((m) => (
           <label key={m.path} className="hc-mod archive-row">
             <input type="checkbox" checked={picked.has(m.path)} onChange={() => toggle(m.path)} />
-            <span className="archive-name" title={m.path}>{m.name}</span>
+            <span className="archive-name" translate="no" title={m.path}>{m.name}</span>
             <small>{m.categoryTw || m.category} · {formatSize(m.size)} · {m.sinceKnown ? `${fmtDay(m.since)} 停用` : `最後修改 ${fmtDay(m.since)}`}</small>
             <span className="spacer" />
             <button className="btn small" disabled={disabled} onClick={(e) => { e.preventDefault(); doArchive([m.path]); }}>封存</button>
@@ -81,7 +82,7 @@ export default function ArchivePanel({ scanId, busy, onChanged, showToast }) {
       {archived && archived.length === 0 && <div className="empty small">還沒有封存的 MOD</div>}
       {(archived || []).map((a) => (
         <div key={a.id} className="hc-mod">
-          <span className="archive-name" title={a.rel}>{a.name}</span>
+          <span className="archive-name" translate="no" title={a.rel}>{a.name}</span>
           <small>{a.category} · {formatSize(a.archiveSize)}{a.size ? `（原本 ${formatSize(a.size)}）` : ''} · {fmtDay(a.archivedAt)} 封存</small>
           <span className="spacer" />
           <button className="btn small" disabled={disabled} onClick={() => run('還原中…', async () => {

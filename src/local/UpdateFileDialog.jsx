@@ -1,8 +1,9 @@
+import { locale } from '../i18n/index.js';
 import React, { useState } from 'react';
 import { errText, fmtSize } from '../common.jsx';
 import { useDialog } from '../lib/useDialog.js';
 
-const day = (ms) => (ms ? new Date(ms).toLocaleDateString() : '');
+const day = (ms) => (ms ? new Date(ms).toLocaleDateString(locale()) : '');
 
 /** 一頁裡的檔案，單選：檔名、上傳日期、大小、作者寫的說明（同一頁的造型常只差檔名一個數字，說明才看得出差別） */
 export function FileList({ files, value, onChange, name, note }) {
