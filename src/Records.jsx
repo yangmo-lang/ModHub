@@ -1,11 +1,11 @@
-import { searchable } from './i18n/index.js';
+import { searchable, lang } from './i18n/index.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, errText } from './common.jsx';
 import { useDialog } from './lib/useDialog.js';
 import { useFindKey } from './lib/useFindKey.js';
 import { pressable } from './lib/a11y.js';
 import { getRecordsTab, setRecordsTab } from './lib/recordsTab.js';
-import { undertrained } from './lib/undertrained.js';
+import { LEVEL_CAP, undertrained } from './lib/undertrained.js';
 import { RES_FIELDS, loadRes, resItems, saveRes } from './lib/gachaRes.js';
 import { addCharacterToPlan, findTarget, matchCharacter } from './lib/plannerAdd.js';
 
@@ -26,12 +26,12 @@ const refreshing = new Map(); // 遊戲 → 進行中的查詢：切走再回來
 const SORT_KEY = 'modhub.recordsSort';
 const savedSort = () => { try { return localStorage.getItem(SORT_KEY) === 'level' ? 'level' : 'rarity'; } catch { return 'rarity'; } };
 
-function Face({ m, size = 44, badge }) {
+function Face({ m, size = 44, badge, level = true }) {
   const [bad, setBad] = useState(false);
   return (
-    <div className={`rec-face ${rarityClass(m.rarity)}`} style={{ width: size, height: size }} title={`${m.name || ''} Lv.${m.level}${m.rank ? ` · ${m.rank}` : ''}`}>
+    <div className={`rec-face ${rarityClass(m.rarity)}`} style={size ? { width: size, height: size } : undefined} title={`${m.name || ''} Lv.${m.level}${m.rank ? ` · ${m.rank}` : ''}`}>
       {m.icon && !bad ? <img src={m.icon} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(true)} /> : <span>{(m.name || '?').slice(0, 1)}</span>}
-      <small>{m.level}</small>
+      {level && <small>{m.level}</small>}
       {badge != null && badge !== '' && <em className={`rec-badge ${badge.includes('+') ? 'sig' : ''}`} title={badge.includes('+') ? '命座／星魂／影畫／潛能 + 專武的精煉／疊影' : '命座／星魂／影畫／潛能'}>{badge}</em>}
     </div>
   );
@@ -95,114 +95,139 @@ function Result({ value }) {
   return <span className={`rec-rating rk-${v.replace(/[^a-z]/gi, '').toLowerCase() || 'x'}`}>{v}</span>;
 }
 
-/** 樓層是不是拿滿（用來決定卡片左邊的色條） */
-function floorTier(f) {
-  const v = String(f.result || '');
-  if (/^[★☆]+$/.test(v)) return v.includes('☆') ? ([...v].some((c) => c === '★') ? 'part' : 'none') : 'full';
-  if (/^s/i.test(v)) return 'full';
-  if (v) return 'part';
-  return '';
-}
+const shortWhen = (t) => String(t || '').replace(/^\d{4}\//, ''); // 挑戰時間都在這一期內，不用寫年份
 
-function TeamMember({ m, char }) {
+/** 隊伍裡的等級比自己的高：是借來的，命座和武器都不是自己這一隻的 */
+const ownOf = (m, char) => (char && Number(m.level) <= Number(char.level) ? char : null);
+/** 官方的挑戰紀錄沒有武器：用角色目前裝備的 */
+const weaponOf = (m, char) => ownOf(m, char)?.weapon || null;
+
+/** 格子窄：英文用玩家習慣的縮寫（S5、R5） */
+const shortRefine = (s) => (lang() === 'en' ? String(s || '').replace(/^疊影 ?/, 'S').replace(/^精煉 ?/, 'R') : s);
+
+function TeamMember({ m: raw, char, cap }) {
+  const m = raw.name ? raw : { ...raw, name: char?.name || '' }; // 絕區零的挑戰紀錄只給代號，沒有名字
+  const w = weaponOf(m, char);
+  const badge = ownOf(m, char)?.badge;
   return (
-    <div className="rec-member" title={`${m.name || ''} Lv.${m.level}${m.rank ? ` · ${m.rank}` : ''}${char?.weapon ? `\n${char.weapon.name} · ${char.weapon.refine}` : ''}`}>
-      <Face m={m} size={54} badge={char?.badge} />
-      <span>{m.name}</span>
+    <div className="rec-member">
+      <div title={`${m.name || ''} Lv.${m.level}${m.rank ? ` · ${m.rank}` : ''}`}><Face m={m} size={null} badge={badge === '0' ? '' : badge} level={m.level < cap} /></div>
+      <span className="rec-member-name">{m.name}</span>
+      {w && (
+        <span className={`rec-member-weapon ${String(badge || '').includes('+') ? 'sig' : ''}`} title={`目前裝備：${w.name} · Lv.${w.level} · ${w.refine}`}>
+          {w.icon && <img className={rarityClass(w.rarity)} src={w.icon} alt={w.name} loading="lazy" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.display = 'none'; }} />}
+          <span>{shortRefine(w.refine)}{w.level < cap && <small>Lv.{w.level}</small>}</span>
+        </span>
+      )}
     </div>
   );
 }
 
-function Floor({ f, charMap }) {
-  const tier = floorTier(f);
-  const split = f.teams.length > 1;
+/** 一關：左邊是關卡和結果，右邊是隊伍 */
+function Floor({ f, charMap, cap }) {
   return (
-    <div className={`rec-floor ${tier ? `t-${tier}` : ''}`}>
-      <div className="rec-floor-head">
+    <div className={`rec-floor ${f.teams.length > 1 ? 'duo' : ''}`}>
+      <div className="rec-floor-info">
         {f.icon && <img className="rec-boss" src={f.icon} alt="" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.display = 'none'; }} />}
         <div className="rec-floor-title">
           <b>{f.name}</b>
-          {(f.detail || f.time) && (
-            <span className="rec-floor-meta">
-              {f.detail && f.detail.split(' · ').map((d) => <em key={d}>{d}</em>)}
-              {f.time && <time>{f.time}</time>}
-            </span>
-          )}
+          <Result value={f.result} />
+          {f.detail && <span className="rec-floor-detail">{f.detail}</span>}
+          {f.time && <time>{shortWhen(f.time)}</time>}
         </div>
-        <Result value={f.result} />
       </div>
-      {f.teams.length > 0 && (
-        <div className={`rec-teams ${split ? 'split' : ''}`}>
-          {f.teams.map((t, j) => (
+      <div className="rec-teams">
+        {f.teams.map((t, j) => {
+          const label = String(t.label || '').replace(/^ · /, ''); // 舊紀錄的「 · 邦布 ○○」開頭多了分隔點
+          return (
             <div key={j} className="rec-team">
-              {t.label && <span className="rec-team-label">{t.label}</span>}
+              {label && <span className="rec-team-label">{label}</span>}
               <div className="rec-team-faces">
-                {t.members.map((m, k) => <TeamMember key={k} m={m} char={charMap.get(String(m.id))} />)}
+                {t.members.map((m, k) => <TeamMember key={k} m={m} char={charMap.get(String(m.id))} cap={cap} />)}
               </div>
             </div>
-          ))}
-        </div>
-      )}
+          );
+        })}
+      </div>
     </div>
   );
 }
 
-function Challenge({ ch, gameId, charMap }) {
+/** 沒有隊伍資料的關卡（多半是快速通關）：收成一排小格，不佔一整張卡 */
+function LiteFloors({ list }) {
+  if (!list.length) return null;
+  return (
+    <div className="rec-lite">
+      {list.map((f, i) => (
+        <div key={i} title={shortWhen(f.time)}>
+          <span><b>{f.name}</b>{f.detail && <small>{f.detail}</small>}</span>
+          <Result value={f.result} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** bare：只要關卡（歷史列表的那一列已經寫了日期和數字） */
+function Challenge({ ch, gameId, charMap, bare }) {
   const prog = periodProgress(ch.begin, ch.end);
-  const [head, ...rest] = ch.summary;
+  const cap = LEVEL_CAP[gameId] || 80;
+  const main = ch.floors.filter((f) => f.teams.length);
   return (
     <div className="rec-challenge">
-      <div className={`rec-hero game-${String(gameId || '').toLowerCase()}`}>
-        <div className="rec-hero-main">
-          <div className="rec-hero-title">
-            <h3>{ch.title}</h3>
-            <span className="rec-period">{ch.period}</span>
-          </div>
-          {ch.name && <div className="rec-ch-name">{ch.name}</div>}
-          {(ch.begin || ch.end) && <div className="rec-hero-dates">{ch.begin} – {ch.end}</div>}
-          {prog && (
-            <div className="rec-hero-prog" title={prog.ended ? '這一期已結束' : `這一期已過 ${Math.round(prog.pct * 100)}%`}>
-              <div className="bar"><i style={{ width: `${prog.pct * 100}%` }} /></div>
-              <span>{prog.text}</span>
-            </div>
-          )}
-        </div>
-        {head && (
-          <div className="rec-hero-stats">
-            <div className="rec-hero-big"><span>{head.label}</span><b>{head.value}</b></div>
-            {rest.length > 0 && (
-              <div className="rec-hero-rest">
-                {rest.map((s) => <div key={s.label}><span>{s.label}</span><b>{s.value}</b></div>)}
+      {!bare && (
+        <div className={`rec-hero game-${String(gameId || '').toLowerCase()}`}>
+          <div className="rec-hero-main">
+            <h3>{ch.title}{ch.name && <small>{ch.name}</small>}</h3>
+            {(ch.begin || ch.end) && (
+              <div className="rec-hero-dates" title={`${ch.begin} – ${ch.end}`}>
+                <span>{ch.begin.slice(0, 10)} – {ch.end.slice(0, 10)}</span>
+                {prog && !prog.ended && <><span className="bar"><i style={{ width: `${prog.pct * 100}%` }} /></span><b>{prog.text}</b></>}
               </div>
             )}
           </div>
-        )}
-      </div>
-      {!ch.hasData ? (
-        <div className="rec-nodata"><div>🏳</div>這一期沒有挑戰紀錄</div>
-      ) : (
-        <div className="rec-floors">
-          {ch.floors.map((f, i) => <Floor key={i} f={f} charMap={charMap} />)}
+          <div className="rec-hero-stats">
+            {ch.summary.map((s) => <div key={s.label}><span>{s.label}</span><b>{s.value}</b></div>)}
+          </div>
         </div>
+      )}
+      {!ch.hasData ? <div className="rec-nodata">這一期沒有挑戰紀錄</div> : (
+        <>
+          <div className={`rec-floors ${main.some((f) => f.teams.length > 1) ? 'wide' : ''}`}>
+            {main.map((f, i) => <Floor key={i} f={f} charMap={charMap} cap={cap} />)}
+          </div>
+          <LiteFloors list={ch.floors.filter((f) => !f.teams.length)} />
+          {main.some((f) => f.teams.some((t) => t.members.some((m) => weaponOf(m, charMap.get(String(m.id)))))) && <p className="card-meta rec-weapon-note">武器是角色目前裝備的，不一定是挑戰當時用的</p>}
+        </>
       )}
     </div>
   );
 }
 
-/** 挑戰切換：每一項顯示期別和第一個重點數字 */
+const PERIODS = ['本期', '上期'];
+/** 左邊選挑戰，右邊切本期／上期 */
 function ChallengePicker({ challenges, current, onPick, chId }) {
+  const find = (key, period) => challenges.find((c) => c.key === key && c.period === period);
+  const kinds = [...new Map(challenges.map((c) => [c.key, c])).values()];
   return (
-    <div className="rec-ch-tabs">
-      {challenges.map((c) => {
-        const on = current && chId(current) === chId(c);
-        const head = c.hasData ? c.summary[0] : null;
-        return (
-          <button key={chId(c)} className={`rec-ch-tab ${on ? 'active' : ''} ${c.hasData ? '' : 'dim'}`} onClick={() => onPick(chId(c))}>
-            <span className="t">{c.title}<small>{c.period}</small></span>
-            <span className="v">{head ? `${head.label} ${head.value}` : c.hasData ? '有紀錄' : '未挑戰'}</span>
-          </button>
-        );
-      })}
+    <div className="rec-ch-bar">
+      <div className="rec-ch-tabs">
+        {kinds.map((k) => {
+          const c = find(k.key, current?.period) || k;
+          const head = c.hasData ? c.summary[0] : null;
+          return (
+            <button key={k.key} className={`rec-ch-tab ${k.key === current?.key ? 'active' : ''} ${c.hasData ? '' : 'dim'}`} aria-pressed={k.key === current?.key} onClick={() => onPick(chId(c))}>
+              <span className="t">{c.title}</span>
+              <span className="v">{head ? `${head.label} ${head.value}` : c.hasData ? '有紀錄' : '未挑戰'}</span>
+            </button>
+          );
+        })}
+      </div>
+      {PERIODS.every((p) => challenges.some((c) => c.period === p)) && (
+        <div className="seg">
+          {PERIODS.map((p) => { const c = find(current?.key, p); return <button key={p} className={p === current?.period ? 'active' : ''} aria-pressed={p === current?.period} disabled={!c} onClick={() => onPick(chId(c))}>{p}</button>; })}
+        </div>
+      )}
     </div>
   );
 }
@@ -375,7 +400,7 @@ export function History({ gameId, uid, charMap, reloadKey }) {
               </span>
               <span className="chev">{open === e.id ? '▾' : '▸'}</span>
             </button>
-            {open === e.id && <Challenge ch={{ ...e, period: e.begin ? e.begin.slice(0, 10) : '' }} gameId={gameId} charMap={charMap} />}
+            {open === e.id && <Challenge ch={e} gameId={gameId} charMap={charMap} bare />}
           </div>
         ))}
       </div>
@@ -616,9 +641,9 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
             {tab === 'challenges' && (
               challenges.length ? (
                 <>
-                  <Undertrained key={data.role?.uid || ''} list={under} planFor={planFor} />
                   <ChallengePicker challenges={challenges} current={current} onPick={setChKey} chId={chId} />
                   {current && <Challenge ch={current} gameId={gameId} charMap={charMap} />}
+                  <Undertrained key={data.role?.uid || ''} list={under} planFor={planFor} />
                 </>
               ) : <div className="card-meta">沒有讀到挑戰紀錄</div>
             )}

@@ -1,13 +1,13 @@
 // 戰績的挑戰隊伍裡，等級或武器還沒練滿的角色。只比等級：技能、遺器的上限和配法各遊戲不同，比了容易誤導
 // 等級上限：原神 90 之後要靠很少的道具才能再升，不算沒練滿
-const CAP = { SRMI: 80, ZZMI: 60, GIMI: 90 };
+export const LEVEL_CAP = { SRMI: 80, ZZMI: 60, GIMI: 90 };
 
 /**
  * 本期與上期上場過、但等級或武器等級不到上限的角色，出場多的在前
  * @returns [{ c: 角色, times: 出現在幾隊, level: 角色差幾級, weapon: 武器差幾級 }]
  */
 export function undertrained(gameId, data) {
-  const cap = CAP[gameId];
+  const cap = LEVEL_CAP[gameId];
   if (!cap) return [];
   const owned = new Map((data?.characters || []).map((c) => [String(c.id), c]));
   const times = new Map();

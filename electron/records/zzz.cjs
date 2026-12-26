@@ -24,7 +24,7 @@ function zzzCharacters(basic, infos) {
   }).sort(byRarityLevel);
 }
 
-const zzzTeam = (label, avatars, buddy) => ({ label: `${label}${buddy?.name ? ` · 邦布 ${buddy.name}` : ''}`, members: (avatars || []).map(zzzMember) });
+const zzzTeam = (label, avatars, buddy) => ({ label: [label, buddy?.name && `邦布 ${buddy.name}`].filter(Boolean).join(' · '), members: (avatars || []).map(zzzMember) });
 
 const shiyuInfo = (raw) => raw[`hadal_info_${raw.hadal_ver}`] || raw.hadal_info_v2 || raw.hadal_info_v1 || raw;
 

@@ -105,14 +105,42 @@ describe('Records 歷史', () => {
   it('每期一列、顯示和前一期的差異，點一列展開', async () => {
     api.recordsHistory = vi.fn(async () => [{ key: 'moc', title: '忘卻之庭', entries: [
       { id: 'moc|b', key: 'moc', title: '忘卻之庭', name: '第二期', begin: '2026/12/01 04:00', end: '2026/12/15 04:00', hasData: true, summary: [{ label: '星數', value: '36' }], floors: [], diff: { 星數: 3 } },
-      { id: 'moc|a', key: 'moc', title: '忘卻之庭', name: '第一期', begin: '2026/11/15 04:00', end: '2026/12/01 04:00', hasData: true, summary: [{ label: '星數', value: '33' }], floors: [], diff: null },
+      { id: 'moc|a', key: 'moc', title: '忘卻之庭', name: '第一期', begin: '2026/11/15 04:00', end: '2026/12/01 04:00', hasData: true, summary: [{ label: '星數', value: '33' }], floors: DATA.challenges[0].floors, diff: null },
     ] }]);
     const { History } = await import('../Records.jsx');
     render(<History gameId="SRMI" uid="800000001" charMap={new Map()} />);
     expect(await screen.findByText('▲3')).toBeTruthy();
     expect(screen.getByText('2 期')).toBeTruthy();
     fireEvent.click(screen.getByText('第一期'));
-    expect(await screen.findByText('2026/11/15')).toBeTruthy();
+    expect(await screen.findByText('混沌回憶 12')).toBeTruthy();
+  });
+
+  it('挑戰紀錄：同一個挑戰只有一個分頁，切本期／上期時留在同一個；沒有隊伍的關卡收成小格', async () => {
+    const floor = (name, teams, x = {}) => ({ name, result: '★★☆', detail: '3 輪', time: '2026/12/02 20:00', teams, ...x });
+    const team = (label, ...m) => ({ label, members: m });
+    const ch = (key, title, period, value, floors) => ({ key, title, period, name: '', begin: '2026/12/01 04:00', end: '2026/12/15 04:00', hasData: true, summary: [{ label: '星數', value }], floors });
+    api.recordsGet.mockResolvedValueOnce({ ...DATA, characters: [{ ...member('1212', '鏡流'), badge: '0' }, { ...member('1001', '三月七', 4), badge: '6+5', weapon: { name: '記一位星神的隕落', icon: 'https://x/w.png', level: 70, refine: '疊影 5', rarity: 5 } }], challenges: [
+      ch('moc', '忘卻之庭', '本期', '34', [floor('其十二', [team('上半', member('1212', '鏡流')), team(' · 邦布 鯊牙布', { ...member('1001', '', 4), level: 70 }, { ...member('1001', '三月七', 4), level: 90 })]), floor('其一', [])]),
+      ch('pf', '虛構敘事', '本期', '12', []), ch('moc', '忘卻之庭', '上期', '36', []), ch('pf', '虛構敘事', '上期', '9', []),
+    ] });
+    const { container } = render(<Records gameId="SRMI" gameName="星鐵" showToast={() => {}} />);
+    fireEvent.click(await screen.findByText('挑戰紀錄'));
+    const tabs = () => [...container.querySelectorAll('.rec-ch-tab')].map((x) => `${x.textContent}${x.classList.contains('active') ? '*' : ''}`);
+    expect(tabs()).toEqual(['忘卻之庭星數 34*', '虛構敘事星數 12']);
+    expect(container.querySelectorAll('.rec-floor')).toHaveLength(1);
+    expect(container.querySelector('.rec-lite').textContent).toContain('其一');
+    expect(screen.getByText('邦布 鯊牙布')).toBeTruthy(); // 舊紀錄開頭的分隔點拿掉
+    expect([...container.querySelectorAll('.rec-member-name')].map((x) => x.textContent)).toEqual(['鏡流', '三月七', '三月七']); // 官方沒給名字時用角色清單的
+    // 滿級和 0 命不標，沒滿級的才寫等級
+    expect([...container.querySelectorAll('.rec-member .rec-face')].map((x) => x.querySelector('small')?.textContent || '')).toEqual(['', '70', '']);
+    expect([...container.querySelectorAll('.rec-member .rec-badge')].map((x) => x.textContent)).toEqual(['6+5']);
+    // 武器用目前裝備的；等級比自己高的是借來的角色，不顯示自己的命座和武器
+    const weapons = [...container.querySelectorAll('.rec-member-weapon')];
+    expect(weapons.map((x) => [x.textContent, x.title])).toEqual([['疊影 5Lv.70', '目前裝備：記一位星神的隕落 · Lv.70 · 疊影 5']]);
+    expect(screen.getByText('武器是角色目前裝備的，不一定是挑戰當時用的')).toBeTruthy();
+    fireEvent.click(screen.getByText('虛構敘事'));
+    fireEvent.click(screen.getByText('上期'));
+    expect(tabs()).toEqual(['忘卻之庭星數 36', '虛構敘事星數 9*']);
   });
 
   it('角色圖：可以選封面角色，每款遊戲各自記住', async () => {

@@ -112,7 +112,7 @@ test('絕區零：代理人帶音擎與技能、式輿防衛戰 v2、危局強�
   assert.deepStrictEqual(sy.summary.map((s) => s.label), ['評級', '分數', '排名', '總時間', '第五防線']);
   assert.strictEqual(sy.summary.find((s) => s.label === '排名').value, '前 2.5%');
   assert.deepStrictEqual(sy.floors.map((f) => f.name), ['第五防線 · 關卡 1', '第四防線 · 上半', '第四防線 · 下半']);
-  assert.strictEqual(sy.floors[1].teams[0].label, ' · 邦布 鯊牙布');
+  assert.strictEqual(sy.floors[1].teams[0].label, '邦布 鯊牙布');
   assert.strictEqual(r.challenges.filter((c) => c.key === 'shiyu').length, 1); // 上期是 null 時略過
   const as = r.challenges.find((c) => c.key === 'assault');
   assert.strictEqual(as.floors[0].name, '冥寧芙');
