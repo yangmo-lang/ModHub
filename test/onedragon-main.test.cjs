@@ -102,9 +102,30 @@ test('這一次覆寫跑完動作：不走固定參數的工作排程，也不�
   assert.equal(h.api.chain.powerAfter(), 'shutdown');
   const r = await h.api.run('chain', { after: 'close' });
   assert.deepEqual(r.args, ['-o', '-c']);
-  assert.equal(h.elevated.length, 0);
-  assert.equal(state.spawned.length, 1);
+  assert.equal(h.elevated.length, 1);
+  assert.equal(h.elevated[0].name, 'OneDragon-Close', '走只關遊戲的那個工作，不能走會關機的');
+  assert.deepEqual(h.api.taskEntries().map((e) => [e.name, e.args.includes('-s')]), [['OneDragon', true], ['OneDragon-Close', false]]);
   assert.equal(h.settings().odAfter, 'shutdown');
+});
+
+test('定時跑完要關機：後面 3 小時內還有別的定時、或這次是補跑時，只關遊戲並通知', async (t) => {
+  const make = queue.createScheduler;
+  let fire;
+  queue.createScheduler = (p) => { fire = p.run; return { stop() {} }; };
+  t.after(() => { queue.createScheduler = make; });
+  const at = (min) => { const d = new Date(Date.now() + min * 60000); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const soon = setup(t, { settings: { odAfter: 'shutdown', odScheduleTime: at(0), meScheduleEnabled: true, meScheduleTime: at(60), meLastScheduleKey: '' } });
+  assert.deepEqual((await fire()).args, ['-o', '-c']);
+  assert.match(soon.notices.at(-1).body, /終末地/);
+  const alone = setup(t, { settings: { odAfter: 'shutdown', odScheduleTime: at(0), meScheduleEnabled: true, meScheduleTime: at(300) } });
+  assert.ok((await fire()).args.includes('-s'));
+  assert.equal(alone.notices.length, 0);
+});
+
+test('手動執行：別的工具在跑就擋下，說明原因', async (t) => {
+  const h = setup(t, { ctx: { dailyOthers: async (id) => (id === 'od' ? ['MaaEnd'] : []) } });
+  await assert.rejects(h.call('od:run'), /MaaEnd還在跑，同時執行會互搶滑鼠/);
+  assert.equal(h.elevated.length, 0);
 });
 
 test('上一次的還在跑：拒絕再開一個；依序執行中手動執行也拒絕', async (t) => {
@@ -286,9 +307,7 @@ test('依序執行要求只關遊戲：重跑時也一樣，不會變回跑完�
   const h = retrySetup(t, { settings: { odAfter: 'shutdown' } });
   await h.api.run('chain', { after: 'close' });
   await h.finish(2);
-  assert.equal(state.spawned.length, 2);
-  assert.ok(state.spawned.every((x) => /-o -c"?$/.test(x.trim()) && !/-s/.test(x)), state.spawned.join('\n'));
-  assert.equal(h.elevated.length, 0, '固定參數的工作排程會照樣關機，不能走');
+  assert.deepEqual(h.elevated.map((x) => x.name), ['OneDragon-Close', 'OneDragon-Close'], '固定參數、會照樣關機的那個工作不能走');
 });
 
 test('遊戲關不掉、有人在用電腦：不強制結束也不重跑，結果寫明原因', async (t) => {

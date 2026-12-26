@@ -1,10 +1,10 @@
 // 自動每日的定時排隊：OneDragon、MaaEnd、三月七小助手都會模擬操作遊戲（滑鼠、鍵盤、前景視窗），
 // 同時跑會互相搶畫面而一起失敗。定時到了若有其他工具還在執行（或 ModHub 正在替另一個工具開遊戲），
 // 就先等它結束再開始；最多等 MAX_WAIT_MS，超過就放棄這次並通知（硬開會兩套互搶滑鼠、一起失敗；已跑完只是視窗還開著的不算在忙）。
-// 手動執行不排隊：使用者自己按的就馬上做。
+// 手動執行不排隊：別的工具在跑就直接說明、不開（automation.cjs 的 assertFree），否則馬上做。
 // 另外，遊戲開著而且使用者剛操作過（正在玩）時也先等，不搶滑鼠鍵盤；等太久就放棄這次。
 const { execFile } = require('node:child_process');
-const { parseTasklist, GAME_EXE } = require('./overlay.cjs');
+const { parseTasklist, GAME_EXE, exesOf } = require('./overlay.cjs');
 
 const TOOLS = [
   { id: 'od', label: 'OneDragon 一條龍', match: (n) => n.startsWith('onedragon') },
@@ -55,7 +55,7 @@ function systemState() {
 /** 有遊戲開著而且剛剛還在操作 */
 function userPlaying(names, state) {
   if (!state || state.locked || state.idleSeconds >= PLAYING_IDLE_S) return false;
-  const games = new Set(Object.values(GAME_EXE).map((n) => n.toLowerCase()));
+  const games = new Set(Object.keys(GAME_EXE).flatMap(exesOf));
   return [...(names || [])].some((n) => games.has(n));
 }
 

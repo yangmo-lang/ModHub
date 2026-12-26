@@ -36,23 +36,23 @@ describe('總覽的挑戰', () => {
     expect(screen.getByText('剩 7 小時').className).toMatch(/soon/);
     expect(screen.queryByText('剩 0 天')).toBeNull();
     expect(screen.getByText('2 天前查的')).toBeTruthy();
-    expect(screen.getByText('到「看紀錄」按重新查詢')).toBeTruthy();
+    expect(screen.getByText('到「看戰績」按「重新查詢」')).toBeTruthy();
   });
 
   it('查詢不久、沒有換期就不催；超過 7 天才提示', () => {
     const brief = (age) => ({ fetchedAt: Date.now() - age, items: [item('moc', '忘卻之庭')] });
     const r = render(<ChallengeBrief onOpen={() => {}} brief={brief(DAY)} />);
-    expect(screen.queryByText('到「看紀錄」按重新查詢')).toBeNull();
+    expect(screen.queryByText('到「看戰績」按「重新查詢」')).toBeNull();
     r.rerender(<ChallengeBrief onOpen={() => {}} brief={brief(8 * DAY)} />);
-    expect(screen.getByText('到「看紀錄」按重新查詢')).toBeTruthy();
+    expect(screen.getByText('到「看戰績」按「重新查詢」')).toBeTruthy();
   });
 
-  it('點「看紀錄」要求停在挑戰紀錄', async () => {
+  it('點「看戰績」要求停在挑戰紀錄', async () => {
     api.overviewGet.mockResolvedValue([game({ fetchedAt: Date.now(), items: [item('moc', '忘卻之庭')] })]);
     const onOpen = vi.fn();
     render(<Overview onOpen={onOpen} showToast={() => {}} />);
     await screen.findByText('忘卻之庭');
-    fireEvent.click(screen.getByText('看紀錄'));
+    fireEvent.click(screen.getByText('看戰績'));
     expect(onOpen).toHaveBeenCalledWith('SRMI', 'records', { recordsTab: 'challenges' });
   });
 

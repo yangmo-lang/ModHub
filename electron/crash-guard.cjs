@@ -46,7 +46,7 @@ function attach(win, o) {
     o.log('ERROR', `${o.name} 畫面程序結束（${d?.reason}），${what === 'reload' ? '自動重新載入' : '連續崩潰，停止自動重載'}`, d);
     if (!alive()) return;
     if (what === 'reload') o.reload();
-    else askReload('ModHub 的畫面一直崩潰', `原因：${d?.reason || '不明'}（exit code ${d?.exitCode ?? '?'}）。可以先到「設定 → 匯出診斷資訊」看紀錄，或重新載入再試一次。`);
+    else askReload('ModHub 的畫面一直崩潰', `原因：${d?.reason || '不明'}（exit code ${d?.exitCode ?? '?'}）。可以先到「設定 → 錯誤紀錄」看紀錄，或重新載入再試一次。`);
   });
   wc.on('unresponsive', () => {
     o.log('WARN', `${o.name} 畫面沒有回應`);

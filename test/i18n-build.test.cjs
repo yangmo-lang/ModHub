@@ -48,3 +48,26 @@ test('介面與主程序的每一句都有英文；佔位符一致、沒有殘�
   const marks = (s) => [...s.matchAll(/\{\d+\}/g)].map((m) => m[0]).sort().join();
   assert.deepEqual(Object.entries(en).filter(([k, v]) => marks(k) !== marks(v) || /[\u3400-\u9fff]/.test(v)).slice(0, 5), []);
 });
+
+test('句子裡引用的分頁、區段、按鈕名稱，英文要和畫面上的一樣', () => {
+  const en = require('../electron/i18n/en.json');
+  const UI = ['本機 MOD', '線上下載', '圖鑑 / 前瞻', '養成計算', '抽卡紀錄', '戰績', '自動每日', '設定', '官方帳號', '錯誤紀錄', '備份', '遊戲內面板', '免確認啟動', '追蹤作者', '檢查更新', '↻ 更新', '養好了', '跑完這個就停', '🎲 隨機換裝', '安裝 EFF', '看戰績', '重新查詢', '貼上網址'];
+  const PATH = new Set([...UI, 'EFF', '⋯', '終末地', '星鐵', '絕區零']);
+  const bad = [];
+  for (const [k, v] of Object.entries(en)) {
+    if (/HoYoLAB.*「戰績 → 設定」|米游社.*「戰績 → 設定」/.test(k)) continue; // 官方網站自己的選單
+    for (const m of k.matchAll(/「([^「」{}]+)」/g)) {
+      const parts = m[1].split(' → ');
+      if (!parts.every((p) => PATH.has(p)) || !UI.includes(parts.at(-1)) && parts.at(-1) !== 'EFF') continue;
+      const want = parts.map((p) => en[p] || p).join(' → ');
+      if (!v.toLowerCase().includes(want.toLowerCase())) bad.push([k, want, v]);
+    }
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('首次使用會看到的拼接句子都翻得到', () => {
+  const { t } = require('../electron/i18n/core.cjs').createTranslator('en', require('../electron/i18n/en.json'));
+  for (const s of ['找到 XXMI Launcher · 已有 MOD：星鐵、原神', '在遊戲中按 Alt+N 叫出 MOD 面板；點系統匣圖示可重新開啟，右鍵可啟動遊戲或結束。', '紀錄停在 11/27，12/2 開了新卡池；之後有抽的話，已墊會不準。']) assert.doesNotMatch(t(s), /[\u3400-\u9fff]/, s);
+  assert.equal(t('你已經有「甲」，但抽卡紀錄沒有，已墊不準。').match(/[\u3400-\u9fff。]/g).join(''), '甲');
+});

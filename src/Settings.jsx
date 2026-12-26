@@ -98,7 +98,7 @@ function OverlaySettings() {
   if (!info) return null;
   return (
     <div className="update-settings">
-      <b>遊戲內疊加介面</b>
+      <b>遊戲內面板</b>
       <span className="card-meta">在遊戲中按快捷鍵叫出 MOD 開關面板（遊戲需為視窗化或無邊框全螢幕）</span>
       <div className="row">
         <input

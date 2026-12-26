@@ -179,6 +179,7 @@ function register(ipcMain, ctx) {
         const res = await pullHoyo(gameId, auth, account, (p) => progress({ ...p, stage: `${role.name}｜${p.stage}` }));
         // HoYoLAB 官方統計：全部版本的出貨紀錄、UP 判定、目前卡池
         if (res.warning) warning = joinWarn(warning, res.warning);
+        if (!H.official) { results.push(res); continue; } // 原神沒有官方統計
         progress({ stage: `${role.name}｜讀取官方統計` });
         try {
           const official = await H.official(role);

@@ -534,7 +534,7 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
             {data.roles.map((r) => <option key={r.uid} value={r.uid}>{r.name || r.uid}{r.server ? ` · ${r.server}` : ''}</option>)}
           </select>
         )}
-        <button className="btn primary" onClick={() => query(data?.role?.uid)} disabled={busy || logins === null || !loggedIn}>{busy ? '查詢中…' : data ? '↻ 重新查詢' : '查詢戰績'}</button>
+        <button className="btn primary" onClick={() => query(data?.role?.uid)} disabled={busy || logins === null || !loggedIn} title={logins && !loggedIn ? '先登入官方帳號' : undefined}>{busy ? '查詢中…' : data ? '↻ 重新查詢' : '查詢戰績'}</button>
         {busy && stage && <span className="codex-src">{stage}</span>}
         <div className="spacer" />
         {data?.fetchedAt && !busy && <span className="codex-src">資料時間 {fmtAt(data.fetchedAt)} · 來源 {data.cn ? '米游社戰績' : T.source}</span>}
@@ -561,7 +561,7 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
         {error && (
           <div className="warn-box big">
             {error}
-            {T.setting && /10102|公開/.test(error) && <div className="steps">到 {T.setting}，再回來按「重新查詢」。</div>}
+            {T.setting && /10102|公開/.test(error) && <div className="steps">改好後再按上方的「{data ? '重新查詢' : '查詢戰績'}」。</div>}
             {data?.fetchedAt && <div className="steps">下面顯示的是 {fmtAt(data.fetchedAt)} 查到的資料。</div>}
           </div>
         )}

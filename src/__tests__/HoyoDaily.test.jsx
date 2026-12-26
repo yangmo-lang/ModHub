@@ -72,6 +72,24 @@ describe('HoyoDaily', () => {
 });
 
 describe('兌換碼對話框', () => {
+  it('切到別的遊戲、角色還在讀取時不能按兌換', async () => {
+    const old = window.modhub.hoyoRoles;
+    window.modhub.hoyoRoles = (g) => (g === 'SRMI' ? Promise.resolve([{ uid: '800', name: '甲' }]) : new Promise(() => {}));
+    render(<M.RedeemDialog onClose={() => {}} initialGame="SRMI" />);
+    fireEvent.change(screen.getByPlaceholderText(/貼上兌換碼/), { target: { value: 'ABCDE' } });
+    await vi.waitFor(() => expect(screen.getByText('兌換').disabled).toBe(false));
+    fireEvent.click(screen.getByText('原神'));
+    expect(screen.getByText('兌換').disabled).toBe(true);
+    window.modhub.hoyoRoles = old;
+  });
+  it('只有國服角色：說明在遊戲裡輸入，不叫人去登入', async () => {
+    const old = window.modhub.hoyoRoles;
+    window.modhub.hoyoRoles = async () => 'cn';
+    render(<M.RedeemDialog onClose={() => {}} onOpenRecords={() => {}} />);
+    expect(await screen.findByText('國服沒有網頁兌換，請在遊戲裡輸入兌換碼')).toBeTruthy();
+    expect(screen.queryByText('去登入')).toBeNull();
+    window.modhub.hoyoRoles = old;
+  });
   it('很快切遊戲時，較慢回來的上一款角色清單不會蓋掉目前這款', async () => {
     let slow;
     api.hoyoRoles.mockImplementation((g) => (g === 'SRMI' ? new Promise((r) => { slow = r; }) : Promise.resolve([{ uid: '13', name: '繩匠' }])));

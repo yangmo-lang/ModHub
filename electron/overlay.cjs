@@ -7,6 +7,9 @@ const { execFile } = require('node:child_process');
 
 const DEFAULT_HOTKEY = 'Alt+N';
 const GAME_EXE = { SRMI: 'StarRail.exe', ZZMI: 'ZenlessZoneZero.exe', WWMI: 'Client-Win64-Shipping.exe', EFMI: 'Endfield.exe', GIMI: 'GenshinImpact.exe' };
+const ALSO = { GIMI: ['YuanShen.exe'] }; // 國服原神的檔名不同
+/** 這款遊戲可能的程序名稱（小寫） */
+const exesOf = (gameId) => [GAME_EXE[gameId], ...(ALSO[gameId] || [])].filter(Boolean).map((n) => n.toLowerCase());
 const WIDTH = 500;
 const WIDE_MAX = 1280; // 地圖模式：放寬面板
 
@@ -22,7 +25,7 @@ function parseTasklist(csv) {
 
 /** 依執行中的程序找遊戲；同時開了好幾個時以 prefer（ModHub 目前的遊戲）優先 */
 function detectGame(names, prefer) {
-  const running = Object.entries(GAME_EXE).filter(([, exe]) => names.has(exe.toLowerCase())).map(([id]) => id);
+  const running = Object.keys(GAME_EXE).filter((id) => exesOf(id).some((exe) => names.has(exe)));
   if (!running.length) return null;
   return running.includes(prefer) ? prefer : running[0];
 }
@@ -35,8 +38,10 @@ function listProcesses() {
 
 /** 這個遊戲的程序是否正在執行 */
 async function isGameRunning(gameId, list = listProcesses) {
-  const exe = GAME_EXE[gameId];
-  return !!exe && (await list()).has(exe.toLowerCase());
+  const exes = exesOf(gameId);
+  if (!exes.length) return false;
+  const names = await list();
+  return exes.some((exe) => names.has(exe));
 }
 
 const MODIFIERS = new Set(['Alt', 'Ctrl', 'Control', 'Shift', 'Super', 'Meta', 'CommandOrControl', 'CmdOrCtrl', 'AltGr', 'Option', 'Command', 'Cmd']);
@@ -101,7 +106,7 @@ function createOverlay(ctx) {
       alwaysOnTop: true,
       fullscreenable: false,
       backgroundColor: '#14161c',
-      title: 'ModHub 疊加介面',
+      title: 'ModHub 遊戲內面板',
       webPreferences: { preload: ctx.preload, contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: true },
     });
     win.setAlwaysOnTop(true, 'screen-saver');
@@ -198,4 +203,4 @@ function createOverlay(ctx) {
   return { setHotkey, suspend, toggle, show, hide, destroy, setWide, get hotkey() { return hotkey; }, get window() { return win; } };
 }
 
-module.exports = { createOverlay, normalizeHotkey, parseTasklist, detectGame, isGameRunning, DEFAULT_HOTKEY, GAME_EXE };
+module.exports = { createOverlay, normalizeHotkey, parseTasklist, detectGame, isGameRunning, DEFAULT_HOTKEY, GAME_EXE, exesOf };

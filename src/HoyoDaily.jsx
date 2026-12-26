@@ -8,7 +8,7 @@ import { useDialog } from './lib/useDialog.js';
 export const HOYO_GAMES = ['SRMI', 'ZZMI', 'GIMI'];
 const GAME_NAME = { SRMI: '星鐵', ZZMI: '絕區零', GIMI: '原神', EFMI: '終末地' };
 /** 每日簽到的來源：終末地走 SKPORT（國服：森空島），其他是 HoYoLAB（國服：米游社） */
-const SIGN_SOURCE = (gameId, cn) => (gameId === 'EFMI' ? 'SKPORT' : cn ? '米游社' : 'HoYoLAB');
+const SIGN_SOURCE = (gameId, cn) => (gameId === 'EFMI' ? (cn ? '森空島' : 'SKPORT') : cn ? '米游社' : 'HoYoLAB');
 
 const pad2 = (n) => String(n).padStart(2, '0');
 /** 回滿時間：今天 14:30／明天 02:10／12/7 08:00 */
@@ -84,7 +84,7 @@ export function HoyoSection({ gameId, note, sign, onSigned, showToast, onLogin }
     <>
       {note && (
         <div className="ov-section hoyo-note">
-          <div className="ov-label">即時便籤{note.at && <span className="card-meta">{note.stale ? `網路讀不到，顯示 ${ago(note.stale.at)}的資料` : ''}</span>}</div>
+          <div className="ov-label"><span>即時便籤{note.server && <small> · {note.server}</small>}</span>{note.at && <span className="card-meta">{note.stale ? `網路讀不到，顯示 ${ago(note.stale.at)}的資料` : ''}</span>}</div>
           {note.error ? <span className="card-meta error-text">{note.error}</span> : s && (
             <>
               <div className="hoyo-stamina" title={s.fullAt ? `還要 ${leftText(s.fullAt)}` : ''}>
@@ -120,7 +120,7 @@ export function HoyoSection({ gameId, note, sign, onSigned, showToast, onLogin }
   );
 }
 
-/** 首頁上方的 HoYoLAB 列：定時自動簽到、一鍵全部簽到、兌換碼 */
+/** 首頁上方的「每日簽到」列：定時自動簽到、一鍵全部簽到、兌換碼 */
 export function HoyoBar({ sign, onChanged, showToast, onOpenRecords }) {
   const [busy, setBusy] = useState(false);
   const [redeem, setRedeem] = useState(false);
@@ -136,16 +136,17 @@ export function HoyoBar({ sign, onChanged, showToast, onOpenRecords }) {
   const last = sign?.last;
   return (
     <div className="hoyo-bar">
-      <b>HoYoLAB 每日</b>
-      <label className="hoyo-sch" title="ModHub 開著時，每天到這個時間自動幫星鐵、絕區零、原神（HoYoLAB）和終末地（SKPORT）簽到；晚開也會補簽，每天最多一次">
+      <b>每日簽到</b>
+      <label className="hoyo-sch" title="ModHub 開著時，每天到這個時間幫已登入的遊戲簽到（國際服、國服都會簽）；晚開會補簽，每天最多一次">
         <input type="checkbox" checked={sch.enabled} onChange={(e) => save({ signScheduleEnabled: e.target.checked, signScheduleTime: sch.time || '09:00' })} />
         每天
         <input type="time" value={sch.time || '09:00'} onChange={(e) => e.target.value && save({ signScheduleTime: e.target.value })} />
         自動簽到
       </label>
+      {sign && !anyLogged && sch.enabled && <span className="card-meta warn-text">還沒登入任何帳號，不會簽到{onOpenRecords && <> · <button className="link" onClick={() => onOpenRecords('SRMI')}>去登入</button></>}</span>}
       {last && <span className="card-meta" title={Object.values(last.results || {}).map((x) => `${GAME_NAME[x.gameId]}：${x.message}`).join('\n')}>上次{last.reason === 'schedule' ? '自動' : ''}簽到 {ago(last.at)}</span>}
       <div className="spacer" />
-      <button className="btn small" disabled={busy || !anyLogged} onClick={signAll}>{busy ? '簽到中…' : '✓ 全部簽到'}</button>
+      <button className="btn small" disabled={busy || !anyLogged} title={sign && !anyLogged ? '先到「戰績」登入官方帳號' : undefined} onClick={signAll}>{busy ? '簽到中…' : '✓ 全部簽到'}</button>
       <button className="btn small" onClick={() => setRedeem(true)}>🎁 兌換碼</button>
       {redeem && <RedeemDialog onClose={() => setRedeem(false)} showToast={showToast} onOpenRecords={onOpenRecords} />}
     </div>
@@ -191,6 +192,7 @@ export function RedeemDialog({ onClose, showToast, initialGame, onOpenRecords })
             {HOYO_GAMES.map((g) => <button key={g} className={g === gameId ? 'active' : ''} disabled={busy} onClick={() => setGameId(g)}>{GAME_NAME[g]}</button>)}
           </div>
           {roles === undefined ? <span className="card-meta">讀取角色中…</span>
+            : roles === 'cn' ? <span className="card-meta">國服沒有網頁兌換，請在遊戲裡輸入兌換碼</span>
             : !roles?.length ? <span className="card-meta error-text">這個遊戲還沒登入 HoYoLAB{onOpenRecords ? <> · <button className="link" onClick={() => { onClose(); onOpenRecords(gameId); }}>去登入</button></> : '（到抽卡紀錄或戰績分頁登入）'}</span>
               : (
                 <select className="sel" value={uid} disabled={busy} onChange={(e) => setUid(e.target.value)}>
@@ -208,7 +210,7 @@ export function RedeemDialog({ onClose, showToast, initialGame, onOpenRecords })
         )}
         <div className="row end">
           <button className="btn" disabled={busy} onClick={onClose}>關閉</button>
-          <button className="btn primary" disabled={busy || !roles?.length || !text.trim()} onClick={run}>{busy ? '兌換中…' : '兌換'}</button>
+          <button className="btn primary" disabled={busy || !Array.isArray(roles) || !roles.length || !text.trim()} onClick={run}>{busy ? '兌換中…' : '兌換'}</button>
         </div>
       </div>
     </div>,

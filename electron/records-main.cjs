@@ -46,6 +46,45 @@ async function throwIfOffline(login, providers, label) {
   }
 }
 
+const EF_PROVIDERS = ['gryphline', 'hypergryph']; // 終末地：國際服、國服
+/**
+ * 終末地：兩服都可能登入，找出要查的角色在哪一服
+ * @param p { login, uid（指定的角色，沒指定就用上次看的）, prev（上次的戰績） }
+ * @returns { provider, session, uid, roles（兩服合在一起） }；都沒登入回傳 null。指定的那一服連不上就丟錯，不拿另一服頂替
+ */
+async function openEndfield({ login, uid, prev, onProgress, http = httpJson }) {
+  const want = String(uid || prev?.role?.uid || '');
+  const list = await Promise.all(EF_PROVIDERS.map(async (provider) => {
+    const accountToken = await login.hgAccountToken(provider);
+    if (!accountToken) return null;
+    try { return { provider, session: await records.skSession({ provider, accountToken, http, onProgress }) }; } catch (error) { return { provider, error }; }
+  }));
+  const got = list.filter((x) => x?.session);
+  let warning = '';
+  const hit = want && got.find((x) => x.session.roles.some((r) => r.roleId === want));
+  if (want && !hit) {
+    const home = prev?.roles?.find((r) => String(r.uid) === want)?.provider || (String(prev?.role?.uid) === want ? prev?.provider : '');
+    if (home) {
+      const failed = list.find((x) => x?.provider === home && x.error);
+      if (failed?.error.rejected && got.length) warning = `${home === 'hypergryph' ? '國服' : '國際服'}的登入已失效，這次查的是另一服的角色；要看原本的請重新登入`;
+      else if (failed) throw failed.error;
+      if (!list.some((x) => x?.provider === home)) {
+        await throwIfOffline(login, [home], '鷹角通行證');
+        // 剛才讀不到、現在又讀得到：網路剛好恢復
+        if ((await login.status?.(home))?.loggedIn) throw new Error('剛才連不上鷹角通行證，請再試一次');
+      }
+    }
+  }
+  const pick = hit || got[0];
+  if (!pick) {
+    const failed = list.find((x) => x?.error);
+    if (failed) throw failed.error;
+    await throwIfOffline(login, EF_PROVIDERS, '鷹角通行證');
+    return null;
+  }
+  return { ...pick, warning, uid: hit ? want : '', roles: got.flatMap((x) => x.session.roles.map((r) => ({ uid: r.roleId, name: r.name, server: r.server, provider: x.provider }))) };
+}
+
 /** 某一部分讀取失敗（例如角色清單要求驗證）時，沿用上次同一個角色的資料，不要用空白蓋掉 */
 function keepPrevious(prev, next) {
   if (!next.warnings?.length || !prev?.role?.uid || prev.role.uid !== next.role?.uid) return;
@@ -107,18 +146,12 @@ function register(ipcMain, ctx) {
       if (role.cn) result = toTwDeep({ ...result, warnings: (result.warnings || []).map(miyoushe.text), cn: true });
       result.roles = roles.map((r) => ({ uid: r.uid, name: r.name, server: r.server }));
     } else {
-      let lastErr = null;
-      for (const provider of ['gryphline', 'hypergryph']) {
-        const accountToken = await login.hgAccountToken(provider);
-        if (!accountToken) continue;
-        try {
-          result = await records.fetchEndfield({ provider, accountToken, http: httpJson, onProgress, roleId: opts.uid });
-          result.provider = provider;
-          break;
-        } catch (e) { lastErr = e; }
-      }
-      if (!result && !lastErr) await throwIfOffline(login, ['gryphline', 'hypergryph'], '鷹角通行證');
-      if (!result) throw lastErr || new Error('還沒登入鷹角通行證：請先按上方「登入」');
+      const ef = await openEndfield({ login, uid: opts.uid, prev: readAll()[gameId], onProgress });
+      if (!ef) throw new Error('還沒登入鷹角通行證：請先按上方「登入」');
+      result = await records.fetchEndfield({ session: ef.session, onProgress, roleId: ef.uid });
+      result.provider = ef.provider;
+      result.roles = ef.roles;
+      if (ef.warning) result.warnings = [...(result.warnings || []), ef.warning];
     }
     result.fetchedAt = Date.now();
     saveResult(gameId, result);
@@ -196,4 +229,4 @@ function register(ipcMain, ctx) {
   });
 }
 
-module.exports = { register, httpJson, keepPrevious, toTwDeep };
+module.exports = { register, httpJson, openEndfield, keepPrevious, toTwDeep };

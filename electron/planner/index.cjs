@@ -237,17 +237,12 @@ function register(ipcMain, ctx) {
     // 終末地：用鷹角通行證登入 SKPORT（國服森空島），讀名片的幹員與武器進度
     if (gameId === 'EFMI') {
       const records = require('../records.cjs');
-      const { httpJson } = require('../records-main.cjs');
+      const { openEndfield } = require('../records-main.cjs');
       const onProgress = (stage) => ctx.emit('planner:progress', { gameId, stage, done: 0, total: 1 });
-      let card = null;
-      let lastErr = null;
-      for (const provider of ['gryphline', 'hypergryph']) {
-        const accountToken = await login.hgAccountToken(provider);
-        if (!accountToken) continue;
-        try { card = await records.fetchEndfield({ provider, accountToken, http: httpJson, onProgress, keepRaw: true }); break; } catch (e) { lastErr = e; }
-      }
-      if (!card && !lastErr) await offline(['gryphline', 'hypergryph'], '鷹角通行證');
-      if (!card) throw lastErr || new Error('還沒登入鷹角通行證：請到終末地的「抽卡紀錄」或「戰績」登入');
+      // 國際服、國服都登入時，用戰績目前看的那個角色
+      const ef = await openEndfield({ login, prev: require('../overview.cjs').readRecords(ctx.userData())?.EFMI, onProgress });
+      if (!ef) throw new Error('還沒登入鷹角通行證：請到終末地的「抽卡紀錄」或「戰績」登入');
+      const card = await records.fetchEndfield({ session: ef.session, onProgress, roleId: ef.uid, keepRaw: true });
       return require('./efsync.cjs').efSync({ chars: card.rawChars, entries: plan.entries || [], modelOf: (e) => model(gameId, e.kind, e.id) });
     }
     const biz = { SRMI: 'hkrpg_global', ZZMI: 'nap_global', GIMI: 'hk4e_global' }[gameId];

@@ -54,8 +54,8 @@ const scheduleSettings = (settings) => ({ chainScheduleEnabled: Boolean(settings
 const nextOf = (settings, now) => od.nextRun(now, { odScheduleEnabled: Boolean(settings?.chainScheduleEnabled), odScheduleTime: timeOf(settings), odLastScheduleKey: settings?.chainLastScheduleKey }, od.windowFor(settings));
 
 /**
- * 介面改了依序定時的設定：今天已經過了的時間當作跑過，不能一按下去就開遊戲。
- * 包含兩種：依序定時剛打開或改了時間；某一套交還給它自己的定時（關掉依序定時或把它移出）
+ * 介面改了定時的設定：今天已經過了的時間當作跑過，不能一按下去就開遊戲、搶滑鼠。
+ * 包含：任何一個定時剛打開或改了時間；某一套交還給它自己的定時（關掉依序定時或把它移出）；剛勾「錯過補跑」（從下一次開始算）
  * @returns 要併進設定的欄位
  */
 function holdPast(before, after, now = new Date()) {
@@ -63,14 +63,44 @@ function holdPast(before, after, now = new Date()) {
   const minutes = now.getHours() * 60 + now.getMinutes();
   const passed = (time) => { const t = od.parseTime(time); return Boolean(t) && t.h * 60 + t.m <= minutes; };
   const time = timeOf(after);
-  if (after.chainScheduleEnabled && (!before.chainScheduleEnabled || timeOf(before) !== time) && passed(time)) patch.chainLastScheduleKey = od.scheduleKey(now, time);
+  const catchUp = Boolean(after.dailyCatchUp) && !before.dailyCatchUp;
+  if (after.chainScheduleEnabled && (catchUp || !before.chainScheduleEnabled || timeOf(before) !== time) && passed(time)) patch.chainLastScheduleKey = od.scheduleKey(now, time);
   const opts = toolOptions(after);
+  const was = toolOptions(before);
   for (const id of ORDER) {
     const own = opts[id][`${id}ScheduleTime`];
-    if (takes(before, id) && !takes(after, id) && after[`${id}ScheduleEnabled`] && passed(own)) patch[`${id}LastScheduleKey`] = od.scheduleKey(now, own);
+    const changed = catchUp || takes(before, id) || !before[`${id}ScheduleEnabled`] || was[id][`${id}ScheduleTime`] !== own;
+    if (changed && !takes(after, id) && after[`${id}ScheduleEnabled`] && passed(own)) patch[`${id}LastScheduleKey`] = od.scheduleKey(now, own);
   }
   return patch;
 }
+
+/** 這次定時是不是補跑（比設定的時間晚了 30 分鐘以上才開始；排隊等待的時間不算）：使用者多半正在用電腦，不能跑完就關機 */
+function isLate(settings, id, now = new Date()) {
+  const t = od.parseTime(id === 'chain' ? timeOf(settings) : toolOptions(settings)[id][`${id}ScheduleTime`]);
+  const at = new Date(Number(settings?.[`${id}PendingAt`]) || now);
+  return Boolean(t) && at.getHours() * 60 + at.getMinutes() - (t.h * 60 + t.m) > 30;
+}
+
+const minutesOf = (time) => { const t = od.parseTime(time); return t ? t.h * 60 + t.m : 0; };
+const NEAR_MIN = 180; // 關機後這段時間內還有別的定時，就算會互相影響
+/**
+ * 這一套跑完如果關機，會害哪些定時跑不了 → 顯示名稱
+ * @param from 從幾點算（分鐘）；live = 正要開始：排隊中、已經到點還沒跑的也算
+ */
+function timersAfter(settings, id, from, { live = false, now = new Date() } = {}) {
+  const opts = toolOptions(settings);
+  const all = [...ORDER.filter((x) => !takes(settings, x)).map((x) => [x, opts[x][`${x}ScheduleTime`], SHORT[x]]), ['chain', timeOf(settings), '依序執行']];
+  return all.filter(([x, time]) => {
+    const t = od.parseTime(time);
+    if (x === id || !settings?.[`${x}ScheduleEnabled`] || !t) return false;
+    if (live && (Number(settings[`${x}PendingAt`]) > 0 || od.dueNow(now, { odScheduleEnabled: true, odScheduleTime: time, odLastScheduleKey: settings[`${x}LastScheduleKey`] }, od.windowFor(settings)))) return true;
+    return (t.h * 60 + t.m - from + 1440) % 1440 < NEAR_MIN;
+  }).map(([, , name]) => name);
+}
+
+/** 跑完改成只關遊戲的原因；空字串 = 照設定關機 */
+const stayText = (next, late) => (next.length ? `後面還有${next.join('、')}的定時，這次只關閉遊戲` : late ? '這次是補跑，你可能正在用電腦，所以只關閉遊戲' : '');
 
 // 遊戲在凌晨 4 點換日，規則和介面的 src/lib/gameDay.js 一樣
 const gameDay = (t) => new Date(Number(t) - 4 * 3600000).toDateString();
@@ -108,14 +138,16 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
   const idle = () => ({ running: false, stopping: false, current: null, queue: [], done: [], summary: '' });
   let state = idle();
   let starting = false;
+  let handing = ''; // 正在開遊戲、還沒交棒給工具的那一套：這時關掉 ModHub，它也不會跑
   let waiter = null; // { id, resolve }：正在等哪一套的監看結束
   let wake = () => {}; // 按停止時叫醒兩套之間的等待
   let stopped = Promise.resolve();
 
   const status = () => ({ ...state, queue: [...state.queue], done: state.done.map((d) => ({ ...d })) });
+  const left = () => (state.running ? [...(handing ? [handing] : []), ...state.queue] : []);
   const push = () => {
     // 還沒跑的記下來：途中關掉 ModHub 的話，下次開啟時才能說哪些沒跑
-    remember(state.running ? [...state.queue] : []);
+    remember(left());
     emit?.('daily:chain', status());
   };
 
@@ -142,6 +174,14 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
     const order = [...kept.filter((id) => !after[id]), ...kept.filter((id) => after[id])];
     const lastId = order[order.length - 1];
     return { order, odClose, skipped, power: after[lastId] ? { id: lastId, after: after[lastId], text: AFTER_TEXT[lastId][after[lastId]] } : null };
+  }
+
+  /** 定時的這一輪，最後的一條龍不該關機的原因（真的要開之前才看，前面幾套可能跑很久）；手動按的照設定 */
+  function stayOn(p) {
+    if (!p.scheduled) return '';
+    const d = new Date(now());
+    const next = timersAfter(getSettings(), 'chain', d.getHours() * 60 + d.getMinutes(), { live: true, now: d });
+    return stayText(next, p.late);
   }
 
   const skipText = (meText, m7aText) => `MaaEnd 清單裡啟用了「電腦操作：${meText}」，和三月七的「${m7aText}」只能留一個；要執行請先關掉其中一個`;
@@ -225,12 +265,17 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
           if (id === 'me') { first = true; continue; }
           state.queue = [];
         }
-        const close = id === 'od' && power && (p.odClose || state.queue.length > 0);
+        let close = id === 'od' && power && (p.odClose || state.queue.length > 0);
+        const stay = id === 'od' && power && !close ? stayOn(p) : '';
+        if (stay) { close = true; notify?.({ title: `絕區零一條龍：這次跑完不${power}`, body: stay, gameId: 'ZZMI' }); }
         state.current = id;
+        handing = id;
         push();
         let result;
         try {
           await tools[id].run('chain', close ? { after: 'close' } : {});
+          handing = '';
+          remember(left());
           // 監看的結束一定在之後的計時器裡，run 一回來就掛上不會漏掉；也不會收到上一輪監看的
           const end = await new Promise((resolve) => { waiter = { id, resolve }; });
           waiter = null;
@@ -239,6 +284,7 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
         } catch (err) {
           result = { state: 'error', ok: 0, fail: 0, notrun: 0, message: String(err?.message || err) };
         }
+        handing = '';
         const done = { id, ...result };
         state.done.push({ ...done, text: itemText(done) });
         state.current = null;
@@ -255,10 +301,11 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
   }
 
   /** @param missing 定時挑不進來的工具 [{ id, message }]：結束時的通知要講明 */
-  async function start(ids, missing = [], { patient = false } = {}) {
+  async function start(ids, missing = [], { patient = false, scheduled = false } = {}) {
     if (state.running || starting) throw new Error('已經在依序執行自動每日');
     const p = plan(ids);
     if (!p.order.length) throw new Error('沒有可以執行的自動每日');
+    if (scheduled) { p.scheduled = true; p.late = isLate(getSettings(), 'chain', new Date(now())); }
     starting = true;
     try {
       let busy = await busyTools();
@@ -298,7 +345,7 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
       try { result = tools[id].result?.(); } catch { /* 讀不到紀錄就當還沒跑 */ }
       if (!succeededToday(result, now()) || !covers(id, result)) todo.push(id);
     }
-    if (todo.length) await start(todo, missing, { patient: true });
+    if (todo.length) await start(todo, missing, { patient: true, scheduled: true });
     else if (missing.length) throw new Error(`${missing.map((m) => SHORT[m.id]).join('、')}沒有執行：${missing[0].message}`);
   }
 
@@ -308,6 +355,14 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
     if (!takes(s, id)) return null;
     const ids = participating(s).filter((x) => x === id || isReady(x));
     return { time: timeOf(s), position: plan(ids).order.indexOf(id) + 1, next: nextOf(s, new Date(now())) };
+  }
+
+  /** 工具分頁的定時說明用：自己的定時開著、跑完會關機時回傳 { power, next（之後 3 小時內會被影響的定時） } */
+  function powerNote(id) {
+    const s = getSettings();
+    const power = s[`${id}ScheduleEnabled`] && !takes(s, id) ? powerOf(id) : '';
+    const t = od.parseTime(toolOptions(s)[id][`${id}ScheduleTime`]);
+    return power && t ? { power, next: timersAfter(s, id, t.h * 60 + t.m) } : null;
   }
 
   /** 總覽「排序與定時」用 */
@@ -321,6 +376,8 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
       run: p.order,
       skipped: p.skipped,
       odClose: p.odClose,
+      // 三月七、MaaEnd 沒辦法只改一次：會影響別的定時、補跑也會關機，介面要講
+      ...(s.chainScheduleEnabled && p.power && FIXED.has(p.power.id) && { powerNote: { power: p.power.text, next: timersAfter(s, 'chain', minutesOf(timeOf(s))), catchUp: Boolean(s.dailyCatchUp) } }),
       enabled: Boolean(s.chainScheduleEnabled),
       time: timeOf(s),
       next: nextOf(s, new Date(now())),
@@ -344,9 +401,9 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
   }
 
   /** 正在開遊戲、等視窗的工具（定時要等它，不能當沒事直接放棄這次） */
-  const preparing = () => Object.values(tools).filter((t) => t.preparing?.()).map((t) => t.label);
+  const preparing = (except) => Object.values(tools).filter((t) => t.id !== except && t.preparing?.()).map((t) => t.label);
 
-  return { start, startScheduled, stop, status, describe, config, takeover, preparing, onRunEnd, active: () => state.running || starting };
+  return { start, startScheduled, stop, status, describe, config, takeover, powerNote, left, preparing, onRunEnd, active: () => state.running || starting };
 }
 
 function register(ipcMain, chain) {
@@ -357,4 +414,4 @@ function register(ipcMain, chain) {
   ipcMain.handle('daily:chainConfig', () => chain.config());
 }
 
-module.exports = { SHORT, createChain, register, ORDER, WAIT_BUSY_MS, SETTLE_MS, DEFAULTS, orderOf, skipOf, takes, timeOf, scheduleSettings, holdPast, succeededToday };
+module.exports = { SHORT, createChain, register, ORDER, WAIT_BUSY_MS, SETTLE_MS, DEFAULTS, orderOf, skipOf, takes, timeOf, scheduleSettings, holdPast, isLate, timersAfter, stayText, succeededToday };

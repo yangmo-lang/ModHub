@@ -65,7 +65,7 @@ describe('Records', () => {
     await vi.waitFor(() => expect(btn.disabled).toBe(false));
     fireEvent.click(btn);
     expect(await screen.findByText(/戰績沒有公開/)).toBeTruthy();
-    expect(screen.getByText(/在戰績上展示/)).toBeTruthy();
+    expect(screen.getByText('改好後再按上方的「重新查詢」。')).toBeTruthy();
   });
 
   it('沒登入時查詢按鈕不能按', async () => {

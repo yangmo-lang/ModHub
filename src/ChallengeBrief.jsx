@@ -9,7 +9,7 @@ export default function ChallengeBrief({ brief, onOpen }) {
   const old = (fetchedAt && Date.now() - fetchedAt > WEEK) || items.some((c) => c.state === 'ended');
   return (
     <div className="ov-section">
-      <div className="ov-label">挑戰<button className="link" onClick={onOpen}>看紀錄</button></div>
+      <div className="ov-label">挑戰<button className="link" onClick={onOpen}>看戰績</button></div>
       {items.map((c) => (c.state === 'ended' ? (
         <div key={c.key} className="ov-pool ov-challenge">
           <span className="ov-pool-name">{c.title}</span>
@@ -25,7 +25,7 @@ export default function ChallengeBrief({ brief, onOpen }) {
         </div>
       )))}
       {fetchedAt && <span className="card-meta">{ago(fetchedAt)}查的</span>}
-      {old && <span className="card-meta warn-text">到「看紀錄」按重新查詢</span>}
+      {old && <span className="card-meta warn-text">到「看戰績」按「重新查詢」</span>}
     </div>
   );
 }

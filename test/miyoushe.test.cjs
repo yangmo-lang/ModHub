@@ -161,7 +161,7 @@ test('便籤與簽到：帶國服的活動代碼與角色；需要人機驗證�
   assert.match(c.message, /米游社要求人機驗證/);
   await h.call('hoyo:openSignPage', 'SRMI');
   assert.deepEqual(h.opened, ['https://www.miyoushe.com/sr/']);
-  assert.deepEqual(await h.call('hoyo:roles', 'SRMI'), [], '國服不能在網頁兌換');
+  assert.equal(await h.call('hoyo:roles', 'SRMI'), 'cn', '國服不能在網頁兌換');
 });
 
 test('沒登入米游社時不送出任何國服請求；養成計算器給的票會留下來', async () => {

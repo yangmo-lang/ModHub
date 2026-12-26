@@ -159,6 +159,13 @@ async function resumeWatch({ since, reported = 0, maxMs, match, read, watching, 
   return true;
 }
 
+/** 手動執行前：別的自動每日工具在跑或正在準備就不開（總覽、各分頁、遊戲內面板都走這裡）；查不到程序清單時照常執行 */
+async function assertFree(ctx, id) {
+  if (ctx.chainBusy?.()) throw new Error('正在依序執行自動每日：等它跑完，或在總覽按「跑完這個就停」');
+  const others = (await ctx.dailyOthers?.(id)) || [];
+  if (others.length) throw new Error(`${others.join('、')}還在跑，同時執行會互搶滑鼠；等它跑完或關掉後再按`);
+}
+
 /** 上次結果停在「執行中」但不是 ModHub 在監看：工具真的開著就照樣算執行中，不要說成中斷、叫人重跑 */
 async function withRunning(status, match, processRunningImpl = processRunning) {
   const r = status.lastResult;
@@ -237,5 +244,5 @@ function startSchedule({ ctx, id, options, run, createScheduler = queue.createSc
 
 module.exports = {
   GAME_SETTLE_MS, sleep, waitFor, runningSet, processRunning, csvFields, gameWindowShown, sha256File, shellStart,
-  launchGameAndWait, downloadRelease, resumeWatch, withRunning, skipToday, scheduleOf, startSchedule,
+  launchGameAndWait, downloadRelease, resumeWatch, assertFree, withRunning, skipToday, scheduleOf, startSchedule,
 };

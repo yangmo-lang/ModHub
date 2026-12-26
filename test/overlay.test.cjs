@@ -92,4 +92,7 @@ test('判斷單一遊戲是否在執行', async () => {
   assert.equal(await isGameRunning('SRMI', list), true);
   assert.equal(await isGameRunning('ZZMI', list), false);
   assert.equal(await isGameRunning('NOPE', list), false);
+  assert.equal(await isGameRunning('GIMI', async () => new Set(['yuanshen.exe'])), true, '國服原神');
+  assert.equal(detectGame(new Set(['yuanshen.exe']), 'SRMI'), 'GIMI');
+  assert.equal(require('../electron/daily-queue.cjs').userPlaying(new Set(['yuanshen.exe']), { idleSeconds: 1, locked: false }), true);
 });

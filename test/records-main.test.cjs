@@ -115,3 +115,41 @@ test('records.json 被占用：不洗掉其他遊戲的戰績，查到的結果�
   assert.match(r.warnings.at(-1), /沒有存到/);
   assert.strictEqual(real(file, 'utf8'), before);
 });
+
+test('終末地兩服都登入：查指定的那一服；那一服連不上不拿另一服頂替', async () => {
+  const { call } = setup();
+  const orig = [records.skSession, records.fetchEndfield, fakeLogin.hgAccountToken];
+  let down = '';
+  fakeLogin.hgAccountToken = async (p) => `T-${p}`;
+  records.skSession = async ({ provider }) => {
+    if (provider === down) throw new Error('fetch failed');
+    const id = provider === 'gryphline' ? 'OS1' : 'CN1';
+    return { id, roles: [{ roleId: id, name: id, server: provider }] };
+  };
+  records.fetchEndfield = async ({ session }) => ({ role: { uid: session.id }, characters: [], roles: [] });
+  try {
+    assert.strictEqual((await call('records:refresh', 'EFMI')).role.uid, 'OS1', '沒看過的先用國際服');
+    const r = await call('records:refresh', 'EFMI', { uid: 'CN1' });
+    assert.strictEqual(r.role.uid, 'CN1');
+    assert.strictEqual(r.provider, 'hypergryph');
+    assert.deepStrictEqual(r.roles.map((x) => x.uid), ['OS1', 'CN1'], '兩服的角色都選得到');
+    assert.strictEqual((await call('records:refresh', 'EFMI')).role.uid, 'CN1', '沒指定就沿用上次看的');
+    down = 'hypergryph';
+    await assert.rejects(call('records:refresh', 'EFMI', { uid: 'CN1' }), /連不上/);
+    assert.strictEqual((await call('records:get', 'EFMI')).role.uid, 'CN1', '上次的結果還在');
+    assert.strictEqual((await call('records:refresh', 'EFMI', { uid: 'OS1' })).role.uid, 'OS1');
+    // 國際服的登入被官方拒絕（改過密碼）：不能卡死，改查國服並講明
+    down = '';
+    const ok = records.skSession;
+    records.skSession = async (p) => { if (p.provider === 'gryphline') throw Object.assign(new Error('鷹角帳號授權失敗'), { rejected: true }); return ok(p); };
+    const other = await call('records:refresh', 'EFMI', { uid: 'OS1' });
+    assert.strictEqual(other.role.uid, 'CN1');
+    assert.match(other.warnings[0], /國際服的登入已失效/);
+    // 讀 token 那一刻斷線、馬上又恢復：請再試一次，不換另一服
+    records.skSession = ok;
+    fakeLogin.hgAccountToken = async (p) => (p === 'hypergryph' ? null : 'T');
+    fakeLogin.status = async () => ({ loggedIn: true, roles: [] });
+    await assert.rejects(call('records:refresh', 'EFMI', { uid: 'CN1' }), /請再試一次/);
+    delete fakeLogin.status;
+  } finally { [records.skSession, records.fetchEndfield, fakeLogin.hgAccountToken] = orig; }
+});

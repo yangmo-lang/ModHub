@@ -29,10 +29,10 @@ const SPEND = '__spend'; // 抽卡分頁「💰 花費」
 const pct = (x) => (x == null ? '—' : `${(x * 100).toFixed(2)}%`);
 
 const GAME_TEXT = {
-  SRMI: { page: '躍遷紀錄', where: '遊戲內「躍遷」→「查看詳情」→「紀錄」', top: '5★', mid: '4★', low: '3★', token: 'authkey', freeText: '免費', bigText: 'UP', noAccount: true },
-  EFMI: { page: '尋訪紀錄', where: '遊戲內「尋訪」頁面 →「尋訪紀錄」', top: '6★', mid: '5★', low: '4★', token: 'u8_token', freeText: '加急尋訪', bigText: '當期信物' },
-  GIMI: { page: '祈願紀錄', where: '遊戲內「祈願」→「歷史紀錄」', top: '5★', mid: '4★', low: '3★', token: 'authkey', freeText: '免費', bigText: 'UP', noOfficialPage: true },
-  ZZMI: { page: '調頻紀錄', where: '遊戲內「調頻」→「調頻紀錄」', top: 'S', mid: 'A', low: 'B', token: 'authkey', freeText: '免費', bigText: 'UP' },
+  SRMI: { page: '躍遷紀錄', where: '「躍遷」→「查看詳情」→「紀錄」', top: '5★', mid: '4★', low: '3★', token: 'authkey', freeText: '免費', bigText: 'UP', noAccount: true, noOfficialPage: true },
+  EFMI: { page: '尋訪紀錄', where: '「尋訪」頁面 →「尋訪紀錄」', top: '6★', mid: '5★', low: '4★', token: 'u8_token', freeText: '加急尋訪', bigText: '當期信物' },
+  GIMI: { page: '祈願紀錄', where: '「祈願」→「歷史紀錄」', top: '5★', mid: '4★', low: '3★', token: 'authkey', freeText: '免費', bigText: 'UP', noOfficialPage: true },
+  ZZMI: { page: '調頻紀錄', where: '「調頻」→「調頻紀錄」', top: 'S', mid: 'A', low: 'B', token: 'authkey', freeText: '免費', bigText: 'UP' },
 };
 
 function luck(pity, max) {
@@ -81,6 +81,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
     setDetail(null);
   }, [planReq]);
   const T = GAME_TEXT[gameId];
+  const cnOnly = (logins || []).some((l) => l.loggedIn) && !(logins || []).some((l) => l.loggedIn && !l.provider.startsWith('miyoushe')); // 只登入米游社
   const loggedIn = (logins || []).some((l) => l.loggedIn && !l.provider.startsWith('miyoushe')); // 米游社的登入換不到抽卡憑證，國服只能從遊戲更新
 
   useEffect(() => { api.gachaSupported().then(setSupported).catch(() => { /* 問不到就照常顯示 */ }); }, []);
@@ -243,7 +244,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
         {error && (
           <div className="warn-box big">
             {error}
-            <div className="steps"><b>怎麼取得：</b>{T.noAccount ? '' : '登入上方官方帳號後按「用帳號更新」；或'}開啟{gameName} → {T.where}，等頁面載入後回到 ModHub 按「從遊戲更新」。</div>
+            <div className="steps"><b>怎麼取得：</b>{T.noAccount || cnOnly ? '' : '登入上方官方帳號後按「用帳號更新」；或'}開啟{gameName} → {T.where}，等頁面載入後回到 ModHub 按「從遊戲更新」。</div>
           </div>
         )}
 
@@ -252,7 +253,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
 
         {!planning && !vis && loading && <div className="card-meta center">讀取紀錄中…</div>}
 
-        {!planning && !vis && !loading && !error && <Intro gameId={gameId} gameName={gameName} T={T} />}
+        {!planning && !vis && !loading && !error && <Intro gameId={gameId} gameName={gameName} T={T} cnOnly={cnOnly} />}
 
         {!planning && vis && !detail && (
           <>
@@ -341,28 +342,31 @@ export function PlanView({ gameId, vis, T, onClose }) {
   );
 }
 
-function Intro({ gameId, gameName, T }) {
+function Intro({ gameId, gameName, T, cnOnly }) {
+  const byAccount = !T.noAccount && !cnOnly;
+  const cnNote = <p className="card-meta">國服請用「從遊戲更新」：米游社不提供網頁登入的抽卡憑證。上方的米游社登入用在戰績、簽到和養成同步。</p>;
   return (
     <div className="gacha-intro">
-      <h3>{gameName}{T.page}</h3>
-      {!T.noAccount && (
+      <h3>{gameName} · {T.page}</h3>
+      {cnOnly && !T.noAccount && cnNote}
+      {byAccount && (
         <>
-          <p><b>方法一：登入官方帳號（不用開遊戲）</b></p>
+          <p><b>{gameId === 'EFMI' ? '方法一：登入官方帳號（不用開遊戲）' : '方法一：登入 HoYoLAB（國際服，不用開遊戲）'}</b></p>
           <ol>
             <li>在上方「官方帳號」按「登入」{gameId === 'EFMI' ? '' : '（國際服）'}，會開啟{gameId === 'EFMI' ? '鷹角通行證' : 'HoYoLAB'}官方登入頁，在官方頁面輸入帳號密碼。</li>
             <li>登入後按「↻ 用帳號更新」，帳號底下的每個角色都會自動下載紀錄。</li>
           </ol>
         </>
       )}
-      <p><b>{T.noAccount ? '從遊戲讀取' : '方法二：從遊戲讀取'}</b></p>
+      <p><b>{byAccount ? '方法二：從遊戲讀取' : '從遊戲讀取'}</b></p>
       <ol>
-        <li>開啟遊戲，進入 {T.where}，等紀錄頁面載入完成。</li>
+        <li>開啟遊戲，進入{T.where}，等紀錄頁面載入完成。</li>
         <li>回到 ModHub 按「從遊戲更新」。</li>
       </ol>
-      {gameId !== 'EFMI' && <p className="card-meta">國服請用「從遊戲更新」：米游社不提供網頁登入的抽卡憑證。上方的米游社登入用在戰績、簽到和養成同步。</p>}
+      {gameId !== 'EFMI' && byAccount && cnNote}
       <p className="card-meta">還沒有紀錄也能先按上方「🎯 抽卡規劃」，算存的抽數抽到 UP 的機率。</p>
       {T.noAccount && (
-        <p className="card-meta">官方不接受 HoYoLAB 登入產生的{T.page}憑證，所以只能從遊戲讀取，或用「貼上網址」貼上遊戲內紀錄頁的網址。上方的登入用在戰績、簽到和養成同步。</p>
+        <p className="card-meta">星鐵只能從遊戲讀取，或用「貼上網址」貼上遊戲內紀錄頁的網址；上方的登入用在戰績、簽到和養成同步。</p>
       )}
       <p className="card-meta">紀錄存在本機，之後只下載新的；token / 連結本身不會被保存。</p>
     </div>

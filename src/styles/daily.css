@@ -5,6 +5,7 @@
 .od-settings label.inline { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; font-size: 13px; margin: 0; }
 .od-inst { width: 80px; }
 .od-time { width: 132px; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font: inherit; font-size: 13px; } /* 太窄時「上午 12:05」的分會被切掉 */
+.row input.od-time { flex: none; width: 132px; }
 .od-tasks { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .od-tasks-head { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
 .od-task-list { display: flex; flex-direction: column; gap: 2px; }

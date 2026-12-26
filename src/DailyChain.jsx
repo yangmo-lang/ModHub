@@ -102,6 +102,8 @@ function ChainSettings({ cfg, games, chain, save }) {
         {cfg.enabled && cfg.next && <span className="card-meta">下一次執行：{cfg.next.day === 'today' ? '今天' : '明天'} {cfg.next.time}</span>}
       </div>
       <p className="card-meta">{cfg.enabled ? '有勾選的工具，自己的定時先暫停（設定保留，關掉這裡就恢復）。' : '開啟後，有勾選的工具自己的定時會暫停；今天這個時間已過的話，從明天開始。'}{chain?.running ? '正在執行的這一次不受影響。' : ''}</p>
+      {cfg.powerNote?.next.length > 0 && <p className="card-meta warn-text">跑完會{cfg.powerNote.power}，之後的{cfg.powerNote.next.join('、')}定時就不會執行；把它也勾進上面的清單就會排好。</p>}
+      {cfg.powerNote?.catchUp && <p className="card-meta warn-text">當天補跑時，跑完也會{cfg.powerNote.power}。</p>}
       {cfg.enabled && !cfg.openAtLogin && (
         <p className="card-meta warn-text">重新開機後要先打開 ModHub，定時才會執行。<button type="button" className="link" onClick={() => save({ openAtLogin: true })}>開機時自動啟動 ModHub</button></p>
       )}

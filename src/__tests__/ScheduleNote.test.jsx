@@ -34,10 +34,15 @@ describe('定時說明', () => {
   });
   it('沒開定時、或兩項都開了就不提醒', () => {
     const { container, rerender } = render(<ScheduleNote st={{}} enabled={false} save={() => {}} />);
-    expect(container.querySelectorAll('button')).toHaveLength(0);
+    expect(container.textContent).toBe('想讓幾套自動接著跑，可以到總覽設定排序');
     rerender(<ScheduleNote st={{ catchUp: true, openAtLogin: true }} enabled save={() => {}} />);
-    expect(container.querySelectorAll('button')).toHaveLength(0);
+    expect(container.querySelectorAll('.warn-text')).toHaveLength(0);
     expect(container.textContent).toContain('仍會補跑一次');
+  });
+  it('跑完會關機而後面還有別的定時：提醒會跑不到', () => {
+    const { container } = render(<ScheduleNote st={{ openAtLogin: true, catchUp: true, powerNote: { power: '關機', next: ['終末地'] } }} enabled save={() => {}} />);
+    expect(container.textContent).toContain('跑完會關機，之後的終末地定時就不會執行');
+    expect(container.textContent).toContain('當天補跑時，跑完也會關機');
   });
 });
 

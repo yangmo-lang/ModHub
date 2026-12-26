@@ -10,12 +10,12 @@ const TOUR = [
   ['🗂', '預設組合與 🎲 隨機', '把一整套 MOD 存起來隨時切換，或讓每個角色隨機換一套'],
   ['⌨', 'Ctrl+K', '任何畫面按 Ctrl+K 搜尋：切遊戲、找角色或 MOD、執行常用動作'],
   ['🎮', '遊戲內面板', null], // 說明文字依目前的快捷鍵產生
-  ['📊', '抽卡與養成', '抽卡紀錄、保底與花費統計，養成材料計算與要刷幾天'],
+  ['📊', '抽卡、養成與戰績', '抽卡保底與花費統計、養成材料計算；登入官方帳號後可以看戰績、每天自動簽到'],
 ];
 const XXMI_DOWNLOAD = 'https://github.com/SpectrumQT/XXMI-Launcher/releases';
 const overlayText = (hotkey) => (hotkey
   ? `遊戲中按 ${hotkey} 叫出小面板開關 MOD，回遊戲按 F10 重新載入`
-  : '目前沒有可用的快捷鍵，到「設定 → 遊戲內疊加介面」設定一組，就能在遊戲中叫出小面板開關 MOD');
+  : '目前沒有可用的快捷鍵，到「設定 → 遊戲內面板」設定一組，就能在遊戲中叫出小面板開關 MOD');
 
 /**
  * 第一次使用的導引：先確認 XXMI 的位置（自動找常見位置），再帶一遍主要功能
@@ -83,7 +83,7 @@ export default function Welcome({ onDone, onClose, reload = () => window.locatio
                     <input type="radio" name="xxmi" checked={root === o.root} onChange={() => setRoot(o.root)} />
                     <span>
                       <b>{o.root}</b>
-                      <small>{o.exe ? '找到 XXMI Launcher' : '沒有 XXMI Launcher.exe'}{o.games.length ? ` · 有 MOD：${o.games.map((g) => GAME_NAME[g] || g).join('、')}` : ' · 還沒有 MOD 資料夾'}</small>
+                      <small>{o.exe ? '找到 XXMI Launcher' : '沒有 XXMI Launcher.exe'}{o.games.length ? ` · 已有 MOD：${o.games.map((g) => GAME_NAME[g] || g).join('、')}` : ' · 還沒有 MOD 資料夾'}</small>
                     </span>
                   </label>
                 ))}

@@ -97,8 +97,7 @@ function hoyoHeaders() {
 
 function hoyoError(where, j, game) {
   const code = j?.retcode;
-  const loginAt = `${game}的「抽卡紀錄 → 官方帳號」`;
-  if (code === -100 || code === 10001) return new Error(`${where}：HoYoLAB 登入已失效（${code}），請到${loginAt}重新登入`);
+  if (code === -100 || code === 10001) return new Error(`${where}：HoYoLAB 登入已失效（${code}），請在上方「官方帳號」登出，再重新登入`);
   if (code === 10102) return new Error(`${where}：戰績沒有公開（10102），請到 HoYoLAB「戰績 → 設定」打開「在戰績上展示」與「角色詳情」`);
   if (code === 1034 || code === 10035 || code === 10041 || code === 5003) return new Error(`${where}：HoYoLAB 要求驗證（${code}），請先在瀏覽器打開 HoYoLAB 戰績頁通過驗證後再查詢`);
   if (code === 10104) return new Error(`${where}：這個帳號沒有綁定${game}角色（10104）`);

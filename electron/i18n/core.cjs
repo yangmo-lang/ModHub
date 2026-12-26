@@ -140,6 +140,11 @@ function createTranslator(lang, data = {}) {
       const own = p.order.reduce((sum, n, i) => sum + (p.quoted[i] || isPath(m[i + 1]) ? (String(args[n]).match(CJK_ALL) || []).length : 0), 0);
       if (offer(fill(dict[p.key], args), own, greedy(p, m))) return lead + best + tail;
     }
+    // 句尾多一個句號：去掉再查整句（裡面有使用者取的名字時，下面照標點拆會放棄）
+    if (body.endsWith('。')) {
+      const v = lookup(body.slice(0, -1), depth + 1);
+      if (v != null && offer(`${v}.`)) return lead + best + tail;
+    }
     // 「名稱：一整句訊息」：名稱可能是 MOD，訊息要整句翻
     const colon = body.indexOf('：');
     if (colon > 0 && colon < 60 && !/[，；。\n]/.test(body.slice(0, colon))) {

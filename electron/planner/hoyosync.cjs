@@ -161,8 +161,8 @@ function applyProgress(model, cfg, cur) {
 
 /** 官方 API 的錯誤訊息；-100 = 登入失效，直接告訴使用者去哪裡重新登入 */
 function apiError(where, j, game, hint = '') {
-  const loginAt = game === '原神' ? '「養成計算 → HoYoLAB 帳號」' : '「抽卡紀錄 → 官方帳號」';
-  if (j?.retcode === -100) return new Error(`HoYoLAB ${where}：登入已失效（-100），請到${game}的${loginAt}重新登入 HoYoLAB`);
+  const loginAt = game === '原神' ? '「養成計算」左上' : '「抽卡紀錄 → 官方帳號」';
+  if (j?.retcode === -100) return new Error(`HoYoLAB ${where}：登入已失效（-100），請到${game}的${loginAt}登出，再重新登入`);
   if (j?.retcode === -502002) return new Error(`HoYoLAB ${where}：還沒開啟養成計算器的同步（-502002），請先在 HoYoLAB「養成計算器」開啟一次同步`);
   return new Error(`HoYoLAB ${where}：${j?.retcode} ${j?.message || ''}${hint}`);
 }

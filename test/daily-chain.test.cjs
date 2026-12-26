@@ -510,3 +510,72 @@ test('今天只跑了其中一項：定時照跑，不當成今天已完成；�
   await h.chain.startScheduled();
   assert.deepEqual([h.chain.status().current, ...h.chain.status().queue].filter(Boolean).sort(), ['m7a', 'me']);
 });
+
+test('各工具自己的定時：剛打開、改時間、勾錯過補跑，今天已過的時間都不會馬上開跑', () => {
+  const od = require('../electron/onedragon.cjs');
+  const now = new Date(2026, 11, 26, 19, 0);
+  const off = { odScheduleEnabled: false, odScheduleTime: '04:30' };
+  const on = { ...off, odScheduleEnabled: true };
+  const key = (t) => ({ odLastScheduleKey: od.scheduleKey(now, t) });
+  assert.deepEqual(chainMod.holdPast({ ...off, dailyCatchUp: true }, { ...on, dailyCatchUp: true }, now), key('04:30'));
+  assert.deepEqual(chainMod.holdPast(on, { ...on, odScheduleTime: '18:45' }, now), key('18:45'));
+  assert.deepEqual(chainMod.holdPast(on, { ...on, dailyCatchUp: true }, now), key('04:30'));
+  assert.deepEqual(chainMod.holdPast(on, { ...on, odScheduleTime: '20:00' }, now), {}, '還沒到的照常');
+  assert.deepEqual(chainMod.holdPast(on, { ...on, theme: 'dark' }, now), {}, '沒動到定時就不管');
+  const chain = { chainScheduleEnabled: true, chainScheduleTime: '04:30' };
+  assert.deepEqual(chainMod.holdPast(chain, { ...chain, dailyCatchUp: true }, now), { chainLastScheduleKey: od.scheduleKey(now, '04:30') });
+});
+
+test('關機會不會影響後面的定時：3 小時內的、排隊中的才算；補跑看開始排隊的時間', () => {
+  const s = { odScheduleEnabled: true, odScheduleTime: '23:30', meScheduleEnabled: true, meScheduleTime: '01:00', m7aScheduleEnabled: true, m7aScheduleTime: '05:30' };
+  assert.deepEqual(chainMod.timersAfter(s, 'od', 23 * 60 + 30), ['終末地'], '跨過午夜');
+  const now = new Date(2026, 11, 26, 12, 0);
+  assert.deepEqual(chainMod.timersAfter({ ...s, m7aPendingAt: 5 }, 'od', 720, { live: true, now }), ['星鐵']);
+  assert.deepEqual(chainMod.timersAfter(s, 'od', 720, { live: true, now }), []);
+  assert.equal(chainMod.isLate({ odScheduleTime: '04:30' }, 'od', now), true);
+  assert.equal(chainMod.isLate({ odScheduleTime: '04:30', odPendingAt: new Date(2026, 11, 26, 4, 31).getTime() }, 'od', now), false, '準時但排隊排很久不算');
+});
+
+test('依序定時補跑：最後的一條龍只關遊戲；準時的照設定關機', async () => {
+  for (const [time, opts] of [['04:30', { after: 'close' }], ['11:50', {}]]) {
+    queue._reset();
+    const h = setup({ power: { od: 'shutdown' }, unready: ['m7a', 'me'], settings: { chainScheduleEnabled: true, chainScheduleTime: time } });
+    h.t = new Date(2026, 11, 26, 12, 0).getTime();
+    await h.chain.startScheduled();
+    await h.end('od'); await h.finished();
+    assert.deepEqual(h.runs[0].opts, opts, time);
+  }
+});
+
+test('依序定時準時跑，但還有別套自己的定時要跑：一條龍不關機並通知；手動按的照設定', async () => {
+  const settings = { chainScheduleEnabled: true, chainScheduleTime: '04:30', chainSkip: 'me', meScheduleEnabled: true, meScheduleTime: '05:30' };
+  for (const [manual, opts] of [[false, { after: 'close' }], [true, {}]]) {
+    queue._reset();
+    const h = setup({ power: { od: 'shutdown' }, unready: ['m7a', 'me'], settings });
+    h.t = new Date(2026, 11, 26, 4, 31).getTime();
+    await (manual ? h.chain.start(['od']) : h.chain.startScheduled());
+    await h.end('od'); await h.finished();
+    assert.deepEqual(h.runs[0].opts, opts);
+    assert.equal(h.notices.some((n) => /後面還有終末地的定時/.test(n.body)), !manual);
+  }
+  const h = setup({ power: { m7a: 'Shutdown' }, unready: ['od', 'me'], settings: { ...settings, dailyCatchUp: true } });
+  assert.deepEqual(h.chain.config().powerNote, { power: '關機', next: ['終末地'], catchUp: true });
+});
+
+test('正在開遊戲、還沒交棒的那一套也算沒跑：這時關掉 ModHub 要能提醒', async () => {
+  const left = [];
+  let go;
+  const gate = new Promise((r) => { go = r; });
+  const one = { id: 'od', label: 'OneDragon 一條龍', preparing: () => false, ready: () => true, run: () => gate };
+  const chain = createChain({ tools: { od: one }, emit: () => {}, list: async () => new Set(), sleep: async () => {}, remember: (x) => left.push(x) });
+  await chain.start(['od']);
+  await until(() => chain.status().current === 'od');
+  assert.deepEqual(chain.left(), ['od']);
+  assert.deepEqual(left.at(-1), ['od']);
+  go();
+  await until(() => !chain.left().length);
+  assert.deepEqual(left.at(-1), []);
+  await tick();
+  chain.onRunEnd({ tool: 'od', summary: summaryOf(1), reason: 'complete' });
+  await until(() => !chain.status().running);
+});

@@ -196,7 +196,7 @@ function register(ipcMain, ctx) {
     restoreZhtw(found);
     let bypassState = 'missing';
     try { bypassState = found ? bypass.status(found) : 'missing'; } catch (e) { console.warn('MaaEnd 讀取 MOD 檢查略過狀態失敗：', e); }
-    return { ...o, found, exe: found ? me.exePath(found) : '', pages: me.PAGES, configuredButMissing: Boolean(o.meRoot && !found), ...cfg, instance, pendingUpdate: found ? me.pendingUpdate(found) : '', bypassState, launch: launchInfo(found, cfg, instance), lastResult: lastResult(found, o), catchUp: Boolean(ctx.getSettings().dailyCatchUp), openAtLogin: Boolean(ctx.getSettings().openAtLogin), nextRun: od.nextRun(new Date(), schedule(o), od.windowFor(ctx.getSettings())), takeover: ctx.takeover?.('me') || null };
+    return { ...o, found, exe: found ? me.exePath(found) : '', pages: me.PAGES, configuredButMissing: Boolean(o.meRoot && !found), ...cfg, instance, pendingUpdate: found ? me.pendingUpdate(found) : '', bypassState, launch: launchInfo(found, cfg, instance), lastResult: lastResult(found, o), catchUp: Boolean(ctx.getSettings().dailyCatchUp), openAtLogin: Boolean(ctx.getSettings().openAtLogin), nextRun: od.nextRun(new Date(), schedule(o), od.windowFor(ctx.getSettings())), takeover: ctx.takeover?.('me') || null, powerNote: ctx.powerNote?.('me') || null };
   }
 
   // 沒勾「跑完關閉 MaaEnd」時視窗會一直開著：這次的紀錄已經完成就不讓其他定時排隊空等
@@ -316,7 +316,7 @@ function register(ipcMain, ctx) {
   // 只重跑沒完成的項目（剛更新完補丁沒套到、或個別項目失敗）
   ipcMain.handle('me:rerun', async (e) => {
     try {
-      if (ctx.chainBusy?.()) throw new Error('正在依序執行自動每日：等它跑完，或在總覽按「跑完這個就停」');
+      await auto.assertFree(ctx, 'me');
       if (busy || retry.active() || watcher.active()) throw new Error('MaaEnd 還在執行或準備中');
       if (await processRunning(me.EXE)) throw new Error('MaaEnd 還開著：請先關閉 MaaEnd 再重跑');
       const since = Number(me.options(ctx.getSettings()).meLastRunAt) || 0;
@@ -337,7 +337,7 @@ function register(ipcMain, ctx) {
     return { found: true };
   });
   ipcMain.handle('me:run', async (e) => {
-    try { if (ctx.chainBusy?.()) throw new Error('正在依序執行自動每日：等它跑完，或在總覽按「跑完這個就停」'); if (!(await askUpdate(e))) return { cancelled: true }; return await run('manual'); } catch (err) { ctx.emit('me:error', { message: err.message, reason: 'manual' }); ctx.notify?.({ title: '終末地 MaaEnd：沒有啟動', body: err.message, level: 'error', gameId: 'EFMI' }); throw err; }
+    try { await auto.assertFree(ctx, 'me'); if (!(await askUpdate(e))) return { cancelled: true }; return await run('manual'); } catch (err) { ctx.emit('me:error', { message: err.message, reason: 'manual' }); ctx.notify?.({ title: '終末地 MaaEnd：沒有啟動', body: err.message, level: 'error', gameId: 'EFMI' }); throw err; }
   });
   // ---- 任務清單與任務選項（讀寫 MaaEnd 的 config\mxu-MaaEnd.json） ----
   const need = () => {

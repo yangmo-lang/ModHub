@@ -79,7 +79,11 @@ async function skSession({ provider, accountToken, http, onProgress, now = () =>
   const base = { 'Content-Type': 'application/json', Accept: 'application/json', Origin: cfg.origin, Referer: `${cfg.origin}/` };
   onProgress?.('登入 SKPORT');
   const g = await http(cfg.grant, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: accountToken, appCode: cfg.appCode, type: 0 }) });
-  if (g?.status !== 0 || !g?.data?.code) throw new Error(`鷹角帳號授權失敗（${g?.status ?? '?'} ${g?.msg || ''}），請到終末地的「抽卡紀錄 → 官方帳號」重新登入`.replace(/\s+）/, '）'));
+  if (g?.status !== 0 || !g?.data?.code) {
+    const err = new Error(`鷹角帳號授權失敗（${g?.status ?? '?'} ${g?.msg || ''}），請到終末地的「抽卡紀錄 → 官方帳號」重新登入`.replace(/\s+）/, '）'));
+    err.rejected = g?.status > 0; // 官方不收這個登入（改過密碼後舊 token 還留著），不是連不上
+    throw err;
+  }
   const c = await http(`${cfg.api}/web/v1/user/auth/generate_cred_by_code`, { method: 'POST', headers: { ...base, platform: SK_PLATFORM }, body: JSON.stringify({ kind: 1, code: g.data.code }) });
   if (c?.code !== 0 || !c?.data?.cred) throw new Error(`換取 SKPORT 憑證失敗（${c?.code ?? '?'} ${c?.message || ''}）`);
   const cred = c.data.cred;
@@ -117,8 +121,8 @@ async function skSession({ provider, accountToken, http, onProgress, now = () =>
  * 終末地：account token → OAuth code → cred → 簽名 token → 綁定角色 → 名片
  * http(url, init) 回傳 JSON（可替換成測試用）
  */
-async function fetchEndfield({ provider, accountToken, http, onProgress, roleId = '', now = () => Date.now(), keepRaw = false }) {
-  const { signed, roles, pickRole, roleHeader } = await skSession({ provider, accountToken, http, onProgress, now });
+async function fetchEndfield({ provider, accountToken, http, onProgress, roleId = '', now = () => Date.now(), keepRaw = false, session = null }) {
+  const { signed, roles, pickRole, roleHeader } = session || await skSession({ provider, accountToken, http, onProgress, now });
   const role = pickRole(roleId);
   onProgress?.('讀取名片');
   const q = new URLSearchParams({ roleId: role.roleId, serverId: role.serverId }).toString();

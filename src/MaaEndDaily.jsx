@@ -79,7 +79,7 @@ export default function MaaEndDaily({ showToast }) {
               <span className="card-meta">
                 執行時 ModHub 會打開「{st.instance}」的「啟動遊戲」前置任務，伺服器設為 {REGION_LABEL[st.launch.region] || '（不變）'}
                 {st.launch.pretask && (!st.launch.pretask.enabled || (st.launch.region && st.launch.pretask.region !== st.launch.region))
-                  ? `（目前 MaaEnd 裡是${st.launch.pretask.enabled ? '' : '關閉、'}${REGION_LABEL[st.launch.pretask.region] || st.launch.pretask.region || '未設定'}）` : ''}
+                  ? `（目前 MaaEnd 裡是${st.launch.pretask.enabled ? '' : '沒打開、'}${REGION_LABEL[st.launch.pretask.region] || st.launch.pretask.region || '未設定'}）` : ''}
                 。自動判斷依終末地資料夾：{st.launch.gameDir || '（找不到，請到「設定」確認 XXMI 或終末地遊戲資料夾）'}
               </span>
             </div>
@@ -89,13 +89,7 @@ export default function MaaEndDaily({ showToast }) {
             <input type="time" className="od-time" value={st.meScheduleTime} disabled={!st.meScheduleEnabled || Boolean(st.takeover)} onChange={(e) => e.target.value && save({ meScheduleTime: e.target.value })} />
             <ScheduleNote st={st} enabled={st.meScheduleEnabled} lastRunDate={st.meLastRunDate} save={save} />
           </div>
-          {/* MaaEnd v3.4.0 起移除了隱藏 UID 的 MOD 檢查（nodes.json 沒有這個節點）：沒勾過就只說明不用繞過 */}
-          {st.found && st.bypassState === 'missing' && !st.meBypassModCheck && (
-            <div className="row od-zhtw">
-              <b>隱藏 UID 的 MOD</b>
-              <span className="card-meta">目前的 MaaEnd 已不檢查畫面上的 UID（v3.4.0 起移除），隱藏 UID 的 MOD 不會再讓任務中止，不需要繞過。隱藏 UID 的 MOD 若也遮住其他文字，相關任務仍可能辨識失敗。</span>
-            </div>
-          )}
+          {/* MaaEnd v3.4.0 起移除了隱藏 UID 的 MOD 檢查（nodes.json 沒有這個節點）：沒勾過就不用顯示 */}
           {st.found && (st.bypassState !== 'missing' || st.meBypassModCheck) && (
             <div className="row od-zhtw">
               <b>隱藏 UID 的 MOD</b>

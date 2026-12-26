@@ -12,7 +12,7 @@ const HAS_MAP = new Set(['EFMI']); // 有內嵌互動地圖的遊戲
 const KEYS_FOLD = 8; // 一個 MOD 超過這麼多按鍵先收起來，不然一個大 MOD 就佔掉整頁
 
 /**
- * 遊戲內疊加介面（快捷鍵叫出的置頂小面板）
+ * 遊戲內面板（快捷鍵叫出的置頂小面板）
  * 只做遊戲中最常用的事：搜尋、開關 MOD、切換預設組合；改完在遊戲內按 F10 重新載入
  */
 export default function Overlay() {
@@ -324,7 +324,7 @@ export default function Overlay() {
 
       <div className="ov-presets">
         <button className="ov-chip ov-dice" disabled={busy} onClick={() => randomize('')}
-          title={`每個角色隨機挑一個 MOD${randomTag ? `（只從 #${randomTag} 挑，主畫面「🎲 隨機」可以改）` : ''}`}>🎲 隨機換裝{randomTag ? ` #${randomTag}` : ''}</button>
+          title={`每個角色隨機挑一個 MOD${randomTag ? `（只從 #${randomTag} 挑，主畫面「⋯ → 🎲 隨機換裝」可以改）` : ''}`}>🎲 隨機換裝{randomTag ? ` #${randomTag}` : ''}</button>
         <button className="ov-chip" disabled={busy} onClick={undoLast} title="復原上一個操作（啟用 / 停用、套用組合、隨機換裝…）">↶ 復原</button>
         <button className={`ov-chip ${keysView ? 'active' : ''}`} aria-pressed={keysView} onClick={() => { setKeysView(!keysView); searchRef.current?.focus(); }}
           title="啟用中 MOD 的按鍵一頁看完（再按一次或 Esc 回清單）">⌨ 按鍵</button>

@@ -30,12 +30,18 @@ export default function ScheduleNote({ st, enabled, lastRunDate, save }) {
   }
   return (
     <>
-      <span className="card-meta">想讓幾套自動接著跑，可以到總覽設定排序</span>
-      <span className="card-meta">
+      <span className="card-meta">想讓幾套自動接著跑，可以<button type="button" className="link" onClick={gotoChain}>到總覽設定排序</button></span>
+      {enabled && <span className="card-meta">
         ModHub 開著時（含縮在系統匣）到時間啟動一次；{st.catchUp ? '錯過時間的話，當天之後打開 ModHub 仍會補跑一次' : '超過 30 分鐘才打開 ModHub 就不補跑'}；手動執行不影響定時
         {st.nextRun ? ` · 下次定時：${st.nextRun.day === 'today' ? '今天' : '明天'} ${st.nextRun.time}` : ''}
         {lastRunDate ? ` · 上次執行 ${lastRunDate}` : ''}
-      </span>
+      </span>}
+      {enabled && st.powerNote?.next.length > 0 && (
+        <span className="card-meta warn-text">跑完會{st.powerNote.power}，之後的{st.powerNote.next.join('、')}定時就不會執行；改用依序執行會自動排到最後。</span>
+      )}
+      {enabled && st.powerNote && st.catchUp && (
+        <span className="card-meta warn-text">當天補跑時，跑完也會{st.powerNote.power}。</span>
+      )}
       {enabled && !st.openAtLogin && (
         <span className="card-meta warn-text">
           重新開機後要先打開 ModHub，定時才會執行。

@@ -80,7 +80,7 @@ function register(ipcMain, ctx) {
       catchUp: Boolean(ctx.getSettings().dailyCatchUp),
       openAtLogin: Boolean(ctx.getSettings().openAtLogin),
       nextRun: od.nextRun(new Date(), schedule(o), od.windowFor(ctx.getSettings())),
-      takeover: ctx.takeover?.('m7a') || null,
+      takeover: ctx.takeover?.('m7a') || null, powerNote: ctx.powerNote?.('m7a') || null,
     };
   }
 
@@ -150,7 +150,7 @@ function register(ipcMain, ctx) {
 
   ipcMain.handle('m7a:status', () => auto.withRunning(status(), m7a.EXE.toLowerCase()));
   ipcMain.handle('m7a:run', async () => {
-    try { if (ctx.chainBusy?.()) throw new Error('正在依序執行自動每日：等它跑完，或在總覽按「跑完這個就停」'); return await run('manual'); } catch (err) { ctx.emit('m7a:error', { message: err.message, reason: 'manual' }); ctx.notify?.({ title: '三月七小助手：沒有啟動', body: err.message, level: 'error', gameId: 'SRMI' }); throw err; }
+    try { await auto.assertFree(ctx, 'm7a'); return await run('manual'); } catch (err) { ctx.emit('m7a:error', { message: err.message, reason: 'manual' }); ctx.notify?.({ title: '三月七小助手：沒有啟動', body: err.message, level: 'error', gameId: 'SRMI' }); throw err; }
   });
   ipcMain.handle('m7a:openLauncher', async () => {
     const found = need();

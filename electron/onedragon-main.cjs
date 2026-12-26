@@ -9,8 +9,10 @@ const { toTw } = require('./characters.cjs');
 const auto = require('./automation.cjs');
 const daily = require('./daily-result.cjs');
 const dailyRetry = require('./daily-retry.cjs');
+const chainMod = require('./daily-chain.cjs');
 
 const TASK_NAME = 'OneDragon';
+const CLOSE_TASK = 'OneDragon-Close'; // 跑完只關遊戲的那一個（見 taskEntries）
 const GAME_TITLES = ['ZenlessZoneZero', '绝区零'];
 // 跑完就關機、睡眠：不能再自動重跑
 const POWER = { shutdown: '關機', sleep: '睡眠', hibernate: '休眠' };
@@ -157,8 +159,9 @@ function register(ipcMain, ctx) {
       since = Date.now();
       ctx.saveSettings({ odLastRunAt: since });
       try {
-        // 工作排程的命令列是照存檔設定固定的（會照樣關機）：覆寫時不能走它
-        if (ctx.startElevated && !override) await ctx.startElevated(TASK_NAME, exe, args, dir, () => shellStart(exe, args));
+        // 工作排程的命令列是照存檔設定固定的（會照樣關機）：這次只關遊戲時走另外登記的那個工作
+        const task = !override ? TASK_NAME : opts.after === 'close' ? CLOSE_TASK : '';
+        if (ctx.startElevated && task) await ctx.startElevated(task, exe, args, dir, () => shellStart(exe, args));
         else await shellStart(exe, args);
       } catch (err) {
         ctx.saveSettings({ odLastRunAt: o.odLastRunAt });
@@ -194,13 +197,13 @@ function register(ipcMain, ctx) {
     return status();
   });
   ipcMain.handle('od:run', async () => {
-    try { if (ctx.chainBusy?.()) throw new Error('正在依序執行自動每日：等它跑完，或在總覽按「跑完這個就停」'); return await run('manual'); } catch (err) { ctx.emit('od:error', { message: err.message, reason: 'manual' }); ctx.notify?.({ title: '絕區零一條龍：沒有啟動', body: err.message, level: 'error', gameId: 'ZZMI' }); throw err; }
+    try { await auto.assertFree(ctx, 'od'); return await run('manual'); } catch (err) { ctx.emit('od:error', { message: err.message, reason: 'manual' }); ctx.notify?.({ title: '絕區零一條龍：沒有啟動', body: err.message, level: 'error', gameId: 'ZZMI' }); throw err; }
   });
 
   // 遊戲更新後卡住時的「關掉遊戲重跑」：遊戲還開著就先正常關掉（關不掉就請使用者自己關）
   ipcMain.handle('od:rerun', async () => {
     try {
-      if (ctx.chainBusy?.()) throw new Error('正在依序執行自動每日：等它跑完，或在總覽按「跑完這個就停」');
+      await auto.assertFree(ctx, 'od');
       if (busy || retry.active()) throw new Error('一條龍正在準備中');
       if (await oneDragonRunning()) throw new Error('OneDragon 還開著：請先關掉 OneDragon 再重跑');
       ctx.emit('od:stage', { stage: 'closing' });
@@ -282,14 +285,33 @@ function register(ipcMain, ctx) {
     license: 'OneDragon 是第三方工具（GPL-3.0），會模擬操作遊戲，可能違反遊戲條款，風險自負。',
   }));
 
+  /** 定時：設定了跑完關機，但後面還有別的定時、或這次是補跑（使用者多半在用電腦）時，這次只關遊戲 */
+  function runScheduled() {
+    const s = ctx.getSettings();
+    const power = POWER[od.options(s).odAfter];
+    if (!power) return run('schedule');
+    const now = new Date();
+    const next = chainMod.timersAfter(s, 'od', now.getHours() * 60 + now.getMinutes(), { live: true, now });
+    const why = chainMod.stayText(next, chainMod.isLate(s, 'od', now));
+    if (!why) return run('schedule');
+    ctx.notify?.({ title: `絕區零一條龍：這次跑完不${power}`, body: why, gameId: 'ZZMI' });
+    return run('schedule', { after: 'close' });
+  }
   // 定時（排隊、先記下不重試）見 automation.cjs startSchedule
-  const scheduler = auto.startSchedule({ ctx, id: 'od', options: od.options, run: () => run('schedule') });
+  const scheduler = auto.startSchedule({ ctx, id: 'od', options: od.options, run: runScheduled });
 
   /** 工作排程用的命令列（找不到 OneDragon 時不建立） */
   function taskEntry() {
     const dir = root();
     if (!dir) return null;
     return { name: TASK_NAME, label: 'OneDragon 一條龍', exe: od.launcherPath(dir), args: od.launchArgs(od.options(ctx.getSettings())), dir };
+  }
+  /** 設定了跑完關機的，多登記一個「只關遊戲」的工作：依序執行、補跑時用它，才不會半夜跳詢問 */
+  function taskEntries() {
+    const main = taskEntry();
+    if (!main) return [];
+    const o = od.options(ctx.getSettings());
+    return POWER[o.odAfter] ? [main, { ...main, name: CLOSE_TASK, label: 'OneDragon 一條龍（只關閉遊戲）', args: od.launchArgs({ ...o, odAfter: 'close' }) }] : [main];
   }
 
   const stop = () => { scheduler.stop?.(); watcher.stop(); };
@@ -304,7 +326,7 @@ function register(ipcMain, ctx) {
     powerAfter: () => od.options(ctx.getSettings()).odAfter,
     result: () => lastResult(root(), od.options(ctx.getSettings())),
   };
-  return { status, run, taskEntry, stop, chain, lastResult: () => lastResult(root(), od.options(ctx.getSettings())) };
+  return { status, run, taskEntry, taskEntries, stop, chain, lastResult: () => lastResult(root(), od.options(ctx.getSettings())) };
 }
 
 // 舊的匯出名稱保留（工具函式已搬到 automation.cjs）

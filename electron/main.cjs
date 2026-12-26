@@ -589,7 +589,7 @@ app.whenReady().then(() => {
       if (channel !== 'hoyo:signed' || payload?.reason !== 'schedule') return;
       const names = { SRMI: '星鐵', ZZMI: '絕區零', GIMI: '原神', EFMI: '終末地' };
       const bad = Object.values(payload.results || {}).filter((r) => r.loggedIn && !r.ok);
-      if (bad.length) notify({ title: 'HoYoLAB 自動簽到失敗', body: bad.map((r) => `${names[r.gameId]}失敗（${r.message}）`).join('，'), level: 'error' });
+      if (bad.length) notify({ title: '自動簽到失敗', body: bad.map((r) => `${names[r.gameId]}失敗（${r.message}）`).join('，'), level: 'error' });
     },
   });
 
@@ -614,7 +614,12 @@ app.whenReady().then(() => {
   let meApi = null;
   let m7aApi = null;
   let dailyChain = null; // 一鍵依序執行（三套都註冊完才建立）
-  const chainHooks = { chainBusy: () => Boolean(dailyChain?.active()), chainStopping: () => Boolean(dailyChain?.status().stopping), onRunEnd: (e) => dailyChain?.onRunEnd(e), takeover: (id) => dailyChain?.takeover(id) || null };
+  /** 除了 id 以外正在執行或準備的自動每日工具（含使用者自己開的），和定時排隊用同一套判斷 */
+  async function dailyOthers(id) {
+    const q = require('./daily-queue.cjs');
+    return [...new Set([...q.othersBusy(id, await q.listProcesses()), ...(dailyChain?.preparing(id) || [])])];
+  }
+  const chainHooks = { chainBusy: () => Boolean(dailyChain?.active()), chainStopping: () => Boolean(dailyChain?.status().stopping), onRunEnd: (e) => dailyChain?.onRunEnd(e), takeover: (id) => dailyChain?.takeover(id) || null, powerNote: (id) => { try { return dailyChain?.powerNote(id) || null; } catch { return null; } }, dailyOthers };
   const elevApi = elevatedMain.register(ipcMain, {
     entries: () => {
       const list = [];
@@ -622,7 +627,7 @@ app.whenReady().then(() => {
       if (fs.existsSync(exe)) {
         for (const g of config.GAMES) list.push(elevated.entry({ name: `XXMI-${g.id}`, label: `透過 XXMI 啟動${g.short || g.name}`, exe, args: launcher.launchArgs(g.id), dir: path.dirname(exe) }));
       }
-      for (const e of [odApi?.taskEntry(), meApi?.taskEntry(), m7aApi?.taskEntry()]) if (e) list.push(elevated.entry(e));
+      for (const e of [...(odApi?.taskEntries() || []), meApi?.taskEntry(), m7aApi?.taskEntry()]) if (e) list.push(elevated.entry(e));
       return list;
     },
   });
@@ -724,9 +729,9 @@ app.whenReady().then(() => {
     if (left) setTimeout(() => warnUser('上次依序執行自動每日沒跑完', `ModHub 途中關掉了，${left}沒有執行；需要的話請再按一次`), 6000);
   }
   quitGuard = () => {
-    const left = dailyChain.active() ? dailyChain.status().queue.map((id) => dailyChainMod.SHORT[id]).join('、') : '';
+    const left = dailyChain.active() ? dailyChain.left().map((id) => dailyChainMod.SHORT[id]).join('、') : '';
     if (!left) return true;
-    return dialog.showMessageBoxSync({ type: 'question', title: 'ModHub', message: '還在依序執行自動每日', detail: `${left}還沒跑。現在結束的話，正在跑的那一套會繼續，後面的不會執行。`, buttons: ['仍然結束', '取消'], defaultId: 1, cancelId: 1, noLink: true }) === 0;
+    return dialog.showMessageBoxSync({ type: 'question', title: 'ModHub', message: '還在依序執行自動每日', detail: `${left}還沒跑。現在結束的話，已經在跑的那一套會繼續，還沒跑的不會執行。`, buttons: ['仍然結束', '取消'], defaultId: 1, cancelId: 1, noLink: true }) === 0;
   };
 
   // ---- EFF 框架本體：狀態、一鍵安裝 / 更新 ----
@@ -770,8 +775,7 @@ app.whenReady().then(() => {
   const savedHotkey = settings.overlayHotkey ?? overlayMod.DEFAULT_HOTKEY;
   let hotkeyError = '';
   try { overlay.setHotkey(savedHotkey); } catch (e) { hotkeyError = e.message; }
-  // 從總覽執行前確認：其他自動每日工具是不是還在跑（含使用者自己開的），和定時排隊用同一套判斷
-  ipcMain.handle('daily:others', async (_e, id) => { const q = require('./daily-queue.cjs'); return q.othersBusy(String(id), await q.listProcesses()); });
+  ipcMain.handle('daily:others', (_e, id) => dailyOthers(String(id)));
   ipcMain.handle('game:running', (_e, gameId) => overlayMod.isGameRunning(gameById(gameId).id));
   ipcMain.handle('overlay:getHotkey', () => ({ hotkey: overlay.hotkey, saved: savedHotkey, default: overlayMod.DEFAULT_HOTKEY, error: hotkeyError }));
   ipcMain.handle('overlay:setHotkey', (_e, key) => {
@@ -809,7 +813,7 @@ app.whenReady().then(() => {
     onQuit: () => app.quit(), // quitting 在 before-quit 確認過才設
   });
   // 快捷鍵被別的程式佔用時，原本要打開設定才看得到；在遊戲裡按了沒反應會以為壞了
-  if (hotkeyError) tray.balloon('遊戲內面板的快捷鍵無法使用', `${hotkeyError}。請到「設定 → 遊戲內疊加介面」換一組。`, 'warning');
+  if (hotkeyError) tray.balloon('遊戲內面板的快捷鍵無法使用', `${hotkeyError}。請到「設定 → 遊戲內面板」換一組。`, 'warning');
 
   // 開機啟動：以設定為準（重灌、換路徑後重新登記）；開機時帶 --hidden 只在系統匣
   try { if (settings.openAtLogin) startup.applyLoginItem(app, true); } catch (e) { logger.write('WARN', '開機啟動設定失敗', e); }

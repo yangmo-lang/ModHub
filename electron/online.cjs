@@ -704,7 +704,7 @@ function register(ipcMain, ctx) {
   ipcMain.handle('jobs:install', async (_e, id, opts) => {
     const j = jobs.get(id);
     if (!j || j.status !== 'ready') throw new Error('這個項目還不能安裝');
-    if (j.analysis?.effFramework) throw new Error('這是 EFF 框架本體，不是 MOD；請到終末地「本機 MOD → EFF」用「安裝 / 更新 EFF」');
+    if (j.analysis?.effFramework) throw new Error('這是 EFF 框架本體，不是 MOD；請到終末地「本機 MOD → EFF」按「安裝 EFF」');
     // 下載完到按安裝之間，舊版可能被停用、改名或搬走（路徑變了）：重新找一次
     const old = opts.replace ? replacedMod(j, opts.replacePath) : null;
     const loader = opts.loader === 'eff' ? 'eff' : 'xxmi';

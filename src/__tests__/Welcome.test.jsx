@@ -27,7 +27,7 @@ describe('Welcome', () => {
     const onDone = vi.fn();
     render(<Welcome onDone={onDone} onClose={() => {}} />);
     expect(await screen.findByText('D:\\Games\\XXMI Launcher')).toBeTruthy();
-    expect(screen.getByText(/有 MOD：星鐵、原神/)).toBeTruthy();
+    expect(screen.getByText(/已有 MOD：星鐵、原神/)).toBeTruthy();
     fireEvent.click(screen.getByText('下一步'));
     expect(screen.getByText('Ctrl+K')).toBeTruthy();
     expect(screen.getByText(/遊戲中按 Ctrl\+M 叫出/)).toBeTruthy();
@@ -55,7 +55,7 @@ describe('Welcome', () => {
     api.xxmiDetect.mockResolvedValueOnce({ current: 'C:\\X', currentInfo: { root: 'C:\\X', exe: true, games: ['ZZMI'] }, found: [] });
     const onDone = vi.fn();
     render(<Welcome onDone={onDone} onClose={() => {}} />);
-    await screen.findByText(/有 MOD：絕區零/);
+    await screen.findByText(/已有 MOD：絕區零/);
     fireEvent.click(screen.getByText('下一步'));
     fireEvent.click(screen.getByText('開始使用'));
     expect(onDone).toHaveBeenCalledWith({ onboarded: true });

@@ -226,3 +226,65 @@ test('兌換碼：分兩批貼也隔開約 5 秒；登入失效後其餘的不�
   assert.equal(sent.length, 2, '登入失效後不再送出');
   assert.deepEqual(r.results.map((x) => !!x.skipped), [false, true, true]);
 });
+
+test('終末地：國際服、國服各自簽到；只有一服有角色時不算失敗', async (t) => {
+  const records = require('../electron/records.cjs');
+  const orig = [records.endfieldAttendance, fakeLogin.hgAccountToken];
+  t.after(() => { [records.endfieldAttendance, fakeLogin.hgAccountToken] = orig; });
+  const signed = [];
+  let noRole = '';
+  let tokens = ['gryphline', 'hypergryph'];
+  fakeLogin.hgAccountToken = async (p) => (tokens.includes(p) ? p : null);
+  records.endfieldAttendance = async ({ provider, claim }) => {
+    if (provider === noRole) throw new Error('這個帳號沒有綁定終末地角色');
+    if (claim) signed.push(provider);
+    return { signed: true, days: 1, reward: null, role: { uid: provider }, ...(claim && { ok: true, already: false, message: '簽到成功' }) };
+  };
+  const h = setup();
+  t.after(() => h.api.stop());
+  let r = (await h.api.signAll(['EFMI'], 'manual')).EFMI;
+  assert.deepEqual(signed, ['gryphline', 'hypergryph']);
+  assert.equal(r.ok, true);
+  assert.equal(r.message, '國際服：簽到成功；國服：簽到成功');
+  noRole = 'gryphline';
+  r = (await h.api.signAll(['EFMI'], 'manual')).EFMI;
+  assert.equal(r.ok, true);
+  assert.equal(r.message, '簽到成功');
+  assert.equal((await h.call('hoyo:signStatus')).games.EFMI.signed, true);
+  // 國際服的登入被官方拒絕：定時只在第一次附帶說一聲，國服照常
+  noRole = '';
+  const fine = records.endfieldAttendance;
+  records.endfieldAttendance = async (p) => { if (p.provider === 'gryphline') throw Object.assign(new Error('鷹角帳號授權失敗'), { rejected: true }); return fine(p); };
+  r = (await h.api.signAll(['EFMI'], 'schedule')).EFMI;
+  assert.equal(r.ok, true);
+  assert.match(r.message, /國際服的登入可能已過期/);
+  r = (await h.api.signAll(['EFMI'], 'schedule')).EFMI;
+  assert.equal(r.message, '簽到成功');
+  assert.equal((await h.call('hoyo:signStatus')).games.EFMI.signed, true);
+  records.endfieldAttendance = fine;
+  // 舊版只登入國服的人：兩服共用一個狀態，升級後不能說國際服過期
+  const file = path.join(h.ud, 'hoyo-daily.json');
+  noRole = ''; tokens = ['hypergryph'];
+  fs.writeFileSync(file, JSON.stringify({ login: { EFMI: 'ok' } }));
+  r = (await h.api.signAll(['EFMI'], 'manual')).EFMI;
+  assert.equal(r.message, '簽到成功');
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).login, { 'EFMI|cn': 'ok' });
+});
+
+test('便籤用戰績目前看的那個帳號，兩服都登入時標明是哪一服；只有國服時兌換碼講明', async (t) => {
+  const orig = { hoyoProvidersFor: fakeLogin.hoyoProvidersFor, rolesOf: fakeLogin.rolesOf };
+  t.after(() => { for (const [k, v] of Object.entries(orig)) { if (v) fakeLogin[k] = v; else delete fakeLogin[k]; } fakeLogin.roles = []; });
+  const asked = [];
+  fakeLogin.hoyoProvidersFor = () => ['hoyolab', 'miyoushe'];
+  fakeLogin.rolesOf = async (p) => { asked.push(p); return p === 'miyoushe' ? [{ uid: 'C1', cn: true, region: 'r' }] : [{ uid: 'G1', region: 'r' }]; };
+  const h = setup();
+  t.after(() => h.api.stop());
+  await h.call('hoyo:notes');
+  assert.ok(!asked.includes('miyoushe'), '沒看過戰績：國際服優先');
+  fs.writeFileSync(path.join(h.ud, 'records.json'), JSON.stringify({ SRMI: { cn: true, role: { uid: 'C1' } } }));
+  asked.length = 0;
+  await h.call('hoyo:notes');
+  assert.equal(asked.filter((p) => p === 'miyoushe').length, 1);
+  fakeLogin.roles = [{ uid: 'C1', cn: true }];
+  assert.equal(await h.call('hoyo:roles', 'SRMI'), 'cn');
+});

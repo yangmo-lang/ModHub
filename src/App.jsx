@@ -622,7 +622,7 @@ export default function App() {
         else showToast(r.categories ? `隨機換裝：${r.categories} 個角色，啟用 ${r.enabled}、停用 ${r.disabled}（遊戲內按 F10 重新載入）${skippedNote(r)}` : `沒有可以換的 MOD${skippedNote(r)}`);
       });
     }, 'random 骰子', state?.settings?.randomOnLaunch?.[scanId]?.tag ? `#${state.settings.randomOnLaunch[scanId].tag}` : undefined);
-    A('sign', 'HoYoLAB／SKPORT 全部簽到', () => { import('./HoyoDaily.jsx').then((m) => m.signAllGames(showToast)); }, 'sign 簽到 每日');
+    A('sign', '全部簽到', () => { import('./HoyoDaily.jsx').then((m) => m.signAllGames(showToast)); }, 'sign 簽到 每日');
     A('redeem', '兌換碼', () => setShowRedeem(true), 'redeem code 序號 兌換');
     A('undo', '復原上一個操作', () => undoLast(), 'undo ctrl+z');
     A('rescan', '重新掃描 MOD 資料夾', () => rescan(), 'rescan refresh 重新整理');

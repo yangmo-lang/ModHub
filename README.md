@@ -2,12 +2,12 @@
 
 一體式 3DMigoto / XXMI MOD 管理器，支援崩壞：星穹鐵道、鳴潮、絕區零、終末地、原神。Windows 桌面程式（Electron + React）。
 
-- **首頁總覽**：一頁看所有遊戲的 MOD 數、可更新數、卡池剩餘天數、抽卡保底與自動每日；HoYoLAB 即時便籤、每天定時自動簽到（終末地走 SKPORT）、兌換碼
+- **首頁總覽**：一頁看所有遊戲的 MOD 數、可更新數、卡池剩餘天數、抽卡保底與自動每日；即時便籤、每天定時自動簽到（國際服、國服都可以）、兌換碼
 - **MOD 管理**：啟用 / 停用（可復原）、多選批次、鍵盤操作與拖曳移動、改名與自訂預覽圖、標籤與備註、衝突偵測、MOD 檢查與封存、按鍵說明與選項預設值、隨機換裝、預設組合（可分享）、線上下載安裝（GameBanana / Nexus Mods）、一鍵檢查更新、舊版備份與還原
 - **啟動遊戲**：透過 XXMI 載入 MOD 並啟動，開遊戲前先檢查 MOD；Epic 版自動處理登入；可設定免 UAC 確認
-- **遊戲內疊加介面**：Alt+N 叫出置頂面板，不離開遊戲就能開關 MOD；系統匣可直接啟動遊戲、套用預設組合
+- **遊戲內面板**：Alt+N 叫出置頂面板，不離開遊戲就能開關 MOD；系統匣可直接啟動遊戲、套用預設組合
 - **介面與設定**：Ctrl+K 指令面板、深色 / 淺色主題與字體大小、自訂背景、設定與資料的匯出 / 匯入、錯誤紀錄
-- **圖鑑 / 前瞻 / 卡池**、**養成計算**（星鐵 / 絕區零 / 原神可從 HoYoLAB 同步進度與背包，終末地可從 SKPORT 同步進度；換算要刷幾天）、**抽卡紀錄**（星鐵、絕區零、終末地、原神；含圖像化總覽、UIGF、花費統計、抽卡規劃）、**戰績**（星鐵、絕區零、終末地、原神：角色狀況與深淵類挑戰，每期存成歷史）
+- **圖鑑 / 前瞻 / 卡池**、**養成計算**（星鐵 / 絕區零 / 原神可從 HoYoLAB／米游社同步進度與背包，終末地可從 SKPORT／森空島同步進度；換算要刷幾天）、**抽卡紀錄**（星鐵、絕區零、終末地、原神；含圖像化總覽、UIGF、花費統計、抽卡規劃）、**戰績**（星鐵、絕區零、終末地、原神：角色狀況與深淵類挑戰，每期存成歷史）
 - **自動每日**：星鐵交給三月七小助手（March7thAssistant）、絕區零交給一條龍（OneDragon）、終末地交給 MaaEnd；在 ModHub 裡設定任務與定時（原神沒有）
 - **終末地專用**：EFF 框架、AIC 藍圖（含跨服轉換）、互動地圖
 
@@ -16,13 +16,13 @@
 - [下載與執行](#下載與執行)
   - [第一次使用](#第一次使用)、[程式更新](#程式更新)、[從原始碼執行](#從原始碼執行)
 - [首頁總覽](#首頁總覽)
-  - [HoYoLAB 每日](#hoyolab-每日)
+  - [每日簽到與即時便籤](#每日簽到與即時便籤)
 - [MOD 管理](#mod-管理)
   - [本機 MOD](#本機-mod)：[卡片與顯示](#卡片與顯示)、[多選、鍵盤與拖曳](#多選鍵盤與拖曳)、[改名與自訂預覽圖](#改名與自訂預覽圖)、[復原](#復原)、[標籤與備註](#標籤與備註)、[衝突偵測](#衝突偵測)、[MOD 檢查與封存](#mod-檢查與封存)、[檢查更新](#檢查更新)、[按鍵說明與選項預設值](#按鍵說明與選項預設值)、[隨機換裝](#隨機換裝)
   - [角色分類](#角色分類)、[預設組合](#預設組合)、[線上下載](#線上下載gamebanana--nexus-mods)、[備份管理](#備份管理)
 - [啟動遊戲](#啟動遊戲)
   - [透過 XXMI 啟動](#透過-xxmi-啟動)、[開遊戲前檢查](#開遊戲前檢查)、[Epic 版](#epic-版)、[免確認啟動](#免確認啟動工作排程)
-- [遊戲內疊加介面與系統匣](#遊戲內疊加介面與系統匣)
+- [遊戲內面板與系統匣](#遊戲內面板與系統匣)
 - [介面與設定](#介面與設定)
   - [指令面板（Ctrl+K）](#指令面板ctrlk)、[外觀](#外觀)、[自訂背景](#自訂背景)、[匯出 / 匯入設定與資料](#匯出--匯入設定與資料)、[錯誤紀錄與診斷資訊](#錯誤紀錄與診斷資訊)
 - [圖鑑、前瞻與卡池](#圖鑑前瞻與卡池)
@@ -91,13 +91,13 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 - 抽卡保底：最近更新的那個帳號，各卡池目前墊了幾抽
 - 自動每日：定時開關、時間、今天跑過沒
 - 原神多一欄「今天能刷」（見[原神：今天能刷什麼](#原神今天能刷什麼)）
-- 星鐵 / 絕區零 / 原神多一欄「即時便籤」（見下方 [HoYoLAB 每日](#hoyolab-每日)）
-- 只讀各功能存好的快取（圖鑑 / 卡池、抽卡紀錄、檢查更新結果、設定），不連網（[HoYoLAB 每日](#hoyolab-每日)除外）；卡池要先打開過該遊戲的「圖鑑 / 前瞻」
+- 星鐵 / 絕區零 / 原神多一欄「即時便籤」（見下方 [每日簽到與即時便籤](#每日簽到與即時便籤)）
+- 只讀各功能存好的快取（圖鑑 / 卡池、抽卡紀錄、檢查更新結果、設定），不連網（[每日簽到與即時便籤](#每日簽到與即時便籤)除外）；卡池要先打開過該遊戲的「圖鑑 / 前瞻」
 - 點數字或連結會切到那個遊戲的對應分頁（例如「可更新」直接篩出有更新的 MOD）
 
-### HoYoLAB 每日
+### 每日簽到與即時便籤
 
-總覽最上面的「HoYoLAB 每日」列（`electron/hoyo-daily.cjs`、`electron/hoyo-daily-main.cjs`、`src/HoyoDaily.jsx`）：便籤與兌換碼只支援星鐵、絕區零、原神的國際服，用[抽卡紀錄的官方帳號](#官方帳號登入不用開遊戲)登入；每日簽到另外包含終末地：
+總覽最上面的「每日簽到」列（`electron/hoyo-daily.cjs`、`electron/hoyo-daily-main.cjs`、`src/HoyoDaily.jsx`）：便籤支援星鐵、絕區零、原神的國際服與國服，兌換碼只有國際服，用[抽卡紀錄的官方帳號](#官方帳號登入不用開遊戲)登入；每日簽到另外包含終末地：
 
 - **即時便籤**（每個遊戲卡片裡）：
   - 星鐵：開拓力與回滿時間、後備開拓力、每日實訓、模擬宇宙積分、本週首領減半、派遣
@@ -231,7 +231,7 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 
 - 讀出 MOD 各 ini 的 `[Key…]` 區段（`key`、`back`、`type`、`condition`、`$變數 = 值`），區段上方的 `;` 註解當說明
 - 卡片的按鍵按鈕顯示按鍵數，點開列出每個按鍵會切換什麼
-- 遊戲內疊加介面的卡片 / 清單顯示「⌨ 按鍵數」，Esc 先關按鍵視窗
+- 遊戲內面板的卡片 / 清單顯示「⌨ 按鍵數」，Esc 先關按鍵視窗
 - 略過 `DISABLED` 開頭的 ini，依檔案修改時間快取
 
 **選項預設值**（按鍵視窗上方，`electron/mod-options.cjs`）：
@@ -250,7 +250,7 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 - 每個角色分類從它的 MOD 裡隨機挑一個啟用、其他停用；候選不只一個時不挑目前啟用的；「未分類」不動
 - 可以只從某個標籤挑
 - 「每次啟動前自動換一套」：每個遊戲分開（設定 `randomOnLaunch`）；透過 XXMI 開遊戲時（▶ 啟動、系統匣、自動每日）先換一套，按「▶ 啟動」時先換好再做[開遊戲前檢查](#開遊戲前檢查)
-- 換完可以復原；遊戲內疊加介面也能換（見[遊戲內疊加介面](#遊戲內疊加介面)）
+- 換完可以復原；遊戲內面板也能換（見[遊戲內面板](#遊戲內面板)）
 - EFF 的 MOD 不支援
 
 ### 角色分類
@@ -276,7 +276,7 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 `electron/presets.cjs`、`src/Presets.jsx`：
 
 - 「🗂 預設組合」：把目前「哪些 MOD 啟用」存成組合（例如日常、拍照用），之後一鍵切換；可覆蓋、改名、刪除
-- 遊戲內疊加介面與系統匣也能直接套用
+- 遊戲內面板與系統匣也能直接套用
 - 套用 = 組合裡的 MOD 啟用、其他 MOD 停用（只改 `DISABLED_` 前綴，可還原）
 - 套用前先列出要啟用 / 停用的 MOD 與找不到的 MOD，並自動把當時狀態存成「套用前的狀態」，套錯了可以切回來
 - MOD 以「相對 Mods 的路徑、去掉 `DISABLED_`」辨識（例如 `流萤/SkinA`）；MOD 改名或移到其他分類後，組合裡的舊項目會列為找不到
@@ -365,6 +365,7 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
   - `XXMI-<SRMI|WWMI|ZZMI|EFMI|GIMI>`：`--nogui --xxmi`，用於「▶ 啟動」、系統匣與自動每日先開遊戲
   - `March7thAssistant`：目前選定的任務
   - `OneDragon`：目前的一條龍參數
+  - `OneDragon-Close`：設定了跑完關機時才有，跑完只關遊戲的那一個
   - `MaaEnd`：目前的實例
   - 「XXMI」按鈕（只開視窗）不走工作排程
 - 建立 / 更新 / 移除時，用 `Start-Process -Verb RunAs` 開一個系統管理員 PowerShell（跳一次 UAC），執行 `Register-ScheduledTask` / `Unregister-ScheduledTask`；腳本以 `-EncodedCommand` 傳遞，不寫暫存檔
@@ -373,9 +374,9 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
   - 設定改過（例如一條龍跑完動作、MaaEnd 實例）而不一致時，顯示「需要更新」；更新前改回原本會跳 UAC 的啟動方式
 - 代價：之後這些 exe 不經確認就以系統管理員權限執行；若其他程式換掉這些 exe（例如 `%APPDATA%\XXMI Launcher` 底下的），也會被以系統管理員權限執行
 
-## 遊戲內疊加介面與系統匣
+## 遊戲內面板與系統匣
 
-### 遊戲內疊加介面
+### 遊戲內面板
 
 `electron/overlay.cjs`、`src/Overlay.jsx`：
 
@@ -518,7 +519,7 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 
 `electron/planner/hoyosync.cjs`：
 
-- 需先登入 HoYoLAB：在該遊戲的「抽卡紀錄 → 官方帳號」；原神也可以在「養成計算」的「HoYoLAB 帳號」旁登入（同一個登入）
+- 需先登入 HoYoLAB：在該遊戲的「抽卡紀錄 → 官方帳號」；原神也可以在「養成計算」左上登入（同一個登入）
   - 星鐵、絕區零、原神分開登入，分別存在 `persist:modhub-hoyolab-sr`、`persist:modhub-hoyolab`、`persist:modhub-hoyolab-gi`，可以是不同的 HoYoLAB 帳號
 - 星鐵進度：HoYoLAB 遊戲工具 `event/rpgcultivate`（`avatar/list`、`calc/avatar/detail`、`calc/compute`）→ 等級、技能、已點亮行跡、裝備光錐等級
 - 星鐵背包：透過隱藏的官方頁面 `act.hoyolab.com/sr/event/cultivation-tool/index.html` 呼叫 `POST /calc/compute`（帶 `uid`、`region`、`x-rpc-lang`），取得 `user_owns_materials`
@@ -711,7 +712,7 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
   - 每天定時執行，並顯示下次定時時間（見[每天定時執行與排隊](#每天定時執行與排隊)）
   - 任務清單：勾選要跑的任務（一條龍與 MaaEnd 也能調整順序）；任務旁的「⚙ 設定」展開該任務的細項設定
   - 沒裝時可下載官方版（見[下載官方版](#下載官方版)）
-- 遊戲內疊加介面也有執行按鈕（「▶ 三月七」「▶ 一條龍」「▶ MaaEnd」）
+- 遊戲內面板也有執行按鈕（「▶ 三月七」「▶ 一條龍」「▶ MaaEnd」）
 
 ### 開遊戲與交棒
 
@@ -745,13 +746,15 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 - ModHub 開著時（含縮在系統匣）每 30 秒檢查一次；到了設定時間的 30 分鐘內啟動，超過 30 分鐘才開 ModHub 就不補跑（「設定」勾了「錯過定時的話補跑」則當天都會補跑一次）
 - 同一個定時每天只觸發一次：觸發時就記下（`m7aLastScheduleKey`、`odLastScheduleKey`、`meLastScheduleKey`），之後失敗也不重試，以免一直跳 UAC
 - 定時紀錄與手動執行分開，手動執行不影響當天的定時
-- 手動執行（分頁或疊加介面的按鈕）不排隊，馬上開始
+- 手動執行（分頁或遊戲內面板的按鈕）不排隊：別的工具在跑就提示並不開，否則馬上開始
+- 剛打開定時、改時間或勾「錯過補跑」時，今天已經過了的時間不會馬上執行，從下一次開始
+- 一條龍（含依序執行的定時）設定了跑完關機，但 3 小時內還有別的定時、或這次是補跑時，這次只關閉遊戲並通知
 
 三個工具同時跑會互相搶畫面而一起失敗（例如一條龍跑超過一小時，撞到 MaaEnd 的定時），所以定時會排隊：
 
 - 定時到了，若其他工具（`OneDragon*`、`MaaEnd.exe`、`March7th Assistant.exe`）還在執行，或 ModHub 正在替另一個工具開遊戲、等視窗，就先等它結束再開始，畫面提示正在等誰
-- 最多等 3 小時。工具已跑完但視窗還開著（例如 MaaEnd 沒勾「跑完關閉」、小助手勾了「完成後暫停視窗」）也會被當成執行中：關掉它就會開始，超過 3 小時則照常執行
-- 等待中關掉 ModHub，這次定時不會補跑（觸發時已記下）
+- 最多等 3 小時，超過就放棄這次並通知。工具已跑完、只是視窗還開著的不算執行中
+- 等待中關掉 ModHub，3 小時內重開會接著排；隔更久就不補跑並通知
 
 ### 下載官方版
 
@@ -996,7 +999,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 
 `electron/maps.cjs`、`src/MapView.jsx`：
 
-- 選終末地時多一個「互動地圖」分頁（疊加介面也有「地圖」模式），內嵌 [zmdmap.com](https://www.zmdmap.com/) 的網頁；ModHub 不內建地圖內容
+- 選終末地時多一個「互動地圖」分頁（遊戲內面板也有「地圖」模式），內嵌 [zmdmap.com](https://www.zmdmap.com/) 的網頁；ModHub 不內建地圖內容
 - 用 Electron `<webview>`（網站禁止 iframe 內嵌），獨立的 `persist:zmdmap` 分區、沙箱、無 preload
 - 只能瀏覽 zmdmap.com；點到其他網站的連結改用系統瀏覽器開啟，網站要求的權限（定位、通知等）一律拒絕
 - 切到其他分頁時保留地圖狀態，不會重新載入
@@ -1045,7 +1048,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `launcher.cjs`、`epic.cjs` | 透過 XXMI 啟動、Epic 版處理 |
 | `prelaunch.cjs` | 開遊戲前檢查（衝突、缺檔、有新版） |
 | `elevated.cjs`、`elevated-main.cjs` | 免確認啟動（工作排程） |
-| `overlay.cjs`、`tray.cjs` | 遊戲內疊加介面、系統匣（圖示在 `assets/`） |
+| `overlay.cjs`、`tray.cjs` | 遊戲內面板、系統匣（圖示在 `assets/`） |
 | `codex.cjs`、`schedule.cjs` | 圖鑑 / 前瞻、卡池時間表與活動 |
 | `planner/` | 養成計算：`index.cjs`（IPC 與快取）、`calc.cjs`（材料計算）、`nanoka.cjs` / `endfield.cjs`（資料轉換）、`hoyosync.cjs`（HoYoLAB 同步）、`exp-constants.json` |
 | `gacha/` | 抽卡紀錄：`index.cjs`（IPC 與存檔）、`hsr.cjs` / `zzz.cjs` / `gi.cjs` / `endfield.cjs`（各遊戲 API）、`login.cjs`（官方帳號登入）、`stats.cjs`、`visual.cjs`（圖像化總覽）、`uigf.cjs`、`lcx.cjs` / `lcx-window.cjs`（離愁軒） |
@@ -1077,9 +1080,9 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `styles/base.css`、`styles/online.css`、`styles/codex-planner.css`、`styles/gacha.css`、`styles/features.css`、`styles/daily.css`、`styles/local-enhancements.css`、`styles/theme-and-records.css` | 各功能區塊的樣式 |
 | `common.jsx`、`hooks.js` | 共用元件（例如任務列的「⚙ 設定」與上移 / 下移按鈕）；提示訊息、大小與時間格式 |
 | `Welcome.jsx` | 第一次使用導引 |
-| `Overview.jsx`、`GiToday.jsx`、`HoyoDaily.jsx` | 首頁總覽；原神「今天能刷」；HoYoLAB 每日（便籤、簽到、兌換碼） |
+| `Overview.jsx`、`GiToday.jsx`、`HoyoDaily.jsx` | 首頁總覽；原神「今天能刷」；每日簽到、便籤與兌換碼 |
 | `CommandPalette.jsx` | Ctrl+K 指令面板 |
-| `Settings.jsx` | 設定視窗（路徑、Nexus 金鑰、系統匣、疊加介面快捷鍵、外觀、自訂背景、錯誤紀錄、程式更新等） |
+| `Settings.jsx` | 設定視窗（路徑、Nexus 金鑰、系統匣、遊戲內面板快捷鍵、外觀、自訂背景、錯誤紀錄、程式更新等） |
 | `Backups.jsx`、`DataTransfer.jsx` | 設定裡的備份管理；匯出 / 匯入設定與資料 |
 | `local/LocalView.jsx`、`local/Sidebar.jsx` | 本機 MOD 頁：工具列、多選操作列、卡片、衝突清單；左側分類 |
 | `local/useModInsights.js` | 檢查更新與衝突的狀態 |
@@ -1092,7 +1095,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `PrelaunchDialog.jsx` | 開遊戲前檢查的提醒視窗 |
 | `Online.jsx`、`Jobs.jsx` | 線上下載（瀏覽、收藏、追蹤作者、作者頁、說明翻譯）；下載 / 安裝佇列與安裝確認 |
 | `Elevated.jsx` | 免確認啟動設定 |
-| `Overlay.jsx` | 遊戲內疊加介面 |
+| `Overlay.jsx` | 遊戲內面板 |
 | `Codex.jsx` | 圖鑑 / 前瞻與卡池 |
 | `Planner.jsx`、`FarmDays.jsx` | 養成計算；「要刷幾天」 |
 | `Gacha.jsx`、`GachaSpend.jsx`、`GachaPlanner.jsx` | 抽卡紀錄與圖像化總覽；花費統計；抽卡規劃 |
@@ -1101,7 +1104,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `M7aDaily.jsx`、`M7aTasks.jsx` | 星鐵三月七小助手：分頁、任務清單與細項設定 |
 | `AutoDaily.jsx`、`OneDragonTasks.jsx`、`OneDragonSettingsForm.jsx` | 絕區零一條龍：分頁與副本計畫、任務清單、任務設定表單 |
 | `MaaEndDaily.jsx`、`MaaEndTasks.jsx` | 終末地 MaaEnd：分頁、任務清單與選項 |
-| `EffBar.jsx`、`Blueprint.jsx`、`BlueprintConvert.jsx`、`BlueprintSites.jsx`、`MapView.jsx` | 終末地 EFF 狀態與安裝；AIC 藍圖；藍圖跨服轉換；互動地圖（主視窗與疊加介面共用） |
+| `EffBar.jsx`、`Blueprint.jsx`、`BlueprintConvert.jsx`、`BlueprintSites.jsx`、`MapView.jsx` | 終末地 EFF 狀態與安裝；AIC 藍圖；藍圖跨服轉換；互動地圖（主視窗與遊戲內面板共用） |
 | `lib/localMods.js` | 本機 MOD 的純函式（分類排序、篩選、多選） |
 | `lib/kbNav.js`、`lib/dragMods.js` | 本機 MOD 的鍵盤操作、拖曳移動 |
 | `lib/palette.js` | 指令面板的搜尋排序 |

@@ -11,7 +11,7 @@ export default function GachaGap({ gap, updatedAt, hideLight = false, onUpdate, 
   if (!n || (hideLight && !n.strong)) return null;
   return (
     <div className={`g-gap ${n.strong ? 'strong' : ''}`} role={n.strong ? 'alert' : undefined}>
-      <span>{n.strong ? '⚠ ' : ''}{n.text}。</span>
+      <span>{n.strong ? '⚠ ' : ''}{`${n.text}。`}</span>
       {onUpdate && <button type="button" className="link" disabled={disabled} onClick={onUpdate}>{updateText}</button>}
     </div>
   );

@@ -216,7 +216,7 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
         <h3>安裝：{job.title}</h3>
         <div className="analysis">
           <span>{a.fileCount} 個檔案 · {fmtSize(a.totalSize)} · {a.iniCount} 個 ini</span>
-          {a.effFramework && <div className="warn-box">這是 EFF 框架本體（plugin/eff.dll），不是 MOD。請到終末地「本機 MOD → EFF」按「安裝 EFF / 更新」。</div>}
+          {a.effFramework && <div className="warn-box">這是 EFF 框架本體（plugin/eff.dll），不是 MOD。請到終末地「本機 MOD → EFF」按「安裝 EFF」。</div>}
           {a.iniCount === 0 && !a.effMod && <div className="warn-box">找不到任何 .ini，這可能不是 3DMigoto MOD（或需要再解壓一層）。</div>}
           {a.nestedArchives.length > 0 && (
             <div className="warn-box">
