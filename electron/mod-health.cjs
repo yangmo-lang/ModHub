@@ -4,6 +4,7 @@
 // - 區段標題沒有「]」：3DMigoto 直接用整行當名稱，照常運作 → 不報（動態光錐 MOD 一個就有上千行）
 // - [ShaderRegexXXX.Pattern] 這類子區段放的是組語 / 正規表示式，不是 ini 語法 → 不看裡面的 if / endif
 // - 引用的檔案不見：那個 [Resource…] 沒有任何地方用到就不影響（作者刪掉不用的部位常留下區段）→ 列為「不影響」
+// - 貼圖檔不見時 3DMigoto 會把那一格設成空的。交給 RabbitFX 的（空的就用遊戲原本的）、MOD 自己的選單圖、匯出工具留下而作者已經改用別張的 → 列為「不影響」（whyHarmless）
 // - 0 位元組的檔案、引用沒定義的資源：很多正常的 MOD 都有（用空檔隱藏部位、舊版相容）→ 不報
 //
 // 每個問題有 level：bad = 沒效果或模型會壞、warn = 貼圖或部分功能可能不正常、info = 不影響使用
@@ -53,7 +54,7 @@ function namespaced(raw) {
   const eq = line.indexOf('=');
   if (eq < 0) return [];
   const left = line.slice(0, eq).trim();
-  const right = line.slice(eq + 1).trim();
+  const right = line.slice(eq + 1).replace(/->.*$/, '').trim(); // Resource\EFMIv1\CB->Region($\EFMIv1\offset, 65536)：後面是取用範圍，不是名稱
   const out = [];
   const add = (type, full, side) => { const i = full.lastIndexOf('\\'); if (i > 0) out.push({ type, ns: full.slice(0, i), name: full.slice(i + 1).trim(), side }); };
   const run = /^(?:(?:pre|post)\s+)*run$/i.test(left) && /^(?:commandlist|customshader)\\(.+)$/i.exec(right);
@@ -124,7 +125,7 @@ function checkIniText(text) {
     // 被指定值的那一邊不算「用到」：ResourceX = copy … 會蓋掉原本的內容
     const eq = /^(?:if|else|elif)\b/.test(low) ? -1 : low.indexOf('=');
     const right = low.slice(eq + 1);
-    for (const m of right.matchAll(TOKEN)) uses.add(m[0]);
+    for (const m of right.matchAll(TOKEN)) uses.add(m[0].split('->')[0]);
   });
   close(lines.length);
   return { issues, refs, uses, spaced: refs.some((r) => /\s/.test(r.section)) ? String(text).toLowerCase() : '', namespace, needs };
@@ -167,6 +168,57 @@ function makeExists(modDir, given) {
 
 const GEOMETRY = /\.(ib|vb\d*|buf|bin)$/i;
 
+/** ini → 各區段的「左 = 右」（小寫名稱 → { name, lines }），只在有缺貼圖時才解析 */
+function sectionsOf(text, into = new Map()) {
+  let cur = null;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line[0] === ';') continue;
+    if (line[0] === '[') {
+      const name = line.slice(1).replace(/\].*$/, '').trim();
+      cur = isRawSection(name) ? null : into.get(name.toLowerCase()) || { name, lines: [] };
+      if (cur) into.set(name.toLowerCase(), cur);
+    } else if (cur) {
+      const eq = line.indexOf('=');
+      if (eq > 0 && !/^(?:if|else|elif)\b/i.test(line)) cur.lines.push([line.slice(0, eq).trim().toLowerCase().replace(/^(?:pre|post)\s+/, ''), line.slice(eq + 1).trim().toLowerCase()]);
+    }
+  }
+  return into;
+}
+
+const MENU = /(?:UI|HUD|GUI)(?=[A-Z_\d.]|$)|Menu|Icon|Button/; // 資源與指令的命名習慣，例如 ResourceUIHeader、ResourceMenuPage1
+const OWN_TEXTURE = (left, right) => (/^ps-t\d+$/.test(left) || left.startsWith('resource\\rabbitfx\\')) && /(?:^|\s)resource/.test(right);
+
+/**
+ * 少了這張貼圖，外觀會不會受影響？能從 ini 證明不會時回傳原因，不確定就回傳 ''（照常提醒）
+ * @param sections sectionsOf 的結果（整個 MOD 的 ini 合在一起）
+ * @param ref { file, section }
+ */
+function whyHarmless(sections, ref) {
+  if (/\s/.test(ref.section)) return '';
+  const name = sections.get(ref.section)?.name || '';
+  const users = [];
+  for (const [key, s] of sections) for (const [left, right] of s.lines) if ([...right.matchAll(TOKEN)].some((m) => m[0].split('->')[0] === ref.section)) users.push({ key, s, left });
+  if (!users.length) return '';
+  // 某個部位畫出來時，作者有沒有另外指定貼圖（自己的指令清單也算）；沒有畫東西的部位不用管
+  const covered = (n) => {
+    const draw = sections.get(`commandlist_draw_component${n}`);
+    if (!draw) return false;
+    if (!draw.lines.some(([l]) => l.startsWith('drawindexed'))) return true;
+    const own = (s, depth) => s.lines.some(([l, r]) => OWN_TEXTURE(l, r) || (l === 'run' && depth < 2 && sections.has(r) && own(sections.get(r), depth + 1)));
+    return own(draw, 0);
+  };
+  // 匯出工具依遊戲原本的貼圖產生的設定：檔名裡有部位編號和雜湊值，例如 Components-0-1 t=151c9982 BC7-sRGB.dds
+  const dump = /(?:^|[\\/])components-([\d-]+) t=([0-9a-f]{8})\b/i.exec(ref.file);
+  const reasons = users.map(({ s, key, left }) => {
+    if (left.startsWith('resource\\rabbitfx\\')) return '會用遊戲原本的貼圖';
+    if (/^(?:commandlist|customshader)/.test(key) && MENU.test(name)) return '只影響 MOD 自己的選單圖示';
+    if (dump && left === 'this' && s.lines.some(([l, r]) => l === 'hash' && r === dump[2].toLowerCase()) && dump[1].split('-').filter(Boolean).every(covered)) return '匯出時留下的舊設定，作者已改用自己的貼圖';
+    return '';
+  });
+  return reasons.every(Boolean) ? reasons[0] : '';
+}
+
 /**
  * 檢查一個 MOD 資料夾
  * @param o { index?（dirStats 的索引，沒給就自己掃一次）, importerDir?（SRMI、ZZMI… 資料夾：3DMigoto 找不到時會再從這裡找一次） }
@@ -200,7 +252,7 @@ function checkMod(modDir, { index = null, importerDir = '' } = {}) {
     }
     const text = decodeIni(buf);
     const r = checkIniText(text);
-    parsed.push({ ini, rel, r });
+    parsed.push({ ini, rel, r, text });
     for (const u of r.uses) uses.add(u);
     for (const [n, label] of r.needs) if (!needs.has(n)) needs.set(n, label);
     if (r.namespace) namespaces.add(r.namespace);
@@ -208,6 +260,11 @@ function checkMod(modDir, { index = null, importerDir = '' } = {}) {
     for (const h of parseOverrideHashes(text)) keys.add(h.key);
     for (const it of r.issues) issues.push({ ...it, file: rel });
   }
+  let sections = null;
+  const harmless = (ref) => {
+    if (!sections) { sections = new Map(); for (const p of parsed) sectionsOf(p.text, sections); }
+    return whyHarmless(sections, ref);
+  };
   // 缺檔要等所有 ini 都讀完才知道有沒有人用（資源常定義在另一個 ini）
   for (const { ini, rel, r } of parsed) {
     const targets = new Map(); // 同一個檔案被好幾個資源引用時，任何一個有用到就算有用到
@@ -223,10 +280,11 @@ function checkMod(modDir, { index = null, importerDir = '' } = {}) {
     for (const [target, { ref, local, used }] of targets) {
       if (exists(target) || (importerDir && exists(path.resolve(importerDir, local)))) continue;
       const geometry = GEOMETRY.test(ref.file);
+      const why = !used ? '沒有用到' : geometry ? '' : harmless(ref);
       issues.push({
         kind: 'missing',
-        level: !used ? 'info' : geometry ? 'bad' : 'warn',
-        text: `缺少${geometry ? '模型' : ''}檔案：${ref.file}${used ? '' : '（沒有用到）'}`,
+        level: why ? 'info' : geometry ? 'bad' : 'warn',
+        text: `缺少${geometry ? '模型' : ''}檔案：${ref.file}${why && `（${why}）`}`,
         file: rel,
         line: ref.line,
       });

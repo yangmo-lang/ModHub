@@ -200,3 +200,36 @@ test('UTF-16 的 ini 遊戲讀不到；讀不到內容的不拿來比重複', ()
   assert.match(h.checkMod(root).issues[0].text, /UTF-16.*UTF-8/);
   assert.equal(h.checkMod(folder({ 'readme.txt': '' })).fingerprint, null);
 });
+
+test('取用資源的一段範圍（->Region）不是另一個函式庫的名稱', () => {
+  const r = h.checkIniText('[CommandListDraw]\nvs-cb2 = ref Resource\\EFMIv1\\Original_VS_CB->Region($\\EFMIv1\\offset, 65536)\nvb0 = ResourceBody->Region(0, 16)');
+  assert.deepStrictEqual([...r.needs.values()], ['EFMIv1']);
+  assert.ok(r.uses.has('resourcebody'));
+});
+
+test('少了也不影響外觀的貼圖：RabbitFX 用原本的、選單圖示、作者已改用別張；證明不了的照常提醒', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harmless-'));
+  const own = 'Resource\\RabbitFX\\Diffuse = ref ResourceMine\nrun = CommandList\\RabbitFX\\SetTextures\n';
+  const dump = (n, comps, hash) => `[Resource_Texture${n}]\nfilename = Textures/Components-${comps} t=${hash} BC7-sRGB.dds\n[TextureOverride_Texture${n}]\nhash = ${hash}\nif $object_detected\nthis = Resource_Texture${n}\nendif\n`;
+  w(path.join(dir, 'mine.dds'), 'x');
+  w(path.join(dir, 'mod.ini'), [
+    '[ResourceMine]\nfilename = mine.dds', '[ResourceFx]\nfilename = fx.dds', '[ResourceMenuPage1]\nfilename = page1.dds', '[ResourceBoth]\nfilename = both.dds', '[ResourceSkin]\nfilename = skin.dds', '[ResourceIconic_Body]\nfilename = iconic.dds',
+    '[CommandListPageButtonImage]\nps-t100 = ResourceMenuPage1',
+    '[TextureOverrideBody]\nhash = 11112222\nps-t0 = ResourceSkin\nps-t1 = ResourceBoth\nps-t2 = ResourceIconic_Body',
+    `[CommandList_Draw_Component0]\nResource\\RabbitFX\\LightMap = ref ResourceFx\nResource\\RabbitFX\\NormalMap = ref ResourceBoth\n${own}drawindexed = 3,0,0`,
+    '[CommandList_Draw_Component1]\nrun = CommandListOwn\ndrawindexed = 3,0,0', '[CommandListOwn]\nps-t0 = ResourceMine',
+    '[CommandList_Draw_Component2]\ndrawindexed = 3,0,0', '[CommandList_Draw_Component3]\nhandling = skip',
+    dump(0, '0-1-3', 'aaaa0000'), dump(1, '0-2', 'aaaa0001'), dump(2, '9', 'aaaa0002'),
+  ].join('\n'));
+  const got = Object.fromEntries(h.checkMod(dir).issues.map((x) => [/：([^（]+)/.exec(x.text)[1].replace(/^.*[\\/]/, ''), [x.level, /（(.+)）/.exec(x.text)?.[1] || '']]));
+  assert.deepStrictEqual(got, {
+    'fx.dds': ['info', '會用遊戲原本的貼圖'],
+    'page1.dds': ['info', '只影響 MOD 自己的選單圖示'],
+    'both.dds': ['warn', ''], // 有一處直接貼到身上
+    'skin.dds': ['warn', ''],
+    'iconic.dds': ['warn', ''], // 名稱像圖示，但用在身體上
+    'Components-0-1-3 t=aaaa0000 BC7-sRGB.dds': ['info', '匯出時留下的舊設定，作者已改用自己的貼圖'],
+    'Components-0-2 t=aaaa0001 BC7-sRGB.dds': ['warn', ''], // 部位 2 沒有別的貼圖
+    'Components-9 t=aaaa0002 BC7-sRGB.dds': ['warn', ''], // 找不到這個部位，不敢斷定
+  });
+});
