@@ -49,8 +49,10 @@
 body.overlay-body { overflow: hidden; }
 .ov { display: flex; flex-direction: column; height: 100vh; border: 1px solid var(--accent); border-radius: 12px; overflow: hidden; background: var(--bg); }
 /* 首頁總覽也用 ov-head / ov-grid / ov-card（local-enhancements.css，載入順序在後）：面板的規則要加 .overlay-body 才不會被蓋掉 */
-.overlay-body .ov-head { display: flex; align-items: center; justify-content: flex-start; gap: 8px; margin-bottom: 0; padding: 10px 12px; background: var(--panel); border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
-.overlay-body .ov-head { flex-wrap: wrap; }
+.overlay-body .ov-head { display: flex; align-items: flex-start; justify-content: flex-start; gap: 8px; margin-bottom: 0; padding: 10px 12px; background: var(--panel); border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
+.ov-head-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+.ov-head-main .ov-games { flex-wrap: wrap; }
+.overlay-body .ov-head > button { flex: none; min-height: 26px; }
 .overlay-body .ov-head button, .overlay-body .ov-badge, .overlay-body .ov-count { white-space: nowrap; }
 .ov-head select, .ov-head button { -webkit-app-region: no-drag; }
 .ov-head select { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }

@@ -279,30 +279,32 @@ export default function Overlay() {
   return (
     <div className="ov" onKeyDown={onListKey}>
       <header className="ov-head">
-        {/* 不用原生下拉選單：它的彈出視窗會讓面板失去焦點而收起 */}
-        <div className="ov-games">
-          {games.map((g) => (
-            <button key={g.id} className={g.id === gameId ? 'active' : ''} onClick={() => g.id !== gameId && switchGame(g.id)} title={g.name}>{g.short || g.name}</button>
-          ))}
-        </div>
-        {running === gameId && <span className="ov-badge" title="依正在執行的遊戲程序判斷">遊戲中</span>}
-        {HAS_MAP.has(gameId) && (
+        {/* 放不下時只有左邊這組換行，主視窗和關閉鈕固定在右上角 */}
+        <div className="ov-head-main">
+          {/* 不用原生下拉選單：它的彈出視窗會讓面板失去焦點而收起 */}
           <div className="ov-games">
-            <button className={!showMap ? 'active' : ''} onClick={() => pickMode('mods')}>MOD</button>
-            <button className={showMap ? 'active' : ''} onClick={() => pickMode('map')}>地圖</button>
+            {games.map((g) => (
+              <button key={g.id} className={g.id === gameId ? 'active' : ''} onClick={() => g.id !== gameId && switchGame(g.id)} title={g.name}>{g.short || g.name}</button>
+            ))}
           </div>
-        )}
-        {!showMap && <span className="ov-count">{enabled}/{total} 啟用</span>}
-        {gameId === 'SRMI' && (
-          <button className="ov-od" disabled={busy} onClick={runM7a} title="用三月七小助手（March7thAssistant）執行星鐵自動每日；設定在主畫面「星鐵 → 自動每日」">▶ 三月七</button>
-        )}
-        {gameId === 'ZZMI' && (
-          <button className="ov-od" disabled={busy} onClick={runOneDragon} title="用 OneDragon 執行絕區零一條龍（自動每日）；任務與設定在主畫面「絕區零 → 自動每日」">▶ 一條龍</button>
-        )}
-        {gameId === 'EFMI' && (
-          <button className="ov-od" disabled={busy} onClick={runMaaEnd} title="用 MaaEnd 執行終末地自動每日；實例與設定在主畫面「終末地 → 自動每日」">▶ MaaEnd</button>
-        )}
-        <div className="spacer" />
+          {running === gameId && <span className="ov-badge" title="依正在執行的遊戲程序判斷">遊戲中</span>}
+          {HAS_MAP.has(gameId) && (
+            <div className="ov-games">
+              <button className={!showMap ? 'active' : ''} onClick={() => pickMode('mods')}>MOD</button>
+              <button className={showMap ? 'active' : ''} onClick={() => pickMode('map')}>地圖</button>
+            </div>
+          )}
+          {!showMap && <span className="ov-count">{enabled}/{total} 啟用</span>}
+          {gameId === 'SRMI' && (
+            <button className="ov-od" disabled={busy} onClick={runM7a} title="用三月七小助手（March7thAssistant）執行星鐵自動每日；設定在主畫面「星鐵 → 自動每日」">▶ 三月七</button>
+          )}
+          {gameId === 'ZZMI' && (
+            <button className="ov-od" disabled={busy} onClick={runOneDragon} title="用 OneDragon 執行絕區零一條龍（自動每日）；任務與設定在主畫面「絕區零 → 自動每日」">▶ 一條龍</button>
+          )}
+          {gameId === 'EFMI' && (
+            <button className="ov-od" disabled={busy} onClick={runMaaEnd} title="用 MaaEnd 執行終末地自動每日；實例與設定在主畫面「終末地 → 自動每日」">▶ MaaEnd</button>
+          )}
+        </div>
         <button className="link" onClick={() => api.overlayOpenMain()} title="開啟 ModHub 主視窗">主視窗</button>
         <button className="ov-close" onClick={() => api.overlayHide()} title="收起（Esc）">✕</button>
       </header>
