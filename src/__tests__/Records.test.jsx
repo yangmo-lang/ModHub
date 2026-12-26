@@ -114,4 +114,45 @@ describe('Records 歷史', () => {
     fireEvent.click(screen.getByText('第一期'));
     expect(await screen.findByText('2026/11/15')).toBeTruthy();
   });
+
+  it('角色圖：可以選封面角色，每款遊戲各自記住', async () => {
+    localStorage.removeItem('modhub.recordsBanner');
+    const characters = ['甲', '乙', '丙', '丁'].map((name, k) => ({ ...DATA.characters[0], id: String(k + 1), name }));
+    api.recordsGet.mockResolvedValueOnce({ ...DATA, characters });
+    render(<Records gameId="SRMI" gameName="星鐵" showToast={() => {}} />);
+    fireEvent.click(await screen.findByText(/^角色（|^角色狀況/));
+    fireEvent.click(await screen.findByText(/🖼 角色圖/));
+    const pick = await screen.findByLabelText('封面角色');
+    await vi.waitFor(() => expect(pick.disabled).toBe(false));
+    fireEvent.change(pick, { target: { value: '3' } });
+    await vi.waitFor(() => expect(api.recordsRenderBanner).toHaveBeenLastCalledWith('SRMI', null, expect.objectContaining({ hero: { SRMI: '3' } })));
+    expect(pick.value).toBe('3');
+    expect(JSON.parse(localStorage.getItem('modhub.recordsBanner')).hero).toEqual({ SRMI: '3' });
+    await vi.waitFor(() => expect(pick.disabled).toBe(false));
+    fireEvent.change(pick, { target: { value: '' } });
+    await vi.waitFor(() => expect(api.recordsRenderBanner).toHaveBeenLastCalledWith('SRMI', null, expect.objectContaining({ hero: { SRMI: '' } })));
+  });
+
+  it('角色圖：填抽卡資源，按套用才重新產圖，下次打開還在', async () => {
+    localStorage.clear();
+    api.recordsGet.mockResolvedValue(DATA);
+    const view = render(<Records gameId="SRMI" gameName="星鐵" showToast={() => {}} />);
+    fireEvent.click(await screen.findByText(/🖼 角色圖/));
+    const cur = await screen.findByLabelText('星瓊');
+    const apply = screen.getByText('套用');
+    await screen.findByAltText('角色圖');
+    expect(api.recordsRenderBanner.mock.lastCall[2]).not.toHaveProperty('res');
+    expect(apply.disabled).toBe(true);
+    const before = api.recordsRenderBanner.mock.calls.length;
+    fireEvent.change(cur, { target: { value: '1600' } });
+    fireEvent.change(screen.getByLabelText('星軌專票'), { target: { value: '5' } });
+    expect(api.recordsRenderBanner.mock.calls.length).toBe(before);
+    fireEvent.click(apply);
+    await vi.waitFor(() => expect(api.recordsRenderBanner.mock.lastCall[2].res).toEqual([{ label: '星瓊', value: 1600 }, { label: '星軌專票', value: 5 }, { label: '可抽', value: 15, pulls: true }]));
+    view.unmount();
+    render(<Records gameId="SRMI" gameName="星鐵" showToast={() => {}} />);
+    fireEvent.click(await screen.findByText(/🖼 角色圖/));
+    expect((await screen.findByLabelText('星瓊')).value).toBe('1600');
+    api.recordsGet.mockReset();
+  });
 });

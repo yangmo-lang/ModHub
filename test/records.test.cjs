@@ -348,34 +348,54 @@ test('角色橫幅：玩家資訊、角標、武器，內容會跳脫', () => {
   });
   assert.ok(html.includes('&lt;旅行者&gt;') && !html.includes('<旅行者>'));
   assert.match(html, /<div class="c sig"[\s\S]*?<em>1\+1<\/em>/);
-  assert.match(html, /<div class="c"[\s\S]*?<em>6<\/em>/);
-  assert.ok(html.includes('沒有裝備武器'));
+  assert.match(html, /<div class="c bare low"[\s\S]*?<em>6<\/em>/);
   assert.ok(html.indexOf('5 星') < html.indexOf('4 星'), '依稀有度分段，高的在前');
   assert.ok(html.includes('護摩之杖'));
-  assert.ok(html.includes('角色 2 位'));
-  assert.ok(html.includes('命座<em>+</em>專武精煉'));
-  assert.ok(html.includes('專武 1 位'));
+  for (const junk of ['活躍天數', 'Asia', '沒有裝備', 'Lv.60']) assert.ok(!html.includes(junk), `不放和角色無關的資訊：${junk}`);
   assert.ok(html.includes('UID 8001'));
 });
 
-test('角色橫幅：每一種屬性都有自己的顏色點，流明也是', () => {
-  const banner = require('../electron/records-banner.cjs');
-  const html = (element) => banner.bannerHtml({ gameId: 'ZZMI', role: {}, stats: [], characters: [{ id: '1', name: '甲', level: 60, rarity: 'S', element }] });
-  assert.match(html('流明'), /<i class="dot" style="background:#f2d98b">/);
-  assert.doesNotMatch(html('沒有這個屬性'), /class="dot" style/);
-});
-
-test('角色圖：有立繪就用立繪並備好頭像；武器寫全名、等級、精煉；舊紀錄的英文屬性顯示中文', () => {
+test('角色圖：有立繪就用立繪並備好頭像；武器寫全名、等級、精煉；不寫屬性', () => {
   const { bannerHtml, artUrl } = require('../electron/records-banner.cjs');
   const c = { id: '1', name: '甲', level: 80, rarity: 5, element: 'ice', icon: 'https://x/i.png', image: 'https://x/a.png?a=1&b="', weapon: { name: '很長的光錐名稱', icon: 'https://x/w.png', level: 70, refine: '疊影 3', rarity: 4 } };
   const html = bannerHtml({ gameId: 'SRMI', role: {}, stats: [], characters: [c, { ...c, id: '2', rarity: 4, image: '' }] });
   assert.match(html, /<img class="art" src="https:\/\/x\/a\.png\?a=1&amp;b=&quot;" data-fb="https:\/\/x\/i\.png"/);
   assert.equal(html.match(/class="art" src/g).length, 1, '沒有立繪的用頭像');
   assert.match(html, /很長的光錐名稱<\/b><span>Lv\.70 · 疊影 3/);
-  assert.ok(html.includes('<span>冰</span>') && !html.includes('<span>ice</span>'));
-  assert.equal(html.match(/class="grid small"/g).length, 1, '最高稀有度用大卡，其他用小卡');
+  assert.ok(!/>\s*(ice|冰)\s*</.test(html));
   assert.equal(artUrl('https://act-webstatic.hoyoverse.com/game_record/hkrpg/custom/avatar_image/1@2x.png'), 'https://act-webstatic.hoyoverse.com/game_record/hkrpg/custom/avatar_image/1@2x.png?x-oss-process=image/format,webp');
   assert.equal(artUrl('https://static.skport.com/a.png'), 'https://static.skport.com/a.png');
+});
+
+test('角色圖：每排都填滿，張數最多差一張，越上面越大；低稀有度一排最多 9 張', () => {
+  const { rowsOf } = require('../electron/records-banner.cjs');
+  for (let n = 1; n <= 120; n++) {
+    for (const lead of [true, false]) {
+      const r = rowsOf(n, lead);
+      assert.equal(r.reduce((a, b) => a + b, 0), n, `${n}`);
+      assert.ok(r.every((x, i) => i === 0 || x >= r[i - 1]), `${n}: ${r}`);
+      assert.ok(Math.max(...r) <= (lead ? 7 : 9), `${n}: ${r}`);
+      if (n >= 8) assert.ok(Math.min(...r) >= (lead ? 4 : 5), `${n}: ${r}`);
+    }
+  }
+  assert.deepEqual([rowsOf(16, true), rowsOf(29, true), rowsOf(22, false)], [[5, 5, 6], [5, 6, 6, 6, 6], [7, 7, 8]]);
+});
+
+test('角色圖：同稀有度把練度高的排前面；人很少的低稀有度併到上一組', () => {
+  const { bannerHtml } = require('../electron/records-banner.cjs');
+  const c = (name, rarity, level, badge = '0', weapon = null) => ({ id: name, name, rarity, level, badge, weapon });
+  const list = [c('低等', 6, 20, '5'), c('滿等無專武', 6, 90, '1'), c('滿等有專武', 6, 90, '1+1'), ...Array.from({ length: 7 }, (_, i) => c(`五星${i}`, 5, 80)), c('四星', 4, 90)];
+  const html = bannerHtml({ gameId: 'EFMI', role: {}, stats: [], characters: list });
+  const order = [...html.matchAll(/<b class="n">(.*?)<\/b>/g)].map((m) => m[1]);
+  assert.deepEqual(order.slice(0, 3), ['滿等有專武', '滿等無專武', '低等']);
+  assert.equal(order.at(-1), '四星');
+  assert.equal(html.match(/<section>/g).length, 2);
+  assert.equal(list[0].name, '低等', '不改到原本的順序');
+  // 封面與不分段：先看稀有度，等級、命座更高的五星不會排到六星前面
+  const ef = [c('五星滿潛', 5, 90, '5'), c('六星', 6, 80), c('六星低', 6, 1), c('四星', 4, 90, '5')].map((x) => ({ ...x, image: 'https://x/a.png' }));
+  const flat = bannerHtml({ gameId: 'EFMI', role: {}, characters: ef }, ef, { group: false });
+  assert.match(flat, /<b class="hn">六星<\/b>/);
+  assert.deepEqual([...flat.matchAll(/<b class="n">(.*?)<\/b>/g)].map((m) => m[1]), ['六星低', '五星滿潛', '四星']);
 });
 
 test('角色圖：原神從圖鑑補立繪（旅行者對得上），圖鑑讀不到就維持頭像', () => {
@@ -383,6 +403,7 @@ test('角色圖：原神從圖鑑補立繪（旅行者對得上），圖鑑讀�
   const codex = { sections: [{ items: [{ id: 10, kind: 'character', portrait: 'p10' }, { id: '5-2', kind: 'character', portrait: 'p5' }, { id: 7, kind: 'weapon', portrait: 'w' }] }] };
   const list = [{ id: '10' }, { id: '5' }, { id: '7' }, { id: '10', image: 'own' }];
   assert.deepEqual(withCodexArt(list, codex).map((c) => c.image), ['p10', 'p5', undefined, 'own']);
+  assert.deepEqual(withCodexArt(list, codex).map((c) => c.portrait), ['p10', 'p5', undefined, 'p10'], '封面用完整立繪');
   assert.deepEqual(withCodexArt(list, null), list);
   assert.equal(list[0].image, undefined, '不改到原本的資料');
 });
@@ -395,15 +416,57 @@ test('角色圖：立繪載不到改用頭像，頭像也載不到才藏起來',
     return im;
   };
   const [ok, bad] = [img(true), img(false)];
-  const document = { images: [ok, bad], documentElement: { scrollHeight: 100 } };
+  const document = { images: [ok, bad], body: { offsetHeight: 100 } };
   await renderBanner('<html></html>', { BrowserWindow: fakeWindow(document) });
   assert.deepEqual([ok.url, ok.removed, ok.style.visibility], ['icon', 'art', undefined]);
   assert.equal(bad.style.visibility, 'hidden');
 });
 
+test('角色圖：封面主角可以指定，不會在下面重複出現；沒指定用練度最高的；兩三位時不用封面', () => {
+  const { bannerHtml } = require('../electron/records-banner.cjs');
+  const c = (name, level) => ({ id: name, name, rarity: 5, level, badge: '0', image: 'https://x/a.png', portrait: `https://x/${name}.webp`, icon: 'https://x/i.png' });
+  const all = [c('甲', 90), c('乙', 80), c('丙', 70), c('丁', 60)];
+  const run = (list, opts) => { const html = bannerHtml({ gameId: 'SRMI', role: {}, stats: [{ label: '天數', value: 1 }], characters: list }, list, opts); return { html, hero: /<b class="hn[^>]*>(.*?)<\/b>/.exec(html)?.[1], cards: [...html.matchAll(/<b class="n">(.*?)<\/b>/g)].map((m) => m[1]).join('') }; };
+  let r = run(all, {});
+  assert.deepEqual([r.hero, r.cards], ['甲', '乙丙丁']);
+  assert.ok(r.html.includes('src="https://x/甲.webp" data-fb="https://x/a.png\nhttps://x/i.png"'), '完整立繪載不到依序換成戰績的圖、頭像');
+  assert.match(r.html, /5 星<small>4<\/small>/, '人數包含主角');
+  r = run(all, { hero: { SRMI: '丙', ZZMI: '丁' } });
+  assert.deepEqual([r.hero, r.cards], ['丙', '甲乙丁']);
+  assert.equal(run(all, { hero: { SRMI: '已經不在的角色' } }).hero, '甲');
+  assert.deepEqual([run(all.slice(0, 3), {}).hero, run(all.slice(0, 3), {}).cards], [undefined, '甲乙丙']);
+  r = run(all.slice(0, 1), {});
+  assert.deepEqual([r.hero, r.cards, r.html.includes('<section>')], ['甲', '', false]);
+  assert.equal(run(all.slice(0, 1), { group: false }).html.includes('<section>'), false);
+});
+
+test('角色圖：滿命／滿潛的特效分級；0 命不顯示角標', () => {
+  const { fxOf, bannerHtml } = require('../electron/records-banner.cjs');
+  const c = (badge, rarity) => ({ id: badge, name: `x${badge}`, badge, rarity, level: 1 });
+  const cases = [
+    ['GIMI', '6', 5, 'max'], ['GIMI', '6+1', 5, 'max'], ['GIMI', '6+5', 5, 'ultra'], ['GIMI', '5+5', 5, ''], ['GIMI', '6', 4, 'low'], ['GIMI', '6+5', 4, 'low'],
+    ['ZZMI', '6+1', 'S', 'max'], ['ZZMI', '6+5', 'S', 'ultra'], ['ZZMI', '6', 'A', 'low'], ['SRMI', '0', 5, ''],
+    ['EFMI', '5+1', 6, 'max'], ['EFMI', '5+6', 6, 'ultra'], ['EFMI', '5+5', 6, 'max'], ['EFMI', '5', 5, 'low'], ['EFMI', '4+6', 6, ''],
+  ];
+  for (const [gid, badge, rarity, want] of cases) assert.equal(fxOf(c(badge, rarity), gid), want, `${gid} ${badge} ${rarity}`);
+  assert.equal(fxOf({ rarity: 5 }, 'GIMI'), '');
+  const html = bannerHtml({ gameId: 'EFMI', role: {}, characters: [c('5+6', 6), c('5+1', 6), c('0', 6)] });
+  assert.match(html, /class="c sig bare max ultra"[\s\S]*?<em>5\+6<\/em>/);
+  assert.match(html, /<em>5\+1<\/em>/);
+  assert.equal(html.match(/<em>/g).length, 2);
+});
+
+test('角色圖：抽卡資源有填才顯示，內容會跳脫，看不懂的略過', () => {
+  const { bannerHtml } = require('../electron/records-banner.cjs');
+  const run = (res) => bannerHtml({ gameId: 'GIMI', role: {}, characters: [] }, [], { res });
+  for (const none of [undefined, [], 'x', [null, { label: 'a', value: '5' }, { label: 'b', value: NaN }]]) assert.ok(!run(none).includes('class="rs"'));
+  const html = run([{ label: '<原石>', value: 12480 }, { label: '可抽', value: 0, pulls: true }]);
+  assert.match(html, /<div class="rs"><div><b>12,480<\/b><span>&lt;原石&gt;<\/span><\/div><div class="pl"><b>0<\/b><span>可抽<\/span><\/div><\/div>/);
+});
+
 test('角色圖：很長的圖分段截圖再依序拼起來', async () => {
   const { renderBanner, SCALE } = require('../electron/records-banner.cjs');
-  const document = { images: [], documentElement: { scrollHeight: 2300 } };
+  const document = { images: [], body: { offsetHeight: 2300 } };
   const seen = [];
   const Win = fakeWindow(document, seen);
   const png = await renderBanner('<html></html>', { BrowserWindow: Win });
@@ -419,7 +482,7 @@ test('角色橫幅：可以不顯示名字或 UID', () => {
   const noName = banner.bannerHtml(data, [], { showName: false });
   assert.ok(!noName.includes('開拓者') && noName.includes('角色一覽') && noName.includes('UID 800123'));
   const noUid = banner.bannerHtml(data, [], { showUid: false });
-  assert.ok(noUid.includes('開拓者') && !noUid.includes('800123') && noUid.includes('Asia · Lv.70'));
+  assert.ok(noUid.includes('開拓者') && !noUid.includes('800123'));
 });
 
 // ---- 終末地每日簽到（SKPORT） ----
@@ -496,7 +559,7 @@ test('角色圖：一開始就載入失敗的圖片也要藏起來', async () =>
   const { renderBanner } = require('../electron/records-banner.cjs');
   const broken = { complete: true, naturalWidth: 0, style: {} };
   const fine = { complete: true, naturalWidth: 10, style: {} };
-  const document = { images: [broken, fine], documentElement: { scrollHeight: 100 } };
+  const document = { images: [broken, fine], body: { offsetHeight: 100 } };
   await renderBanner('<html></html>', { BrowserWindow: fakeWindow(document) });
   assert.strictEqual(broken.style.visibility, 'hidden');
   assert.strictEqual(fine.style.visibility, undefined);

@@ -253,6 +253,11 @@
 .modal.rec-banner-modal { width: min(1280px, 95vw); max-height: 92vh; overflow: hidden; }
 .rec-banner-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .rec-banner-head label.check { flex-direction: row; align-items: center; gap: 6px; }
+.rec-banner-head label.rec-hero-pick { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.rec-hero-pick select { width: auto; max-width: 190px; padding: 6px 8px; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; }
+.rec-res { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
+.rec-res label { display: flex; flex-direction: row; align-items: center; gap: 6px; }
+.rec-res input { width: 110px; }
 .rec-banner-view { position: relative; flex: 1 1 auto !important; min-height: 240px; overflow: auto; background: #0b0d12; border: 1px solid var(--line); border-radius: 10px; display: grid; place-items: start center; }
 /* 圖很長：以寬度為準、上下捲動，縮到整張塞進視窗會看不清楚角色 */
 .rec-banner-view img { display: block; width: 100%; height: auto; cursor: zoom-in; transition: opacity 0.15s; }

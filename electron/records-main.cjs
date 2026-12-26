@@ -132,9 +132,9 @@ function register(ipcMain, ctx) {
     const { BrowserWindow } = require('electron');
     const banner = require('./records-banner.cjs');
     const { pngSize } = require('./png-stream.cjs');
-    // 圖鑑讀不到或太慢就用頭像，不擋著產圖
+    // 封面的完整立繪、原神的立繪都來自圖鑑；讀不到或太慢就用戰績自己的圖，不擋著產圖
     let shown = chars;
-    if (ctx.getCodex && gameId === 'GIMI') {
+    if (ctx.getCodex && gameId !== 'EFMI') { // 終末地戰績附的就是完整立繪
       let timer;
       const late = new Promise((r) => { timer = setTimeout(r, CODEX_WAIT_MS); });
       const codex = await Promise.race([Promise.resolve().then(() => ctx.getCodex(gameId)).catch(() => null), late]);

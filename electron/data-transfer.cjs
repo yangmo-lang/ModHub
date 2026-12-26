@@ -20,6 +20,7 @@ const LOCAL_CARRIED = [
   BP_FAVS, // 一個個按 ☆ 收藏的藍圖
   /^modhub\.gachaPlan\.[A-Z]{4}$/, // 抽卡規劃自己填的抽數、貨幣、目標數（鍵名只有遊戲代號，沒有 UID）
   /^modhub\.gachaTwd\.[A-Z]{4}$/, // 自己填的每抽台幣單價
+  /^modhub\.gachaRes\.[A-Z]{4}$/, // 角色圖上自己填的抽卡資源數量
 ];
 // 不帶走：都是介面狀態，重按一次就回來，有些還綁這台電腦
 const LOCAL_NOT_CARRIED = {
