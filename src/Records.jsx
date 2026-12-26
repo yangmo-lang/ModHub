@@ -287,17 +287,17 @@ function BannerPreview({ gameId, ids, onClose, showToast }) {
           <label className="check"><input type="checkbox" checked={opts.showName} disabled={busy} onChange={(e) => setOpt('showName', e.target.checked)} /> 顯示名字</label>
           <label className="check"><input type="checkbox" checked={opts.showUid} disabled={busy} onChange={(e) => setOpt('showUid', e.target.checked)} /> 顯示 UID</label>
           <label className="check"><input type="checkbox" checked={opts.group} disabled={busy} onChange={(e) => setOpt('group', e.target.checked)} /> 依稀有度分段</label>
-          <button className="btn" onClick={() => setZoom((z) => !z)} disabled={!img || busy}>{zoom ? '符合視窗' : '原始大小'}</button>
+          <button className="btn" onClick={() => setZoom((z) => !z)} disabled={!img || busy}>{zoom ? '符合寬度' : '原始大小'}</button>
         </div>
         <div ref={viewRef} className={`rec-banner-view ${zoom ? 'zoom' : ''}`}>
-          {busy && <div className="rec-banner-busy">產生中…（等頭像下載完）</div>}
+          {busy && <div className="rec-banner-busy">產生中…（等立繪下載完）</div>}
           {error && <div className="warn-box big">{error}</div>}
           {img && <img src={img.dataUrl} alt="角色圖" style={{ opacity: busy ? 0.35 : 1, ...(zoom ? { width: Math.round(img.width / 2) } : {}) }} onClick={() => setZoom((z) => !z)} {...pressable(() => setZoom((z) => !z), zoom ? '縮小' : '放大')} />}
         </div>
         <div className="row end">
           <button className="btn" onClick={onClose}>關閉</button>
           <button className="btn" onClick={copy} disabled={!img || busy}>📋 複製圖片</button>
-          <button className="btn primary" onClick={save} disabled={!img || busy}>💾 儲存 PNG</button>
+          <button className="btn primary" onClick={save} disabled={!img || busy}>💾 儲存圖片</button>
         </div>
       </div>
     </div>

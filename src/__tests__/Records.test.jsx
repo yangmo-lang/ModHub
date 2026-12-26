@@ -87,7 +87,7 @@ describe('Records', () => {
     expect(api.recordsRenderBanner).toHaveBeenCalledWith('SRMI', ['1212'], { group: true, showName: true, showUid: true });
     expect(await screen.findByAltText('角色圖')).toBeTruthy();
     expect(screen.getByText(/3200×1200/)).toBeTruthy();
-    fireEvent.click(screen.getByText('💾 儲存 PNG'));
+    fireEvent.click(screen.getByText('💾 儲存圖片'));
     await vi.waitFor(() => expect(api.recordsSaveBanner).toHaveBeenCalled());
     fireEvent.click(screen.getByText('📋 複製圖片'));
     await vi.waitFor(() => expect(api.recordsCopyBanner).toHaveBeenCalled());

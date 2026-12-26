@@ -347,8 +347,9 @@ test('角色橫幅：玩家資訊、角標、武器，內容會跳脫', () => {
     ],
   });
   assert.ok(html.includes('&lt;旅行者&gt;') && !html.includes('<旅行者>'));
-  assert.match(html, /<div class="c sig">[\s\S]*?<em>1\+1<\/em>/);
-  assert.match(html, /<div class="c">[\s\S]*?<em>6<\/em>/);
+  assert.match(html, /<div class="c sig"[\s\S]*?<em>1\+1<\/em>/);
+  assert.match(html, /<div class="c"[\s\S]*?<em>6<\/em>/);
+  assert.ok(html.includes('沒有裝備武器'));
   assert.ok(html.indexOf('5 星') < html.indexOf('4 星'), '依稀有度分段，高的在前');
   assert.ok(html.includes('護摩之杖'));
   assert.ok(html.includes('角色 2 位'));
@@ -362,6 +363,52 @@ test('角色橫幅：每一種屬性都有自己的顏色點，流明也是', ()
   const html = (element) => banner.bannerHtml({ gameId: 'ZZMI', role: {}, stats: [], characters: [{ id: '1', name: '甲', level: 60, rarity: 'S', element }] });
   assert.match(html('流明'), /<i class="dot" style="background:#f2d98b">/);
   assert.doesNotMatch(html('沒有這個屬性'), /class="dot" style/);
+});
+
+test('角色圖：有立繪就用立繪並備好頭像；武器寫全名、等級、精煉；舊紀錄的英文屬性顯示中文', () => {
+  const { bannerHtml, artUrl } = require('../electron/records-banner.cjs');
+  const c = { id: '1', name: '甲', level: 80, rarity: 5, element: 'ice', icon: 'https://x/i.png', image: 'https://x/a.png?a=1&b="', weapon: { name: '很長的光錐名稱', icon: 'https://x/w.png', level: 70, refine: '疊影 3', rarity: 4 } };
+  const html = bannerHtml({ gameId: 'SRMI', role: {}, stats: [], characters: [c, { ...c, id: '2', rarity: 4, image: '' }] });
+  assert.match(html, /<img class="art" src="https:\/\/x\/a\.png\?a=1&amp;b=&quot;" data-fb="https:\/\/x\/i\.png"/);
+  assert.equal(html.match(/class="art" src/g).length, 1, '沒有立繪的用頭像');
+  assert.match(html, /很長的光錐名稱<\/b><span>Lv\.70 · 疊影 3/);
+  assert.ok(html.includes('<span>冰</span>') && !html.includes('<span>ice</span>'));
+  assert.equal(html.match(/class="grid small"/g).length, 1, '最高稀有度用大卡，其他用小卡');
+  assert.equal(artUrl('https://act-webstatic.hoyoverse.com/game_record/hkrpg/custom/avatar_image/1@2x.png'), 'https://act-webstatic.hoyoverse.com/game_record/hkrpg/custom/avatar_image/1@2x.png?x-oss-process=image/format,webp');
+  assert.equal(artUrl('https://static.skport.com/a.png'), 'https://static.skport.com/a.png');
+});
+
+test('角色圖：原神從圖鑑補立繪（旅行者對得上），圖鑑讀不到就維持頭像', () => {
+  const { withCodexArt } = require('../electron/records-banner.cjs');
+  const codex = { sections: [{ items: [{ id: 10, kind: 'character', portrait: 'p10' }, { id: '5-2', kind: 'character', portrait: 'p5' }, { id: 7, kind: 'weapon', portrait: 'w' }] }] };
+  const list = [{ id: '10' }, { id: '5' }, { id: '7' }, { id: '10', image: 'own' }];
+  assert.deepEqual(withCodexArt(list, codex).map((c) => c.image), ['p10', 'p5', undefined, 'own']);
+  assert.deepEqual(withCodexArt(list, null), list);
+  assert.equal(list[0].image, undefined, '不改到原本的資料');
+});
+
+test('角色圖：立繪載不到改用頭像，頭像也載不到才藏起來', async () => {
+  const { renderBanner } = require('../electron/records-banner.cjs');
+  const img = (loads) => {
+    const im = { complete: true, naturalWidth: 0, style: {}, dataset: { fb: 'icon' }, classList: { remove: (c) => { im.removed = c; } } };
+    Object.defineProperty(im, 'src', { set(v) { im.url = v; setTimeout(() => { if (loads) { im.naturalWidth = 9; im.onload(); } else im.onerror(); }, 5); } });
+    return im;
+  };
+  const [ok, bad] = [img(true), img(false)];
+  const document = { images: [ok, bad], documentElement: { scrollHeight: 100 } };
+  await renderBanner('<html></html>', { BrowserWindow: fakeWindow(document) });
+  assert.deepEqual([ok.url, ok.removed, ok.style.visibility], ['icon', 'art', undefined]);
+  assert.equal(bad.style.visibility, 'hidden');
+});
+
+test('角色圖：很長的圖分段截圖再依序拼起來', async () => {
+  const { renderBanner, SCALE } = require('../electron/records-banner.cjs');
+  const document = { images: [], documentElement: { scrollHeight: 2300 } };
+  const seen = [];
+  const Win = fakeWindow(document, seen);
+  const png = await renderBanner('<html></html>', { BrowserWindow: Win });
+  assert.deepEqual(seen, [[0, 1000 * SCALE], [1000, 1000 * SCALE], [2000, 300 * SCALE]]);
+  assert.deepEqual(require('../electron/png-stream.cjs').pngSize(png), { width: 2, height: 2300 * SCALE });
 });
 
 test('角色橫幅：可以不顯示名字或 UID', () => {
@@ -428,24 +475,29 @@ test('星鐵屬性：HoYoLAB 回英文，顯示成中文', () => {
   assert.deepStrictEqual(r.characters.map((c) => c.element).sort(), ['冰', '虛數'].sort());
 });
 
+/** 假的離屏視窗：頁面程式跑在假的 document 上；seen 記下每次截圖的 [捲動位置, 高度] */
+function fakeWindow(document, seen = []) {
+  return class {
+    constructor() {
+      let y = 0, height = 0, n = 0;
+      this.setContentSize = (_w, h) => { height = h; };
+      this.webContents = {
+        setZoomFactor() {},
+        executeJavaScript: (code) => new Function('document', 'window', 'requestAnimationFrame', `return ${code}`)(document, { scrollTo: (_x, v) => { y = v; } }, (f) => f()),
+        capturePage: async () => { seen.push([y, height]); const id = ++n; const h = height; return { getSize: () => ({ width: 2, height: h }), toBitmap: () => Buffer.alloc(2 * h * 4, id) }; },
+      };
+    }
+    async loadURL() {}
+    isDestroyed() { return true; }
+  };
+}
+
 test('角色圖：一開始就載入失敗的圖片也要藏起來', async () => {
   const { renderBanner } = require('../electron/records-banner.cjs');
   const broken = { complete: true, naturalWidth: 0, style: {} };
   const fine = { complete: true, naturalWidth: 10, style: {} };
   const document = { images: [broken, fine], documentElement: { scrollHeight: 100 } };
-  class Win {
-    constructor() {
-      this.webContents = {
-        setZoomFactor() {},
-        executeJavaScript: (code) => new Function('document', `return ${code}`)(document),
-        capturePage: async () => ({ toPNG: () => Buffer.from('png') }),
-      };
-    }
-    async loadURL() {}
-    setContentSize() {}
-    isDestroyed() { return true; }
-  }
-  await renderBanner('<html></html>', { BrowserWindow: Win });
+  await renderBanner('<html></html>', { BrowserWindow: fakeWindow(document) });
   assert.strictEqual(broken.style.visibility, 'hidden');
   assert.strictEqual(fine.style.visibility, undefined);
 });

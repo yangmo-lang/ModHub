@@ -9,6 +9,7 @@ const history = require('./records-history.cjs');
 const HOYO_BIZ = { SRMI: 'hkrpg_global', ZZMI: 'nap_global', GIMI: 'hk4e_global' };
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36';
 const TIMEOUT_MS = 30000;
+const CODEX_WAIT_MS = 8000;
 
 /** SKPORT 用一般 fetch（不需要瀏覽器 cookie，憑證都在 header） */
 async function httpJson(url, { once = false, ...init } = {}) {
@@ -128,23 +129,33 @@ function register(ipcMain, ctx) {
     if (!data?.characters?.length) throw new Error('還沒有角色資料，請先查詢戰績');
     const pick = Array.isArray(ids) && ids.length ? new Set(ids.map(String)) : null;
     const chars = pick ? data.characters.filter((c) => pick.has(String(c.id || c.name))) : data.characters;
-    const { BrowserWindow, nativeImage } = require('electron');
+    const { BrowserWindow } = require('electron');
     const banner = require('./records-banner.cjs');
-    const png = await banner.renderBanner(banner.bannerHtml(data, chars, opts), { BrowserWindow });
+    const { pngSize } = require('./png-stream.cjs');
+    // 圖鑑讀不到或太慢就用頭像，不擋著產圖
+    let shown = chars;
+    if (ctx.getCodex && gameId === 'GIMI') {
+      let timer;
+      const late = new Promise((r) => { timer = setTimeout(r, CODEX_WAIT_MS); });
+      const codex = await Promise.race([Promise.resolve().then(() => ctx.getCodex(gameId)).catch(() => null), late]);
+      clearTimeout(timer);
+      shown = banner.withCodexArt(chars, codex);
+    }
+    const png = await banner.renderBanner(banner.bannerHtml(data, shown, opts), { BrowserWindow });
     const d = new Date();
     const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
     lastBanner = { png, name: `${opts.showName !== false && data.role?.name ? data.role.name : gameId}-${stamp}.png`.replace(/[\\/:*?"<>|]/g, '_') };
-    const size = nativeImage.createFromBuffer(png).getSize();
+    const size = pngSize(png);
     return { dataUrl: `data:image/png;base64,${png.toString('base64')}`, width: size.width, height: size.height, count: chars.length };
   });
   ipcMain.handle('records:saveBanner', async (e) => {
     if (!lastBanner) throw new Error('請先產生角色圖');
-    const { BrowserWindow, dialog } = require('electron');
+    const { BrowserWindow, dialog, nativeImage } = require('electron');
     const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), {
-      title: '儲存角色圖', defaultPath: lastBanner.name, filters: [{ name: 'PNG 圖片', extensions: ['png'] }],
+      title: '儲存角色圖', defaultPath: lastBanner.name, filters: [{ name: 'PNG 圖片（最清楚）', extensions: ['png'] }, { name: 'JPG 圖片（檔案小，適合傳送）', extensions: ['jpg', 'jpeg'] }],
     });
     if (r.canceled || !r.filePath) return null;
-    fs.writeFileSync(r.filePath, lastBanner.png);
+    fs.writeFileSync(r.filePath, /\.jpe?g$/i.test(r.filePath) ? nativeImage.createFromBuffer(lastBanner.png).toJPEG(90) : lastBanner.png);
     return r.filePath;
   });
   ipcMain.handle('records:copyBanner', async () => {
@@ -153,7 +164,7 @@ function register(ipcMain, ctx) {
     const { clipboard, ClipboardItem, nativeImage } = require('electron');
     if (typeof ClipboardItem === 'function') await clipboard.write([new ClipboardItem({ 'image/png': new Blob([lastBanner.png], { type: 'image/png' }) })]);
     else if (typeof clipboard?.writeImage === 'function') clipboard.writeImage(nativeImage.createFromBuffer(lastBanner.png));
-    else throw new Error('這個環境不能把圖片放進剪貼簿，請改用「儲存 PNG」');
+    else throw new Error('這個環境不能把圖片放進剪貼簿，請改用「儲存圖片」');
     return true;
   });
   ipcMain.handle('records:refresh', (_e, gameId, opts) => {

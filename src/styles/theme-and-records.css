@@ -253,10 +253,11 @@
 .modal.rec-banner-modal { width: min(1280px, 95vw); max-height: 92vh; overflow: hidden; }
 .rec-banner-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .rec-banner-head label.check { flex-direction: row; align-items: center; gap: 6px; }
-.rec-banner-view { position: relative; flex: 1 1 auto !important; min-height: 240px; overflow: auto; background: #0b0d12; border: 1px solid var(--line); border-radius: 10px; display: grid; place-items: center; }
-.rec-banner-view img { display: block; max-width: 100%; max-height: calc(92vh - 170px); cursor: zoom-in; transition: opacity 0.15s; }
-.rec-banner-view.zoom { display: block; }
-.rec-banner-view.zoom img { max-width: none; max-height: none; cursor: zoom-out; }
+.rec-banner-view { position: relative; flex: 1 1 auto !important; min-height: 240px; overflow: auto; background: #0b0d12; border: 1px solid var(--line); border-radius: 10px; display: grid; place-items: start center; }
+/* 圖很長：以寬度為準、上下捲動，縮到整張塞進視窗會看不清楚角色 */
+.rec-banner-view img { display: block; width: 100%; height: auto; cursor: zoom-in; transition: opacity 0.15s; }
+.rec-banner-view.zoom { display: block; justify-items: start; }
+.rec-banner-view.zoom img { max-width: none; cursor: zoom-out; }
 .rec-banner-busy { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); z-index: 1; }
 /* 藍圖跨服轉換 */
 .bpc-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 760px; }

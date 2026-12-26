@@ -542,6 +542,7 @@ app.whenReady().then(() => {
   // ---- 戰績（角色狀況與深淵類挑戰） ----
   recordsMain.register(ipcMain, {
     userData: () => app.getPath('userData'),
+    getCodex: (gameId) => codex.getCodex(app.getPath('userData'), gameId, { loadWiki: () => skland.loadWiki(), DETAIL: skland.DETAIL }),
     emit: emitAll,
   });
 
