@@ -31,9 +31,9 @@ describe('角色圖的抽卡資源', () => {
     expect(loadRes('GIMI')).toEqual({ cur: '', prem: '', pass: '' });
   });
 
-  it('第一次先帶入抽卡規劃填過的貨幣；自己清空之後不再帶回來', () => {
+  it('第一次先帶入舊版抽卡規劃填過的抽數與貨幣；自己清空之後不再帶回來', () => {
     localStorage.setItem('modhub.gachaPlan.SRMI', JSON.stringify({ currency: 3200, pulls: 10 }));
-    expect(loadRes('SRMI')).toEqual({ cur: 3200, prem: '', pass: '' });
+    expect(loadRes('SRMI')).toEqual({ cur: 3200, prem: '', pass: 10 });
     saveRes('SRMI', { cur: '', pass: '' });
     expect(loadRes('SRMI')).toEqual({ cur: '', prem: '', pass: '' });
   });

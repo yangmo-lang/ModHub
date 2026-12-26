@@ -21,6 +21,15 @@ const FIXES = [
   ['交易', 'ぐ勿'],
 ];
 
+/** 繁簡兩種寫法逐字合成一條規則：「選擇」「选择」→「(?:選|选)(?:擇|择)」，OCR 每個字讀成繁體或簡體都對得上 */
+const mixed = (tw, cn) => [...tw].map((c, i) => (c === [...cn][i] ? c : `(?:${c}|${[...cn][i]})`)).join('');
+/** 紀錄裡真的出現過繁簡混讀的（2026/12 二十天的紀錄），讀不到就得一直重試；行動手冊、本地區倉儲節點在 FIXES 已有 */
+const MIXED = [
+  ['選擇交易貨品', '选择交易货品'], ['地區建設', '地区建设'], ['據點', '据点'], ['節點一覽', '节点一览'],
+  ['快速領取', '快速领取'], ['活動中心', '活动中心'], ['貨物裝箱', '货物装箱'], ['調度申請', '调度申请'],
+  ['月卡剩餘天數', '月卡剩余天数'], ['彈性需求物資', '弹性需求物资'], ['城郊監測終端', '城郊监测终端'],
+].map(([tw, cn]) => ({ exact: tw, to: mixed(tw, cn) }));
+
 /** nodes.json 裡只列簡體的：陣列沒有結尾逗號，要用 patchTaskText 補在前一行（MaaEnd 新版已經有的不會重複加） */
 const NODE_FIXES = [
   { exact: '恢复理智', to: '恢復理智' },
@@ -28,9 +37,22 @@ const NODE_FIXES = [
   { exact: '员养成', to: '員養成' },
   { exact: '武器养成', to: '武器養成' },
   { exact: '危境预演', to: '危境預演' },
+  { exact: '制造舱', to: '製造艙' },
+  // 線索庫滿了的提示，遊戲多一個「到」字：認不出來「基建任務」就會失敗
+  { exact: '已達自有線索庫容量上限', to: `已達到?${mixed('自有線索庫容量上限', '自有线索库容量上限')}` },
+  // 「樁」幾乎都被讀成「椿」
+  { part: '天師樁', to: '天師椿' },
+  ...MIXED,
 ];
 /** 先用簡單的比對看有沒有需要補的，避免每次都解析四 MB 的檔案 */
-const needsNodeFix = (text) => NODE_FIXES.some((f) => (text.match(new RegExp(`\\[[^\\[\\]]*"${f.exact}"[^\\[\\]]*\\]`, 'g')) || []).some((a) => !a.includes(`"${f.to}"`)));
+const needsNodeFix = (text) => NODE_FIXES.some((f) => {
+  const from = f.exact ? `"${f.exact}"` : f.part;
+  const to = f.exact ? `"${f.to}"` : f.to;
+  for (let i = text.indexOf(from); i >= 0; i = text.indexOf(from, i + 1)) {
+    if (!text.slice(text.lastIndexOf('[', i), text.indexOf(']', i)).includes(to)) return true;
+  }
+  return false;
+});
 /** nodes.json 的全部補丁；回傳 { text, added } */
 function patchNodes(text, fixes) {
   const a = patchText(text, fixes);
@@ -254,4 +276,4 @@ function remove(root, fixes = FIXES, taskFixes = TASK_FIXES) {
   return removed + rewriteTasks(root, (t) => unpatchTaskText(t, taskFixes));
 }
 
-module.exports = { FIXES, TASK_FIXES, NODE_FIXES, files, taskFiles, patchText, unpatchText, patchTaskText, unpatchTaskText, status, apply, remove };
+module.exports = { mixed, FIXES, TASK_FIXES, NODE_FIXES, files, taskFiles, patchText, unpatchText, patchTaskText, unpatchTaskText, status, apply, remove };

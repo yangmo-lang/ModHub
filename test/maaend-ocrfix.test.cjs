@@ -183,6 +183,34 @@ test('協議空間的分頁名稱：庫存規劃（nodes.json）與任務選項�
   assert.deepEqual([nodes, task].map((f) => fs.readFileSync(f, 'utf8')), before);
 });
 
+test('繁簡混讀：逐字兩種寫法都接受，不相干的字不會誤中；線索庫滿的提示多一個「到」也認得', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-ocrmix-'));
+  const file = path.join(root, 'resource', 'pipeline', 'nodes.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const src = JSON.stringify({
+    Goods: { expected: ['选择交易货品', '選擇交易貨品', '(?i)Select'] },
+    Clue: { expected: ['已达自有线索库容量上限', '已達自有線索庫容量上限', 'Local clue library is full'] },
+    Pillar: { expected: ['倒塌的天师桩', '倒塌的天師樁'] },
+    Cabin: { expected: ['制造舱'] },
+    Other: { expected: ['選擇交易'], desc: '選擇交易貨品' },
+  }, null, 4);
+  fs.writeFileSync(file, src);
+  assert.equal(fix.apply(root), 4);
+  const n = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const hit = (k, s) => n[k].expected.some((e) => new RegExp(e.replace('(?i)', '')).test(s));
+  for (const s of ['//選择交易貨品', '//选擇交易货品', '選擇交易貨品']) assert.ok(hit('Goods', s), s);
+  assert.ok(!hit('Goods', '天王坪援助點'));
+  assert.ok(hit('Clue', '已達到自有線索庫容量上限') && hit('Clue', '已達到自有线索庫容量上限'));
+  assert.ok(hit('Pillar', '{}拍攝倒塌的天師椿'));
+  assert.ok(hit('Cabin', '製造艙Ⅱ'));
+  assert.deepEqual(n.Other, { expected: ['選擇交易'], desc: '選擇交易貨品' });
+  assert.equal(fix.status(root).pending, 0);
+  assert.equal(fix.apply(root), 0);
+  assert.equal(fix.remove(root), 4);
+  assert.equal(fs.readFileSync(file, 'utf8'), src);
+  assert.equal(fix.mixed('地區', '地区'), '地(?:區|区)');
+});
+
 test('nodes.json 只列簡體「恢复理智」的：補上繁體並可還原；新版已經有的不重複加', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-ocrnode-'));
   const file = path.join(root, 'resource', 'pipeline', 'nodes.json');

@@ -123,14 +123,14 @@ img.cat-cover { object-position: center top; }
 .card.off .thumb img { opacity: 0.55; }
 .card.off:hover .thumb img { opacity: 0.9; }
 .card.off .card-title { color: var(--muted); }
-.thumb { position: relative; aspect-ratio: 4 / 3; background: #0e1015; cursor: pointer; }
-.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb { position: relative; aspect-ratio: 4 / 3; min-height: 0; background: #0e1015; cursor: pointer; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; display: block; } /* 直的預覽圖臉多半在上面 */
 .noimg { height: 100%; display: grid; place-items: center; color: var(--muted); font-size: 12px; }
 .chip { position: absolute; left: 6px; top: 6px; background: rgba(0, 0, 0, 0.6); padding: 2px 8px; border-radius: 99px; font-size: 11px; color: #fff; }
-.card-body { padding: 10px; display: flex; flex-direction: column; gap: 4px; }
+.card-body { flex: 1; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
 .card-title { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-meta { font-size: 11px; color: var(--muted); }
-.card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); }
 /* 卡片右下的圖示按鈕：移動 / 按鍵 / 開啟 / 刪除 */
 .mc-tools { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px; } /* 卡片窄或按鈕多時換行，不然最後的「刪除」會被裁掉 */
 .mc-btn { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 26px; height: 28px; padding: 0 4px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; transition: background 0.12s, color 0.12s, border-color 0.12s; }
@@ -176,6 +176,7 @@ img.cat-cover { object-position: center top; }
 .viewtabs > button:not(.btn) { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 14px; color: var(--muted); font-weight: 600; }
 .viewtabs > button.active { color: var(--text); border-bottom-color: var(--accent); }
 @container (max-width: 1130px) {
+  .viewtabs > button:not(.btn) { padding-inline: 9px; }
   .viewtabs:has(> button:nth-child(9):not(.btn)) > button:not(.btn) { padding-inline: 6px; font-size: 13.5px; }
 }
 .btn.small { padding: 4px 10px; font-size: 12px; margin-bottom: 6px; }

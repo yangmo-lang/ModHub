@@ -79,6 +79,8 @@ function huntNotStarted(root, idx, ref) {
 
 const WEEKLY = new Set(['intel_board', 'notorious_hunt', 'lost_void', 'withered_domain']);
 const RESET_HOUR = 4;
+// 一次執行最多 4 小時（MAX_MS）：比這更久之後的紀錄一定不是同一次，跨過凌晨 4 點的那一次不會誤判
+const OWN_RUN_MS = 6 * 3600000;
 function periodOf(ms, weekly) {
   const d = new Date(ms);
   d.setHours(d.getHours() - RESET_HOUR);
@@ -102,9 +104,10 @@ function odStatusOf(appId, rec, since, ref) {
 
 /**
  * OneDragon 的結果；沒有任何紀錄回傳 null
- * @param opts { since: 這次執行的時間（ms，0 = 以最新紀錄那一天的零點起算）, odInstance, gameDir?() → 絕區零資料夾（整輪失敗時才會問） }
+ * @param opts { since: 這次執行的時間（ms，0 = 以最新紀錄那一天的零點起算）, odInstance, gameDir?() → 絕區零資料夾（整輪失敗時才會問）,
+ *   ownRuns: 之後又直接從 OneDragon 跑過（換了一個遊戲日）時，改看那一天的 }
  */
-function summarizeOd(root, { since = 0, odInstance = '', gameDir } = {}) {
+function summarizeOd(root, { since = 0, odInstance = '', gameDir, ownRuns = false } = {}) {
   if (!root) return null;
   const instances = odInstances(root, odInstance);
   const items = [];
@@ -126,6 +129,9 @@ function summarizeOd(root, { since = 0, odInstance = '', gameDir } = {}) {
   if (!from) {
     if (!newest) return null;
     from = new Date(newest).setHours(0, 0, 0, 0);
+  } else if (ownRuns && newest - since > OWN_RUN_MS && periodOf(newest, false) > periodOf(since, false)) {
+    since = 0;
+    from = new Date(periodOf(newest, false)).setHours(RESET_HOUR);
   }
   const ref = since || newest;
   const tasks = items.map((i) => {
@@ -169,11 +175,42 @@ const LOW_ACTIVITY = /活[躍跃]度不[滿满]/;
 const REWARD_TASK = /日常[獎奖][勵励]/;
 const STAMINA_TASK = /[協协][議议]空[間间]|基[質质]刷取/;
 
+// 失敗前遊戲視窗卡頓（類型是 agent，不是一般訊息）：和失敗那一筆幾乎同時
+const LAG = /[遊游][戲戏][視视]窗[回響响][應应][緩缓]慢/;
+const LAG_NEAR_MS = 5000;
+// 每次都有的語言警告，和失敗無關，不要當成線索
+const LANG_NOTE = /不是[簡简][體体]中文/;
+
+/** 執行順序裡，領每日獎勵之後才跑的理智任務（沒有就是 undefined） */
+function staminaAfterReward(names) {
+  const reward = names.findIndex((n) => REWARD_TASK.test(n));
+  return reward < 0 ? undefined : names.slice(reward + 1).findLast((n) => STAMINA_TASK.test(n));
+}
+/** 把第一個領獎勵的任務移到最後一個理智任務後面；已經排好就回傳 null。list：[{ label, enabled }]，只看有勾選的 */
+function rewardAfterStamina(list) {
+  const is = (re) => (t) => t.enabled && re.test(cleanName(t.label));
+  const from = list.findIndex(is(REWARD_TASK));
+  const to = list.findLastIndex(is(STAMINA_TASK));
+  if (from < 0 || to < from) return null;
+  const next = [...list];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
+}
+const runOrder = (tasks) => [...tasks].sort((a, b) => (Number(a.id) || 0) - (Number(b.id) || 0)).map((t) => t.name);
+
+/** 工具自己的提醒：活躍度不滿（順便說可以怎麼排）、失敗前視窗卡頓 */
+function warningsOf(tasks, low, order = runOrder(tasks)) {
+  const lag = tasks.filter((t) => t.lag && t.status === 'fail').map((t) => `「${t.name}」`);
+  return [
+    ...(low ? [activityWarning(order)] : []),
+    ...(lag.length ? [`${lag.join('、')}失敗前遊戲反應很慢，點擊可能沒生效；關掉占用記憶體或顯示卡的程式再重跑`] : []),
+  ];
+}
+
 /** 活躍度提醒的文字；用掉理智的任務排在領獎勵後面時，順便說可以怎麼排 */
-function activityWarning(tasks) {
-  const order = [...tasks].sort((a, b) => (Number(a.id) || 0) - (Number(b.id) || 0)).map((t) => t.name);
+function activityWarning(order) {
   const reward = order.findIndex((n) => REWARD_TASK.test(n));
-  const after = reward < 0 ? undefined : order.slice(reward + 1).find((n) => STAMINA_TASK.test(n));
+  const after = staminaAfterReward(order);
   return `今天的活躍度不滿 100，獎勵可能沒領完${after ? `；把「${after}」排到「${order[reward]}」前面可能有幫助` : ''}`;
 }
 
@@ -182,12 +219,14 @@ function parseMeRun(run) {
   const byId = new Map();
   const said = new Map(); // taskId → 這一項裡它說過的話
   let low = false;
+  const lags = [];
   for (const log of Array.isArray(run?.logs) ? run.logs : []) {
     if (log?.type === 'focus') {
       if (LOW_ACTIVITY.test(String(log.message))) low = true;
       const id = String(log.taskId || '');
       if (id) said.set(id, [...(said.get(id) || []).slice(-30), plainMsg(log.message)].filter(Boolean));
     }
+    if (log?.type === 'agent' && LAG.test(String(log.message))) lags.push(Date.parse(log.timestamp) || 0);
     if (!log?.taskId || !['info', 'success', 'error'].includes(log.type)) continue;
     const id = String(log.taskId);
     const msg = String(log.message || '');
@@ -196,7 +235,7 @@ function parseMeRun(run) {
       t.status = log.type === 'success' ? 'ok' : 'fail';
       t.interrupted = false;
       t.at = Date.parse(log.timestamp) || t.at;
-      if (t.status === 'fail' && said.has(id)) t.lines = evidence.lastLines(said.get(id));
+      if (t.status === 'fail' && said.has(id)) t.lines = evidence.lastLines(said.get(id).filter((s) => !LANG_NOTE.test(s)));
     }
     byId.set(id, t);
   }
@@ -206,7 +245,8 @@ function parseMeRun(run) {
     if (id && !byId.has(id)) byId.set(id, { id, name: cleanName(p.name) || id, status: 'notrun', at: 0 });
   }
   const tasks = [...byId.values()];
-  return { startedAt: Date.parse(run?.startedAt) || 0, endedAt: Date.parse(run?.endedAt) || 0, tasks, warnings: low ? [activityWarning(tasks)] : [] };
+  for (const t of tasks) if (t.status === 'fail' && lags.some((at) => Math.abs(at - t.at) < LAG_NEAR_MS)) t.lag = true;
+  return { startedAt: Date.parse(run?.startedAt) || 0, endedAt: Date.parse(run?.endedAt) || 0, tasks, low, warnings: warningsOf(tasks, low) };
 }
 
 // 紀錄檔有一兩 MB，監看時每 30 秒讀一次：檔案沒變就用上次解析的結果
@@ -289,6 +329,7 @@ function summarizeMe(root, { since = 0, until = Infinity, startVersion = '' } = 
   return {
     ...summary,
     ...(last.warnings.length && { warnings: last.warnings }),
+    ...(last.low && { lowActivity: true, ...(staminaAfterReward(runOrder(last.tasks)) && { reorder: true }) }),
     ...(Object.keys(streaks).length && { streaks }),
     ...(cause && { cause: causeOf(cause) }),
   };
@@ -303,9 +344,11 @@ function mergeMe(first, second) {
     const i = left.findIndex((x) => x.name === t.name);
     return i < 0 ? t : left.splice(i, 1)[0];
   });
-  const warnings = second.tasks.some((t) => REWARD_TASK.test(t.name)) ? second.warnings : first.warnings;
-  const { warnings: _w, ...rest } = second;
-  return { ...rest, ...count('me', second.startedAt, tasks, second.finished), ...(warnings?.length && { warnings }) };
+  // 重跑時也有領獎勵，活躍度就看那一次的
+  const { lowActivity, reorder } = second.tasks.some((t) => REWARD_TASK.test(t.name)) ? second : first;
+  const warnings = warningsOf(tasks, lowActivity, tasks.map((t) => t.name));
+  const { warnings: _w, lowActivity: _l, reorder: _r, ...rest } = second;
+  return { ...rest, ...count('me', second.startedAt, tasks, second.finished), ...(warnings.length && { warnings }), ...(lowActivity && { lowActivity }), ...(reorder && { reorder }) };
 }
 
 const meComplete = (summary) => Boolean(summary && !summary.none && summary.finished);
@@ -448,7 +491,7 @@ function reporter(ctx, tool, since) {
   };
 }
 
-module.exports = {
+module.exports = { REWARD_TASK, rewardAfterStamina,
   POLL_MS, MAX_MS, readOdRecord, summarizeOd, odComplete, odStuck, parseMeRun, summarizeMe, mergeMe, meComplete, summarizeM7a,
   cleanName, detailOf, noticeOf, processCheck, createWatcher, reporter,
 };

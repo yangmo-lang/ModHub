@@ -52,8 +52,13 @@ describe('依序執行自動每日', () => {
     expect(screen.getAllByText('▶ 執行').every((b) => b.disabled)).toBe(true);
     await click('跑完這個就停');
     expect(screen.getByRole('button', { name: '跑完這個就會停' }).disabled).toBe(true);
-    push({ running: false, stopping: false, current: null, queue: [], done: [], summary: '自動每日已停止：絕區零成功 2 項' });
-    expect(screen.getByText('上次自動每日已停止：絕區零成功 2 項')).toBeTruthy();
+    push({ running: false, stopping: false, current: null, queue: [], done: [], summary: '自動每日已停止：絕區零成功 2 項', attention: true, at: Date.now() });
+    expect(screen.getByText('自動每日已停止：絕區零成功 2 項')).toBeTruthy();
+    // 只是有項目失敗（卡片上已經有寫）、或是昨天的事：不再重複
+    push({ running: false, stopping: false, current: null, queue: [], done: [], summary: '自動每日跑完，有項目失敗', attention: false, at: Date.now() });
+    expect(screen.queryByText(/有項目失敗/)).toBeNull();
+    push({ running: false, stopping: false, current: null, queue: [], done: [], summary: '自動每日停下來了', attention: true, at: Date.now() - 2 * 86400000 });
+    expect(screen.queryByText(/停下來了/)).toBeNull();
     expect(screen.getAllByText('▶ 執行').some((b) => b.disabled)).toBe(false);
   });
 

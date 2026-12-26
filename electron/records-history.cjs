@@ -36,8 +36,10 @@ function cmpNewest(a, b) {
   return String(b.begin || '').localeCompare(String(a.begin || '')) || (b.savedAt || 0) - (a.savedAt || 0);
 }
 
-/** 第一個數字（"36"、"12 / 12"、"S 評級 3" 都取得到） */
+/** 第一個數字（"36"、"12 / 12"、"S 評級 3" 都取得到）；「3 分 50 秒」換成秒 */
 function num(v) {
+  const time = /^(?:(\d+) 分 )?(\d+) 秒$/.exec(String(v ?? '').trim());
+  if (time) return Number(time[1] || 0) * 60 + Number(time[2]);
   const m = /-?\d+(\.\d+)?/.exec(String(v ?? '').replace(/,/g, ''));
   return m ? Number(m[0]) : null;
 }

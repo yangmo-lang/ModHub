@@ -310,20 +310,23 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
         <nav className="set-jump" aria-label="跳到設定區段">
           {SETTINGS_SECTIONS.map((x) => <button key={x.title} type="button" className="btn small" onClick={() => jump(x.title)}>{x.label}</button>)}
         </nav>
-        <label>XXMI Launcher 資料夾
-          <div className="row"><input value={xxmiRoot} onChange={(e) => setXxmiRoot(e.target.value)} /><button className="btn" onClick={() => pick(setXxmiRoot)}>瀏覽</button></div>
-        </label>
-        <label>QAQ Manager 安裝資料夾（選填，用來辨識角色分類）
-          <div className="row"><input value={qaqRoot} onChange={(e) => setQaqRoot(e.target.value)} /><button className="btn" onClick={() => pick(setQaqRoot)}>瀏覽</button></div>
-        </label>
-        <label>終末地遊戲資料夾（EFF 用，Endfield.exe 所在處；留空 = 使用 XXMI 的設定）
-          <div className="row">
-            <input value={effGameDir} placeholder={effAuto ? `自動：${effAuto}` : '例如 D:\\Hypergryph Launcher\\games\\Endfield Game'} onChange={(e) => setEffGameDir(e.target.value)} />
-            <button className="btn" onClick={() => pick(setEffGameDir)}>瀏覽</button>
-          </div>
-        </label>
         {onBgChange && <AppearanceSettings settings={settings} onChange={onBgChange} onShowWelcome={onShowWelcome && (() => { if (mayDiscard()) onShowWelcome(); })} />}
         {onBgChange && <BackgroundSettings settings={settings} onChange={onBgChange} />}
+        <div className="update-settings">
+          <b>資料夾</b>
+          <label>XXMI Launcher 資料夾
+            <div className="row"><input value={xxmiRoot} onChange={(e) => setXxmiRoot(e.target.value)} /><button className="btn" onClick={() => pick(setXxmiRoot)}>瀏覽</button></div>
+          </label>
+          <label>QAQ Manager 安裝資料夾（選填，用來辨識角色分類）
+            <div className="row"><input value={qaqRoot} onChange={(e) => setQaqRoot(e.target.value)} /><button className="btn" onClick={() => pick(setQaqRoot)}>瀏覽</button></div>
+          </label>
+          <label>終末地遊戲資料夾（EFF 用，Endfield.exe 所在處；留空 = 使用 XXMI 的設定）
+            <div className="row">
+              <input value={effGameDir} placeholder={effAuto ? `自動：${effAuto}` : '例如 D:\\Hypergryph Launcher\\games\\Endfield Game'} onChange={(e) => setEffGameDir(e.target.value)} />
+              <button className="btn" onClick={() => pick(setEffGameDir)}>瀏覽</button>
+            </div>
+          </label>
+        </div>
         <div className="update-settings">
           <b>啟動遊戲</b>
           <label className="check"><input type="checkbox" checked={prelaunchCheck} onChange={(e) => setPrelaunchCheck(e.target.checked)} />按「▶ 啟動」前先檢查啟用中的 MOD（衝突、缺檔、有新版），有問題時先提醒</label>

@@ -5,6 +5,7 @@ import HealthDialog from './HealthDialog.jsx';
 import TagDialog from './TagDialog.jsx';
 import RandomDialog from './RandomDialog.jsx';
 import { api, errText } from '../common.jsx';
+import MoreMenu from '../MoreMenu.jsx';
 import { ago } from '../hooks.js';
 import { ALL, UNCAT, nextSelection, pruneSelection, followId, soloPlan, skippedNote } from '../lib/localMods.js';
 import { MOD_MIME, dragPaths } from '../lib/dragMods.js';
@@ -361,7 +362,7 @@ export default function LocalView({
     <>
       <header className="toolbar">
         <div className="search-wrap">
-          <input ref={searchRef} className="search" title="Ctrl+F" placeholder="搜尋角色或 MOD 名稱（繁簡皆可）…" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={onSearchKey} />
+          <input ref={searchRef} className="search" title="Ctrl+F" placeholder="搜尋角色或 MOD" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={onSearchKey} />
           {query && <button type="button" className="search-clear" onClick={clearSearch} title="清除搜尋（Esc）" aria-label="清除搜尋">✕</button>}
         </div>
         <div className="seg">
@@ -369,7 +370,6 @@ export default function LocalView({
             <button key={k} className={`${filter === k ? 'active' : ''} ${k === 'update' ? 'seg-update' : k === 'conflict' ? 'seg-conflict' : ''}`} onClick={() => setFilter(k)}>{label}</button>
           ))}
         </div>
-        <button className="btn" onClick={() => rescan()} disabled={busy} title="F5">{busy ? '掃描中…' : '↻ 重新掃描'}</button>
         {!data.missing && data.modsDir && (
           <button className="btn" onClick={checkUpdates} disabled={!!checking}
             title={`查 GameBanana / Nexus 上有沒有新版（只限從 ModHub 下載安裝的 MOD）${updatesCheckedAt ? `\n上次檢查：${ago(updatesCheckedAt)}` : ''}`}>
@@ -381,7 +381,6 @@ export default function LocalView({
             <button key={k} className={density === k ? 'active' : ''} onClick={() => setDensity(k)} title={label} aria-label={label} aria-pressed={density === k}>{ico}</button>
           ))}
         </div>
-        {!data.missing && data.modsDir && <button className="btn" onClick={() => setShowHealth(true)} title="找出缺檔、缺少前置 MOD、不會載入或重複安裝的 MOD，看每個 MOD 占多少空間">🩺 檢查</button>}
         {libraries.map((l) => (
           <button key={l.name} className="btn warn-btn" onClick={() => setShowHealth(true)}
             title={`${l.users.length} 個啟用中的 MOD 需要「${l.name}」才能套用貼圖，${l.provider ? `它在「${l.provider.name}」裡，但停用中` : '但沒有安裝'}。按一下看是哪些、怎麼處理`}>
@@ -391,9 +390,15 @@ export default function LocalView({
         {conflictPairs.length > 0 && (majorConflicts > 0
           ? <button className="btn warn-btn" onClick={() => setShowConflicts(true)} title="啟用中的 MOD 改到同一個模型">⚠ {majorConflicts} 組衝突</button>
           : <button className="btn" onClick={() => setShowConflicts(true)} title="啟用中的 MOD 有一小部分重疊，通常看不出差別">{conflictPairs.length} 組小重疊</button>)}
-        {!isEff && !data.missing && data.modsDir && <button className="btn" onClick={() => setShowRandom(true)} disabled={busy} title="每個角色隨機挑一個 MOD 啟用">🎲 隨機</button>}
         {!isEff && !data.missing && data.modsDir && <button className="btn" onClick={() => setShowPresets(true)} disabled={busy} title="儲存或切換一組 MOD 的啟用狀態">🗂 預設組合</button>}
-        {data.modsDir && !data.missing && <button className="btn" onClick={() => api.openPath(scanId, data.modsDir)}>📂 Mods 資料夾</button>}
+        <MoreMenu label="更多動作" items={[
+          { label: busy ? '掃描中…' : '↻ 重新掃描（F5）', disabled: busy, onClick: () => rescan() },
+          ...(!data.missing && data.modsDir ? [
+            { label: '🩺 檢查 MOD', title: '找出缺檔、缺少前置 MOD、不會載入或重複安裝的 MOD，看每個 MOD 占多少空間', onClick: () => setShowHealth(true) },
+            !isEff && { label: '🎲 隨機換裝', title: '每個角色隨機挑一個 MOD 啟用', disabled: busy, onClick: () => setShowRandom(true) },
+            { label: '📂 打開 Mods 資料夾', onClick: () => api.openPath(scanId, data.modsDir) },
+          ] : []),
+        ]} />
       </header>
 
       {!isEff && (data.allTags || []).length > 0 && (

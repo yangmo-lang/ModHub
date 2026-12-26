@@ -119,4 +119,4 @@ function createRetry({ id, ctx, watching, why, guard, prepare, rerun, done, now 
   return { begin, end, mark, link, saved, mayRetry, active: () => preparing };
 }
 
-module.exports = { createRetry, closeGame, waitToolExit, waitGone, dayKey };
+module.exports = { AUTO, createRetry, closeGame, waitToolExit, waitGone, dayKey };

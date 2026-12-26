@@ -201,7 +201,7 @@ export default function DailyChain({ games, chain, setChain, showToast, onChange
       {cfg?.enabled && !open && cfg.next && <span className="card-meta ov-on">下一次：{cfg.next.day === 'today' ? '今天' : '明天'} {cfg.next.time}</span>}
       {running
         ? chain.done.map((d) => <span key={d.id} className={d.state === 'ok' ? 'card-meta' : 'error-text'}>{d.text}</span>)
-        : chain?.summary && <span className="card-meta">上次{chain.summary}</span>}
+        : chain?.attention && sameGameDay(chain.at) && <span className="error-text">{chain.summary}</span>}
       {open && cfg && <ChainSettings cfg={cfg} games={games} chain={chain} save={save} />}
     </div>
   );

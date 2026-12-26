@@ -112,7 +112,9 @@ function register(ipcMain, ctx) {
     if (!found || !id) throw new Error('找不到 MaaEnd 的實例');
     const list = meTasks.readDetail(found, id).tasks.filter((t) => t.enabled);
     if (list.length !== summary.tasks.length || list.some((t, i) => daily.cleanName(t.label) !== summary.tasks[i].name)) throw new Error('任務清單和這次的紀錄對不起來，請按一次執行');
-    const done = list.filter((t, i) => summary.tasks[i].status === 'ok' && !/^CloseGame/i.test(t.name)).map((t) => t.id);
+    // 活躍度沒滿：補跑完要再領一次獎勵，所以領獎勵的不取消勾選
+    const again = (t) => summary.lowActivity && daily.REWARD_TASK.test(daily.cleanName(t.label));
+    const done = list.filter((t, i) => summary.tasks[i].status === 'ok' && !/^CloseGame/i.test(t.name) && !again(t)).map((t) => t.id);
     if (!done.length) return;
     meTasks.pauseTasks(found, id, done, (tasks) => ctx.saveSettings({ mePaused: { instanceId: id, tasks } }));
     watchRestore();
@@ -198,10 +200,11 @@ function register(ipcMain, ctx) {
   }
 
   // 沒勾「跑完關閉 MaaEnd」時視窗會一直開著：這次的紀錄已經完成就不讓其他定時排隊空等
-  queue.setFinishedCheck('me', () => {
+  const finishedLast = () => {
     const since = Number(me.options(ctx.getSettings()).meLastRunAt) || 0;
     return since > 0 && daily.meComplete(daily.summarizeMe(root(), { since }));
-  });
+  };
+  queue.setFinishedCheck('me', finishedLast);
 
   /** 工作排程用的命令列（找不到 MaaEnd 或沒有實例時不建立） */
   function taskEntry() {
@@ -220,7 +223,12 @@ function register(ipcMain, ctx) {
     if (busy) throw new Error('MaaEnd 正在準備中');
     if (retry.active() && !isRetry) throw new Error('MaaEnd 正在自動重跑');
     // MaaEnd 只允許開一個：已經開著時再啟動只會把舊視窗叫到前面，不會自動執行
-    if (await processRunning(me.EXE)) throw new Error('MaaEnd 已經開著：請先關閉 MaaEnd，或直接在 MaaEnd 裡按「開始」');
+    if (await processRunning(me.EXE)) {
+      // 沒勾「跑完關閉」時，上次跑完的視窗會留著：定時與依序執行先正常關掉它（不強制），關不掉才放棄
+      const left = dailyRetry.AUTO.has(reason) && finishedLast();
+      try { if (left) await dailyRetry.closeGame(me.EXE, ctx.retryDeps); } catch { /* 下面會說 */ }
+      if (!left || await processRunning(me.EXE)) throw new Error('MaaEnd 已經開著：請先關閉 MaaEnd，或直接在 MaaEnd 裡按「開始」');
+    }
     if (!isRetry && paused()) {
       if (!(await meClosed())) throw new Error('查不到 MaaEnd 是不是開著，上次重跑時取消的勾選還沒還原；請再按一次');
       restoreTasks();
@@ -346,6 +354,14 @@ function register(ipcMain, ctx) {
   }
   ipcMain.handle('me:tasks', async (_e, instanceId) => ({ ...meTasks.readDetail(need(), instanceId), running: await processRunning(me.EXE) }));
   ipcMain.handle('me:setTasks', (_e, instanceId, list) => write((dir) => meTasks.setTasks(dir, instanceId, Array.isArray(list) ? list.slice(0, 300) : [])));
+  // 活躍度不滿的提醒旁邊：把領獎勵移到用理智的任務後面
+  ipcMain.handle('me:rewardLast', () => write((dir) => {
+    const { cfg, instance } = info();
+    const id = cfg.instances.find((i) => i.name === instance)?.id;
+    const next = daily.rewardAfterStamina(meTasks.readDetail(dir, id).tasks);
+    if (!next) throw new Error('順序已經排好了，下次執行就會照新的順序');
+    return meTasks.setTasks(dir, id, next.map((t) => ({ id: t.id, enabled: t.enabled })));
+  }));
   ipcMain.handle('me:setOption', (_e, instanceId, taskId, key, value) => write((dir) => meTasks.setOption(dir, instanceId, taskId, String(key), value)));
   ipcMain.handle('me:addTask', (_e, instanceId, name) => write((dir) => meTasks.addTask(dir, instanceId, String(name))));
   ipcMain.handle('me:removeTask', (_e, instanceId, taskId) => write((dir) => meTasks.removeTask(dir, instanceId, taskId)));

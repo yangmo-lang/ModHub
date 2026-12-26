@@ -107,13 +107,13 @@ export function HoyoSection({ gameId, note, sign, onSigned, showToast, onLogin }
           )}
         </div>
       )}
-      {g && g.loggedIn !== false && (
+      {/* 還沒簽的在上面「今天還沒做」和簽到列都看得到，這裡只講出了什麼問題 */}
+      {g && g.loggedIn !== false && g.error && (
         <div className="ov-section">
           <div className="ov-label">{SIGN_SOURCE(gameId)} 簽到
-            {g.signed ? <span className="ov-on card-meta">今天已簽 ✓</span> : <button className="link" disabled={busy} onClick={doSign}>{busy ? '簽到中…' : '立即簽到'}</button>}
+            <button className="link" disabled={busy} onClick={doSign}>{busy ? '簽到中…' : '再試一次'}</button>
           </div>
-          {g.error ? <span className="card-meta error-text">{g.error}</span>
-            : <span className="card-meta">本月已簽 {g.days} 天{g.reward ? ` · ${g.signed ? '今天領了' : '今天可領'} ${g.reward.name} ×${g.reward.cnt}` : ''}</span>}
+          <span className="card-meta error-text">{g.error}</span>
         </div>
       )}
     </>

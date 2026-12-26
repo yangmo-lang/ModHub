@@ -26,26 +26,26 @@ describe('HoyoDaily', () => {
     expect(M.leftText(NOW + 200 * 60000, NOW)).toBe('3 小時 20 分');
   });
 
-  it('便籤顯示體力與項目；沒簽到可以按立即簽到', async () => {
+  it('便籤顯示體力與項目；簽到只在出問題時顯示，可以再試一次', async () => {
     const note = { loggedIn: true, at: NOW, stamina: { label: '開拓力', cur: 120, max: 300, fullAt: null }, items: [{ label: '每日實訓', value: '500/500', done: true }], expeditions: { done: 2, total: 4 } };
-    const sign = { games: { SRMI: { loggedIn: true, signed: false, days: 4, reward: { name: '星瓊', cnt: 20 } } } };
+    const sign = { games: { SRMI: { loggedIn: true, signed: false, days: 4, error: '連不上 HoYoLAB' } } };
     const toast = vi.fn();
     const onSigned = vi.fn();
     render(<M.HoyoSection gameId="SRMI" note={note} sign={sign} onSigned={onSigned} showToast={toast} />);
     expect(screen.getByText('開拓力')).toBeTruthy();
-    expect(screen.getByText(/本月已簽 4 天/)).toBeTruthy();
-    fireEvent.click(screen.getByText('立即簽到'));
+    expect(screen.getByText('連不上 HoYoLAB')).toBeTruthy();
+    fireEvent.click(screen.getByText('再試一次'));
     await vi.waitFor(() => expect(onSigned).toHaveBeenCalled());
     expect(api.hoyoSign).toHaveBeenCalledWith('SRMI');
     expect(toast.mock.calls[0][0]).toMatch(/星鐵簽到：簽到成功/);
   });
 
-  it('終末地顯示 SKPORT 簽到（沒有便籤）', () => {
-    const sign = { games: { EFMI: { loggedIn: true, signed: true, days: 6, reward: { name: '折金票', cnt: 1000 } } } };
-    render(<M.HoyoSection gameId="EFMI" sign={sign} />);
-    expect(screen.getByText(/SKPORT 簽到/)).toBeTruthy();
-    expect(screen.getByText(/本月已簽 6 天 · 今天領了 折金票 ×1000/)).toBeTruthy();
-    expect(screen.queryByText(/即時便籤/)).toBeNull();
+  it('簽到正常就不在卡片上重複（上面的「今天還沒做」和簽到列都有）', () => {
+    for (const signed of [true, false]) {
+      const { container, unmount } = render(<M.HoyoSection gameId="EFMI" sign={{ games: { EFMI: { loggedIn: true, signed, days: 6 } } }} />);
+      expect(container.textContent).toBe('');
+      unmount();
+    }
   });
 
   it('沒登入時提示去登入', () => {

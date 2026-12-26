@@ -2,6 +2,7 @@
 export const SETTINGS_SECTIONS = [
   { title: '外觀', label: '外觀', keywords: 'theme 主題 字體 深色 淺色 截圖資料夾' },
   { title: '自訂背景', label: '背景', keywords: 'background 桌布' },
+  { title: '資料夾', label: '資料夾', keywords: 'xxmi qaq 路徑 終末地 安裝位置' },
   { title: '啟動遊戲', label: '啟動', keywords: '開遊戲前檢查 prelaunch' },
   { title: '遊戲內疊加介面', label: '快捷鍵', keywords: 'hotkey overlay 遊戲內面板 alt+n' },
   { title: '系統匣', label: '系統匣', keywords: 'tray 開機自動啟動 縮小 關閉' },

@@ -6,6 +6,7 @@ const od = require('./onedragon.cjs'); // 共用 dueNow / nextRun / dateKey / sc
 const auto = require('./automation.cjs');
 const daily = require('./daily-result.cjs');
 const queue = require('./daily-queue.cjs');
+const dailyRetry = require('./daily-retry.cjs');
 
 const { processRunning } = auto;
 const TASK_NAME = 'March7thAssistant';
@@ -54,10 +55,11 @@ function register(ipcMain, ctx) {
   }
 
   // 小助手跑完後視窗常停在「按 Enter 關閉」：這次的紀錄已經結束就不讓其他定時排隊空等
-  queue.setFinishedCheck('m7a', () => {
+  const finishedLast = () => {
     const since = Number(m7a.options(ctx.getSettings()).m7aLastRunAt) || 0;
     return since > 0 && Boolean(daily.summarizeM7a(root(), { since })?.finished);
-  });
+  };
+  queue.setFinishedCheck('m7a', finishedLast);
 
   function status() {
     const o = m7a.options(ctx.getSettings());
@@ -100,7 +102,12 @@ function register(ipcMain, ctx) {
     if (!fs.existsSync(exe)) throw new Error('這個資料夾裡找不到 March7th Assistant.exe（只有啟動器無法從命令列自動執行）');
     const args = m7a.launchArgs(o);
     if (busy) throw new Error('三月七小助手正在準備中');
-    if (await processRunning(m7a.EXE)) throw new Error('三月七小助手正在執行中，請等目前任務完成或先關閉視窗');
+    if (await processRunning(m7a.EXE)) {
+      // 開了「完成後暫停視窗」時，跑完的視窗會留著：定時與依序執行先正常關掉它（不強制），關不掉才放棄
+      const left = dailyRetry.AUTO.has(reason) && finishedLast();
+      try { if (left) await dailyRetry.closeGame(m7a.EXE, ctx.retryDeps); } catch { /* 下面會說 */ }
+      if (!left || await processRunning(m7a.EXE)) throw new Error('三月七小助手正在執行中，請等目前任務完成或先關閉視窗');
+    }
 
     // config.yaml 若還沒填 game_path，從 XXMI 自動補上（不覆蓋使用者既有設定）
     try {

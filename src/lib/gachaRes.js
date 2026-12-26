@@ -19,10 +19,10 @@ const parse = (s) => { try { return JSON.parse(s) || null; } catch { return null
 /** 空白或看不懂 → ''；其他取 0 以上的整數 */
 const clean = (v) => (v === '' || v == null || !Number.isFinite(Number(v)) ? '' : Math.max(0, Math.min(MAX, Math.floor(Number(v)))));
 
-/** 填過的數字；還沒填過就先帶入「抽卡規劃」填的貨幣 */
+/** 填過的數字（角色圖和抽卡規劃共用）；還沒填過就先帶入舊版抽卡規劃存的 */
 export function loadRes(gameId) {
   const saved = parse(localStorage.getItem(KEY(gameId)));
-  const from = saved || { cur: parse(localStorage.getItem(PLAN_KEY(gameId)))?.currency || '' };
+  const from = saved || ((p) => ({ cur: p?.currency || '', pass: p?.pulls || '' }))(parse(localStorage.getItem(PLAN_KEY(gameId))));
   return Object.fromEntries((RES_FIELDS[gameId] || []).map(([k]) => [k, clean(from[k])]));
 }
 export function saveRes(gameId, values) {
@@ -31,14 +31,19 @@ export function saveRes(gameId, values) {
   return v;
 }
 
+/** 這些資源可以抽幾抽；weapon：終末地武器池用武庫配額，其他遊戲角色和武器用同一種 */
+export function resPulls(gameId, values, weapon = false) {
+  if (gameId === 'EFMI' && weapon) return Math.floor((clean(values.quota) || 0) / QUOTA_TEN) * 10;
+  return Math.floor(((clean(values.cur) || 0) + (clean(values.prem) || 0) * PREM_RATE[gameId]) / CURRENCY[gameId].perPull) + (clean(values.pass) || 0);
+}
+
 /** 要畫在圖上的項目：[{ label, value, pulls? }]，最後加上換算的抽數（pulls）；都沒填就是空陣列 */
 export function resItems(gameId, values) {
   const items = (RES_FIELDS[gameId] || []).filter(([k]) => clean(values[k]) !== '').map(([k, label]) => ({ label, value: clean(values[k]) }));
   const ef = gameId === 'EFMI';
   if (['cur', 'prem', 'pass'].some((k) => clean(values[k]) !== '')) {
-    const n = Math.floor(((clean(values.cur) || 0) + (clean(values.prem) || 0) * PREM_RATE[gameId]) / CURRENCY[gameId].perPull) + (clean(values.pass) || 0);
-    items.push({ label: ef ? '角色可抽' : '可抽', value: n, pulls: true });
+    items.push({ label: ef ? '角色可抽' : '可抽', value: resPulls(gameId, values), pulls: true });
   }
-  if (ef && clean(values.quota) !== '') items.push({ label: '武器可抽', value: Math.floor(clean(values.quota) / QUOTA_TEN) * 10, pulls: true });
+  if (ef && clean(values.quota) !== '') items.push({ label: '武器可抽', value: resPulls(gameId, values, true), pulls: true });
   return items;
 }

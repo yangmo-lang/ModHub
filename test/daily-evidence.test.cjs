@@ -130,6 +130,27 @@ test('MaaEnd：活躍度不滿 100 是提醒不是失敗；語言警告不提醒
   assert.equal(d.noticeOf(plain), null);
 });
 
+test('MaaEnd：失敗前遊戲卡頓要說是哪一項；語言警告不當成失敗的線索', () => {
+  const r0 = run(at(25, 19, 21), { 拜訪好友: 'ok', 協議空間: 'fail' }, { 協議空間: [LANG] });
+  const failed = r0.logs.find((l) => l.type === 'error');
+  r0.logs.push({ taskId: 999, type: 'agent', message: '<span>⚠️ 任務失敗前遊戲視窗回應緩慢</span> <br/>任務失敗前 30 秒內…', timestamp: new Date(Date.parse(failed.timestamp) - 300).toISOString() });
+  const r = d.summarizeMe(meRoot([r0]));
+  assert.match(r.warnings.join(), /「協議空間」失敗前遊戲反應很慢/);
+  assert.equal(r.lowActivity, undefined);
+  assert.equal((r.tasks.find((t) => t.name === '協議空間').lines || []).length, 0);
+  r0.logs.at(-1).timestamp = new Date(Date.parse(failed.timestamp) - 60000).toISOString();
+  assert.equal(d.summarizeMe(meRoot([r0])).warnings, undefined, '離失敗太遠的不算');
+});
+
+test('領獎勵移到用理智的任務後面：只看有勾選的，其他順序不變；已經排好就不動', () => {
+  const L = (...a) => a.map((x) => ({ label: x.replace('-', ''), enabled: !x.startsWith('-') }));
+  const names = (l) => l && l.map((x) => x.label).join();
+  assert.equal(names(d.rewardAfterStamina(L('🤝拜訪好友', '🏅日常獎勵領取', '🏪購買穩定物資', '⚔️協議空間', '❌關閉遊戲'))), '🤝拜訪好友,🏪購買穩定物資,⚔️協議空間,🏅日常獎勵領取,❌關閉遊戲');
+  assert.equal(d.rewardAfterStamina(L('⚔️協議空間', '🏅日常獎勵領取')), null);
+  assert.equal(d.rewardAfterStamina(L('🏅日常獎勵領取', '-⚔️協議空間')), null);
+  assert.equal(d.rewardAfterStamina(L('⚔️協議空間')), null);
+});
+
 test('MaaEnd：連續失敗要遊戲日相鄰；同一天有成功就重算；整輪失敗的那次不算', () => {
   const X = { 拜訪好友: 'ok', 協議空間: 'fail', 基建任務: 'ok' };
   const OK = { ...X, 協議空間: 'ok' };

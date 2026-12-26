@@ -108,7 +108,8 @@ function register(ipcMain, ctx) {
   function lastResult(dir, o) {
     try {
       const since = Number(o.odLastRunAt) || 0;
-      const r = retry.mark(daily.summarizeOd(dir, { since, odInstance: o.odInstance, gameDir }), since);
+      const s = daily.summarizeOd(dir, { since, odInstance: o.odInstance, gameDir, ownRuns: !watcher.active() });
+      const r = s?.startedAt > since ? s : retry.mark(s, since);
       return r && { ...r, watching: watcher.active(), ...(retry.active() && { retrying: true }) };
     } catch (e) {
       console.warn('讀取一條龍執行結果失敗：', e);

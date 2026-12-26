@@ -675,7 +675,7 @@ export default function App() {
   const isHome = view === 'home';
   return (
     <div
-      className={`app ${bgImage ? 'has-bg' : ''} ${dragOver ? 'drag' : ''} ${isHome || view === 'planner' || view === 'gacha' || view === 'records' || view === 'blueprint' || view === 'daily' ? 'no-cats' : ''}`}
+      className={`app ${bgImage ? 'has-bg' : ''} ${dragOver ? 'drag' : ''} ${isHome || view === 'planner' || view === 'gacha' || view === 'records' || view === 'blueprint' || view === 'daily' || view === 'codex' || view === 'map' ? 'no-cats' : ''}`}
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragOver([...e.dataTransfer.items].every((i) => i.type.startsWith('image/')) ? 'image' : 'file'); } }}
       onDragLeave={(e) => { if (e.currentTarget === e.target || !e.relatedTarget) setDragOver(false); }}
       onDrop={onDrop}

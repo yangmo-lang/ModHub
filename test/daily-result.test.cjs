@@ -48,6 +48,15 @@ test('OneDragon：since 的意義（0 = 最新紀錄那天零點；之後沒有�
   assert.equal(d.summarizeOd(path.join(tmp(), 'nope')), null);
 });
 
+test('OneDragon：之後直接從 OneDragon 跑過，看新的那一天；跨凌晨 4 點的同一次不受影響', () => {
+  const own = odRoot({ email: [1, at(9, 0, 25)], coffee: [2, at(9, 30, 25)] });
+  assert.equal(d.summarizeOd(own, { since: at(5) }).startedAt, at(5), '監看時照舊');
+  const r = d.summarizeOd(own, { since: at(5), ownRuns: true });
+  assert.deepEqual([r.startedAt, statuses(r).email, statuses(r).coffee], [at(9, 0, 25), 'ok', 'fail']);
+  const cross = odRoot({ email: [1, at(3, 50)], coffee: [1, at(4, 20)] });
+  assert.equal(d.summarizeOd(cross, { since: at(3, 40), ownRuns: true }).startedAt, at(3, 40));
+});
+
 test('OneDragon：指定多個帳號實例時名稱加上實例名稱', () => {
   const root = odRoot({ email: [1, at(5)] }, { idx: [1, 2] });
   assert.deepEqual(d.summarizeOd(root, { odInstance: '1,2' }).tasks.map((t) => t.name), ['帳號1：郵件', '帳號2：郵件']);

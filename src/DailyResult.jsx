@@ -63,6 +63,9 @@ export default function DailyResult({ tool, result, onRefresh, onRerun, rerunDis
       {!cause && result.step && <span className="error-text">有 {result.stepCount} 項都卡在「{result.step}」這一步</span>}
       {tool === 'od' && !cause && result.fail > 0 && result.ok === 0 && <span className="error-text">全部失敗通常是遊戲停在登入、更新或公告畫面，請手動開一次遊戲確認</span>}
       {warnings.map((w) => <span key={w} className="card-meta">提醒：{w}</span>)}
+      {tool === 'me' && result.reorder && !busy && (
+        <div className="row"><button type="button" className="btn small" onClick={() => tell(async () => { await api.meRewardLast(); return '已把領獎勵移到後面，下次執行就會照新的順序'; })}>幫我調整順序</button></div>
+      )}
       {result.retried && !busy && <span className="card-meta">第一次因為「{result.retried}」沒跑完，已自動重跑一次</span>}
       {result.retryNote && !busy && <span className="card-meta">沒有自動重跑：{result.retryNote}</span>}
       {onRerun && !busy && (result.fail > 0 || notrun > 0) && (

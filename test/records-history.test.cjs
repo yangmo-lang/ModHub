@@ -34,3 +34,11 @@ test('num：取得第一個數字', () => {
   assert.equal(h.num('1,234'), 1234);
   assert.equal(h.num('S'), null);
 });
+
+test('時間換成秒再比：3 分 50 秒 → 4 分 10 秒是多 20 秒，不是多 1', () => {
+  const { num } = require('../electron/records-history.cjs');
+  assert.equal(num('4 分 10 秒') - num('3 分 50 秒'), 20);
+  assert.equal(num('45 秒'), 45);
+  assert.equal(num('前 9.18%'), 9.18);
+  assert.equal(num('12 / 12'), 12);
+});

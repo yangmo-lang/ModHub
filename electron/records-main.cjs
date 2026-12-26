@@ -124,7 +124,9 @@ function register(ipcMain, ctx) {
   // 角色匯出成橫幅圖：先產生預覽（PNG 留在記憶體），再由使用者決定存檔或複製
   // ids 是畫面上目前顯示的角色（有搜尋時只匯出搜尋結果），沒給就全部；opts.group 依稀有度分段
   let lastBanner = null; // { png, name }
-  ipcMain.handle('records:renderBanner', async (_e, gameId, ids, opts = {}) => {
+  let bannerSeq = 0; // 關掉預覽再開一張時，較慢的舊圖不能蓋掉新的，不然會存到別張
+  ipcMain.handle('records:renderBanner', async (e, gameId, ids, opts = {}) => {
+    const seq = ++bannerSeq;
     const data = readAll()[gameId];
     if (!data?.characters?.length) throw new Error('還沒有角色資料，請先查詢戰績');
     const pick = Array.isArray(ids) && ids.length ? new Set(ids.map(String)) : null;
@@ -141,12 +143,18 @@ function register(ipcMain, ctx) {
       clearTimeout(timer);
       shown = banner.withCodexArt(chars, codex);
     }
-    const png = await banner.renderBanner(banner.bannerHtml(data, shown, opts), { BrowserWindow });
+    // 主視窗關了就不用產了；隱藏的產圖視窗留著會讓程式關不掉
+    let hidden = null;
+    const stop = () => { if (hidden && !hidden.isDestroyed()) hidden.destroy(); };
+    e?.sender?.once?.('destroyed', stop);
+    let out;
+    try { out = await banner.renderBanner(banner.bannerHtml(data, shown, opts), { BrowserWindow, onWindow: (w) => { hidden = w; } }); } finally { e?.sender?.off?.('destroyed', stop); }
+    const { png, missing } = out;
     const d = new Date();
     const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-    lastBanner = { png, name: `${opts.showName !== false && data.role?.name ? data.role.name : gameId}-${stamp}.png`.replace(/[\\/:*?"<>|]/g, '_') };
+    if (seq === bannerSeq) lastBanner = { png, name: `${opts.showName !== false && data.role?.name ? data.role.name : gameId}-${stamp}.png`.replace(/[\\/:*?"<>|]/g, '_') };
     const size = pngSize(png);
-    return { dataUrl: `data:image/png;base64,${png.toString('base64')}`, width: size.width, height: size.height, count: chars.length };
+    return { dataUrl: `data:image/png;base64,${png.toString('base64')}`, width: size.width, height: size.height, count: chars.length, missing };
   });
   ipcMain.handle('records:saveBanner', async (e) => {
     if (!lastBanner) throw new Error('請先產生角色圖');

@@ -35,9 +35,11 @@ export function dailyResultText(r) {
   if (!r || !sameGameDay(r.startedAt)) return null;
   if (r.running) return { text: '執行中' };
   if (r.none) return { text: '今天啟動過，但沒有執行紀錄', bad: true };
-  const note = r.note ? `（${r.note}）` : ''; // 看得出來的原因，或工具自己的提醒
-  if (!r.fail && !r.notrun) return { text: `${r.ok ? `今天完成 ${r.ok} 項` : '今天的項目先前都已完成'}${note}` };
-  return { text: `今天成功 ${r.ok}${r.fail ? `、失敗 ${r.fail}` : ''}${r.notrun ? `、沒執行 ${r.notrun}` : ''}${note}`, bad: true };
+  const hint = r.hint ? `；${r.hint}` : ''; // 工具自己的提醒，和失敗是兩回事
+  if (!r.fail && !r.notrun) return { text: `${r.ok ? `今天完成 ${r.ok} 項` : '今天的項目先前都已完成'}${hint}` };
+  const names = (r.failed || []).slice(0, 2).join('、');
+  const failed = !r.fail ? '' : `、失敗 ${r.fail}${names ? `：${names}${r.fail > 2 ? '…' : ''}` : ''}${r.note ? `（${r.note}）` : ''}`; // note：看得出來的原因
+  return { text: `今天成功 ${r.ok}${r.notrun ? `、沒執行 ${r.notrun}` : ''}${failed}${hint}`, bad: true };
 }
 
 function dailyText(d) {
@@ -79,6 +81,7 @@ export function todayTodos(games, { sign, notes } = {}, now = new Date()) {
       const r = d.result && sameGameDay(d.result.startedAt, now) ? d.result : null;
       if (d.scheduled || r) known = true;
       if (r && !r.running && (r.none || r.fail || r.notrun)) add('daily', `${d.tool}有沒完成的項目`, 'daily');
+      else if (r && !r.running && r.hint) add('activity', r.hint, 'daily');
       else if (!r && d.scheduled && !sameGameDay(d.lastRunAt, now)) add('daily', `${d.tool}還沒跑（定時 ${d.time}）`, 'daily');
     }
   }

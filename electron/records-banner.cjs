@@ -306,15 +306,17 @@ function bannerHtml(data, characters = data?.characters || [], opts = {}) {
 // 一次截太高的畫面會失敗（實測約 5000 像素以上），所以分段捲動、截圖，再拼成一張
 const SLICE = 1000;
 
-/** 頁面裡執行：等圖片載完。立繪載不到或太慢就換成頭像，頭像也載不到就藏起來。回傳頁面高度 */
+/** 頁面裡執行：開始載圖並等它們載完。立繪載不到或太慢就換成頭像，頭像也載不到就藏起來。回傳 { height, missing: 幾張圖沒載到 } */
 const WAIT_IMAGES = (timeoutMs) => `new Promise((resolve) => {
   const imgs = [...document.images];
   let left = imgs.length;
-  const done = () => { clearTimeout(timer); resolve(Math.ceil(document.body.offsetHeight)); }; // 不用 scrollHeight：內容比視窗短時會量到視窗高度
+  const lost = (im) => im.lost || !im.naturalWidth;
+  const done = () => { clearTimeout(timer); resolve({ height: Math.ceil(document.body.offsetHeight), missing: imgs.filter((im) => !im.classList?.contains?.('bk') && lost(im)).length }); }; // 不用 scrollHeight：內容比視窗短時會量到視窗高度
   const useIcon = (im) => {
     const [fb, ...more] = (im.dataset?.fb || '').split('\\n');
     if (!fb) return false;
     im.dataset.fb = more.join('\\n');
+    im.lost = true;
     im.classList.remove('art');
     im.src = fb;
     return true;
@@ -325,6 +327,7 @@ const WAIT_IMAGES = (timeoutMs) => `new Promise((resolve) => {
   }, ${timeoutMs});
   if (!left) return done();
   for (const im of imgs) {
+    if (im.dataset?.src) im.src = im.dataset.src;
     // 掛事件前就已經載入失敗的圖也要處理，不然匯出圖上是破圖圖示
     const fin = () => {
       if (!im.naturalWidth && useIcon(im)) return; // 等頭像載完再算
@@ -337,18 +340,25 @@ const WAIT_IMAGES = (timeoutMs) => `new Promise((resolve) => {
   }
 })`;
 
-/** 在離屏視窗載入橫幅並截圖，回傳 PNG Buffer */
-async function renderBanner(html, { BrowserWindow, timeoutMs = 25000 } = {}) {
+/**
+ * 在離屏視窗載入橫幅並截圖，回傳 { png: Buffer, missing: 幾張圖沒載到 }
+ * onWindow(win)：呼叫端可以提早關掉它（例如主視窗關了）
+ */
+async function renderBanner(html, { BrowserWindow, timeoutMs = 25000, onWindow } = {}) {
   const win = new BrowserWindow({
     show: false, width: BANNER_WIDTH * SCALE, height: SLICE * SCALE, useContentSize: true,
     webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: true, zoomFactor: SCALE },
   });
   const wc = win.webContents;
+  onWindow?.(win);
   try {
-    await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    // loadURL 會等頁面上的圖片全部載完，圖床不回應就永遠等下去：頁面先不載圖，載好後再由 WAIT_IMAGES 開始載並計時
+    const page = html.replace(/(<img\b[^>]*?) src="/g, '$1 data-src="');
+    await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`);
     wc.setZoomFactor(SCALE);
     win.setContentSize(BANNER_WIDTH * SCALE, SLICE * SCALE);
-    const total = Math.max(100, await wc.executeJavaScript(WAIT_IMAGES(timeoutMs), true));
+    const { height: tall, missing } = await wc.executeJavaScript(WAIT_IMAGES(timeoutMs), true);
+    const total = Math.max(100, tall);
     let png = null;
     for (let y = 0; y < total;) {
       const h = Math.min(SLICE, total - y);
@@ -361,7 +371,7 @@ async function renderBanner(html, { BrowserWindow, timeoutMs = 25000 } = {}) {
       await png.add(img.toBitmap(), height);
       y += h;
     }
-    return await png.end();
+    return { png: await png.end(), missing };
   } finally {
     if (!win.isDestroyed()) win.destroy();
   }

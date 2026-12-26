@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { MODELS, modelKeyFor, plan } from './lib/gachaOdds.js';
 import { bannerGoneDays } from './lib/gachaStale.js';
+import { RES_FIELDS, loadRes, resPulls, saveRes } from './lib/gachaRes.js';
 
 const PLAN_KEY = (g) => `modhub.gachaPlan.${g}`;
 const pct = (x) => `${(x * 100).toFixed(x > 0.995 && x < 1 ? 1 : 0)}%`;
@@ -75,8 +76,10 @@ export default function GachaPlanner({ gameId, group, T, alwaysOpen = false }) {
   const open = alwaysOpen || openSaved;
   const [start, setStart] = useState(auto);
   useEffect(() => { setStart(auto); }, [auto]);
-  const pulls = saved.pulls ?? 0;
-  const currency = saved.currency ?? 0;
+  // 手上的抽卡資源和戰績的角色圖共用，填一次就好；終末地武器池看武庫配額
+  const weapon = gameId === 'EFMI' && modelKey === 'efWeapon';
+  const [res0, setRes] = useState(() => loadRes(gameId));
+  const fields = (RES_FIELDS[gameId] || []).filter(([k]) => (k === 'quota') === weapon);
   const copies = saved.copies ?? 1;
   const save = (patch) => {
     const v = { ...saved, ...patch };
@@ -84,7 +87,7 @@ export default function GachaPlanner({ gameId, group, T, alwaysOpen = false }) {
     localStorage.setItem(PLAN_KEY(gameId), JSON.stringify(v));
   };
   const cur = CURRENCY[gameId];
-  const total = pulls + (cur ? Math.floor(currency / 160) : 0);
+  const total = resPulls(gameId, res0, weapon);
   const res = useMemo(() => (m && open ? plan(modelKey, start, { pulls: total, copies }) : null), [m, open, modelKey, start, total, copies]);
   if (!m) return null;
 
@@ -106,8 +109,9 @@ export default function GachaPlanner({ gameId, group, T, alwaysOpen = false }) {
       {open && res && (
         <div className="gplan-body">
           <div className="gplan-form">
-            <label>存了 <input type="number" min="0" value={pulls} onChange={(e) => save({ pulls: num(e.target.value, 3000) })} aria-label="存了幾抽" /> 抽</label>
-            {cur && <label>＋ <input type="number" min="0" step="160" value={currency} onChange={(e) => save({ currency: num(e.target.value, 999999) })} aria-label={`另外有多少${cur}`} /> {cur}</label>}
+            {fields.map(([k, label]) => (
+              <label key={k}>{label} <input type="number" min="0" value={res0[k]} placeholder="0" onChange={(e) => setRes(saveRes(gameId, { ...res0, [k]: e.target.value }))} /></label>
+            ))}
             <label>想要 <select value={copies} onChange={(e) => save({ copies: Number(e.target.value) })} aria-label="想要幾個">
               {[1, 2, 3, 4, 5, 6, 7].map((n) => <option key={n} value={n}>{n}</option>)}
             </select> 個 {upWord}</label>

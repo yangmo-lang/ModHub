@@ -18,6 +18,10 @@ const TEXT = {
 const pad2 = (n) => String(n).padStart(2, '0');
 const fmtAt = (t) => { if (!t) return ''; const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
 const rarityClass = (r) => `r-${String(r || '').toLowerCase()}`;
+// 越小越好的欄位：變小才是進步
+const LOWER_BETTER = /排名|時間|最快/;
+const ELEMENT = { physical: '物理', fire: '火', ice: '冰', lightning: '雷', wind: '風', quantum: '量子', imaginary: '虛數' }; // 舊的星鐵紀錄存的是英文
+const refreshing = new Map(); // 遊戲 → 進行中的查詢：切走再回來時接上，結果不會不見
 const SORT_KEY = 'modhub.recordsSort';
 const savedSort = () => { try { return localStorage.getItem(SORT_KEY) === 'level' ? 'level' : 'rarity'; } catch { return 'rarity'; } };
 
@@ -45,12 +49,11 @@ function CharCard({ c, plan }) {
       </div>
       <div className="rec-char-text">
         <b>{c.name}</b>
-        <span className="card-meta">Lv.{c.level} · {c.rank}{c.stage ? ` · ${c.stage}` : ''}</span>
-        {(c.element || c.profession) && <span className="card-meta">{[c.element, c.profession].filter(Boolean).join(' · ')}</span>}
+        {(c.element || c.profession || c.stage) && <span className="card-meta">{[ELEMENT[c.element] || c.element, c.profession, c.stage].filter(Boolean).join(' · ')}</span>}
         {c.weapon && (
-          <span className="card-meta rec-weapon" title={c.weapon.name}>
-            {c.weapon.icon ? <img src={c.weapon.icon} alt="" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.display = 'none'; }} /> : '⚔ '}
-            {c.weapon.name} Lv.{c.weapon.level} · {c.weapon.refine}
+          <span className={`rec-weapon ${String(c.badge || '').includes('+') ? 'sig' : ''}`} title={c.weapon.name}>
+            {c.weapon.icon && <img src={c.weapon.icon} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.display = 'none'; }} />}
+            <span><b>{c.weapon.name}</b><small>Lv.{c.weapon.level} · {c.weapon.refine}</small></span>
           </span>
         )}
         {c.skills && <span className="card-meta">技能 {c.skills}</span>}
@@ -291,6 +294,7 @@ function BannerPreview({ gameId, ids, chars, onClose, showToast }) {
         <div className="row rec-banner-head">
           <h3>角色圖預覽</h3>
           {img && <span className="card-meta">{img.count} 位 · {img.width}×{img.height}</span>}
+          {img?.missing > 0 && !busy && <span className="error-text">有 {img.missing} 張圖沒載到，檢查網路後關掉再開一次</span>}
           <div className="spacer" />
           {heroes.length > 3 && (
             <label className="rec-hero-pick">封面角色
@@ -363,7 +367,7 @@ export function History({ gameId, uid, charMap, reloadKey }) {
                   return (
                     <span key={st.label} className="st">
                       {st.label} <b>{st.value}</b>
-                      {d ? <i className={d > 0 ? 'up' : 'down'} title="和前一期比較">{d > 0 ? `▲${d}` : `▼${-d}`}</i> : null}
+                      {d ? <i className={(d > 0) !== LOWER_BETTER.test(st.label) ? 'up' : 'down'} title="和前一期比較">{d > 0 ? '▲' : '▼'}{Math.abs(d)}{/秒$/.test(st.value) ? ' 秒' : ''}</i> : null}
                     </span>
                   );
                 })}
@@ -454,23 +458,32 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
     setData(null); setError(''); setLogins(null); setChKey(''); setQ('');
     api.recordsGet(gameId).then(setData).catch(() => {});
     refreshLogins();
+    if (refreshing.has(gameId)) follow(refreshing.get(gameId));
     const off = api.onRecordsProgress?.((p) => { if (p.gameId === gameId) setStage(p.stage); });
-    return () => off?.();
+    return () => { off?.(); alive.current = false; };
   }, [gameId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 連不上而無法確認時也讓查詢可以按：按了會說明是連線問題
   const loggedIn = (logins || []).some((l) => l.loggedIn || l.error);
-  const query = async (uid) => {
+  const alive = useRef(true);
+  const query = (uid) => {
+    const job = Promise.resolve(api.recordsRefresh(gameId, uid ? { uid } : {})).finally(() => refreshing.delete(gameId));
+    refreshing.set(gameId, job);
+    return follow(job);
+  };
+  async function follow(job) {
+    alive.current = true;
     setBusy(true); setError(''); setStage('');
     try {
-      const r = await api.recordsRefresh(gameId, uid ? { uid } : {});
+      const r = await job;
+      if (!alive.current) return; // 已經切走：回來時會讀到存好的結果
       setData(r);
       if (r.warnings?.length) showToast(`部分資料讀不到：${r.warnings[0]}`, 'error');
     } catch (e) {
       setError(errText(e));
       if (/登入/.test(errText(e))) refreshLogins(); // 登入過期時讓上方換成「登入」按鈕
     } finally { setBusy(false); setStage(''); }
-  };
+  }
   const doLogin = async (provider) => {
     setLoginBusy(provider);
     try {

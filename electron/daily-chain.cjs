@@ -196,7 +196,9 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
     const bad = note || state.done.some((d) => d.state === 'fail' || d.state === 'error' || d.state === 'skip' || (d.state === 'norecord' && d.id !== 'm7a'));
     const skipOnly = bad && state.done.every((d) => d.state === 'ok' || d.state === 'skip' || (d.state === 'norecord' && d.id === 'm7a'));
     const title = note ? '自動每日停下來了' : state.stopping && left.length ? '自動每日已停止' : skipOnly ? '自動每日跑完，有的沒有執行' : bad ? '自動每日跑完，有項目失敗' : '自動每日都跑完了';
-    state = { ...state, running: false, bad: Boolean(bad), stopping: false, current: null, queue: [], summary: `${title}：${parts.join('；') || '沒有執行任何項目'}` };
+    // 有工具沒啟動或中途停下來：這種卡片上看不出來，要在總覽講；項目失敗各張卡片已經有寫
+    const attention = Boolean(note || left.length || state.done.some((d) => d.state === 'error' || d.state === 'skip'));
+    state = { ...state, at: now(), attention, running: false, bad: Boolean(bad), stopping: false, current: null, queue: [], summary: `${title}：${parts.join('；') || '沒有執行任何項目'}` };
     push();
     notify?.({ title, body: parts.join('；') || '沒有執行任何項目', level: bad ? 'error' : 'info' });
   }

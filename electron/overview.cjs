@@ -58,7 +58,7 @@ function dailyBrief(gameId, settings = {}, result = null, ready = false, takeove
   // 工具中途被關掉時紀錄會停在「執行中」：沒有在監看就是沒跑完
   const notrun = (result?.tasks || []).filter((t) => t.status === 'notrun' || (t.status === 'running' && !result.watching)).length;
   return {
-    ...(result && { result: { startedAt: result.startedAt, ok: result.ok, fail: result.fail, notrun, none: Boolean(result.none), running: Boolean(result.watching || result.retrying), ...((result.cause || result.warnings?.length) && { note: result.cause?.short || '活躍度不滿 100' }) } }),
+    ...(result && { result: { startedAt: result.startedAt, ok: result.ok, fail: result.fail, notrun, none: Boolean(result.none), running: Boolean(result.watching || result.retrying), ...(result.fail > 0 && result.failed?.length && { failed: result.failed }), ...(result.cause?.short && { note: result.cause.short }), ...(result.lowActivity && { hint: '活躍度不滿 100' }) } }),
     tool: d.tool,
     ...(ready && { ready: true }), // 工具裝好了，可以從總覽直接執行
     scheduled: Boolean(settings[d.enabled]),

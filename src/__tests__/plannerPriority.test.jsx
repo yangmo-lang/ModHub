@@ -13,7 +13,7 @@ const calc = (plan) => ({
   materials: [], exp: [], expItemIds: [], notes: [], failed: [],
   perEntry: plan.entries.map((e, i) => ({ key: e.key, cfg: e, exp: {}, materials: [], off: !!e.off, short: !e.off && i ? { gem: 3 } : {}, shortExp: {} })),
 });
-const last = () => api.plannerSave.mock.calls.at(-1)[1];
+const last = () => api.plannerSave.mock.calls.at(-1)?.[1];
 
 beforeEach(() => {
   Object.assign(api, {
@@ -42,6 +42,26 @@ describe('養成目標', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
     fireEvent.click(screen.getByText('完成'));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('加角色時用戰績查到的等級開始；讀不到戰績就從預設開始', async () => {
+    const add = async () => {
+      const { unmount } = render(<Planner gameId="SRMI" gameName="星鐵" showToast={() => {}} />);
+      await waitFor(() => expect(screen.getByText('＋ 角色').disabled).toBe(false));
+      fireEvent.click(screen.getByText('＋ 角色'));
+      fireEvent.click([...screen.getByRole('dialog').querySelectorAll('.pick')].find((b) => b.textContent.includes('姬子')));
+      await waitFor(() => screen.getByText('已加入 1 個，可以繼續選'));
+      await waitFor(() => expect(last()?.entries.at(-1).id).toBe('1003'));
+      const { level } = last().entries.at(-1).cur;
+      unmount();
+      return level;
+    };
+    api.recordsGet = vi.fn(async () => ({ characters: [{ id: '1001', level: 70 }, { id: '1003', level: 60 }] }));
+    expect(await add()).toBe(60);
+    api.plannerSave.mockClear();
+    api.recordsGet = vi.fn(async () => { throw new Error('x'); });
+    expect(await add()).toBe(1);
+    delete api.recordsGet;
   });
 
   it('上下移動改優先順序，取消勾選存成暫不計入', async () => {

@@ -381,6 +381,51 @@ test('手動重跑時有下載好還沒裝的更新：先問，選打開 MaaEnd 
   assert.equal(h.elevated.length, n + 1);
 });
 
+test('上次跑完的視窗還開著：定時會先正常關掉再跑；手動、上次沒跑完、關不掉都照舊拒絕', async (t) => {
+  const cp = require('node:child_process');
+  const closes = [];
+  let stuck = false;
+  const deps = { sleep: async (ms) => { t.mock.timers.setTime(Date.now() + ms); }, state: () => null, execFile: (...a) => { closes.push(a[1].join(' ')); if (!stuck) state.running = []; a.at(-1)(); }, runningSet: async () => new Set(state.running.map((x) => x.toLowerCase())) };
+  assert.ok(cp);
+  const h = updateSetup(t, { ctx: { retryDeps: deps } });
+  await h.api.run('schedule');
+  await h.finish([['🤝拜訪好友', 'success'], ['⚔️協議空間', 'success'], ['關閉遊戲（PC）', 'success']]);
+  state.running = ['MaaEnd.exe'];
+  await assert.rejects(h.api.run('manual'), /已經開著/);
+  assert.equal(closes.length, 0, '手動不關使用者的視窗');
+  stuck = true;
+  await assert.rejects(h.api.run('schedule'), /已經開著/);
+  stuck = false;
+  const n = h.elevated.length;
+  await h.api.run('schedule');
+  assert.equal(h.elevated.length, n + 1);
+  assert.ok(closes.every((x) => x === '/im MaaEnd.exe'), '不加 /F');
+  await h.finish([['🤝拜訪好友', 'success']]);
+});
+
+test('活躍度不滿：重跑沒完成的項目時一併再領獎勵；一鍵把領獎勵排到理智任務後面', async (t) => {
+  const h = updateSetup(t);
+  const cfg = h.config();
+  h.w('interface.json', JSON.stringify({ version: 'v3.6.0', task: [{ name: 'Reward', label: '🏅日常獎勵領取' }, { name: 'Space', label: '⚔️協議空間' }, { name: 'CloseGamePC', label: '關閉遊戲（PC）' }] }));
+  cfg.instances[0].tasks = [{ id: 'r', taskName: 'Reward', enabled: true }, { id: 'b', taskName: 'Space', enabled: true }, { id: 'c', taskName: 'CloseGamePC', enabled: true }];
+  h.w('config/mxu-MaaEnd.json', JSON.stringify(cfg));
+  await h.api.run('manual');
+  await h.finish([['🏅日常獎勵領取', 'success'], ['⚔️協議空間', 'error'], ['關閉遊戲（PC）', 'success']]);
+  const file = path.join(h.root, 'history', 'i1.json');
+  const runs = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const list = Array.isArray(runs) ? runs : runs.runs;
+  list.at(-1).logs.push({ type: 'focus', taskId: 200000001, message: '今日活躍度不滿100，請留意', timestamp: list.at(-1).startedAt });
+  fs.writeFileSync(file, JSON.stringify(runs));
+  fs.utimesSync(file, Date.now() / 1000 + 60, Date.now() / 1000 + 60);
+  assert.equal(h.api.lastResult().reorder, true);
+  await h.call('me:rerun');
+  assert.equal(h.enabled(), 'r:true,b:true,c:true', '獎勵不取消勾選');
+  await h.finish([['🏅日常獎勵領取', 'success'], ['⚔️協議空間', 'success'], ['關閉遊戲（PC）', 'success']]);
+  await h.call('me:rewardLast');
+  assert.equal(h.enabled(), 'b:true,r:true,c:true');
+  await assert.rejects(h.call('me:rewardLast'), /已經排好/);
+});
+
 test('看失敗畫面：打開對應的截圖；沒有就說沒有', async (t) => {
   const h = setup(t);
   const at = new Date(2026, 11, 24, 5, 51, 35).getTime();

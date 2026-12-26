@@ -5,6 +5,7 @@ import { useDialog } from './lib/useDialog.js';
 import { readPlan, savePlan } from './lib/plannerSave.js';
 import { completeEntry, restoreEntry, sameSide, singleView, targetCosts } from './lib/plannerOps.js';
 import { pressable } from './lib/a11y.js';
+import { matchCharacter, withProgress } from './lib/plannerAdd.js';
 import { errText } from './lib/errText.js';
 
 const api = window.modhub;
@@ -176,7 +177,12 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
     if (adding.current.has(k)) return;
     adding.current.add(k);
     try {
-      const cfg = await api.plannerDefault(g, ent.kind, ent.id);
+      let cfg = await api.plannerDefault(g, ent.kind, ent.id);
+      if (ent.kind === 'character') {
+        // 戰績查過的話，直接從現在的等級開始
+        const known = (await Promise.resolve(api.recordsGet?.(g)).catch(() => null))?.characters || [];
+        cfg = withProgress(cfg, known.find((c) => String(matchCharacter(g, c, entities)?.id) === String(ent.id)));
+      }
       if (g !== gameRef.current) return;
       setPlan((p) => ({ ...p, entries: [...p.entries, cfg] }));
       setSelected(cfg.key); // 選角視窗不關：常常一次要加好幾個

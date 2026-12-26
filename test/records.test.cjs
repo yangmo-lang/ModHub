@@ -417,7 +417,8 @@ test('角色圖：立繪載不到改用頭像，頭像也載不到才藏起來',
   };
   const [ok, bad] = [img(true), img(false)];
   const document = { images: [ok, bad], body: { offsetHeight: 100 } };
-  await renderBanner('<html></html>', { BrowserWindow: fakeWindow(document) });
+  const r = await renderBanner('<html></html>', { BrowserWindow: fakeWindow(document) });
+  assert.equal(r.missing, 2, '換成頭像的也算沒載到');
   assert.deepEqual([ok.url, ok.removed, ok.style.visibility], ['icon', 'art', undefined]);
   assert.equal(bad.style.visibility, 'hidden');
 });
@@ -464,12 +465,26 @@ test('角色圖：抽卡資源有填才顯示，內容會跳脫，看不懂的�
   assert.match(html, /<div class="rs"><div><b>12,480<\/b><span>&lt;原石&gt;<\/span><\/div><div class="pl"><b>0<\/b><span>可抽<\/span><\/div><\/div>/);
 });
 
+test('角色圖：頁面先不載圖，圖床不回應時才不會卡在開頁面', async () => {
+  const { renderBanner, bannerHtml } = require('../electron/records-banner.cjs');
+  const pages = [];
+  const Base = fakeWindow({ images: [], body: { offsetHeight: 100 } });
+  class Win extends Base { async loadURL(u) { pages.push(decodeURIComponent(u)); } }
+  let seen = null;
+  const c = { id: '1', name: 'a>b', rarity: 5, level: 1, image: 'https://x/a.png?q=1&r=">', icon: 'https://x/i.png', weapon: { name: 'w', icon: 'https://x/w.png' } };
+  await renderBanner(bannerHtml({ gameId: 'SRMI', role: {}, characters: [c] }), { BrowserWindow: Win, onWindow: (w) => { seen = w; } });
+  assert.ok(seen instanceof Win);
+  assert.ok(pages[0].includes('data-src="https://x/a.png'));
+  assert.ok(!/<img[^>]*\ssrc=/.test(pages[0]));
+});
+
 test('角色圖：很長的圖分段截圖再依序拼起來', async () => {
   const { renderBanner, SCALE } = require('../electron/records-banner.cjs');
   const document = { images: [], body: { offsetHeight: 2300 } };
   const seen = [];
   const Win = fakeWindow(document, seen);
-  const png = await renderBanner('<html></html>', { BrowserWindow: Win });
+  const { png, missing } = await renderBanner('<html></html>', { BrowserWindow: Win });
+  assert.equal(missing, 0);
   assert.deepEqual(seen, [[0, 1000 * SCALE], [1000, 1000 * SCALE], [2000, 300 * SCALE]]);
   assert.deepEqual(require('../electron/png-stream.cjs').pngSize(png), { width: 2, height: 2300 * SCALE });
 });

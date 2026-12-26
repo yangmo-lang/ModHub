@@ -65,6 +65,7 @@ contextBridge.exposeInMainWorld('modhub', {
   meStatus: () => ipcRenderer.invoke('me:status'),
   meRun: () => ipcRenderer.invoke('me:run'),
   meRerun: () => ipcRenderer.invoke('me:rerun'),
+  meRewardLast: () => ipcRenderer.invoke('me:rewardLast'),
   meOpenTool: () => ipcRenderer.invoke('me:openTool'),
   meFailShot: (from, at) => ipcRenderer.invoke('me:failShot', from, at),
   meOpenConfigDir: () => ipcRenderer.invoke('me:openConfigDir'),

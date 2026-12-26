@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MODELS, modelKeyFor, topRate, simulate, worstCase, plan } from '../lib/gachaOdds.js';
 import GachaPlanner, { startFromGroup } from '../GachaPlanner.jsx';
@@ -45,6 +45,21 @@ describe('gachaOdds', () => {
 });
 
 describe('GachaPlanner', () => {
+  beforeEach(() => localStorage.clear());
+  it('終末地：角色池和武器池用不同的資源，和角色圖共用同一份', () => {
+    localStorage.setItem('modhub.gachaRes.EFMI', JSON.stringify({ cur: 5000, pass: 2, quota: 1980 }));
+    const total = (key) => { const { container, unmount } = render(<GachaPlanner gameId="EFMI" group={{ key, banners: [] }} alwaysOpen />); const s = container.querySelector('.gplan-big small').textContent; const labels = [...container.querySelectorAll('.gplan-form label')].map((l) => l.textContent.trim()); unmount(); return [s, labels]; };
+    const [char, cl] = total('Special');
+    expect(char).toMatch(/用 12 抽/);
+    expect(cl).toEqual(expect.arrayContaining(['嵌晶玉', '衍質源石', '特許尋訪憑證']));
+    const [weapon, wl] = total('weapon');
+    expect(weapon).toMatch(/用 10 抽/);
+    expect(wl).toContain('武庫配額');
+    expect(wl).not.toContain('嵌晶玉');
+    render(<GachaPlanner gameId="EFMI" group={{ key: 'Special', banners: [] }} alwaysOpen />);
+    fireEvent.change(screen.getByLabelText('特許尋訪憑證'), { target: { value: '7' } });
+    expect(JSON.parse(localStorage.getItem('modhub.gachaRes.EFMI'))).toMatchObject({ cur: 5000, pass: 7, quota: 1980 });
+  });
   const group = {
     key: 'gi:301', pityNow: 40,
     banners: [{ entries: [{ type: 'top', isUp: false, time: 2, name: 'X' }, { type: 'top', isUp: true, time: 1, name: 'Y' }] }],
@@ -55,7 +70,7 @@ describe('GachaPlanner', () => {
   it('展開後輸入抽數顯示機率；常駐池不顯示', () => {
     const { container } = render(<GachaPlanner gameId="GIMI" group={group} T={{ top: '5★' }} />);
     fireEvent.click(screen.getByText('🎯 抽卡規劃'));
-    fireEvent.change(screen.getByLabelText('存了幾抽'), { target: { value: '50' } });
+    fireEvent.change(screen.getByLabelText('糾纏之緣'), { target: { value: '50' } });
     // 已墊 40 + 大保底：50 抽到 90 必定拿到
     expect(container.querySelector('.gplan-big b').textContent).toBe('100%');
     expect(screen.getByText('50', { selector: 'b' })).toBeTruthy();
@@ -86,7 +101,7 @@ describe('抽卡規劃入口', () => {
     const { PlanView } = await import('../Gacha.jsx');
     render(<PlanView gameId="GIMI" vis={null} T={{ top: '5★', bigText: 'UP' }} onClose={() => {}} />);
     expect(screen.getByText('🎯 抽卡規劃')).toBeTruthy();
-    expect(screen.getByLabelText('存了幾抽')).toBeTruthy();
+    expect(screen.getByLabelText('糾纏之緣')).toBeTruthy();
     fireEvent.click(screen.getByText('武器活動祈願'));
     expect(screen.getAllByText(/UP 武器/).length).toBeGreaterThan(0);
   });

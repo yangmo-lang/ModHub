@@ -114,6 +114,8 @@ interface ModhubApi {
   meRun(): Promise<any>;
   /** me:rerun */
   meRerun(): Promise<any>;
+  /** me:rewardLast */
+  meRewardLast(): Promise<any>;
   /** me:openTool */
   meOpenTool(): Promise<any>;
   /** me:failShot */

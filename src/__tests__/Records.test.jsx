@@ -155,4 +155,22 @@ describe('Records 歷史', () => {
     expect((await screen.findByLabelText('星瓊')).value).toBe('1600');
     api.recordsGet.mockReset();
   });
+
+  it('查詢途中切走再回來：接上進行中的查詢，不會重查，結果會出現', async () => {
+    api.recordsGet.mockResolvedValue(null);
+    let done;
+    api.recordsRefresh.mockReset();
+    api.recordsRefresh.mockReturnValueOnce(new Promise((r) => { done = r; }));
+    const first = render(<Records gameId="SRMI" gameName="星鐵" showToast={() => {}} />);
+    const btn = await screen.findByText('查詢戰績');
+    await vi.waitFor(() => expect(btn.disabled).toBe(false));
+    fireEvent.click(btn);
+    first.unmount();
+    render(<Records gameId="SRMI" gameName="星鐵" showToast={() => {}} />);
+    await vi.waitFor(() => expect(screen.queryByText('查詢戰績')?.disabled ?? true).toBe(true));
+    done(DATA);
+    expect(await screen.findByText('開拓者')).toBeTruthy();
+    expect(api.recordsRefresh).toHaveBeenCalledTimes(1);
+    api.recordsGet.mockReset();
+  });
 });
