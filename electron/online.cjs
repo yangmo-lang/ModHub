@@ -19,7 +19,7 @@ const backups = require('./backups.cjs');
 const store = require('./jobs-store.cjs');
 const { createCache, withFallback } = require('./offline-cache.cjs');
 
-const ALLOWED_EXTERNAL = /^https:\/\/((www\.)?gamebanana\.com|(www\.|next\.)?nexusmods\.com|users\.nexusmods\.com|(hsr|ww|zzz)\.nanoka\.cc|wiki\.skland\.com|www\.skland\.com|ef\.yituliu\.cn|cos\.yituliu\.cn|github\.com|creativecommons\.org|www\.bilibili\.com|bannerhistory\.app|wiki\.biligame\.com|www\.zmdmap\.com)\//i;
+const ALLOWED_EXTERNAL = /^https:\/\/((www\.)?gamebanana\.com|(www\.|next\.)?nexusmods\.com|users\.nexusmods\.com|(hsr|ww|zzz)\.nanoka\.cc|wiki\.skland\.com|www\.skland\.com|ef\.yituliu\.cn|cos\.yituliu\.cn|github\.com|creativecommons\.org|www\.bilibili\.com|bannerhistory\.app|wiki\.biligame\.com|www\.zmdmap\.com|www\.virustotal\.com)\//i;
 
 function register(ipcMain, ctx) {
   // ctx: { getSettings, saveSettings, modsDirFor(gameId), matcherFor(gameId), toTw }
@@ -122,10 +122,12 @@ function register(ipcMain, ctx) {
 
   // ---- 瀏覽 ----
   /** 這款遊戲目前的所有 MOD，一個資料夾一筆（同一個網頁可能裝了好幾個檔案） */
-  function allMods(gameId) {
+  /** @param afterScan 介面剛掃描完接著問的：沿用那份清單，不重新查整個 Mods */
+  function allMods(gameId, afterScan = false) {
     const root = ctx.modsDirFor(gameId);
     if (!fs.existsSync(root)) return [];
-    const list = scanner.scanMods(root, { ...(ctx.scanOptions?.(gameId) || {}), light: true }).mods;
+    const recent = afterScan ? ctx.recentScan?.(gameId, root) : null;
+    const list = recent ? [...recent] : scanner.scanMods(root, { ...(ctx.scanOptions?.(gameId) || {}), light: true }).mods;
     // 終末地：裝在 EFF 的 MOD 也算已安裝（更新時取代那一份）
     const effDir = gameId === 'EFMI' ? ctx.effGameDir?.() : '';
     if (effDir) list.push(...eff.scanEff(effDir).mods);
@@ -379,6 +381,7 @@ function register(ipcMain, ctx) {
     d = d || (source === 'nexus' ? await nx.details(gameId, modId) : await gb.details(modId));
     const f = d.files.find((x) => x.id === String(fileId));
     if (!f) throw new Error('找不到這個檔案');
+    if (nx.scanBlock(f)) throw new Error(nx.scanBlock(f));
     // 同一個檔案已經在清單裡（連按兩次、批次更新又按一次）就不重抓
     const dup = [...jobs.values()].find((j) => j.gameId === gameId && j.source === source && j.modId === d.id && j.fileId === f.id
       && (!['done', 'cancelled', 'error'].includes(j.status) || j.resumable || j.needPassword));
@@ -455,7 +458,7 @@ function register(ipcMain, ctx) {
   };
   const checking = new Map(); // gameId → Promise（同一個遊戲不重複檢查）
 
-  ipcMain.handle('updates:get', (_e, gameId) => modUpdates.currentResult(ud(), gameId, installedList(gameId)));
+  ipcMain.handle('updates:get', (_e, gameId, afterScan) => modUpdates.currentResult(ud(), gameId, tracked(allMods(gameId, afterScan))));
   ipcMain.handle('updates:check', async (e, gameId) => {
     if (!checking.has(gameId)) {
       const run = (async () => {
@@ -552,6 +555,7 @@ function register(ipcMain, ctx) {
     let d = null;
     try { d = await nx.details(gameId, n.modId); } catch (e) { console.warn('讀取 Nexus MOD 資訊失敗：', e); }
     const f = d?.files.find((x) => x.id === n.fileId);
+    if (nx.scanBlock(f)) return dialog.showErrorBox('ModHub', nx.scanBlock(f));
     const wait = waiting.get(waitKey(gameId, n.modId, n.fileId));
     waiting.delete(waitKey(gameId, n.modId, n.fileId));
     const mods = tracked(allMods(gameId));

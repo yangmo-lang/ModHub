@@ -63,7 +63,9 @@ function renameDir(from, to) {
 }
 
 // 排序時忽略 DISABLED_：不然停用一個 MOD，它的卡片就會跳到清單的別處
-const byModName = (a, b) => cleanName(a.name).localeCompare(cleanName(b.name), 'zh-Hant', { numeric: true });
+// 比較器先建好：localeCompare 每比一次都重新準備語言資料，幾百個 MOD 就慢十倍
+const nameOrder = new Intl.Collator('zh-Hant', { numeric: true });
+const byModName = (a, b) => nameOrder.compare(cleanName(a.name), cleanName(b.name));
 
 // 只拿得到子資料夾、ini、圖片與 _cover.*；沒變動的資料夾不重新列舉（electron/dir-cache.cjs）
 const safeReaddir = dirCache.list;
@@ -141,7 +143,7 @@ function readOrigin(dir) {
 function makeMod(fullPath, category, light = false) {
   const name = path.basename(fullPath);
   let mtime = 0;
-  try { mtime = fs.statSync(fullPath).mtimeMs; } catch {}
+  try { mtime = dirCache.stat(fullPath).mtimeMs; } catch {}
   const origin = readOrigin(fullPath);
   const preview = light ? null : findPreviewDeep(fullPath);
   return {

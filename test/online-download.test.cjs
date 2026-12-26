@@ -8,12 +8,13 @@ const Module = require('node:module');
 const { run7z } = require('../electron/installer.cjs');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-dl-'));
+const boxes = []; // 跳出來的錯誤視窗
 const load = Module._load;
 Module._load = function fake(req, ...rest) {
   if (req === 'electron') {
     return {
       app: { getPath: () => root, isPackaged: true, isDefaultProtocolClient: () => false },
-      BrowserWindow: { getAllWindows: () => [] }, shell: { trashItem: async () => {} }, dialog: {},
+      BrowserWindow: { getAllWindows: () => [] }, shell: { trashItem: async () => {} }, dialog: { showErrorBox: (_t, m) => boxes.push(m) },
       safeStorage: { decryptString: (b) => b.toString() },
     };
   }
@@ -51,12 +52,13 @@ async function zip(name, files) {
 }
 
 let archive;
+let scan = {}; // Nexus 回報的掃毒狀態
 const realFetch = global.fetch;
 global.fetch = async (url) => {
   const u = new URL(String(url));
   const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
   if (u.pathname === '/v2/graphql') {
-    return json({ data: { game: { id: 1 }, mods: { nodes: [{ modId: 5, name: '多版本', updatedAt: '2026-01-01T00:00:00Z' }] }, modFiles: [{ fileId: 9, name: '紅色版 v1', sizeInBytes: 10, date: 1 }] } });
+    return json({ data: { game: { id: 1 }, mods: { nodes: [{ modId: 5, name: '多版本', updatedAt: '2026-01-01T00:00:00Z' }] }, modFiles: [{ fileId: 9, name: '紅色版 v1', sizeInBytes: 10, date: 1, ...scan }] } });
   }
   if (u.pathname.endsWith('download_link.json')) {
     if (u.searchParams.get('key') !== 'good') return json({ message: 'This link has expired' }, 410);
@@ -100,4 +102,25 @@ test('空的壓縮檔：直接說沒有檔案，不要裝出一個空資料夾',
   call('local:fromPaths', 'SRMI', [empty]);
   const j = await until((x) => x.title === '空的' && x.status === 'error');
   assert.equal(j.error, '壓縮檔裡沒有任何檔案');
+});
+
+test('Nexus 的掃毒結果：帶出狀態與報告；被隔離、還在掃的不下載', async () => {
+  const vt = 'https://www.virustotal.com/gui/file/abc';
+  const file = async (s) => { scan = s; return (await call('online:details', 'SRMI', 'nexus', '5')).files[0]; };
+  let f = await file({ scannedV2: 'VERIFIED', reportLink: vt });
+  assert.deepEqual([f.scan, f.scanUrl], ['clean', vt]);
+  assert.match(f.scanUrl, online.ALLOWED_EXTERNAL); // 按「看報告」打得開
+  f = await file({ scannedV2: 'NOT_SCANNED', reportLink: 'https://example.com/x' }); // 只認 VirusTotal 的網址
+  assert.deepEqual([f.scan, f.scanUrl], ['unscanned', '']);
+  assert.equal((await file({ scannedV2: '以後新增的' })).scan, '');
+
+  const before = (await jobs()).length;
+  scan = { scannedV2: 'QUARANTINED', reportLink: vt };
+  await assert.rejects(call('online:download', 'SRMI', 'nexus', '5', '9'), /已被隔離/);
+  await api.handleNxm('nxm://honkaistarrail/mods/5/files/9?key=good&expires=1');
+  assert.match(boxes.at(-1), /已被隔離/);
+  scan = { scannedV2: 'QUEUED' };
+  await assert.rejects(call('online:download', 'SRMI', 'nexus', '5', '9'), /還在 Nexus 掃毒/);
+  assert.equal((await jobs()).length, before);
+  scan = {};
 });

@@ -190,7 +190,7 @@ function modKeyBinds(modDir, cache = new Map()) {
   const result = [];
   for (const file of listInis(modDir)) {
     let st;
-    try { st = fs.statSync(file); } catch { continue; }
+    try { st = dirCache.stat(file); } catch { continue; }
     if (st.size > MAX_SIZE) continue;
     const sig = `${st.size}:${st.mtimeMs}`;
     let binds = cache.get(file);

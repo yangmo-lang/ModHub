@@ -564,6 +564,7 @@ app.whenReady().then(() => {
 
   const onlineApi = online.register(ipcMain, {
     focusMain,
+    recentScan: (gameId, root) => modsApi.recentScan(gameId, root),
     // 下載完（等使用者確認安裝）或失敗時，主視窗看不到就用系統匣通知
     onJobSettled: (j) => notify(j.status === 'ready'
       ? { title: 'MOD 可以安裝了', body: `${j.title}：打開 ModHub 確認安裝`, level: 'info', replay: false }

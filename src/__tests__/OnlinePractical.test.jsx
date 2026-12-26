@@ -49,6 +49,23 @@ describe('線上下載的實際狀況', () => {
     expect(screen.getByText('已安裝')).toBeTruthy();
   });
 
+  it('顯示掃毒結果；被隔離或還在掃的不能按下載', async () => {
+    api.onlineList.mockImplementation(one);
+    api.openExternal = vi.fn();
+    const f = (id, scan, scanUrl = '') => ({ id, name: `檔${id}`, size: 1, date: 1, scan, scanUrl });
+    api.onlineDetails.mockResolvedValue({ ...item, images: [], files: [f('1', 'clean', 'https://www.virustotal.com/gui/file/a'), f('2', 'quarantined'), f('3', 'pending'), f('4', 'unscanned'), f('5', ''), f('6', 'infected')] });
+    renderIt();
+    fireEvent.click(await screen.findByText('Swimsuit'));
+    expect(await screen.findByText(/掃毒安全/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '看報告' })); // 沒有報告連結的不給按鈕
+    expect(api.openExternal).toHaveBeenCalledWith('https://www.virustotal.com/gui/file/a');
+    expect(screen.getByRole('button', { name: '已隔離' }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: '掃毒中' }).disabled).toBe(true);
+    expect(screen.getAllByRole('button', { name: '下載安裝' })).toHaveLength(4);
+    expect(screen.getByText(/沒有掃過毒/)).toBeTruthy();
+    expect(screen.getByText(/掃毒 infected/)).toBeTruthy();
+  });
+
   it('詳細資料讀取失敗可以重試', async () => {
     api.onlineList.mockImplementation(one);
     api.onlineDetails.mockRejectedValueOnce(new Error('HTTP 500')).mockResolvedValue({ ...item, files: [], images: [] });

@@ -16,7 +16,17 @@ const SETTLE_MS = 2000;
 const MAX_DIRS = 50000; // 改名 / 刪掉的舊路徑會留著，超過就整個清掉重來
 
 const cache = new Map(); // 資料夾路徑 → { sig, entries, trusted }
-let pass = null; // 一次同步操作裡已經確認過的資料夾，不重複 stat
+let pass = null; // 一次同步操作裡已經確認過的資料夾，不重複列舉
+let stats = null; // 同一次操作裡查過的檔案資訊（路徑 → Stats）：掃描、按鍵、衝突、函式庫會問同一批檔案
+
+/** fs.statSync；在 batch 裡同一個路徑只問一次硬碟（每問一次防毒都會看一次，幾百個 MOD 就會頓一下） */
+function stat(p) {
+  const hit = stats?.get(p);
+  if (hit) return hit;
+  const st = fs.statSync(p);
+  stats?.set(p, st);
+  return st;
+}
 
 function relevant(e) {
   if (e.isDirectory()) return true;
@@ -44,7 +54,7 @@ function list(dir) {
   let sig;
   let changedAt;
   try {
-    const st = fs.statSync(dir); // 一定要在列舉之前：列舉途中的變動下次才比得出來
+    const st = stat(dir); // 一定要在列舉之前：列舉途中的變動下次才比得出來
     sig = `${st.mtimeMs}:${st.ctimeMs}:${st.ino}`;
     changedAt = Math.max(st.mtimeMs, st.ctimeMs);
   } catch {
@@ -72,9 +82,10 @@ function list(dir) {
 function batch(fn) {
   if (pass) return fn();
   pass = new Set();
-  try { return fn(); } finally { pass = null; }
+  stats = new Map();
+  try { return fn(); } finally { pass = null; stats = null; }
 }
 
 const clear = () => cache.clear();
 
-module.exports = { list, batch, clear, SETTLE_MS };
+module.exports = { list, stat, batch, clear, SETTLE_MS };

@@ -165,10 +165,9 @@ function register(ipcMain, ctx) {
     const file = m7a.configFile(found);
     if (fs.existsSync(file)) ctx.shell.showItemInFolder(file); else await ctx.shell.openPath(found);
   });
-  ipcMain.handle('m7a:tasks', async () => {
-    const found = need();
-    return { ...m7aSettings.readAll(found), running: await processRunning(m7a.EXE) };
-  });
+  ipcMain.handle('m7a:tasks', async () => m7aSettings.readAll(need()));
+  // 查程序清單要 0.4 秒左右：和設定分開問，畫面先出來（寫入時會再擋一次）
+  ipcMain.handle('m7a:running', () => processRunning(m7a.EXE));
   ipcMain.handle('m7a:setSettings', async (_e, patch) => {
     const found = need();
     if (await processRunning(m7a.EXE)) throw new Error('三月七小助手正在執行任務中：請等任務結束或關閉視窗再修改設定');

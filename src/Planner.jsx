@@ -76,6 +76,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
   const planRef = useRef(plan);
   planRef.current = plan;
   const pendingSave = useRef(null); // 還沒寫進檔案的修改
+  const calcedFor = useRef(null); // 算過材料的遊戲：剛打開時馬上算，之後的修改才延遲合併
   const mounted = useRef(true);
   const flushSave = useCallback(() => {
     const p = pendingSave.current;
@@ -139,6 +140,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
     const g = gameId;
     pendingSave.current = { g, plan };
     const t = setTimeout(async () => {
+      calcedFor.current = g;
       flushSave();
       try {
         const r = await api.plannerCalc(g, plan);
@@ -155,7 +157,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
       } catch (e) {
         if (g === gameRef.current) showToast(`計算失敗：${errText(e)}`, 'error');
       }
-    }, 250);
+    }, calcedFor.current === g ? 250 : 0);
     return () => clearTimeout(t);
   }, [plan, loaded, gameId, showToast, reload, flushSave]);
 

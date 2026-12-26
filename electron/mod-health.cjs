@@ -269,7 +269,7 @@ function modLibraries(modDir, cache = new Map()) {
   const needs = new Map();
   for (const file of listAllInis(modDir)) {
     let st;
-    try { st = fs.statSync(file); } catch { continue; }
+    try { st = dirCache.stat(file); } catch { continue; }
     if (st.size > MAX_INI) continue;
     const sig = `${st.size}:${st.mtimeMs}`;
     let c = cache.get(file);

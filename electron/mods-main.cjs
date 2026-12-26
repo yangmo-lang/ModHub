@@ -46,6 +46,14 @@ function coreOf(importerDir) {
 const hashCache = new Map(); // ini 路徑 → TextureOverride hash（衝突偵測用，同樣依大小 + 修改時間失效）
 const { toCn } = chars;
 
+// 介面每次掃描完會接著要更新結果與衝突：說的是剛剛那份清單，不用把整個 Mods 再查兩遍
+const RECENT_MS = 3000;
+const lastScan = new Map(); // gameId → { at, root, mods }
+function recentScan(gameId, root) {
+  const r = lastScan.get(gameId);
+  return r && r.root === root && Date.now() - r.at < RECENT_MS ? r.mods : null;
+}
+
 /**
  * 介面搜尋用的額外文字：角色的中英文名，加上名稱 / 標籤 / 備註的繁簡兩種寫法
  * （資料夾常是簡體或英文，介面沒有 OpenCC，只能在這裡先轉好）
@@ -184,6 +192,7 @@ function register(ipcMain, ctx) {
       if (Date.now() > deadline && !warmed.has(m.path)) { cold.push(m.path); m.keyCount = 0; } else m.keyCount = keybinds.modKeyBinds(m.path, keyCache).length;
     }
     warmLater(gameId, cold);
+    lastScan.set(gameId, { at: Date.now(), root: modsDir, mods: result.mods });
     return {
       modsDir,
       ...result,
@@ -610,7 +619,8 @@ ${modPath}`,
   });
 
   // ---------- MOD 衝突偵測（ini 的 TextureOverride hash） ----------
-  ipcMain.handle('mods:conflicts', async (_e, gameId) => {
+  // afterScan：介面剛掃描完接著問的，直接用那份清單
+  ipcMain.handle('mods:conflicts', async (_e, gameId, afterScan) => {
     await warming.get(gameId); // 同一批 ini 還在背景讀：等它讀完，不要搶著同步讀而凍住畫面
     if (gameId === eff.EFF_ID) return { pairs: [], byMod: {} }; // EFF 的 MOD 格式不同，不檢查
     const root = config.modsDirFor(S(), gameById(gameId).id);
@@ -621,7 +631,7 @@ ${modPath}`,
       return core && new Set([...core, ...health.looseNamespaces(modsRoot, mods.map((m) => m.path))]);
     };
     return dirCache.batch(() => {
-      const { mods } = scanner.scanMods(root, scanOptions(gameId, LIGHT));
+      const mods = (afterScan && recentScan(gameId, root)) || scanner.scanMods(root, scanOptions(gameId, LIGHT)).mods;
       // 缺少前置 MOD 也在這裡算：停用了 RabbitFX 這類函式庫時，不用等人按「檢查」才知道
       const libs = mods.map((m) => ({ path: m.path, name: m.name, enabled: m.enabled, issues: [], ...health.modLibraries(m.path, libCache) }));
       return {
@@ -851,7 +861,7 @@ ${modPath}`,
 
 
   // 系統匣、啟動遊戲時用：沒有「做這件事的視窗」，所有視窗都要更新
-  return { scanOptions, applyPreset: (gameId, id) => applyPreset(gameId, id), presetMenu, randomize: (gameId, opts) => randomize(gameId, opts) };
+  return { scanOptions, recentScan, applyPreset: (gameId, id) => applyPreset(gameId, id), presetMenu, randomize: (gameId, opts) => randomize(gameId, opts) };
 }
 
 module.exports = { register };

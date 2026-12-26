@@ -83,13 +83,27 @@ async function list(gameId, { sort = 'new', page = 1, search = '' } = {}) {
   return { items, total: d.mods.totalCount, hasMore: page * PAGE < d.mods.totalCount };
 }
 
+// Nexus 的掃毒狀態（VirusScanStatus）→ 畫面用的；沒列到的（查詢出錯、以後新增的）不顯示，不要猜
+const SCAN = {
+  VERIFIED: 'clean', MANUALLY_VERIFIED: 'clean', INTERNALLY_VERIFIED: 'internal', PARTIAL: 'partial', TOO_LARGE: 'unscanned', NOT_SCANNED: 'unscanned',
+  QUEUED: 'pending', WAITING_REPORT: 'pending', QUARANTINED: 'quarantined',
+};
+const reportUrl = (u) => (/^https:\/\/www\.virustotal\.com\//.test(u || '') ? u : '');
+
+/** 被隔離或還在掃的檔案 Nexus 不開放下載：回傳要告訴使用者的話，可以下載就是空字串 */
+function scanBlock(f) {
+  if (f?.scan === 'quarantined') return `「${f.name}」沒通過 Nexus 的掃毒，已被隔離，等 Nexus 人工檢查過才能下載`;
+  if (f?.scan === 'pending') return `「${f.name}」還在 Nexus 掃毒，晚點再下載`;
+  return '';
+}
+
 async function details(gameId, modId) {
   const domain = DOMAINS[gameId];
   const gid = await gameIdFor(domain);
   const d = await gql(
     `query($f: ModsFilter, $m: ID!, $g: ID!) {
       mods(filter: $f) { nodes { ${FIELDS} description } }
-      modFiles(modId: $m, gameId: $g) { fileId name version category sizeInBytes date description primary }
+      modFiles(modId: $m, gameId: $g) { fileId name version category sizeInBytes date description primary scannedV2 reportLink }
     }`,
     { f: { gameId: [{ value: gid, op: 'EQUALS' }], modId: [{ value: String(modId), op: 'EQUALS' }] }, m: String(modId), g: gid },
   );
@@ -107,6 +121,8 @@ async function details(gameId, modId) {
       description: stripBbcode(f.description),
       version: f.version || '',
       category: f.category,
+      scan: SCAN[f.scannedV2] || '',
+      scanUrl: reportUrl(f.reportLink),
       pageUrl: `https://www.nexusmods.com/${domain}/mods/${modId}?tab=files&file_id=${f.fileId}`,
     }));
   return { ...base, domain, images: [n.pictureUrl].filter(Boolean), description: stripBbcode(n.description || n.summary), files };
@@ -141,4 +157,4 @@ function gameIdForDomain(domain) {
   return Object.keys(DOMAINS).find((k) => DOMAINS[k] === domain) || null;
 }
 
-module.exports = { DOMAINS, list, details, validateKey, downloadLink, fileInfo, parseNxm, gameIdForDomain, stripBbcode };
+module.exports = { DOMAINS, list, details, scanBlock, validateKey, downloadLink, fileInfo, parseNxm, gameIdForDomain, stripBbcode };

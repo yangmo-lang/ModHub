@@ -71,6 +71,26 @@ test('mods:scan：分類、啟用狀態、預覽圖與 ini 數', async () => {
   assert.equal(byName.Loose.category, '未分類');
 });
 
+test('剛掃描完接著算衝突：沿用同一份清單，不重新查硬碟；沒說是剛掃描完的一律重新看', async (t) => {
+  const { call, mods } = setup();
+  for (const n of ['SkinA', 'SkinC']) mk(mods, `Kafka/${n}/mod.ini`, '[TextureOverrideBody]\nhash = aabbccdd\nib = x\n');
+  const scan = await call('mods:scan', 'SRMI');
+  const stat = t.mock.method(fs, 'statSync').mock;
+  assert.equal((await call('mods:conflicts', 'SRMI', true)).pairs.length, 1);
+  const kafka = path.join(mods, 'Kafka');
+  assert.equal(stat.calls.filter((c) => c.arguments[0] === kafka).length, 0, '分類資料夾不用再看一次');
+  const inis = stat.calls.map((c) => String(c.arguments[0])).filter((p) => p.endsWith('.ini'));
+  assert.equal(new Set(inis).size, inis.length, '同一個 ini 只問一次');
+  // 之後在外面改了：沒帶 afterScan 就看得到
+  fs.renameSync(path.join(kafka, 'SkinC'), path.join(kafka, 'DISABLED_SkinC'));
+  assert.equal((await call('mods:conflicts', 'SRMI')).pairs.length, 0);
+  // 太久以前的掃描不算剛掃描完
+  const real = Date.now;
+  t.mock.method(Date, 'now', () => real() + 10000);
+  assert.equal((await call('mods:conflicts', 'SRMI', true)).pairs.length, 0);
+  assert.ok(scan.mods.length);
+});
+
 test('mods:scan：Mods 資料夾不存在 → missing', async () => {
   const { call, xxmi } = setup();
   fs.rmSync(path.join(xxmi, 'SRMI'), { recursive: true });

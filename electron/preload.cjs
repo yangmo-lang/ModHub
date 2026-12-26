@@ -70,6 +70,7 @@ contextBridge.exposeInMainWorld('modhub', {
   meFailShot: (from, at) => ipcRenderer.invoke('me:failShot', from, at),
   meOpenConfigDir: () => ipcRenderer.invoke('me:openConfigDir'),
   meTasks: (instanceId) => ipcRenderer.invoke('me:tasks', instanceId),
+  meRunning: () => ipcRenderer.invoke('me:running'),
   meSetBypassModCheck: (on) => ipcRenderer.invoke('me:setBypassModCheck', on),
   meSetTasks: (instanceId, list) => ipcRenderer.invoke('me:setTasks', instanceId, list),
   meSetOption: (instanceId, taskId, key, value) => ipcRenderer.invoke('me:setOption', instanceId, taskId, key, value),
@@ -85,6 +86,7 @@ contextBridge.exposeInMainWorld('modhub', {
   m7aOpenLauncher: () => ipcRenderer.invoke('m7a:openLauncher'),
   m7aOpenConfigDir: () => ipcRenderer.invoke('m7a:openConfigDir'),
   m7aTasks: () => ipcRenderer.invoke('m7a:tasks'),
+  m7aRunning: () => ipcRenderer.invoke('m7a:running'),
   m7aSetSettings: (patch) => ipcRenderer.invoke('m7a:setSettings', patch),
   m7aDownloadPackage: () => ipcRenderer.invoke('m7a:downloadPackage'),
   onM7aProgress: on('m7a:progress'),
@@ -123,12 +125,13 @@ contextBridge.exposeInMainWorld('modhub', {
   undoMod: (gameId) => ipcRenderer.invoke('mods:undo', gameId),
   moveMany: (gameId, paths, target, opts) => ipcRenderer.invoke('mods:moveMany', gameId, paths, target, opts),
   trashMany: (gameId, paths) => ipcRenderer.invoke('mods:trashMany', gameId, paths),
-  modConflicts: (gameId) => ipcRenderer.invoke('mods:conflicts', gameId),
+  modConflicts: (gameId, afterScan) => ipcRenderer.invoke('mods:conflicts', gameId, afterScan),
   renameMod: (gameId, modPath, name) => ipcRenderer.invoke('mods:rename', gameId, modPath, name),
   setModPreview: (gameId, modPath, src) => ipcRenderer.invoke('mods:setPreview', gameId, modPath, src),
 
   // 本機 MOD 檢查更新
-  updatesGet: (gameId) => ipcRenderer.invoke('updates:get', gameId),
+  // afterScan：剛掃描完接著問，沿用那份清單；其他時候（剛連結來源等）要重新讀
+  updatesGet: (gameId, afterScan) => ipcRenderer.invoke('updates:get', gameId, afterScan),
   updatesCheck: (gameId) => ipcRenderer.invoke('updates:check', gameId),
   updatesSkip: (gameId, modPath, on) => ipcRenderer.invoke('updates:skip', gameId, modPath, on),
   updatesStart: (gameId, modPath, fileId) => ipcRenderer.invoke('updates:start', gameId, modPath, fileId),

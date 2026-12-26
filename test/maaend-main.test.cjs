@@ -115,7 +115,8 @@ test('任務清單：MaaEnd 開著時四種修改都拒絕，檔案不動', asyn
   await assert.rejects(h.call('me:addTask', 'i1', 'Visit'), LOCKED);
   await assert.rejects(h.call('me:removeTask', 'i1', 't1'), LOCKED);
   assert.equal(h.read('config/mxu-MaaEnd.json'), before);
-  assert.equal((await h.call('me:tasks', 'i1')).running, true);
+  assert.equal(await h.call('me:running'), true);
+  assert.ok((await h.call('me:tasks', 'i1')).tasks.length, '開著時清單照樣看得到');
 });
 
 test('任務清單：關著時修改，其他欄位保留並留下第一次的備份', async (t) => {

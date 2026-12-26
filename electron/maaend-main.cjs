@@ -352,7 +352,9 @@ function register(ipcMain, ctx) {
     if (!busy && !retry.active() && !watcher.active()) await restoreSafely();
     return { ...fn(dir), running: false };
   }
-  ipcMain.handle('me:tasks', async (_e, instanceId) => ({ ...meTasks.readDetail(need(), instanceId), running: await processRunning(me.EXE) }));
+  ipcMain.handle('me:tasks', async (_e, instanceId) => meTasks.readDetail(need(), instanceId));
+  // 查程序清單要 0.4 秒左右：和任務清單分開問，清單先出來（寫入時會再擋一次）
+  ipcMain.handle('me:running', () => processRunning(me.EXE));
   ipcMain.handle('me:setTasks', (_e, instanceId, list) => write((dir) => meTasks.setTasks(dir, instanceId, Array.isArray(list) ? list.slice(0, 300) : [])));
   // 活躍度不滿的提醒旁邊：把領獎勵移到用理智的任務後面
   ipcMain.handle('me:rewardLast', () => write((dir) => {

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { loadWithRunning } from './lib/loadWithRunning.js';
 import { api, errText, GearButton, MoveButtons } from './common.jsx';
 
 /**
@@ -12,8 +13,8 @@ export default function M7aTasks({ gameExe = '' }) {
   const [open, setOpen] = useState(null); // 展開 ⚙ 設定的任務 id
 
   const load = (keepErr = false) =>
-    api.m7aTasks()
-      .then((d) => { setData(d); if (!keepErr) setErr(''); })
+    loadWithRunning(api.m7aTasks(), api.m7aRunning, setData)
+      .then(() => { if (!keepErr) setErr(''); })
       .catch((e) => setErr(errText(e)));
 
   useEffect(() => {

@@ -124,6 +124,8 @@ interface ModhubApi {
   meOpenConfigDir(): Promise<any>;
   /** me:tasks */
   meTasks(instanceId?: any): Promise<any>;
+  /** me:running */
+  meRunning(): Promise<any>;
   /** me:setBypassModCheck */
   meSetBypassModCheck(on?: any): Promise<any>;
   /** me:setTasks */
@@ -154,6 +156,8 @@ interface ModhubApi {
   m7aOpenConfigDir(): Promise<any>;
   /** m7a:tasks */
   m7aTasks(): Promise<any>;
+  /** m7a:running */
+  m7aRunning(): Promise<any>;
   /** m7a:setSettings */
   m7aSetSettings(patch?: any): Promise<any>;
   /** m7a:downloadPackage */
@@ -227,13 +231,13 @@ interface ModhubApi {
   /** mods:trashMany */
   trashMany(gameId?: any, paths?: any): Promise<any>;
   /** mods:conflicts */
-  modConflicts(gameId?: any): Promise<any>;
+  modConflicts(gameId?: any, afterScan?: any): Promise<any>;
   /** mods:rename */
   renameMod(gameId?: any, modPath?: any, name?: any): Promise<any>;
   /** mods:setPreview */
   setModPreview(gameId?: any, modPath?: any, src?: any): Promise<any>;
   /** updates:get */
-  updatesGet(gameId?: any): Promise<any>;
+  updatesGet(gameId?: any, afterScan?: any): Promise<any>;
   /** updates:check */
   updatesCheck(gameId?: any): Promise<any>;
   /** updates:skip */

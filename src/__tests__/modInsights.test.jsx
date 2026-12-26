@@ -38,7 +38,7 @@ describe('啟動前檢查按「先處理」後的衝突視窗', () => {
     expect(dialog().textContent).toContain('檢查中…');
     expect(dialog().textContent).not.toContain('目前沒有偵測到衝突');
     await act(async () => { await new Promise((r) => setTimeout(r, 700)); });
-    expect(api.modConflicts).toHaveBeenCalledWith('SRMI');
+    expect(api.modConflicts).toHaveBeenCalledWith('SRMI', true);
     await act(async () => { answer({ pairs: [], byMod: {} }); });
     expect(dialog().textContent).toContain('目前沒有偵測到衝突');
   });

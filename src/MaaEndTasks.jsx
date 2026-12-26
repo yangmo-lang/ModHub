@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { loadWithRunning } from './lib/loadWithRunning.js';
 import { api, errText, GearButton, MoveButtons } from './common.jsx';
 
 const YES = ['Yes', 'yes', 'Y', 'y'];
@@ -115,7 +116,7 @@ export default function MaaEndTasks({ instanceId, instanceName }) {
   const [open, setOpen] = useState(null);
   const [adding, setAdding] = useState('');
 
-  const load = (keepErr = false) => api.meTasks(instanceId).then((d) => { setData(d); if (!keepErr) setErr(''); }).catch((e) => setErr(errText(e)));
+  const load = (keepErr = false) => loadWithRunning(api.meTasks(instanceId), api.meRunning, setData).then(() => { if (!keepErr) setErr(''); }).catch((e) => setErr(errText(e)));
   useEffect(() => {
     setData(null);
     setOpen(null);

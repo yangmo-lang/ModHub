@@ -512,6 +512,25 @@ function OnlineCard({ it, fav, onFav, onOpen, onAuthor, badge }) {
   );
 }
 
+// 掃毒結果：[文字, 樣式, 補充說明, 不能下載時按鈕上的字]。GameBanana 其他結果照原文顯示
+const SCAN = {
+  clean: ['掃毒安全', 'ok'],
+  internal: ['只過了 Nexus 自己的檢查', '', '沒有 VirusTotal 的掃毒結果'],
+  partial: ['只掃了一部分', 'warn-text'],
+  unscanned: ['沒有掃過毒', 'warn-text', '多半是很久以前上傳的，或檔案太大'],
+  pending: ['還在掃毒', 'warn-text', 'Nexus 掃完才開放下載', '掃毒中'],
+  quarantined: ['已被隔離', 'error-text', '沒通過 Nexus 的掃毒，要等人工檢查；不一定是病毒，但先不要下載', '已隔離'],
+};
+
+/** 檔案的掃毒結果；Nexus 有報告的可以點開看 */
+function ScanTag({ file }) {
+  if (!file.scan) return null;
+  const [text, cls, title] = SCAN[file.scan] || [`掃毒 ${file.scan}`, 'warn-text'];
+  return (
+    <span className={cls} title={title}> · {text}{file.scanUrl && <> <button className="link" onClick={() => api.openExternal(file.scanUrl)} title="在瀏覽器打開 VirusTotal 的報告">看報告</button></>}</span>
+  );
+}
+
 function Detail({ gameId, detail, source, onClose, onDownload, onRetry, onShowInstalled, fav, onFav, following = [], onFollow, onAuthor, onOpenSettings }) {
   const dlg = useDialog({ onClose, label: detail?.name || 'MOD 詳細資料' });
   const d = detail.data;
@@ -600,11 +619,11 @@ function Detail({ gameId, detail, source, onClose, onDownload, onRetry, onShowIn
                   <small>
                     {fmtSize(f.size)} · {fmtDate(f.date)}{f.version ? ` · v${f.version}` : ''}{f.category ? ` · ${f.category}` : ''}
                     {installs.some((x) => x.fileId === f.id) && <span className="ok"> · ✓ 裝的是這個檔案</span>}
-                    {f.scan && <span className={f.scan === 'clean' ? 'ok' : 'warn-text'}> · 掃毒 {f.scan === 'clean' ? '安全' : f.scan}</span>}
+                    <ScanTag file={f} />
                   </small>
                   {f.description && <small className="file-desc">{t.active && t.tr.files?.[f.id] ? t.tr.files[f.id] : f.description}</small>}
                 </div>
-                <button className="btn primary" onClick={() => onDownload(d, f)}>下載安裝</button>
+                <button className="btn primary" disabled={Boolean(SCAN[f.scan]?.[3])} onClick={() => onDownload(d, f)}>{SCAN[f.scan]?.[3] || '下載安裝'}</button>
               </div>
               {hint?.fileId === f.id && (
                 <div className="nexus-hint" ref={hintRef}>

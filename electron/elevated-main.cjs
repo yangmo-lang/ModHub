@@ -12,19 +12,19 @@ function register(ipcMain, ctx, deps = {}) {
 
   // 工作排程查詢要開 PowerShell（約 1 秒），短時間內重複啟動時沿用結果
   let cache = null;
-  async function existing(force = false) {
-    if (!force && cache && Date.now() - cache.at < 30000) return cache.list;
+  async function existing(force = false, maxAge = 30000) {
+    if (!force && cache && Date.now() - cache.at < maxAge) return cache.list;
     const list = await query();
     cache = { at: Date.now(), list };
     return list;
   }
 
-  async function status(force = false) {
+  async function status(force = false, maxAge = undefined) {
     let desired = [];
     let entryError = '';
     try { desired = ctx.entries(); } catch (e) { entryError = e.message; }
     try {
-      return { ...el.compare(desired, await existing(force)), entryError };
+      return { ...el.compare(desired, await existing(force, maxAge)), entryError };
     } catch (e) {
       return { items: desired.map((d) => ({ ...d, state: 'unknown' })), extra: [], any: false, allOk: false, error: `讀不到工作排程：${e.message}`, entryError };
     }
@@ -47,7 +47,8 @@ function register(ipcMain, ctx, deps = {}) {
     return 'fallback';
   }
 
-  ipcMain.handle('elev:status', () => status(true));
+  // 每次打開設定或自動每日都會問：5 分鐘內沿用（ModHub 自己改過會清掉；真的要啟動時另外確認）
+  ipcMain.handle('elev:status', () => status(false, 5 * 60000));
   ipcMain.handle('elev:setup', async () => {
     const desired = ctx.entries();
     if (!desired.length) throw new Error('沒有可以設定的程式（找不到 XXMI Launcher、OneDragon、MaaEnd 或三月七小助手）');

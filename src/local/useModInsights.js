@@ -18,7 +18,7 @@ export default function useModInsights({ gameId, scanId, data, showToast, attach
   useEffect(() => {
     if (!gameId || data.gameId !== gameId) return undefined; // 還沒掃完：等清單出來再讀，切一次遊戲只讀一次
     let alive = true;
-    api.updatesGet(gameId).then((r) => { if (alive && gameRef.current === gameId) setUpdates(r); }).catch(() => {});
+    api.updatesGet(gameId, true).then((r) => { if (alive && gameRef.current === gameId) setUpdates(r); }).catch(() => {});
     return () => { alive = false; };
   }, [gameId, data]);
 
@@ -77,7 +77,7 @@ export default function useModInsights({ gameId, scanId, data, showToast, attach
     if (!scanId || data.gameId !== gameId || data.missing) { setConflicts({ pairs: [], byMod: {}, pending: !data.missing }); return undefined; }
     let alive = true;
     const t = setTimeout(() => {
-      api.modConflicts(scanId).then((r) => { if (alive) setConflicts(r); }).catch(() => { if (alive) setConflicts({ pairs: [], byMod: {} }); });
+      api.modConflicts(scanId, true).then((r) => { if (alive) setConflicts(r); }).catch(() => { if (alive) setConflicts({ pairs: [], byMod: {} }); });
     }, 150);
     return () => { alive = false; clearTimeout(t); };
   }, [scanId, gameId, data]);

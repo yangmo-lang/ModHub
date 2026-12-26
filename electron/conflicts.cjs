@@ -5,6 +5,7 @@
 // 同一個 hash 但 match_first_index / match_index_count 不同（不同部位）也不算；其中一邊沒寫就是整個 hash 都套用，和每個部位都會搶。
 // 略過 DISABLED 開頭的 ini 與資料夾（3DMigoto 也略過），依檔案大小 + 修改時間快取。只讀不寫。
 const fs = require('node:fs');
+const dirCache = require('./dir-cache.cjs');
 const { decodeIni, listAllInis } = require('./keybinds.cjs');
 
 const MAX_SIZE = 16 * 1024 * 1024;
@@ -57,7 +58,7 @@ function modHashes(modDir, cache = new Map()) {
   const set = new Set();
   for (const file of listAllInis(modDir)) {
     let st;
-    try { st = fs.statSync(file); } catch { continue; }
+    try { st = dirCache.stat(file); } catch { continue; }
     if (st.size > MAX_SIZE) continue;
     const sig = `${st.size}:${st.mtimeMs}`;
     let c = cache.get(file);
