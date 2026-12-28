@@ -1,6 +1,8 @@
 import { locale } from './i18n/index.js';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { errText } from './lib/errText.js';
+import { addToList, parseItems } from './lib/importList.js';
+import { BATCH, convertQueue, pending } from './lib/convertQueue.js';
 
 const api = () => window.modhub;
 const fmt = (t) => (t ? new Date(t).toLocaleString(locale()) : '');
@@ -25,7 +27,7 @@ export function checkInput(source, target, code) {
   return '';
 }
 
-function loadRoute() {
+export function loadRoute() {
   try {
     const r = JSON.parse(localStorage.getItem(PREF_KEY) || '{}');
     const ok = (k) => REGIONS.some(([key]) => key === k);
@@ -34,9 +36,23 @@ function loadRoute() {
   return { source: 'cn', target: 'asia' };
 }
 
+/** 一次貼了很多碼：挑多數那一邊（國服 / 國際服）的排隊，回傳 { items, route, skipped } */
+export function queueFromPaste(found, route) {
+  const cn = found.filter((x) => x.code.startsWith('EF01'));
+  const intl = found.filter((x) => !x.code.startsWith('EF01'));
+  const useCn = cn.length > intl.length || (cn.length === intl.length && found[0].code.startsWith('EF01'));
+  const source = useCn ? 'cn' : route.source !== 'cn' ? route.source : 'asia';
+  let target = route.target;
+  if (useCn && target === 'cn') target = 'asia';
+  if (!useCn && (route.source === 'cn' || target === source)) target = 'cn';
+  return { items: useCn ? cn : intl, route: { source, target }, skipped: useCn ? intl.length : cn.length };
+}
+
 /** 終末地藍圖跨服轉換：呼叫 AKEBluePrint 的公開服務，在目標服產生新的藍圖碼 */
 export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
+  const queue = useSyncExternalStore(convertQueue.subscribe, convertQueue.get);
   const [route, setRoute] = useState(() => {
+    if (!prefill?.code && convertQueue.get().items.length) return convertQueue.get().route;
     const r = loadRoute();
     if (!prefill || !REGIONS.some(([k]) => k === prefill.source)) return r;
     return { source: prefill.source, target: r.target !== prefill.source ? r.target : prefill.source === 'cn' ? 'asia' : 'cn' };
@@ -59,7 +75,7 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
 
   // 換了藍圖碼或伺服器，舊的預覽就收掉：留著的話「轉換到…」按下去轉的是舊的那張
   const dropPreview = () => { previewToken.current++; setPreview((p) => (p?.req ? null : p)); };
-  const setR = (next) => { setRoute(next); localStorage.setItem(PREF_KEY, JSON.stringify(next)); setFormErr(''); dropPreview(); };
+  const setR = (next) => { setRoute(next); localStorage.setItem(PREF_KEY, JSON.stringify(next)); setFormErr(''); dropPreview(); convertQueue.setRoute(next); };
   const loadStatus = () => api().bpConvStatus().then(setAccounts).catch(() => setAccounts(null));
   const loadHistory = () => api().bpConvHistory().then((h) => alive.current && setHistory(h || [])).catch(() => {});
 
@@ -92,6 +108,7 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
         const again = fails < 4;
         setJob((cur) => (cur?.id === j.id ? { ...cur, progress: `${errText(e)}（${again ? '自動重試中' : '可以在下面的紀錄裡按「更新」再查一次'}）` } : cur));
         if (again) poll(j, fails + 1);
+        else watching.current = null;
       }
     }, 3000 * (fails + 1));
   };
@@ -104,11 +121,35 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
       if (!alive.current) return;
       setHistory(h || []);
       // 上次離開時還沒跑完的任務，接著追
-      const pending = (h || []).find((x) => !isDone(x));
-      if (pending) follow(pending);
+      const unfinished = (h || []).find((x) => !isDone(x));
+      // 排隊轉換自己在查進度，不要重複查
+      if (unfinished && !convertQueue.get().running) follow(unfinished);
     })();
     return () => { alive.current = false; clearTimeout(timer.current); previewToken.current++; };
   }, []);
+
+  // 排隊中每做完一個就更新紀錄；整輪結束時通知
+  const finishedCount = queue.items.filter((x) => x.status === 'succeeded' || x.status === 'failed').length;
+  const wasRunning = useRef(queue.running);
+  useEffect(() => { if (finishedCount) { loadHistory(); loadStatus(); } }, [finishedCount]);
+  useEffect(() => {
+    if (wasRunning.current && !queue.running) showToast(queue.message);
+    wasRunning.current = queue.running;
+  }, [queue.running, queue.message, showToast]);
+
+  const onPaste = (e) => {
+    const text = e.clipboardData?.getData('text') || '';
+    const found = parseItems(text);
+    if (!found.length || (found.length === 1 && text.trim() === found[0].code)) return; // 只貼一個碼：照一般貼上
+    e.preventDefault();
+    if (found.length === 1) { onCode(found[0].code); return; }
+    const next = queueFromPaste(found, route);
+    if (!convertQueue.load(next.items, next.route)) { showToast('排隊轉換正在進行中，先等它做完或按「停止」', 'error'); return; }
+    setR(next.route);
+    if (next.skipped) showToast(`國服和國際服的碼混在一起，只排了數量多的那一邊，略過 ${next.skipped} 個`, 'error');
+  };
+  const copyAll = () => copy(queue.items.filter((x) => x.output).map((x) => x.output).join('\n'));
+  const addAll = () => addToList(showToast, queue.items.filter((x) => x.output).map((x) => ({ code: x.output, label: x.label || x.name })));
 
   const onCode = (v) => {
     setCode(v);
@@ -127,6 +168,7 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
   };
 
   const submit = async (req) => {
+    if (convertQueue.get().running) return; // 一次只送一個
     setBusy('submit');
     try {
       const j = await api().bpConvSubmit(req);
@@ -176,11 +218,12 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
     } catch (e) { showToast(`複製失敗：${errText(e)}`, 'error'); }
   };
   const view = (h) => {
-    if (!isDone(h) && watching.current !== h.id) { follow(h); return; } // 還沒完成、又沒在追的：接著查進度
+    if (!isDone(h) && watching.current !== h.id && !queue.running) { follow(h); return; } // 還沒完成、又沒在追的：接著查進度
     viewing.current = h.id;
     setJob(h);
   };
   const refreshOne = async (h) => {
+    if (queue.running) return; // 進度看上面的排隊清單
     try { follow(await api().bpConvJob(h.id)); } catch (e) { showToast(errText(e), 'error'); loadHistory(); }
   };
   const forget = async (h) => {
@@ -192,8 +235,16 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
   const loadRecent = () => api().bpConvRecent().then((r) => { setRecent(r); setRecentErr(''); }).catch((e) => setRecentErr(errText(e)));
 
   const acct = accounts?.[route.target];
+  const todo = Math.min(BATCH, pending(queue.items).length);
+  const done = queue.items.filter((x) => x.status === 'succeeded').length;
+  const started = queue.items.some((x) => x.status !== 'waiting');
+  const stateName = (s) => (s === 'waiting' ? '等待中' : STATUS[s]);
   const CopyBtn = ({ text }) => (
     <button className={`btn small ${copied === text ? 'primary' : ''}`} onClick={() => copy(text)}>{copied === text ? '已複製' : '複製'}</button>
+  );
+
+  const AddBtn = ({ text, name }) => (
+    <button className="btn small" onClick={() => addToList(showToast, [text], name)} title="加到「匯入遊戲」的清單">＋匯入</button>
   );
 
   return (
@@ -226,18 +277,49 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
             className="bpc-code"
             value={code}
             onChange={(e) => onCode(e.target.value)}
+            onPaste={onPaste}
             onKeyDown={(e) => { if (e.key === 'Enter') { const r = request(); if (r) submit(r); } }}
-            placeholder={`${regionName(route.source)}藍圖碼，${prefix(route.source)}…`}
+            placeholder={`${prefix(route.source)}…，或貼上整段攻略`}
+            aria-label={`${regionName(route.source)}藍圖碼`}
             spellCheck={false}
           />
           <button className="btn" disabled={!!busy} onClick={() => { const r = request(); if (r) startPreview(r); }}>預覽</button>
-          <button className="btn primary" disabled={!!busy} onClick={() => { const r = request(); if (r) submit(r); }}>{busy === 'submit' ? '送出中…' : '轉換'}</button>
+          <button className="btn primary" disabled={!!busy || queue.running} onClick={() => { const r = request(); if (r) submit(r); }}>{busy === 'submit' ? '送出中…' : '轉換'}</button>
         </div>
         {formErr && <div className="warn-box">{formErr}</div>}
         {acct && (
           <div className="card-meta">
             {regionName(route.target)}轉換帳號：可用 {acct.available} / {acct.total} 個{acct.frozen ? `，凍結 ${acct.frozen} 個` : ''}
             {acct.available === 0 && '。目前沒有可用帳號，送出後可能要排很久或失敗。'}
+          </div>
+        )}
+
+        {queue.items.length > 0 && (
+          <div className="bpc-card">
+            <div className="bpc-row">
+              <strong>排隊轉換 {regionName(queue.route.source)} → {regionName(queue.route.target)}</strong>
+              <div className="spacer" />
+              <span className="card-meta">完成 {done}／{queue.items.length}</span>
+            </div>
+            <div className="row">
+              {queue.running
+                ? <button className="btn small" onClick={() => convertQueue.stop()}>停止</button>
+                : todo > 0 && <button className="btn primary small" disabled={!!busy || watching.current !== null} onClick={() => convertQueue.run()}>{started ? `繼續轉換（${todo}）` : `開始轉換（${todo}）`}</button>}
+              {done > 0 && <button className="btn small" onClick={copyAll}>複製全部新碼</button>}
+              {done > 0 && <button className="btn small" onClick={addAll}>全部加入匯入清單</button>}
+              {!queue.running && <button className="btn small" onClick={() => convertQueue.clear()}>清除</button>}
+            </div>
+            <div className="card-meta">轉換服務是免費的，ModHub 一次只送一個，每次最多 10 個</div>
+            {queue.message && <div className="card-meta" role="status">{queue.message}</div>}
+            <div className="bp-list">
+              {queue.items.map((x) => (
+                <div key={x.code} className="bp-item">
+                  <span className="bp-label">{x.label || x.name || '（沒有名稱）'}{(x.error || x.progress) && <><br /><small className="card-meta">{x.error || x.progress}</small></>}</span>
+                  <code className="bp-code">{x.output || x.code}</code>
+                  <span className={`bpc-state ${x.status}`}>{stateName(x.status)}</span>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
@@ -258,7 +340,7 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
             )}
             {preview.message && <div className="card-meta">{preview.message}</div>}
             {preview.req && preview.canConvert && (
-              <div><button className="btn primary small" disabled={!!busy} onClick={() => submit(preview.req)}>{busy === 'submit' ? '送出中…' : `轉換到${regionName(preview.req.target)}`}</button></div>
+              <div><button className="btn primary small" disabled={!!busy || queue.running} onClick={() => submit(preview.req)}>{busy === 'submit' ? '送出中…' : `轉換到${regionName(preview.req.target)}`}</button></div>
             )}
           </div>
         )}
@@ -277,7 +359,10 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
               <div className="bp-item">
                 <span className="bp-label">{regionName(job.target)}藍圖碼</span>
                 <code className="bp-code">{job.outputCode}</code>
-                <CopyBtn text={job.outputCode} />
+                <span className="bp-acts">
+                  <CopyBtn text={job.outputCode} />
+                  <AddBtn text={job.outputCode} name={job.name} />
+                </span>
               </div>
             )}
           </div>
@@ -298,7 +383,8 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
                 </div>
                 <div className="bpc-hist-acts">
                   {h.outputCode && <CopyBtn text={h.outputCode} />}
-                  <button className="link" onClick={() => (isDone(h) ? view(h) : refreshOne(h))}>{isDone(h) ? '查看' : '更新'}</button>
+                  {h.outputCode && <AddBtn text={h.outputCode} name={h.name} />}
+                  <button className="link" disabled={queue.running && !isDone(h)} onClick={() => (isDone(h) ? view(h) : refreshOne(h))}>{isDone(h) ? '查看' : '更新'}</button>
                   <button className="link danger" onClick={() => forget(h)}>移除</button>
                 </div>
               </div>

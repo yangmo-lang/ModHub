@@ -9,6 +9,8 @@ const { badConfig } = require('./err-text.cjs');
 const path = require('node:path');
 
 const EXE = 'MaaEnd.exe';
+// 「匯入藍圖」用的暫時實例（maaend-import.cjs）：不是使用者的，清單裡不顯示
+const IMPORT_ID = 'modhubbp';
 const GAME_EXE = 'Endfield.exe';
 const REPO = 'MaaEnd/MaaEnd';
 const PAGES = {
@@ -135,7 +137,7 @@ function readInstances(root, labels = taskLabels(root)) {
   try { cfg = JSON.parse(fs.readFileSync(configFile(root), 'utf8').replace(/^﻿/, '')); } catch (e) {
     return { instances: [], defaultName: '', error: e.code === 'ENOENT' ? '還沒有 MaaEnd 設定：請先打開 MaaEnd 一次，建立實例並勾選任務' : badConfig(e, 'mxu-MaaEnd.json', 'MaaEnd') };
   }
-  const instances = (Array.isArray(cfg.instances) ? cfg.instances : []).filter((i) => i && i.name).map((i) => ({
+  const instances = (Array.isArray(cfg.instances) ? cfg.instances : []).filter((i) => i && i.name && i.id !== IMPORT_ID).map((i) => ({
     id: String(i.id || ''),
     name: String(i.name),
     controller: String(i.controllerName || ''),
@@ -188,4 +190,4 @@ function pickPackage(release, arch = process.arch) {
   };
 }
 
-module.exports = { isHidden, REGIONS, guessRegion, EXE, GAME_EXE, REPO, PAGES, DEFAULTS, options, launchArgs, checkInstance, exePath, version, pendingUpdate, detect, parseJsonc, taskLabels, configFile, readInstances, resolveInstance, pickPackage };
+module.exports = { IMPORT_ID, isHidden, REGIONS, guessRegion, EXE, GAME_EXE, REPO, PAGES, DEFAULTS, options, launchArgs, checkInstance, exePath, version, pendingUpdate, detect, parseJsonc, taskLabels, configFile, readInstances, resolveInstance, pickPackage };

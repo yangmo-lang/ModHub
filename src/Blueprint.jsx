@@ -1,6 +1,9 @@
 import { locale, searchable } from './i18n/index.js';
 import React, { useEffect, useRef, useState } from 'react';
-import BlueprintConvert from './BlueprintConvert.jsx';
+import BlueprintConvert, { loadRoute } from './BlueprintConvert.jsx';
+import { convertQueue } from './lib/convertQueue.js';
+import BlueprintImport from './BlueprintImport.jsx';
+import { addToList } from './lib/importList.js';
 import BlueprintSites from './BlueprintSites.jsx';
 import { useFindKey } from './lib/useFindKey.js';
 import { errText } from './lib/errText.js';
@@ -38,21 +41,33 @@ export function filterEntries(entries, q, favs, onlyFav) {
   return out;
 }
 
-/** 藍圖分頁：藍圖庫（一圖流）／更多網站（社群網站的原始網頁）／跨服轉換（AKEBluePrint） */
+/** 藍圖分頁：藍圖庫（一圖流）／更多網站（社群網站的原始網頁）／跨服轉換（AKEBluePrint）／匯入遊戲（MaaEnd） */
 export default function Blueprint({ showToast }) {
-  const [mode, setMode] = useState(() => (['convert', 'sites'].includes(localStorage.getItem(MODE_KEY)) ? localStorage.getItem(MODE_KEY) : 'library'));
+  const [mode, setMode] = useState(() => (['convert', 'sites', 'import'].includes(localStorage.getItem(MODE_KEY)) ? localStorage.getItem(MODE_KEY) : 'library'));
   const [prefill, setPrefill] = useState(null);
   const pick = (m) => { setMode(m); localStorage.setItem(MODE_KEY, m); };
   // 藍圖庫的碼按「轉換」：帶到跨服轉換（一圖流的歐美服 key 是 eu-us）
   const toConvert = (code, region) => { setPrefill({ code, source: region === 'eu-us' ? 'eu' : region, n: Date.now() }); pick('convert'); };
+  // 匯入清單裡別服的碼「全部轉換」：排進跨服轉換，目標是遊戲的伺服器（region：'cn' | 'global'）
+  const toConvertAll = (items, region) => {
+    const last = loadRoute();
+    const route = region === 'cn'
+      ? { source: last.source !== 'cn' ? last.source : 'asia', target: 'cn' }
+      : { source: 'cn', target: last.target !== 'cn' ? last.target : 'asia' };
+    if (!convertQueue.load(items, route)) showToast('排隊轉換正在進行中，先等它做完或按「停止」', 'error');
+    setPrefill(null);
+    pick('convert');
+  };
   const modeSwitch = (
     <div className="seg">
       <button className={mode === 'library' ? 'active' : ''} onClick={() => pick('library')}>藍圖庫</button>
       <button className={mode === 'sites' ? 'active' : ''} onClick={() => pick('sites')}>更多網站</button>
       <button className={mode === 'convert' ? 'active' : ''} onClick={() => pick('convert')}>跨服轉換</button>
+      <button className={mode === 'import' ? 'active' : ''} onClick={() => pick('import')}>匯入遊戲</button>
     </div>
   );
   if (mode === 'sites') return <BlueprintSites showToast={showToast} modeSwitch={modeSwitch} onConvert={toConvert} />;
+  if (mode === 'import') return <BlueprintImport showToast={showToast} modeSwitch={modeSwitch} onConvert={toConvert} onConvertAll={toConvertAll} />;
   return mode === 'convert'
     ? <BlueprintConvert showToast={showToast} modeSwitch={modeSwitch} prefill={prefill} />
     : <BlueprintLibrary showToast={showToast} modeSwitch={modeSwitch} onConvert={toConvert} />;
@@ -151,6 +166,7 @@ function BlueprintLibrary({ showToast, modeSwitch, onConvert }) {
                         <button className="btn small" onClick={() => toggleFav(e.code)} aria-pressed={favs.has(e.code)} aria-label={`收藏 ${e.label}`} title={favs.has(e.code) ? '取消收藏' : '收藏'}>{favs.has(e.code) ? '★' : '☆'}</button>
                         {['cn', 'asia', 'eu-us'].includes(region.key) && <button className="btn small" onClick={() => onConvert(e.code, region.key)} title="轉成其他伺服器的藍圖碼">轉換</button>}
                         <button className={`btn small ${copied === e.code ? 'primary' : ''}`} onClick={() => copy(e.code, e.label)}>{copied === e.code ? '已複製' : '複製'}</button>
+                        <button className="btn small" onClick={() => addToList(showToast, [e.code], e.label)} title="加到「匯入遊戲」的清單">＋匯入</button>
                       </span>
                     </div>
                   )))}

@@ -292,3 +292,23 @@ test('監看：從沒看到程序但紀錄有在進展，不因此提早結束',
   assert.deepEqual(h.ended, []);
   h.w.stop();
 });
+
+test('MaaEnd：「匯入藍圖」的紀錄不算每日的結果和連續失敗；imports 只看匯入', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-meimp-'));
+  fs.mkdirSync(path.join(root, 'history'));
+  const at = new Date(2026, 11, 20, 12).getTime();
+  const run = (offset, name, type, ended = true) => {
+    const ts = new Date(at + offset).toISOString();
+    return { startedAt: ts, ...(ended && { endedAt: ts }), logs: name ? [{ type: 'info', taskId: 1, message: `任務開始: ${name}`, timestamp: ts }, ...(type ? [{ type, taskId: 1, message: `任務: ${name}`, timestamp: ts }] : [])] : [] };
+  };
+  const write = (file, runs) => fs.writeFileSync(path.join(root, 'history', file), JSON.stringify(runs));
+  write('i1.json', [run(0, '信用', 'success'), ...['导入蓝图', '匯入藍圖', 'Import Blueprints', '設計図を一括インポート', '청사진 일괄 가져오기', '📐一鍵導入藍圖'].map((n, i) => run(1000 * (i + 1), n, 'error'))]);
+  assert.deepEqual(d.summarizeMe(root).tasks.map((x) => x.name), ['信用']);
+  assert.equal(d.summarizeMe(root, { imports: true }).fail, 1);
+  // 剛開始、還沒有任務：暫時實例的紀錄檔算匯入，其他檔照舊是進行中的每日
+  write('modhubbp.json', [run(60000, '', '', false)]);
+  assert.equal(d.summarizeMe(root).startedAt, at);
+  assert.equal(d.summarizeMe(root, { imports: true }).finished, false);
+  write('i2.json', [run(90000, '', '', false)]);
+  assert.equal(d.summarizeMe(root).startedAt, at + 90000);
+});

@@ -692,6 +692,8 @@ app.whenReady().then(() => {
     downloadsDir: () => app.getPath('downloads'),
     launchGame: () => launchXxmi('EFMI'),
     startElevated,
+    // 匯入藍圖的啟動參數和定時工作排程裡的不一樣，不能走工作排程
+    runAsAdmin: elevated.runAsAdmin,
     emit: emitAll,
     notify,
   });

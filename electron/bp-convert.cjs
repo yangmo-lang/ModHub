@@ -147,7 +147,13 @@ function register(ipcMain, ctx) {
   ipcMain.handle('bpconv:status', () => client.status());
   ipcMain.handle('bpconv:recent', () => client.recent());
   ipcMain.handle('bpconv:history', () => load());
-  ipcMain.handle('bpconv:submit', async (_e, req) => remember(await client.submit(checked(req))));
+  ipcMain.handle('bpconv:submit', async (_e, req) => {
+    try { return remember(await client.submit(checked(req))); } catch (e) {
+      // 排隊轉換要分得出「送太快」好等一下再試；錯誤的狀態碼過不了 IPC，改用回傳值
+      if (req?.queued && e.status === 429) return { tooFast: true };
+      throw e;
+    }
+  });
   ipcMain.handle('bpconv:job', async (_e, id) => {
     try { return remember(await client.job(id)); } catch (e) {
       if (e.status === 404) save(load().filter((x) => x.id !== id)); // 服務端已經沒有這筆

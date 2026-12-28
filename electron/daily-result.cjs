@@ -249,6 +249,11 @@ function parseMeRun(run) {
   return { startedAt: Date.parse(run?.startedAt) || 0, endedAt: Date.parse(run?.endedAt) || 0, tasks, low, warnings: warningsOf(tasks, low) };
 }
 
+// 「匯入藍圖」也會寫進 MaaEnd 的紀錄，不能當成每日的結果。紀錄裡的任務名稱是 MaaEnd 介面語言的顯示名稱
+const IMPORT_TASK = /^(?:ImportBluePrints|(?:一[鍵键])?(?:導入|匯入|导入)(?:藍圖|蓝图)|Import Blueprints|設計図を一括インポート|청사진 일괄 가져오기)$/i;
+/** 暫時實例的紀錄檔一定是匯入（剛開始、還沒有任務時也認得出來）；使用者自己跑的看任務是不是全部都是匯入 */
+const isImport = (run, file) => path.basename(file, '.json') === me.IMPORT_ID || (run.tasks.length > 0 && run.tasks.every((t) => IMPORT_TASK.test(t.name)));
+
 // 紀錄檔有一兩 MB，監看時每 30 秒讀一次：檔案沒變就用上次解析的結果
 const meCache = new Map(); // 路徑 → { mtimeMs, size, runs }
 function readMeFile(file) {
@@ -256,7 +261,7 @@ function readMeFile(file) {
   const hit = meCache.get(file);
   if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.runs;
   const data = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
-  const runs = (Array.isArray(data) ? data : []).map(parseMeRun);
+  const runs = (Array.isArray(data) ? data : []).map((r) => { const run = parseMeRun(r); return { ...run, imported: isImport(run, file) }; });
   meCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, runs });
   return runs;
 }
@@ -310,11 +315,12 @@ function meUpdated(root, last, startVersion) {
 
 /**
  * MaaEnd 的結果；沒有任何紀錄回傳 null
- * @param opts { since: 這次執行的時間（ms，0 = 最新一次）, until?: 只看這之前開始的, startVersion?: 啟動前的 MaaEnd 版本 }
+ * @param opts { since: 這次執行的時間（ms，0 = 最新一次）, until?: 只看這之前開始的, startVersion?: 啟動前的 MaaEnd 版本,
+ *   imports?: 只看「匯入藍圖」的紀錄（預設反過來，略過它們） }
  */
-function summarizeMe(root, { since = 0, until = Infinity, startVersion = '' } = {}) {
+function summarizeMe(root, { since = 0, until = Infinity, startVersion = '', imports = false } = {}) {
   if (!root) return null;
-  const runs = meRuns(root);
+  const runs = meRuns(root).filter((r) => r.imported === imports);
   let last = null;
   for (const r of runs) {
     if (since && r.startedAt < since - ME_TOLERANCE_MS) continue;

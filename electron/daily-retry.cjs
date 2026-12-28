@@ -30,6 +30,9 @@ async function waitGone(match, ms, d) {
   }
 }
 
+/** 只等工具關掉（不管使用者在不在用電腦）；回傳是否真的關了 */
+const waitToolGone = (match, deps = {}) => waitGone(match, TOOL_EXIT_MS, { ...defaults, ...deps });
+
 /** 正常關閉遊戲並等它結束；關不掉（權限不足、遊戲沒反應）就丟錯，不加 /F */
 async function closeGame(exe, deps = {}) {
   const d = { ...defaults, ...deps };
@@ -119,4 +122,4 @@ function createRetry({ id, ctx, watching, why, guard, prepare, rerun, done, now 
   return { begin, end, mark, link, saved, mayRetry, active: () => preparing };
 }
 
-module.exports = { AUTO, createRetry, closeGame, waitToolExit, waitGone, dayKey };
+module.exports = { AUTO, createRetry, closeGame, waitToolExit, waitToolGone, waitGone, dayKey };

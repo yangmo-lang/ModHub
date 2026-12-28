@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api, errText } from './common.jsx';
 import { SiteFrame } from './MapView.jsx';
+import { addToList } from './lib/importList.js';
 
 const SITE_KEY = 'modhub.blueprint.site';
 
@@ -21,6 +22,13 @@ export default function BlueprintSites({ showToast, modeSwitch, onConvert }) {
       else showToast('剪貼簿裡沒有藍圖碼：先在網頁上複製一個（EF01 或 EFO01 開頭）', 'error');
     } catch (e) { showToast(errText(e), 'error'); }
   };
+  const addCopied = async () => {
+    try {
+      const code = await api.blueprintCopied();
+      if (code) addToList(showToast, [code]);
+      else showToast('剪貼簿裡沒有藍圖碼：先在網頁上複製一個（EF01 或 EFO01 開頭）', 'error');
+    } catch (e) { showToast(errText(e), 'error'); }
+  };
   return (
     <div className="blueprint bp-sites">
       <header className="toolbar">
@@ -30,6 +38,7 @@ export default function BlueprintSites({ showToast, modeSwitch, onConvert }) {
         </div>
         <div className="spacer" />
         <button className="btn" onClick={convert} title="在網頁上複製別的伺服器的藍圖碼後，按這裡帶去跨服轉換">⇄ 轉換剛複製的碼</button>
+        <button className="btn" onClick={addCopied} title="在網頁上複製藍圖碼後，按這裡加到「匯入遊戲」的清單">＋ 加入剛複製的碼</button>
       </header>
       {site && <SiteFrame key={site.id} site={site} partition="persist:modhub-blueprints" credit={site.note} />}
     </div>

@@ -121,6 +121,10 @@ interface ModhubApi {
   meRun(): Promise<any>;
   /** me:rerun */
   meRerun(): Promise<any>;
+  /** me:importBlueprints */
+  meImportBlueprints(text?: any): Promise<any>;
+  /** me:importState */
+  meImportState(): Promise<any>;
   /** me:rewardLast */
   meRewardLast(): Promise<any>;
   /** me:openTool */
@@ -153,6 +157,8 @@ interface ModhubApi {
   onMeStage(cb: (payload: any) => void): () => void;
   /** 事件 me:error；回傳取消訂閱的函式 */
   onMeError(cb: (payload: any) => void): () => void;
+  /** 事件 me:import；回傳取消訂閱的函式 */
+  onMeImport(cb: (payload: any) => void): () => void;
   /** m7a:status */
   m7aStatus(): Promise<any>;
   /** m7a:run */

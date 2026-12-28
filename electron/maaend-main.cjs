@@ -13,6 +13,7 @@ const daily = require('./daily-result.cjs');
 const queue = require('./daily-queue.cjs');
 const dailyRetry = require('./daily-retry.cjs');
 const evidence = require('./daily-evidence.cjs');
+const bpImport = require('./maaend-import.cjs');
 
 const { processRunning } = auto;
 const TASK_NAME = 'MaaEnd';
@@ -22,7 +23,7 @@ const schedule = (o) => auto.scheduleOf(o, 'me');
 
 /**
  * @param ctx { getSettings(), saveSettings(patch), dialog, shell, BrowserWindow, downloadsDir(), launchGame() → Promise（透過 XXMI 開終末地），
- *              startElevated(name, exe, args, dir) → Promise（工作排程或 UAC）, emit(channel, payload), notify?({ title, body, level }) }
+ *              startElevated(name, exe, args, dir) → Promise（工作排程或 UAC）, runAsAdmin(exe, args, dir) → Promise（一定跳 UAC）, emit(channel, payload), notify?({ title, body, level }) }
  */
 function register(ipcMain, ctx) {
   const root = () => me.detect(me.options(ctx.getSettings()).meRoot);
@@ -99,9 +100,9 @@ function register(ipcMain, ctx) {
     if (restoreTimer || !paused()) return;
     restoreTimer = setInterval(async () => {
       if (!paused()) { stopRestore(); return; }
-      if (busy || retry.active() || watcher.active()) return;
+      if (busy || importing || retry.active() || watcher.active()) return;
       const set = await auto.runningSet();
-      if (set && !set.has(me.EXE.toLowerCase()) && !busy && !retry.active() && !watcher.active()) restoreTasks();
+      if (set && !set.has(me.EXE.toLowerCase()) && !busy && !importing && !retry.active() && !watcher.active()) restoreTasks();
     }, 15000);
     restoreTimer.unref?.();
   }
@@ -199,8 +200,111 @@ function register(ipcMain, ctx) {
     return { ...o, found, exe: found ? me.exePath(found) : '', pages: me.PAGES, configuredButMissing: Boolean(o.meRoot && !found), ...cfg, instance, pendingUpdate: found ? me.pendingUpdate(found) : '', bypassState, launch: launchInfo(found, cfg, instance), lastResult: lastResult(found, o), catchUp: Boolean(ctx.getSettings().dailyCatchUp), openAtLogin: Boolean(ctx.getSettings().openAtLogin), nextRun: od.nextRun(new Date(), schedule(o), od.windowFor(ctx.getSettings())), takeover: ctx.takeover?.('me') || null, powerNote: ctx.powerNote?.('me') || null };
   }
 
+  /** 上次重跑取消的勾選還沒還原的話，啟動 MaaEnd 前先還原 */
+  async function restorePaused() {
+    if (!paused()) return;
+    if (!(await meClosed())) throw new Error('查不到 MaaEnd 是不是開著，上次重跑時取消的勾選還沒還原；請再按一次');
+    restoreTasks();
+  }
+
+  /** 啟動 MaaEnd 前要補的東西 */
+  function prepareTool(found, o) {
+    // 繞過「隱藏 UID MOD」檢查：MaaEnd 更新資源會蓋掉，每次執行前重新套用；同時修正會遮擋選單標題的 $uid_extended_hider
+    if (o.meBypassModCheck) {
+      bypass.apply(found, true);
+      try { bypass.fixHudTitleMask(ctx.modsDir?.()); } catch (e) { console.warn('MaaEnd 修正 HUD 標題遮罩失敗：', e); }
+    }
+    // MaaEnd 原生支援繁中遊戲畫面（比對文字裡繁簡都有），舊版 ModHub 的 OCR 字典繁轉簡反而會讓它比對不到，有備份就還原
+    restoreZhtw(found);
+    // 補上繁中 OCR 常見的誤讀寫法（例如「行動手册」），MaaEnd 更新資源會蓋掉，每次執行前重新套用；失敗不影響執行
+    try { ocrfix.apply(found); } catch (e) { console.warn('MaaEnd OCR 補丁套用失敗：', e); }
+  }
+
+  // ---- 匯入藍圖：在 MaaEnd 裡放一個暫時的實例只跑 ImportBluePrints，跑完拿掉。不算每日（不動 meLastRunAt 等） ----
+  let importing = false;
+  let importCount = 0;
+  let importLast = null; // { state: 'done' | 'failed' | 'stopped', count }
+  const IMPORTING = 'MaaEnd 正在匯入藍圖：等它跑完再執行';
+  /** 上次沒拿掉的暫時實例（ModHub 中途關掉、MaaEnd 關得太慢）：確定 MaaEnd 沒開著才拿 */
+  async function dropImport() {
+    const dir = root();
+    if (importing || !dir || !bpImport.hasInstance(dir)) return;
+    if (!(await meClosed()) || importing) return;
+    try { bpImport.removeInstance(dir); } catch (e) { console.warn('移除匯入藍圖的暫時實例失敗：', e); }
+  }
+  const importWatcher = daily.createWatcher({
+    read: (since) => daily.summarizeMe(root(), { since, imports: true }),
+    check: daily.processCheck((n) => n === me.EXE.toLowerCase(), auto.runningSet),
+    isComplete: daily.meComplete,
+    onEnd: (summary) => { finishImport(summary).catch((e) => console.warn('回報匯入藍圖結果失敗：', e)); },
+  });
+  async function finishImport(summary) {
+    try {
+      // MaaEnd 關閉時會用記憶體裡的設定蓋回去：等它真的關了才拿掉，關不掉就下次再清
+      if (await dailyRetry.waitToolGone((n) => n === me.EXE.toLowerCase(), ctx.retryDeps)) bpImport.removeInstance(root());
+    } catch (e) { console.warn('移除匯入藍圖的暫時實例失敗：', e); }
+    importing = false;
+    const ran = summary && !summary.none && summary.finished && summary.tasks.length > 0;
+    const state = summary?.fail ? 'failed' : ran && summary.ok === summary.tasks.length ? 'done' : 'stopped';
+    importLast = { state, count: importCount };
+    ctx.emit('me:import', importLast);
+    // 匯入時不能動滑鼠，跑完也要說一聲
+    if (state === 'done') ctx.notify?.({ title: '終末地 MaaEnd：藍圖匯入跑完了', body: '可以動滑鼠了，請到遊戲的共享藍圖確認', gameId: 'EFMI' });
+    else ctx.notify?.({ title: '終末地 MaaEnd：藍圖匯入沒有完成', body: 'MaaEnd 沒有跑完匯入，請到遊戲的共享藍圖確認，或打開 MaaEnd 看紀錄', level: 'error', gameId: 'EFMI' });
+  }
+
+  async function importBlueprints(e, text) {
+    await auto.assertFree(ctx, 'me');
+    if (importing) throw new Error(IMPORTING);
+    if (busy || retry.active() || watcher.active()) throw new Error('MaaEnd 還在執行或準備中');
+    importing = true; // 之後都是非同步的：先佔住，連按兩次或定時剛好到了才擋得住
+    let started = false;
+    try {
+      const { o, found, cfg, instance } = info();
+      if (!found) throw new Error('找不到 MaaEnd（MaaEnd.exe）。請到「終末地 → 自動每日」指定資料夾，或先下載。');
+      if (cfg.error) throw new Error(cfg.error);
+      me.checkInstance(instance);
+      const launch = launchInfo(found, cfg, instance);
+      const codes = bpImport.checkCodes(bpImport.parseCodes(text), launch.guess || launch.region);
+      const ready = async () => {
+        if (!(await processRunning(me.GAME_EXE))) throw new Error('請先開啟終末地並進入遊戲（站在能開工業模式的地方），再按匯入');
+        if (!(await meClosed())) throw new Error('MaaEnd 已經開著，或查不到它是不是開著；請先關閉 MaaEnd 再匯入');
+      };
+      await ready();
+      if (!(await askUpdate(e))) return { cancelled: true };
+      await ready(); // 詢問視窗可能放了很久
+      await restorePaused();
+      prepareTool(found, o);
+      bpImport.addInstance(found, cfg.instances.find((i) => i.name === instance).id, codes);
+      const since = Date.now();
+      try {
+        await ctx.runAsAdmin(me.exePath(found), me.launchArgs(bpImport.IMPORT_NAME, { meQuit: true }), found);
+      } catch (err) {
+        try { bpImport.removeInstance(found); } catch (e2) { console.warn('移除匯入藍圖的暫時實例失敗：', e2); }
+        throw err;
+      }
+      started = true;
+      importCount = codes.length;
+      importLast = null;
+      importWatcher.start(since);
+      return { count: codes.length };
+    } finally {
+      if (!started) importing = false;
+    }
+  }
+
+  function importState() {
+    const { found, cfg, instance } = info();
+    const launch = found ? launchInfo(found, cfg, instance) : null;
+    const reason = !found ? '找不到 MaaEnd：請先到「終末地 → 自動每日」下載或指定資料夾'
+      : cfg.error || (!instance ? '還沒有 MaaEnd 實例：請先打開 MaaEnd 建立並設定任務' : '');
+    return { running: importing, region: launch ? bpImport.serverOf(launch.guess || launch.region) : '', ready: !reason, reason, last: importLast };
+  }
+
   // 沒勾「跑完關閉 MaaEnd」時視窗會一直開著：這次的紀錄已經完成就不讓其他定時排隊空等
   const finishedLast = () => {
+    // 正在匯入藍圖（或 ModHub 重開前開始的匯入還沒收掉）：開著的 MaaEnd 不是跑完的每日，不能關它、也不能插隊
+    if (importing || bpImport.hasInstance(root())) return false;
     const since = Number(me.options(ctx.getSettings()).meLastRunAt) || 0;
     return since > 0 && daily.meComplete(daily.summarizeMe(root(), { since }));
   };
@@ -222,6 +326,7 @@ function register(ipcMain, ctx) {
     const args = me.launchArgs(instance, o);
     if (busy) throw new Error('MaaEnd 正在準備中');
     if (retry.active() && !isRetry) throw new Error('MaaEnd 正在自動重跑');
+    if (importing) throw new Error(IMPORTING);
     // MaaEnd 只允許開一個：已經開著時再啟動只會把舊視窗叫到前面，不會自動執行
     if (await processRunning(me.EXE)) {
       // 沒勾「跑完關閉」時，上次跑完的視窗會留著：定時與依序執行先正常關掉它（不強制），關不掉才放棄
@@ -229,26 +334,17 @@ function register(ipcMain, ctx) {
       try { if (left) await dailyRetry.closeGame(me.EXE, ctx.retryDeps); } catch { /* 下面會說 */ }
       if (!left || await processRunning(me.EXE)) throw new Error('MaaEnd 已經開著：請先關閉 MaaEnd，或直接在 MaaEnd 裡按「開始」');
     }
-    if (!isRetry && paused()) {
-      if (!(await meClosed())) throw new Error('查不到 MaaEnd 是不是開著，上次重跑時取消的勾選還沒還原；請再按一次');
-      restoreTasks();
-    }
+    if (!isRetry) await restorePaused();
+    await dropImport();
     const startVersion = me.version(found);
     const before = { meLastRunAt: o.meLastRunAt, meRunVersion: ctx.getSettings().meRunVersion || '' };
-    // 繞過「隱藏 UID MOD」檢查：MaaEnd 更新資源會蓋掉，每次執行前重新套用；同時修正會遮擋選單標題的 $uid_extended_hider
-    if (o.meBypassModCheck) {
-      bypass.apply(found, true);
-      try { bypass.fixHudTitleMask(ctx.modsDir?.()); } catch (e) { console.warn('MaaEnd 修正 HUD 標題遮罩失敗：', e); }
-    }
-    // MaaEnd 原生支援繁中遊戲畫面（比對文字裡繁簡都有），舊版 ModHub 的 OCR 字典繁轉簡反而會讓它比對不到，有備份就還原
-    restoreZhtw(found);
-    // 補上繁中 OCR 常見的誤讀寫法（例如「行動手册」），MaaEnd 更新資源會蓋掉，每次執行前重新套用；失敗不影響執行
-    try { ocrfix.apply(found); } catch (e) { console.warn('MaaEnd OCR 補丁套用失敗：', e); }
+    prepareTool(found, o);
     // 交給 MaaEnd 開遊戲：打開實例的「啟動遊戲」前置任務並設定伺服器（這兩項在 ModHub 的任務清單裡不顯示）
     if (o.meLaunchVia === 'maaend') {
       const id = cfg.instances.find((i) => i.name === instance)?.id;
       if (id) meTasks.ensureLaunchPretask(found, id, launchInfo(found, cfg, instance).region);
     }
+    if (importing) throw new Error(IMPORTING); // 上面等的時候剛好開始匯入
     busy = true;
     let since = 0;
     try {
@@ -317,6 +413,7 @@ function register(ipcMain, ctx) {
   ipcMain.handle('me:rerun', async (e) => {
     try {
       await auto.assertFree(ctx, 'me');
+      if (importing) throw new Error(IMPORTING);
       if (busy || retry.active() || watcher.active()) throw new Error('MaaEnd 還在執行或準備中');
       if (await processRunning(me.EXE)) throw new Error('MaaEnd 還開著：請先關閉 MaaEnd 再重跑');
       const since = Number(me.options(ctx.getSettings()).meLastRunAt) || 0;
@@ -328,6 +425,8 @@ function register(ipcMain, ctx) {
       return r;
     } catch (err) { ctx.emit('me:error', { message: err.message, reason: 'manual' }); throw err; }
   });
+  ipcMain.handle('me:importBlueprints', importBlueprints);
+  ipcMain.handle('me:importState', () => importState());
   // 失敗當下的畫面：只在這台電腦上打開，不會進診斷匯出
   ipcMain.handle('me:failShot', async (_e, from, at) => {
     const file = evidence.meShot(need(), Number(from), Number(at));
@@ -389,7 +488,9 @@ function register(ipcMain, ctx) {
 
   watchRestore(); // 上次重跑途中 ModHub 被關掉
   keeper.start();
-  const stop = () => { scheduler.stop?.(); watcher.stop(); stopRestore(); keeper.stop(); };
+  const leftover = setTimeout(() => { dropImport().catch((e) => console.warn('清除匯入藍圖的暫時實例失敗：', e)); }, 5000);
+  leftover.unref?.();
+  const stop = () => { clearTimeout(leftover); importWatcher.stop(); scheduler.stop?.(); watcher.stop(); stopRestore(); keeper.stop(); };
   /**
    * 要執行的實例裡啟用中的「電腦操作」任務會不會讓電腦不能接著用：'shutdown' | 'restart' | 'hibernate' | 'sleep' | ''
    * 關螢幕、靜音不影響後面的工具；沒存選項或選項不認得時 MaaEnd 會用預設的關機
@@ -417,7 +518,7 @@ function register(ipcMain, ctx) {
     label: 'MaaEnd',
     gameId: 'EFMI',
     ready: () => Boolean(taskEntry()),
-    preparing: () => busy || retry.active(),
+    preparing: () => busy || importing || retry.active(),
     run,
     powerAfter,
     result: () => lastResult(root(), me.options(ctx.getSettings())),

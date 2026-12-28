@@ -474,3 +474,70 @@ test('covers：現在勾選的每一項都成功才算今天做完', async (t) =
   assert.equal(h.api.chain.covers(r([['拜訪好友', 'ok'], ['協議空間', 'ok'], ['別的', 'ok']])), true);
   assert.equal(h.api.chain.covers(r([['拜訪好友', 'ok'], ['協議空間', 'fail']])), false);
 });
+
+// ---- 匯入藍圖 ----
+const CODE = 'EFO01abcDEF123456';
+function importSetup(t, opts = {}) {
+  const admin = [];
+  const h = setup(t, { ...opts, ctx: { runAsAdmin: async (exe, args, dir) => { admin.push({ exe, args, dir }); }, ...opts.ctx } });
+  h.w('interface.json', JSON.stringify({ task: [], import: ['tasks/A.json', 'tasks/I.json'] }));
+  h.w('tasks/I.json', JSON.stringify({ task: [{ name: 'ImportBluePrints', option: ['ImportBluePrints'] }], option: { ImportBluePrints: { type: 'input', inputs: [{ name: 'ImportBluePrintsText' }] } } }));
+  state.running = ['Endfield.exe'];
+  return { ...h, admin };
+}
+
+test('匯入藍圖：遊戲沒開、MaaEnd 開著、碼的伺服器不對都拒絕，設定不動', async (t) => {
+  const h = importSetup(t);
+  const before = h.read('config/mxu-MaaEnd.json');
+  state.running = [];
+  await assert.rejects(h.call('me:importBlueprints', CODE), /請先開啟終末地/);
+  state.running = ['Endfield.exe', 'MaaEnd.exe'];
+  await assert.rejects(h.call('me:importBlueprints', CODE), /MaaEnd 已經開著/);
+  state.running = ['Endfield.exe'];
+  await assert.rejects(h.call('me:importBlueprints', 'EF013Eo0Oo42ua450579'), /國服的藍圖碼/);
+  assert.equal(h.admin.length, 0);
+  assert.equal(h.read('config/mxu-MaaEnd.json'), before);
+  assert.equal(h.api.chain.preparing(), false);
+});
+
+test('匯入藍圖：用系統管理員啟動暫時實例，不算每日；跑完等 MaaEnd 關掉再拿掉', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: new Date(2026, 11, 20, 12).getTime() });
+  const h = importSetup(t, { settings: { meLastRunAt: 99 } });
+  assert.deepEqual(await h.call('me:importBlueprints', `看這個 ${CODE}`), { count: 1 });
+  assert.deepEqual(h.admin[0].args, ['--autostart', '-i', 'ModHub 匯入藍圖', '-q']);
+  assert.equal(h.elevated.length, 0);
+  assert.equal(h.settings().meLastRunAt, 99);
+  assert.equal(h.settings().meLastRunDate, undefined);
+  assert.equal(h.events.some((e) => e[0] === 'me:started'), false);
+  assert.equal(h.config().instances.length, 2);
+  assert.equal(h.api.chain.preparing(), true);
+  assert.equal((await h.call('me:importState')).running, true);
+  await assert.rejects(h.api.run('manual'), /正在匯入藍圖/);
+  await assert.rejects(h.call('me:rerun'), /正在匯入藍圖/);
+  await assert.rejects(h.call('me:importBlueprints', CODE), /正在匯入藍圖/);
+
+  h.w('history/modhubbp.json', JSON.stringify([{ startedAt: new Date().toISOString(), endedAt: new Date().toISOString(), logs: [{ type: 'success', taskId: 1, message: '任務完成: 📐一鍵導入藍圖', timestamp: new Date().toISOString() }] }]));
+  t.mock.timers.tick(30000);
+  await flush(20);
+  assert.deepEqual(h.events.find((e) => e[0] === 'me:import')[1], { state: 'done', count: 1 });
+  assert.deepEqual(h.config().instances.map((i) => i.id), ['i1']);
+  assert.equal(h.api.chain.preparing(), false);
+  assert.deepEqual(h.notices.map((n) => n.title), ['終末地 MaaEnd：藍圖匯入跑完了'], '匯入時不能動滑鼠，跑完要說一聲');
+  assert.equal(h.events.some((e) => e[0] === 'daily:result'), false);
+});
+
+test('匯入藍圖：UAC 按「否」就拿掉暫時實例', async (t) => {
+  const h = importSetup(t, { settings: { meLastRunAt: 99 }, ctx: { runAsAdmin: async () => { throw new Error('按了「否」'); } } });
+  await assert.rejects(h.call('me:importBlueprints', CODE), /按了「否」/);
+  assert.deepEqual(h.config().instances.map((i) => i.id), ['i1']);
+  assert.equal(h.settings().meLastRunAt, 99);
+  assert.equal(h.api.chain.preparing(), false);
+});
+
+test('上次留下的暫時實例：下次執行每日前清掉', async (t) => {
+  const h = importSetup(t);
+  require('../electron/maaend-import.cjs').addInstance(h.root, 'i1', [CODE]);
+  state.running = [];
+  await h.api.run('manual');
+  assert.deepEqual(h.config().instances.map((i) => i.id), ['i1']);
+});

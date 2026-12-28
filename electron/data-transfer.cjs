@@ -37,6 +37,7 @@ const LOCAL_NOT_CARRIED = {
   'modhub.blueprint.server': '藍圖庫停在哪個伺服器',
   'modhub.blueprint.mode': '藍圖分頁停在哪一邊',
   'modhub.blueprint.site': '藍圖分頁上次看的網站',
+  'modhub.blueprint.importList': '藍圖「匯入遊戲」的暫時清單',
   'modhub.bpconv.route': '跨服轉換上次選的方向',
   'modhub.recordsBanner': '角色圖的顯示選項',
   'modhub.recordsSort': '戰績角色排序方式',

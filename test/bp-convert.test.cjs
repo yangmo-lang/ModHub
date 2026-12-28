@@ -102,3 +102,19 @@ test('移除紀錄後，晚回來的查進度不會把它寫回去', async () =>
     assert.strictEqual(handlers['bpconv:history']().length, 0);
   } finally { global.fetch = realFetch; }
 });
+
+test('排隊轉換被限流（429）回傳 tooFast；單一轉換照舊丟錯', async () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { register } = require('../electron/bp-convert.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bpc-'));
+  const handlers = {};
+  const realFetch = global.fetch;
+  global.fetch = async () => new Response('{}', { status: 429 });
+  try {
+    register({ handle: (ch, fn) => { handlers[ch] = fn; } }, { userData: () => dir });
+    const req = { source: 'cn', target: 'asia', code: 'EF01abc' };
+    assert.deepStrictEqual(await handlers['bpconv:submit']({}, { ...req, queued: true }), { tooFast: true });
+    await assert.rejects(handlers['bpconv:submit']({}, req), /太頻繁/);
+    assert.strictEqual(handlers['bpconv:history']().length, 0);
+  } finally { global.fetch = realFetch; }
+});

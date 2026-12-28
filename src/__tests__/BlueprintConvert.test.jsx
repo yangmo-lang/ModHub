@@ -33,7 +33,7 @@ describe('BlueprintConvert', () => {
   it('貼上亞服的碼自動改來源；送出後追蹤到完成並顯示新藍圖碼', async () => {
     render(<BlueprintConvert showToast={() => {}} />);
     expect(await screen.findByText(/亞服轉換帳號：可用 8 \/ 9 個，凍結 1 個/)).toBeTruthy();
-    const input = screen.getByPlaceholderText(/國服藍圖碼/);
+    const input = screen.getByLabelText('國服藍圖碼');
     fireEvent.change(input, { target: { value: 'EFO01abc' } });
     expect(screen.getByLabelText('來源伺服器').value).toBe('asia');
     expect(screen.getByLabelText('目標伺服器').value).toBe('cn');
@@ -54,10 +54,45 @@ describe('BlueprintConvert', () => {
     fireEvent.click(screen.getByText('預覽'));
     expect(await screen.findByText(/20 × 12 · 3 個設施/)).toBeTruthy();
     expect(screen.getByText('轉換到亞服')).toBeTruthy();
-    fireEvent.change(screen.getByPlaceholderText(/國服藍圖碼/), { target: { value: 'EF01 a' } });
+    fireEvent.change(screen.getByLabelText('國服藍圖碼'), { target: { value: 'EF01 a' } });
     fireEvent.click(screen.getByText('轉換'));
     expect(screen.getByText(/格式不對/)).toBeTruthy();
     expect(api.bpConvSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe('BlueprintConvert 貼上整段文字', () => {
+  const paste = (text) => fireEvent.paste(screen.getByLabelText(/藍圖碼$/), { clipboardData: { getData: () => text } });
+  const A = 'EFO013Eo0Oo42ua450579';
+  const B = 'EFO01abcDEF123456';
+  afterEach(async () => { (await import('../lib/convertQueue.js')).convertQueue.clear(); });
+
+  it('只有一個碼：只放進那個碼並自動改來源', () => {
+    render(<BlueprintConvert showToast={() => {}} />);
+    paste(`分享码${A} 请复制`);
+    expect(screen.getByLabelText(/藍圖碼$/).value).toBe(A);
+    expect(screen.getByLabelText('來源伺服器').value).toBe('asia');
+    expect(screen.queryByText(/排隊轉換 /)).toBeNull();
+  });
+
+  it('多個碼：排隊（混到另一邊的略過），開始後停用單一轉換', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const toast = vi.fn();
+    render(<BlueprintConvert showToast={toast} />);
+    paste(`[甲]${A}\n[乙]${B}\nEF013Eo0Oo42ua450579`);
+    expect(screen.getByText('排隊轉換 亞服 → 國服')).toBeTruthy();
+    expect(screen.getByText('甲')).toBeTruthy();
+    expect(toast).toHaveBeenCalledWith(expect.stringMatching(/略過 1 個/), 'error');
+    fireEvent.change(screen.getByLabelText('來源伺服器'), { target: { value: 'eu' } });
+    expect(screen.getByText('排隊轉換 歐美服 → 國服')).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByText('開始轉換（2）')); });
+    expect(api.bpConvSubmit).toHaveBeenCalledWith({ source: 'eu', target: 'cn', code: A, queued: true });
+    expect(screen.getByText('轉換').disabled).toBe(true);
+    fireEvent.click(screen.getByText('停止'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+    expect(api.bpConvSubmit).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('完成 1／2')).toBeTruthy();
+    expect(toast).toHaveBeenCalledWith('已停止');
   });
 });
 
@@ -68,7 +103,7 @@ describe('BlueprintConvert 追蹤與紀錄', () => {
     render(<BlueprintConvert showToast={() => {}} prefill={{ code: 'EF01abc', source: 'cn' }} />);
     fireEvent.click(screen.getByText('預覽'));
     expect(await screen.findByText('轉換到亞服')).toBeTruthy();
-    fireEvent.change(screen.getByPlaceholderText(/國服藍圖碼/), { target: { value: 'EF01other' } });
+    fireEvent.change(screen.getByLabelText('國服藍圖碼'), { target: { value: 'EF01other' } });
     expect(screen.queryByText('轉換到亞服')).toBeNull();
   });
 
