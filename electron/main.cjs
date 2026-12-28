@@ -38,6 +38,7 @@ const thumbs = require('./thumbs.cjs');
 const planner = require('./planner/index.cjs');
 const gacha = require('./gacha/index.cjs');
 const recordsMain = require('./records-main.cjs');
+const charArt = require('./char-art.cjs');
 const showcaseMain = require('./showcase-main.cjs');
 const hoyoDailyMain = require('./hoyo-daily-main.cjs');
 const updater = require('./updater.cjs');
@@ -132,6 +133,7 @@ function allModsRoots() {
     ...effRoots(),
     path.join(app.getPath('userData'), 'characters'),
     background.bgDir(app.getPath('userData')),
+    charArt.artDir(app.getPath('userData')),
     tilesDir(),
     ...screenshots.knownDirs(),
   ];
@@ -571,17 +573,21 @@ app.whenReady().then(() => {
     emit: emitAll,
   });
 
+  charArt.register(ipcMain, { userData: () => app.getPath('userData') });
+
+  // ---- 展示櫃（用 UID 查別人公開展示的角色） ----
+  const showcase = showcaseMain.register(ipcMain, {
+    userData: () => app.getPath('userData'),
+    getCodex: (gameId) => codex.getCodex(app.getPath('userData'), gameId, { loadWiki: () => skland.loadWiki(), DETAIL: skland.DETAIL }),
+    ownUid: (gameId) => recordsMain.ownUid(app.getPath('userData'), gameId),
+  });
+
   // ---- 戰績（角色狀況與深淵類挑戰） ----
   recordsMain.register(ipcMain, {
     userData: () => app.getPath('userData'),
+    getShowcase: (gameId, uid) => showcase.saved(gameId, uid),
     getCodex: (gameId) => codex.getCodex(app.getPath('userData'), gameId, { loadWiki: () => skland.loadWiki(), DETAIL: skland.DETAIL }),
     emit: emitAll,
-  });
-
-  // ---- 展示櫃（用 UID 查別人公開展示的角色） ----
-  showcaseMain.register(ipcMain, {
-    userData: () => app.getPath('userData'),
-    getCodex: (gameId) => codex.getCodex(app.getPath('userData'), gameId, { loadWiki: () => skland.loadWiki(), DETAIL: skland.DETAIL }),
   });
 
   // ---- HoYoLAB 每日：即時便籤、每日簽到（可定時）、兌換碼 ----

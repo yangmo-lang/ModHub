@@ -1,16 +1,15 @@
 import { searchable } from './i18n/index.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, errText } from './common.jsx';
-import { useDialog } from './lib/useDialog.js';
 import { useFindKey } from './lib/useFindKey.js';
-import { pressable } from './lib/a11y.js';
 import { getRecordsTab, setRecordsTab } from './lib/recordsTab.js';
 import { LEVEL_CAP, undertrained } from './lib/undertrained.js';
-import { RES_FIELDS, loadRes, resItems, saveRes } from './lib/gachaRes.js';
-import { addCharacterToPlan, findTarget, matchCharacter } from './lib/plannerAdd.js';
 import { Face, rarityClass, shortRefine } from './RecordFace.jsx';
 import Teams from './Teams.jsx';
 import Showcase from './Showcase.jsx';
+import BannerPreview from './BannerPreview.jsx';
+import usePlanButtons from './usePlanButtons.jsx';
+import ArtDialog from './ArtDialog.jsx';
 
 // 戰績：角色狀況與深淵類挑戰（星鐵、絕區零、終末地）
 const TEXT = {
@@ -24,25 +23,22 @@ const fmtAt = (t) => { if (!t) return ''; const d = new Date(t); return `${d.get
 // 越小越好的欄位：變小才是進步
 const LOWER_BETTER = /排名|時間|最快/;
 const ELEMENT = { physical: '物理', fire: '火', ice: '冰', lightning: '雷', wind: '風', quantum: '量子', imaginary: '虛數' }; // 舊的星鐵紀錄存的是英文
-const NO_IDS = []; // 配隊圖不挑角色；固定同一個陣列，才不會一直重新產圖
 const refreshing = new Map(); // 遊戲 → 進行中的查詢：切走再回來時接上，結果不會不見
 const SORT_KEY = 'modhub.recordsSort';
 const savedSort = () => { try { return localStorage.getItem(SORT_KEY) === 'level' ? 'level' : 'rarity'; } catch { return 'rarity'; } };
 
 /** plan：null 表示這款不顯示「加入養成」；否則是按鈕的狀態 */
-function CharCard({ c, plan }) {
+function CharCard({ c, plan, onRelics, onArt }) {
   return (
     <div className="rec-char">
       <div className="rec-char-side">
-        <Face m={c} size={56} badge={c.badge} />
-        {plan && (
-          <button type="button" className={`rec-plan ${plan.key ? 'had' : ''}`} disabled={plan.disabled} title={plan.title}
-            aria-label={`${plan.label}：${c.name}`} onClick={plan.onClick}>{plan.label}</button>
-        )}
+        <button type="button" className="art-face" aria-label={`換 ${c.name} 的角色圖`} onClick={() => onArt(c)}>
+          <Face m={c} size={56} badge={c.badge} title="換角色圖" />
+        </button>
       </div>
       <div className="rec-char-text">
         <b>{c.name}</b>
-        {(c.element || c.profession || c.stage) && <span className="card-meta">{[ELEMENT[c.element] || c.element, c.profession, c.stage].filter(Boolean).join(' · ')}</span>}
+        {(c.element || c.profession || c.stage) && <span className="card-meta" title={[ELEMENT[c.element] || c.element, c.profession, c.stage].filter(Boolean).join(' · ')}>{[ELEMENT[c.element] || c.element, c.profession, c.stage].filter(Boolean).join(' · ')}</span>}
         {c.weapon && (
           <span className={`rec-weapon ${String(c.badge || '').includes('+') ? 'sig' : ''}`} title={c.weapon.name}>
             {c.weapon.icon && <img src={c.weapon.icon} alt="" loading="lazy" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.display = 'none'; }} />}
@@ -50,6 +46,17 @@ function CharCard({ c, plan }) {
           </span>
         )}
         {c.skills && <span className="card-meta">技能 {c.skills}</span>}
+        {(plan || (c.hasRelics && onRelics)) && (
+          <div className="rec-char-acts">
+            {plan && (
+              <button type="button" className={`rec-plan ${plan.key ? 'had' : ''}`} disabled={plan.disabled} title={plan.title}
+                aria-label={`${plan.label}：${c.name}`} onClick={plan.onClick}>{plan.label}</button>
+            )}
+            {c.hasRelics && onRelics && (
+              <button type="button" className="rec-plan" title="到展示櫃看聖遺物／遺器詞條" aria-label={`看詞條：${c.name}`} onClick={() => onRelics(c)}>看詞條</button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -257,113 +264,6 @@ function Undertrained({ list, planFor }) {
   );
 }
 
-/** 角色圖預覽：主程序產生 PNG，這裡顯示，再決定儲存或複製。給了 teams 就是配隊圖 */
-function BannerPreview({ gameId, ids, chars, teams, onClose, showToast }) {
-  const dlg = useDialog({ onClose, label: teams ? '配隊圖預覽' : '角色圖預覽' });
-  const [img, setImg] = useState(null);
-  const [busy, setBusy] = useState(true);
-  const [error, setError] = useState('');
-  // 顯示選項記在本機，下次產生沿用
-  const [opts, setOpts] = useState(() => {
-    try { return { group: true, showName: true, showUid: true, ...JSON.parse(localStorage.getItem('modhub.recordsBanner') || '{}') }; } catch { return { group: true, showName: true, showUid: true }; }
-  });
-  const setOpt = (k, v) => setOpts((o) => { const n = { ...o, [k]: v }; try { localStorage.setItem('modhub.recordsBanner', JSON.stringify(n)); } catch {} return n; });
-  const hero = opts.hero?.[gameId] || '';
-  // 多隊的圖可以自己取標題（一隊的就用隊名）；按「套用」才重新產圖
-  const teamTitle = teams?.length > 1 ? opts.teamTitle?.[gameId] || '' : '';
-  const [titleDraft, setTitleDraft] = useState(teamTitle);
-  const applyTitle = (e) => { e.preventDefault(); if (!busy && titleDraft.trim() !== teamTitle) setOpt('teamTitle', { ...opts.teamTitle, [gameId]: titleDraft.trim() }); };
-  // 抽卡資源：draft 是正在填的，按「套用」才重新產圖
-  const [res, setRes] = useState(() => loadRes(gameId));
-  const [draft, setDraft] = useState(res);
-  const applyRes = (e) => { e.preventDefault(); const v = saveRes(gameId, draft); setDraft(v); setRes(v); };
-  const heroes = ids.length ? chars.filter((c) => ids.includes(c.id || c.name)) : chars;
-  const [zoom, setZoom] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    setBusy(true); setError('');
-    const items = teams ? [] : resItems(gameId, res);
-    const job = teams
-      ? api.recordsRenderBanner(gameId, null, { showName: opts.showName, showUid: opts.showUid, ...(teamTitle && { title: teamTitle }), teams })
-      : api.recordsRenderBanner(gameId, ids.length ? ids : null, items.length ? { ...opts, res: items } : opts);
-    job
-      .then((r) => { if (alive) setImg(r); })
-      .catch((e) => { if (alive) setError(errText(e)); })
-      .finally(() => { if (alive) setBusy(false); });
-    return () => { alive = false; };
-  }, [gameId, ids, teams, opts, res, teamTitle]);
-  const save = async () => { try { const p = await api.recordsSaveBanner(); if (p) showToast(teams ? `已儲存配隊圖：${p}` : `已儲存角色圖：${p}`); } catch (e) { showToast(errText(e), 'error'); } };
-  // 先用瀏覽器的剪貼簿 API（不經主程序），不行再請主程序複製
-  const copy = async () => {
-    try {
-      if (navigator.clipboard?.write && typeof window.ClipboardItem === 'function') {
-        try {
-          const blob = await (await fetch(img.dataUrl)).blob();
-          await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
-          showToast('已複製到剪貼簿，可以直接貼到聊天軟體');
-          return;
-        } catch { /* 改用主程序 */ }
-      }
-      await api.recordsCopyBanner();
-      showToast('已複製到剪貼簿，可以直接貼到聊天軟體');
-    } catch (e) { showToast(`複製失敗：${errText(e)}`, 'error'); }
-  };
-  const viewRef = useRef(null);
-  useEffect(() => { if (viewRef.current) { viewRef.current.scrollLeft = 0; viewRef.current.scrollTop = 0; } }, [zoom, img]);
-  return (
-    <div className="modal-bg" onClick={onClose}>
-      <div className="modal rec-banner-modal" onClick={(e) => e.stopPropagation()} {...dlg}>
-        <div className="row rec-banner-head">
-          <h3>{teams ? '配隊圖預覽' : '角色圖預覽'}</h3>
-          {img && (teams
-            ? <span className="card-meta">{img.teams ?? teams.length} 隊 · {img.width}×{img.height}</span>
-            : <span className="card-meta">{img.count} 位 · {img.width}×{img.height}</span>)}
-          {img?.missing > 0 && !busy && <span className="error-text">有 {img.missing} 張圖沒載到，檢查網路後關掉再開一次</span>}
-          <div className="spacer" />
-          {!teams && heroes.length > 3 && (
-            <label className="rec-hero-pick">封面角色
-              <select value={heroes.some((c) => (c.id || c.name) === hero) ? hero : ''} disabled={busy} onChange={(e) => setOpt('hero', { ...opts.hero, [gameId]: e.target.value })}>
-                <option value="">自動（練度最高）</option>
-                {heroes.map((c) => <option key={c.id || c.name} value={c.id || c.name}>{c.name}</option>)}
-              </select>
-            </label>
-          )}
-          {teams?.length > 1 && (
-            <form className="rec-title" onSubmit={applyTitle}>
-              <label className="rec-hero-pick">標題 <input maxLength={20} value={titleDraft} placeholder="自己取一個" onChange={(e) => setTitleDraft(e.target.value)} /></label>
-              <button className="btn" disabled={busy || titleDraft.trim() === teamTitle}>套用</button>
-            </form>
-          )}
-          <label className="check"><input type="checkbox" checked={opts.showName} disabled={busy} onChange={(e) => setOpt('showName', e.target.checked)} /> 顯示名字</label>
-          <label className="check"><input type="checkbox" checked={opts.showUid} disabled={busy} onChange={(e) => setOpt('showUid', e.target.checked)} /> 顯示 UID</label>
-          {!teams && <label className="check"><input type="checkbox" checked={opts.group} disabled={busy} onChange={(e) => setOpt('group', e.target.checked)} /> 依稀有度分段</label>}
-          <button className="btn" onClick={() => setZoom((z) => !z)} disabled={!img || busy}>{zoom ? '符合寬度' : '原始大小'}</button>
-        </div>
-        {!teams && (
-          <form className="row rec-res" onSubmit={applyRes}>
-            <span title="官方戰績沒有提供目前的數量，要自己填">抽卡資源</span>
-            {(RES_FIELDS[gameId] || []).map(([k, label]) => (
-              <label key={k}>{label} <input type="number" min="0" inputMode="numeric" value={draft[k]} onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} /></label>
-            ))}
-            <button className="btn" disabled={busy || RES_FIELDS[gameId].every(([k]) => String(draft[k]) === String(res[k]))}>套用</button>
-            <small className="muted">官方查不到，要自己填；留空就不顯示</small>
-          </form>
-        )}
-        <div ref={viewRef} className={`rec-banner-view ${zoom ? 'zoom' : ''}`}>
-          {busy && <div className="rec-banner-busy">產生中…（等立繪下載完）</div>}
-          {error && <div className="warn-box big">{error}</div>}
-          {img && <img src={img.dataUrl} alt={teams ? '配隊圖' : '角色圖'} style={{ opacity: busy ? 0.35 : 1, ...(zoom ? { width: Math.round(img.width / 2) } : {}) }} onClick={() => setZoom((z) => !z)} {...pressable(() => setZoom((z) => !z), zoom ? '縮小' : '放大')} />}
-        </div>
-        <div className="row end">
-          <button className="btn" onClick={onClose}>關閉</button>
-          <button className="btn" onClick={copy} disabled={!img || busy}>📋 複製圖片</button>
-          <button className="btn primary" onClick={save} disabled={!img || busy}>💾 儲存圖片</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 /** 挑戰紀錄歷史：每一期一列，和前一期比較重點數字；點一列展開那一期的樓層和隊伍 */
 export function History({ gameId, uid, charMap, reloadKey }) {
   const [groups, setGroups] = useState(null);
@@ -414,62 +314,7 @@ export function History({ gameId, uid, charMap, reloadKey }) {
   );
 }
 
-/**
- * 角色卡「加入養成」要用的資料。切到養成分頁會卸載戰績，回來時重新讀，不用自己同步。
- * 回傳 (角色) => 按鈕狀態
- */
-function usePlanButtons(gameId, active, onOpenPlanner, showToast) {
-  const on = Boolean(onOpenPlanner && window.modhub?.plannerGet);
-  const [plan, setPlan] = useState(null); // { gameId, value } | { gameId, error }
-  const [list, setList] = useState(null); // { gameId, value } | { gameId, error }
-  const [adding, setAdding] = useState(false);
-  const lock = useRef(false); // 一次只加一個：同時兩筆讀寫會互相蓋掉，連按兩下也不會變兩份
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  useEffect(() => {
-    if (!on || !active) return undefined;
-    let alive = true;
-    const load = (fn, set) => fn(gameId).then((value) => alive && set({ gameId, value })).catch((e) => alive && set({ gameId, error: errText(e) }));
-    load(api.plannerGet, setPlan);
-    load(api.plannerEntities, setList);
-    return () => { alive = false; };
-  }, [gameId, active, on]);
-
-  if (!on) return () => null;
-  const p = plan?.gameId === gameId ? plan : null;
-  const l = list?.gameId === gameId ? list : null;
-  return (c) => {
-    const off = (title) => ({ label: '加入養成', disabled: true, title });
-    if (p?.error) return off(`養成清單讀取失敗：${p.error}`);
-    if (l?.error) return off(`讀不到養成資料：${l.error}`);
-    if (!p || !l) return off('讀取養成資料中…');
-    const ent = matchCharacter(gameId, c, l.value);
-    if (!ent) return off('養成資料裡對不到這個角色，請到「養成計算」手動加入');
-    const had = findTarget(p.value, ent.id);
-    if (had) return { key: had.key, label: '已在養成', title: '到養成計算看這個角色', onClick: () => onOpenPlanner(had.key) };
-    return {
-      label: '加入養成', disabled: adding, title: '加進養成計算（帶入目前等級，目標預設全滿）',
-      onClick: async () => {
-        if (lock.current) return;
-        lock.current = true;
-        setAdding(true);
-        try {
-          const key = await addCharacterToPlan(api, gameId, ent.id, c);
-          // 下載資料時可能已經切走了：不要把使用者拉回來
-          if (mounted.current) onOpenPlanner(key);
-          else showToast(`已把「${c.name}」加進養成計算`);
-        } catch (e) {
-          showToast(`無法加入養成：${errText(e)}`, 'error');
-        } finally {
-          lock.current = false;
-          if (mounted.current) setAdding(false);
-        }
-      },
-    };
-  };
-}
-
-export default function Records({ gameId, gameName, showToast, onOpenPlanner }) {
+export default function Records({ gameId, gameName, showToast, onOpenPlanner, categories, onShowLocal, onFindMods }) {
   const T = TEXT[gameId];
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -478,17 +323,19 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
   const [logins, setLogins] = useState(null);
   const [loginBusy, setLoginBusy] = useState('');
   const [wantTab, setWantTab] = useState(getRecordsTab);
-  const setTab = (t) => { setRecordsTab(t); setWantTab(t); };
+  const [focus, setFocus] = useState(null); // 「看詞條」要展示櫃打開哪一位
+  const setTab = (t) => { setRecordsTab(t); setWantTab(t); setFocus(null); }; // 自己換分頁後不要又跳回那一位
   const [chKey, setChKey] = useState('');
   const [q, setQ] = useState('');
   const [bannerFor, setBannerFor] = useState(null); // null = 關閉；[] = 全部；[id…] = 搜尋結果
   const [bannerTeams, setBannerTeams] = useState(null); // 要產配隊圖的隊伍
+  const [artFor, setArtFor] = useState(null); // 要換圖的角色
   const [sort, setSortState] = useState(savedSort);
   const setSort = (v) => { setSortState(v); try { localStorage.setItem(SORT_KEY, v); } catch { /* 存不了就只記這一次 */ } };
 
   const refreshLogins = async () => { try { setLogins(await api.gachaLoginStatus(gameId)); } catch { setLogins([]); } };
   useEffect(() => {
-    setData(null); setError(''); setLogins(null); setChKey(''); setQ(''); setBannerFor(null); setBannerTeams(null);
+    setData(null); setError(''); setLogins(null); setChKey(''); setQ(''); setBannerFor(null); setBannerTeams(null); setFocus(null); setArtFor(null);
     api.recordsGet(gameId).then(setData).catch(() => {});
     refreshLogins();
     if (refreshing.has(gameId)) follow(refreshing.get(gameId));
@@ -530,6 +377,13 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
     try { await api.gachaLogout(gameId, provider); showToast('已登出'); await refreshLogins(); } finally { setLoginBusy(''); }
   };
 
+  const ownUid = data?.role?.uid;
+  const openRelics = ownUid ? (c) => { setTab('showcase'); setFocus({ uid: String(ownUid), id: String(c.id), name: c.name }); } : undefined;
+  // 展示櫃查到自己的、或換了角色圖：重讀戰績，套裝、「看詞條」和新的圖馬上出現
+  const reloadOwn = () => Promise.resolve(api.recordsGet(gameId))
+    .then((d) => { if (d) setData((cur) => (cur?.fetchedAt > d.fetchedAt ? cur : d)); })
+    .catch(() => {});
+
   const chars = useMemo(() => {
     const list = data?.characters || [];
     const s = q.trim().toLowerCase();
@@ -568,25 +422,43 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
         )}
         <button className="btn primary" onClick={() => query(data?.role?.uid)} disabled={busy || logins === null || !loggedIn} title={logins && !loggedIn ? '先登入官方帳號' : undefined}>{busy ? '查詢中…' : data ? '↻ 重新查詢' : '查詢戰績'}</button>
         {busy && stage && <span className="codex-src">{stage}</span>}
-        <div className="spacer" />
-        {data?.fetchedAt && !busy && <span className="codex-src">資料時間 {fmtAt(data.fetchedAt)} · 來源 {data.cn ? '米游社戰績' : T.source}</span>}
-      </header>
-
-      <div className="account-bar">
-        <b>官方帳號</b>
+        <div className="rec-accts" title="官方帳號：和抽卡紀錄共用同一個登入；帳號密碼只輸入在官方網頁上">
         {logins === null && <span className="card-meta">檢查登入狀態…</span>}
-        {(logins || []).map((l) => (
+        {(logins || []).map((l) => (!l.loggedIn && logins.some((x) => x.loggedIn) ? (
+          // 已經登入一服：另一服只留一顆小按鈕
+          <button key={l.provider} className="btn small rec-other" disabled={!!loginBusy} title={l.error ? '無法確認登入狀態（連線失敗？）' : undefined} onClick={() => doLogin(l.provider)}>{loginBusy === l.provider ? '登入視窗已開啟…' : `登入 ${l.label}`}</button>
+        ) : (
           <div key={l.provider} className={`acct ${l.loggedIn ? 'on' : ''}`}>
             <span className="acct-name">{l.label}</span>
             {l.loggedIn
-              ? <span className="card-meta">已登入{l.roles?.length ? `：${l.roles.map((r) => `${r.name || r.uid}${r.server ? `（${r.server}）` : ''}`).join('、')}` : ''}</span>
+              ? <span className="card-meta" title={l.roles?.map((r) => [r.name || r.uid, r.server].filter(Boolean).join(' · ')).join('\n')}>已登入{!data && l.roles?.length ? `：${l.roles.map((r) => `${r.name || r.uid}${r.server ? `（${r.server}）` : ''}`).join('、')}` : ''}</span>
               : <span className="card-meta" title={l.error || ''}>{l.error ? '無法確認登入狀態（連線失敗？）' : '未登入'}</span>}
             {l.loggedIn
               ? <button className="link" disabled={!!loginBusy} onClick={() => doLogout(l.provider)}>登出</button>
               : <button className="btn small" disabled={!!loginBusy} onClick={() => doLogin(l.provider)}>{loginBusy === l.provider ? '登入視窗已開啟…' : '登入'}</button>}
           </div>
-        ))}
-        <span className="card-meta acct-note" title="和抽卡紀錄共用同一個登入；帳號密碼只輸入在官方網頁上">🔒 和抽卡紀錄共用登入</span>
+        )))}
+        </div>
+      </header>
+
+      <div className="rec-nav">
+        {data ? (
+          <div className="seg rec-tabs">
+            <button className={tab === 'chars' ? 'active' : ''} onClick={() => setTab('chars')}>{T.chars}（{data.characters?.length || 0}）</button>
+            <button className={tab === 'teams' ? 'active' : ''} onClick={() => setTab('teams')}>配隊</button>
+            {(challenges.length > 0 || gameId !== 'EFMI') && <button className={tab === 'challenges' ? 'active' : ''} onClick={() => setTab('challenges')}>挑戰紀錄</button>}
+            {(challenges.length > 0 || gameId !== 'EFMI') && <button className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}>歷史</button>}
+            {hasDomains && <button className={tab === 'domains' ? 'active' : ''} onClick={() => setTab('domains')}>地區發展</button>}
+            <button className={tab === 'showcase' ? 'active' : ''} onClick={() => setTab('showcase')}>展示櫃</button>
+          </div>
+        ) : (
+          <div className="seg rec-tabs">
+            <button className={tab !== 'showcase' ? 'active' : ''} onClick={() => setTab('chars')}>戰績</button>
+            <button className={tab === 'showcase' ? 'active' : ''} onClick={() => setTab('showcase')}>展示櫃</button>
+          </div>
+        )}
+        {data && !(data.roles?.length > 1) && !['chars', 'showcase'].includes(tab) && <span className="codex-src rec-who" translate="no">{data.role?.name}</span>}
+        {data?.fetchedAt && !busy && tab !== 'showcase' && <span className="codex-src">資料時間 {fmtAt(data.fetchedAt)} · 來源 {data.cn ? '米游社戰績' : T.source}</span>}
       </div>
 
       <div className="gacha-body">
@@ -610,37 +482,21 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
           </div>
         )}
 
-        {!data && (
-          <div className="seg rec-tabs">
-            <button className={tab !== 'showcase' ? 'active' : ''} onClick={() => setTab('chars')}>戰績</button>
-            <button className={tab === 'showcase' ? 'active' : ''} onClick={() => setTab('showcase')}>展示櫃</button>
-          </div>
-        )}
-
         {data && (
           <>
-            <div className="rec-role">
-              <div>
-                <b className="rec-role-name" translate="no">{data.role?.name || '—'}</b>
-                <span className="card-meta">UID {data.role?.uid}{data.role?.server ? ` · ${data.role.server}` : ''}{data.role?.level ? ` · Lv.${data.role.level}` : ''}</span>
-              </div>
-              <div className="rec-stats">
-                {(data.stats || []).map((s) => <div key={s.label} className="rec-stat"><span>{s.label}</span><b>{s.value}</b></div>)}
-              </div>
-            </div>
             {data.warnings?.length > 0 && <div className="warn-box">部分資料讀不到：{data.warnings.join('；')}</div>}
-
-            <div className="seg rec-tabs">
-              <button className={tab === 'chars' ? 'active' : ''} onClick={() => setTab('chars')}>{T.chars}（{data.characters?.length || 0}）</button>
-              <button className={tab === 'teams' ? 'active' : ''} onClick={() => setTab('teams')}>配隊</button>
-              {(challenges.length > 0 || gameId !== 'EFMI') && <button className={tab === 'challenges' ? 'active' : ''} onClick={() => setTab('challenges')}>挑戰紀錄</button>}
-              {(challenges.length > 0 || gameId !== 'EFMI') && <button className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}>歷史</button>}
-              {hasDomains && <button className={tab === 'domains' ? 'active' : ''} onClick={() => setTab('domains')}>地區發展</button>}
-              <button className={tab === 'showcase' ? 'active' : ''} onClick={() => setTab('showcase')}>展示櫃</button>
-            </div>
 
             {tab === 'chars' && (
               <>
+                <div className="rec-role">
+                  <div>
+                    <b className="rec-role-name" translate="no">{data.role?.name || '—'}</b>
+                    <span className="card-meta">UID {data.role?.uid}{data.role?.server ? ` · ${data.role.server}` : ''}{data.role?.level ? ` · Lv.${data.role.level}` : ''}</span>
+                  </div>
+                  <div className="rec-stats">
+                    {(data.stats || []).map((s) => <div key={s.label} className="rec-stat"><span>{s.label}</span><b>{s.value}</b></div>)}
+                  </div>
+                </div>
                 <div className="rec-chars-bar">
                   <input ref={searchRef} className="search rec-search" title="Ctrl+F" placeholder={`搜尋${T.chars}、屬性、武器…`} value={q} onChange={(e) => setQ(e.target.value)} />
                   <select className="sel" aria-label="排序" title="排序" value={sort} onChange={(e) => setSort(e.target.value)}>
@@ -650,11 +506,11 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
                   <button className="btn" disabled={!chars.length} title={q ? `只用搜尋到的 ${chars.length} 位` : `全部 ${chars.length} 位`}
                     onClick={() => setBannerFor(q ? chars.map((c) => c.id || c.name) : [])}>🖼 角色圖{q ? '（搜尋結果）' : ''}</button>
                 </div>
-                {chars.length ? <div className="rec-chars">{chars.map((c) => <CharCard key={c.id || c.name} c={c} plan={planFor(c)} />)}</div> : <div className="card-meta">沒有符合的{T.chars}</div>}
+                {chars.length ? <div className="rec-chars">{chars.map((c) => <CharCard key={c.id || c.name} c={c} plan={planFor(c)} onRelics={openRelics} onArt={setArtFor} />)}</div> : <div className="card-meta">沒有符合的{T.chars}</div>}
               </>
             )}
 
-            {tab === 'teams' && <Teams key={gameId} gameId={gameId} data={data} showToast={showToast} onExport={setBannerTeams} />}
+            {tab === 'teams' && <Teams key={gameId} gameId={gameId} data={data} showToast={showToast} onExport={setBannerTeams} onRelics={openRelics} />}
 
             {tab === 'challenges' && (
               challenges.length ? (
@@ -681,13 +537,15 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
             )}
 
             {data.note && tab !== 'showcase' && <div className="card-meta">{data.note}</div>}
-            {bannerFor && <BannerPreview gameId={gameId} chars={data.characters} ids={bannerFor} onClose={() => setBannerFor(null)} showToast={showToast} />}
-            {bannerTeams && <BannerPreview gameId={gameId} chars={data.characters} ids={NO_IDS} teams={bannerTeams} onClose={() => setBannerTeams(null)} showToast={showToast} />}
+            {bannerFor && <BannerPreview gameId={gameId} chars={data.characters} ids={bannerFor} onArtChange={reloadOwn} onClose={() => setBannerFor(null)} showToast={showToast} />}
+            {bannerTeams && <BannerPreview gameId={gameId} chars={data.characters} teams={bannerTeams} onArtChange={reloadOwn} onClose={() => setBannerTeams(null)} showToast={showToast} />}
+            {artFor && <ArtDialog gameId={gameId} c={artFor} showToast={showToast} onClose={() => setArtFor(null)} onSaved={reloadOwn} />}
           </>
         )}
 
         {/* 不需要登入；放在外面，戰績讀進來時才不會重新掛載、把查到的結果清掉 */}
-        {tab === 'showcase' && <Showcase key={gameId} gameId={gameId} ownUid={data?.role?.uid} own={data?.characters} showToast={showToast} />}
+        {tab === 'showcase' && <Showcase key={gameId} gameId={gameId} ownUid={ownUid} own={data?.characters} showToast={showToast} focus={focus} onOwnFresh={reloadOwn} onArtChange={reloadOwn}
+          onOpenPlanner={onOpenPlanner} categories={categories} onShowLocal={onShowLocal} onFindMods={onFindMods} />}
       </div>
     </div>
   );

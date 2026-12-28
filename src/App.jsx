@@ -769,7 +769,16 @@ export default function App() {
         ) : view === 'blueprint' && gameId === 'EFMI' ? (
           <Blueprint showToast={showToast} />
         ) : view === 'records' && RECORD_GAMES.has(gameId) ? (
-          <Records key={gameId} gameId={gameId} gameName={game?.name || ''} showToast={showToast} onOpenPlanner={(key) => { plannerFocus.current = key; setView('planner'); }} />
+          <Records
+            key={gameId}
+            gameId={gameId}
+            gameName={game?.name || ''}
+            showToast={showToast}
+            categories={data.categories}
+            onShowLocal={(name) => { setView('local'); setCategory(name); }}
+            onFindMods={(term) => { setOnlineSeed({ term, n: Date.now() }); setView('online'); }}
+            onOpenPlanner={(key) => { plannerFocus.current = key; setView('planner'); }}
+          />
         ) : view === 'gacha' ? (
           <Gacha gameId={gameId} gameName={game?.name || ''} showToast={showToast} planReq={gachaPlanReq} />
         ) : view === 'planner' ? (

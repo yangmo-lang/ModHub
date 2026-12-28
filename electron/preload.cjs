@@ -112,8 +112,13 @@ contextBridge.exposeInMainWorld('modhub', {
   onOverlayShow: on('overlay:show'),
   // 展示櫃：用 UID 查玩家公開展示的角色
   showcaseQuery: (gameId, uid) => ipcRenderer.invoke('showcase:query', gameId, uid),
+  showcaseSaved: (gameId, uid) => ipcRenderer.invoke('showcase:saved', gameId, uid),
   showcaseRecent: (gameId) => ipcRenderer.invoke('showcase:recent', gameId),
+  showcaseKeep: (gameId, uid, on) => ipcRenderer.invoke('showcase:keep', gameId, uid, on),
   showcaseForget: (gameId, uid) => ipcRenderer.invoke('showcase:forget', gameId, uid),
+  // 自訂角色圖
+  charArtSet: (gameId, c, dataUrl) => ipcRenderer.invoke('charart:set', gameId, c, dataUrl),
+  charArtClear: (gameId, c) => ipcRenderer.invoke('charart:clear', gameId, c),
   setEnabled: (gameId, modPath, enabled) => ipcRenderer.invoke('mods:setEnabled', gameId, modPath, enabled),
   trashMod: (gameId, modPath) => ipcRenderer.invoke('mods:trash', gameId, modPath),
   openPath: (gameId, p) => ipcRenderer.invoke('shell:open', gameId, p),

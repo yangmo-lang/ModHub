@@ -98,7 +98,7 @@ function Editor({ gameId, data, codex, teams, team, onSave, onClose }) {
   );
 }
 
-export default function Teams({ gameId, data, showToast, onExport }) {
+export default function Teams({ gameId, data, showToast, onExport, onRelics }) {
   const [teams, setTeams] = useState(() => loadTeams(gameId));
   const [editing, setEditing] = useState(null); // null = 關閉；{ team: null } = 新增
   const [removed, setRemoved] = useState(null); // { team, index }：下一次變更前可以復原
@@ -135,7 +135,7 @@ export default function Teams({ gameId, data, showToast, onExport }) {
         <button type="button" className="btn small" onClick={() => remove(index)}>刪除</button>
       </div>
       <div className={`team-members size-${TEAM_SIZE[gameId] || 4} ${gameId === 'ZZMI' && team.buddy ? 'with-buddy' : ''}`}>
-        {team.members.map((id) => <MemberCard key={id} c={charMap.get(id)} gameId={gameId} codex={codex} />)}
+        {team.members.map((id) => <MemberCard key={id} c={charMap.get(id)} gameId={gameId} codex={codex} onRelics={onRelics} />)}
         {/* 沒排滿的位置留空，每一隊的卡片才會一樣大 */}
         {Array.from({ length: Math.max(0, (TEAM_SIZE[gameId] || 4) - team.members.length) }, (_, i) => <span key={`empty-${i}`} />)}
         {gameId === 'ZZMI' && team.buddy && (

@@ -294,3 +294,44 @@ test('依序執行定時歸在「工具位置與定時」，順序與時間算�
   assert.deepStrictEqual(s.automation.items, ['依序執行自動每日定時：開']);
   assert.equal(s.settings.count, 2);
 });
+
+test('保存的展示櫃：匯入時兩邊存過的角色都留著；物件混進文字欄位不會進來；未來的時間改成現在', () => {
+  const now = Date.now();
+  const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-dst-'));
+  const c = (id, seenAt, x = {}) => ({ id, name: id, seenAt, weapon: null, sets: [], relics: [], ...x });
+  write(path.join(dst, 'showcase-saved.json'), { SRMI: [{ uid: '100000001', name: '我', fetchedAt: 100, nextAt: 0, characters: [c('1', 100), c('2', 50), c('3', 40)] }] });
+  const data = { showcaseSaved: { SRMI: [{ uid: '100000001', name: '我', fetchedAt: now + 9e9, nextAt: 9e15, region: { a: 1 }, characters: [c('1', now + 9e9, { level: { x: 1 }, weapon: { name: ['a'], level: 80 }, sets: [{ name: {}, n: 4 }], relics: [{ slot: {}, level: 15, main: { label: {}, value: '1' }, subs: [{ label: 'x', value: {} }] }] }), c('4', 80)] }] } };
+  dt.applyImport(dst, {}, { ...dt.buildExport(dst, {}, { settingKeys: KEYS, now: 0 }), ...data }, ['showcaseSaved'], { settingKeys: KEYS, now: 1 });
+  const [p] = read(path.join(dst, 'showcase-saved.json')).SRMI;
+  assert.deepStrictEqual(p.characters.map((x) => x.id), ['1', '4', '2', '3']);
+  assert.ok(p.fetchedAt <= Date.now() && p.nextAt <= p.fetchedAt + 86400000 && !('region' in p));
+  assert.deepStrictEqual([p.characters[0].level, p.characters[0].weapon, p.characters[0].sets], [undefined, { level: 80 }, [{ n: 4 }]]);
+  assert.deepStrictEqual(p.characters[0].relics, [{ level: 15, main: { value: '1' }, subs: [{ label: 'x' }] }]);
+  assert.strictEqual(p.characters[2].seenAt, 50);
+});
+
+test('保存的展示櫃：匯出、依 UID 留較新的、最多 30 位、格式不對的略過、先備份', () => {
+  const { ud, settings } = source();
+  const player = (uid, fetchedAt, name = 'p') => ({ uid, name, fetchedAt, nextAt: 0, characters: [{ id: '1', name: 'c', weapon: null, sets: [], relics: [] }] });
+  write(path.join(ud, 'showcase-saved.json'), { SRMI: [player('100000001', 50, '新'), player('100000002', 10, '舊'), player('100000003', 7)] });
+  const data = dt.buildExport(ud, settings, { settingKeys: KEYS, now: 0 });
+  assert.deepStrictEqual(dt.summarize(data).showcaseSaved, { count: 3, text: '3 位玩家' });
+
+  const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-dst-'));
+  write(path.join(dst, 'showcase-saved.json'), { SRMI: [player('100000001', 20, '這台舊'), player('100000002', 30, '這台新')] });
+  write(path.join(dst, 'showcase.json'), { SRMI: [player('100000003', 90, '剛查的'), player('100000009', 1)] });
+  const r = dt.applyImport(dst, {}, data, ['showcaseSaved'], { settingKeys: KEYS, now: 1 });
+  assert.deepStrictEqual(r.done, ['showcaseSaved']);
+  assert.ok(fs.existsSync(path.join(r.backupDir, 'showcase-saved.json')));
+  assert.deepStrictEqual(read(path.join(dst, 'showcase-saved.json')).SRMI.map((p) => p.name), ['新', '這台新', '剛查的']);
+  assert.deepStrictEqual(read(path.join(dst, 'showcase.json')).SRMI.map((p) => p.uid), ['100000009']);
+
+  const many = { SRMI: Array.from({ length: 40 }, (_, i) => player(String(200000000 + i), i)), x: [player('100000001', 1)],
+    GIMI: [null, { uid: 'abc', fetchedAt: 1, characters: [] }, { uid: '100000001' }, { ...player('100000004', 1), nextAt: 9e15, characters: [null, { id: 3 }, { id: '2', name: 'c', relics: [null, { subs: 'x' }] }] }] };
+  dt.applyImport(dst, {}, { ...data, showcaseSaved: many }, ['showcaseSaved'], { settingKeys: KEYS, now: 2 });
+  const got = read(path.join(dst, 'showcase-saved.json'));
+  assert.deepStrictEqual([got.SRMI.length, got.x, got.GIMI.length], [30, undefined, 1]);
+  assert.ok(['100000001', '100000002', '100000003'].every((u) => got.SRMI.some((p) => p.uid === u)), '這台電腦原本的不會被擠掉');
+  assert.deepStrictEqual(got.GIMI[0].characters, [{ id: '2', name: 'c', seenAt: 1, relics: [{ subs: [], main: null }], weapon: null, sets: [] }]);
+  assert.strictEqual(got.GIMI[0].nextAt, 86400001);
+});

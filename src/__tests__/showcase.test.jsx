@@ -5,6 +5,14 @@ import { render, screen, fireEvent, cleanup, within, act } from '@testing-librar
 const api = {
   showcaseQuery: vi.fn(),
   showcaseRecent: vi.fn(),
+  showcaseSaved: vi.fn(async () => null),
+  showcaseKeep: vi.fn(async () => []),
+  recordsRenderBanner: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,AAAA', width: 900, height: 1200, missing: 0 })),
+  recordsSaveBanner: vi.fn(async () => 'C:\\a.png'),
+  plannerGet: vi.fn(async () => ({ entries: [] })),
+  plannerEntities: vi.fn(async () => []),
+  plannerDefault: vi.fn(),
+  plannerSave: vi.fn(),
   showcaseForget: vi.fn(async () => {}),
   openExternal: vi.fn(async () => {}),
   recordsGet: vi.fn(async () => null),
@@ -29,6 +37,12 @@ const result = (uid, name, characters = [char('1', '甲'), char('2', '乙', { re
 beforeEach(() => {
   api.showcaseQuery.mockImplementation(async (g, uid) => result(uid, '玩家甲'));
   api.showcaseRecent.mockResolvedValue([]);
+  api.showcaseSaved.mockResolvedValue(null);
+  api.showcaseKeep.mockResolvedValue([]);
+  api.recordsRenderBanner.mockResolvedValue({ dataUrl: 'data:image/png;base64,AAAA', width: 900, height: 1200, missing: 0 });
+  api.recordsSaveBanner.mockResolvedValue('C:\\a.png');
+  api.plannerGet.mockResolvedValue({ entries: [] });
+  api.plannerEntities.mockResolvedValue([{ kind: 'character', id: '1', name: '甲' }]);
 });
 afterEach(() => { cleanup(); vi.resetAllMocks(); api.recordsGet.mockResolvedValue(null); api.onRecordsProgress.mockReturnValue(() => {}); api.gachaLoginStatus.mockResolvedValue([]); api.codexGet.mockResolvedValue({ sections: [] }); });
 
@@ -47,7 +61,7 @@ describe('展示櫃', () => {
     await search('UID: 100000001');
     expect(api.showcaseQuery).toHaveBeenCalledWith('SRMI', '100000001');
     expect(screen.getByRole('heading', { name: '玩家甲' })).toBeTruthy();
-    expect(screen.getByText('更新於 03:04')).toBeTruthy();
+    expect(screen.getByText('更新於 1/2 03:04')).toBeTruthy();
     expect(face('甲').getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByText('甲的武器')).toBeTruthy();
     expect(screen.getByText('705')).toBeTruthy();
@@ -143,5 +157,185 @@ describe('展示櫃', () => {
     fireEvent.click(within(document.querySelector('.rec-tabs')).getByText('配隊'));
     expect(document.querySelector('.sc')).toBeNull();
     setRecordsTab('chars');
+  });
+});
+
+const press = async (el) => { await act(async () => { fireEvent.click(el); }); };
+const btn = (name) => screen.queryByRole('button', { name });
+
+describe('展示櫃：保存與連動', () => {
+  const saved = (x = {}) => ({ ...result('100000002', '朋友'), ...x });
+  const chip = () => screen.getByTitle('100000002');
+
+  it('按最近查過的：先顯示存好的，按「更新」才連網路；更新失敗保留原本的', async () => {
+    api.showcaseRecent.mockResolvedValue([{ uid: '100000002', name: '朋友', fetchedAt: 0, kept: true }]);
+    api.showcaseSaved.mockResolvedValue(saved({ fetchedAt: Date.now(), characters: [char('1', '甲', { seenAt: Date.now() })] }));
+    await act(async () => { show(); });
+    expect(chip().textContent).toBe('★ 朋友');
+    await press(chip());
+    expect(api.showcaseSaved).toHaveBeenCalledWith('SRMI', '100000002');
+    expect(api.showcaseQuery).not.toHaveBeenCalled();
+    expect(document.querySelector('.sc-head').textContent).toMatch(/更新於 \d\d:\d\d/); // 今天的只寫時間
+    api.showcaseQuery.mockRejectedValueOnce(new Error('太頻繁'));
+    await press(btn('↻ 更新'));
+    expect(api.showcaseQuery).toHaveBeenCalledWith('SRMI', '100000002');
+    expect(screen.getByRole('alert').textContent).toContain('太頻繁');
+    expect(screen.getByRole('heading', { name: '朋友' })).toBeTruthy();
+  });
+
+  it('沒有存過的：按了直接查', async () => {
+    api.showcaseRecent.mockResolvedValue([{ uid: '100000002', name: '朋友', fetchedAt: 0 }]);
+    await act(async () => { show(); });
+    await press(chip());
+    expect(api.showcaseQuery).toHaveBeenCalledWith('SRMI', '100000002');
+  });
+
+  it('保存與取消保存；失敗時提示', async () => {
+    const showToast = vi.fn();
+    await act(async () => { show({ showToast }); });
+    await search('100000001');
+    expect(btn('☆ 保存').getAttribute('aria-pressed')).toBe('false');
+    api.showcaseKeep.mockResolvedValueOnce([{ uid: '100000001', name: '玩家甲', fetchedAt: 0, kept: true }]);
+    await press(btn('☆ 保存'));
+    expect(api.showcaseKeep).toHaveBeenLastCalledWith('SRMI', '100000001', true);
+    expect(btn('★ 已保存').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTitle('100000001').textContent).toBe('★ 玩家甲');
+    api.showcaseKeep.mockRejectedValueOnce(new Error('最多保存這麼多'));
+    await press(btn('★ 已保存'));
+    expect(api.showcaseKeep).toHaveBeenLastCalledWith('SRMI', '100000001', false);
+    expect(showToast).toHaveBeenCalledWith('最多保存這麼多', 'error');
+    expect(btn('★ 已保存')).toBeTruthy();
+  });
+
+  it('超過 8 位先收起來', async () => {
+    api.showcaseRecent.mockResolvedValue(Array.from({ length: 11 }, (_, i) => ({ uid: `10000001${i}`, name: `玩家${i}`, fetchedAt: 0 })));
+    await act(async () => { show(); });
+    expect(document.querySelectorAll('.sc-chip')).toHaveLength(8);
+    await press(btn('再看 3 位'));
+    expect(document.querySelectorAll('.sc-chip')).toHaveLength(11);
+  });
+
+  it('現在沒有展示的角色：變淡並寫上資料日期', async () => {
+    const at = new Date(2026, 5, 7).getTime();
+    api.showcaseQuery.mockResolvedValue({ ...result('100000001', '玩家甲'), fetchedAt: at, characters: [char('1', '甲', { seenAt: at }), char('2', '乙', { seenAt: new Date(2026, 4, 3).getTime() })] });
+    await act(async () => { show(); });
+    await search('100000001');
+    expect(face('甲').className).toBe('');
+    expect(face('乙').className).toBe('sc-old');
+    expect(face('乙').title).toBe('5/3 的資料，現在沒有展示');
+    expect(document.querySelector('.sc-old-note')).toBeNull();
+    await press(face('乙'));
+    expect(document.querySelector('.sc-old-note').textContent).toBe('5/3 的資料，現在沒有展示');
+  });
+
+  it('配裝圖：只有名字和 UID 兩個選項', async () => {
+    const showToast = vi.fn();
+    await act(async () => { show({ showToast }); });
+    await search('100000001');
+    await press(btn('🖼 配裝圖'));
+    const dlg = screen.getByRole('dialog');
+    expect(within(dlg).getByText('配裝圖預覽')).toBeTruthy();
+    expect(within(dlg).getByText('900×1200')).toBeTruthy();
+    expect(within(dlg).getByAltText('配裝圖')).toBeTruthy();
+    expect(within(dlg).getAllByRole('checkbox')).toHaveLength(2);
+    expect(within(dlg).queryByText('抽卡資源')).toBeNull();
+    expect(api.recordsRenderBanner).toHaveBeenCalledTimes(1);
+    expect(api.recordsRenderBanner).toHaveBeenCalledWith('SRMI', null, { build: { uid: '100000001', id: '1' }, showName: true, showUid: true });
+    await press(within(dlg).getByText('💾 儲存圖片'));
+    expect(showToast).toHaveBeenCalledWith('已儲存配裝圖：C:\\a.png');
+    expect(api.recordsRenderBanner).toHaveBeenCalledTimes(1);
+  });
+
+  it('別人的角色沒有加入養成；本機 MOD 和找 MOD', async () => {
+    const onShowLocal = vi.fn();
+    const onFindMods = vi.fn();
+    api.codexGet.mockResolvedValue({ sections: [{ items: [{ id: '1', kind: 'character', name: '甲', en: 'Alpha' }] }] });
+    const categories = [{ name: '甲的分類', total: 3, character: { id: '1', name: 'Local' } }];
+    await act(async () => { show({ ownUid: '100000009', onOpenPlanner: () => {}, categories, onShowLocal, onFindMods }); });
+    await search('100000001');
+    expect(btn('加入養成')).toBeNull();
+    expect(api.plannerGet).not.toHaveBeenCalled();
+    await press(btn('本機 MOD（3）'));
+    expect(onShowLocal).toHaveBeenCalledWith('甲的分類');
+    await press(btn('找 MOD'));
+    expect(onFindMods).toHaveBeenCalledWith('Alpha');
+    await press(face('乙'));
+    expect(screen.queryByText(/本機 MOD/)).toBeNull();
+    await press(btn('找 MOD'));
+    expect(onFindMods).toHaveBeenLastCalledWith('乙');
+  });
+
+  it('終末地用名字對本機分類', async () => {
+    const onFindMods = vi.fn();
+    api.showcaseQuery.mockResolvedValue(result('100000001', '', [char('x1', 'Camille', { names: ['卡繆', 'Camille'] })]));
+    const categories = [{ name: '卡繆', total: 2, character: { id: 'other', name: 'Camille Local', nameTw: '卡繆' } }];
+    await act(async () => { show({ gameId: 'EFMI', categories, onShowLocal: () => {}, onFindMods }); });
+    await search('100000001');
+    expect(btn('本機 MOD（2）')).toBeTruthy();
+    await press(btn('找 MOD'));
+    expect(onFindMods).toHaveBeenCalledWith('Camille Local');
+  });
+
+  it('自己的角色可以加入養成；查到自己的才重讀戰績', async () => {
+    const onOwnFresh = vi.fn();
+    await act(async () => { show({ ownUid: '100000009', onOwnFresh, onOpenPlanner: () => {} }); });
+    await search('100000001');
+    expect(onOwnFresh).not.toHaveBeenCalled();
+    await search('100000009');
+    expect(onOwnFresh).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(btn('加入養成')?.disabled).toBe(false));
+    api.showcaseQuery.mockRejectedValueOnce(new Error('失敗'));
+    await press(btn('↻ 更新'));
+    expect(onOwnFresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('角色頁「看詞條」：打開自己存好的那位並選那個角色；更新後戰績重讀', async () => {
+    const data = { gameId: 'SRMI', fetchedAt: 1, role: { uid: '100000009', name: '我' }, challenges: [], characters: [{ id: '1', name: '甲', level: 80 }, { id: '2', name: '乙', level: 80, hasRelics: true }] };
+    api.recordsGet.mockResolvedValue(data);
+    api.showcaseSaved.mockResolvedValue(result('100000009', '我'));
+    setRecordsTab('chars');
+    await act(async () => { render(<Records gameId="SRMI" gameName="星鐵" showToast={() => {}} />); });
+    expect(screen.queryByRole('button', { name: '看詞條：甲' })).toBeNull();
+    await press(btn('看詞條：乙'));
+    expect(api.showcaseSaved).toHaveBeenCalledWith('SRMI', '100000009');
+    expect(api.showcaseQuery).not.toHaveBeenCalled();
+    expect(face('乙').getAttribute('aria-pressed')).toBe('true');
+    api.recordsGet.mockClear();
+    api.recordsGet.mockResolvedValue({ ...data, characters: data.characters.map((c) => ({ ...c, hasRelics: true })) });
+    await press(btn('↻ 更新'));
+    expect(api.recordsGet).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('heading', { name: '玩家甲' })).toBeTruthy(); // 停在展示櫃
+    await press(within(document.querySelector('.rec-tabs')).getByText('角色（2）'));
+    expect(btn('看詞條：甲')).toBeTruthy();
+    await press(within(document.querySelector('.rec-tabs')).getByText('展示櫃'));
+    expect(screen.queryByRole('heading', { name: '玩家甲' })).toBeNull(); // 自己切回來不會又自動打開
+    setRecordsTab('chars');
+  });
+});
+
+describe('展示櫃：換角色圖', () => {
+  it('換圖後只更新圖片，選中的角色不動', async () => {
+    api.charArtClear = vi.fn(async () => {});
+    const onArtChange = vi.fn();
+    const chars = [char('1', '甲'), char('2', '乙', { art: 'modimg://art/2.webp', image: 'https://x/2.png' })];
+    api.showcaseQuery.mockResolvedValue(result('100000001', '玩家甲', chars));
+    await act(async () => { show({ onArtChange }); });
+    await search('100000001');
+    await press(face('乙'));
+    expect(document.querySelector('.sc-card .team-pic').getAttribute('src')).toBe('modimg://art/2.webp');
+    await press(btn('換角色圖'));
+    api.showcaseSaved.mockResolvedValue(result('100000001', '玩家甲', chars.map((c) => ({ ...c, art: undefined }))));
+    await press(btn('恢復原圖'));
+    expect(api.charArtClear).toHaveBeenCalledWith('SRMI', { id: '2', name: '乙', names: undefined });
+    expect(onArtChange).toHaveBeenCalled();
+    expect(face('乙').getAttribute('aria-pressed')).toBe('true');
+    expect(document.querySelector('.sc-card .team-pic').getAttribute('src')).toBe('https://x/2.png');
+  });
+
+  it('保存的玩家晶片沒有 ✕', async () => {
+    api.showcaseRecent.mockResolvedValue([{ uid: '100000002', name: '朋友', fetchedAt: 0, kept: true }, { uid: '100000003', name: '路人', fetchedAt: 0 }]);
+    await act(async () => { show(); });
+    expect(btn('移除 朋友')).toBeNull();
+    expect(btn('移除 路人')).toBeTruthy();
   });
 });

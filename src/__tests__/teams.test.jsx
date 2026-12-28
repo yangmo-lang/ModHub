@@ -132,6 +132,19 @@ describe('配隊頁', () => {
     expect(onExport).toHaveBeenCalledWith([{ name: '配隊 1', members: ['1', '2', '3'], buddy: { name: '鯊牙布', icon: 'https://x/b.png' } }]);
   });
 
+  it('有詞條的角色：點立繪（或鍵盤）看詞條', () => {
+    store([team('a', '一隊', ['1', '2'])]);
+    const onRelics = vi.fn();
+    show({ data: data({ characters: CHARS.map((c) => (c.id === '1' ? { ...c, hasRelics: true } : c)) }), onRelics });
+    const art = screen.getByTitle('看詞條');
+    expect(art.getAttribute('role')).toBe('button');
+    fireEvent.click(art);
+    fireEvent.keyDown(art, { key: 'Enter' });
+    expect(onRelics).toHaveBeenCalledTimes(2);
+    expect(onRelics.mock.calls[0][0].id).toBe('1');
+    expect(document.querySelectorAll('.team-art[role="button"]')).toHaveLength(1);
+  });
+
   it('帳號沒有的角色顯示空卡；沒有套裝資料時提示重查', () => {
     store([team('a', '別人的', ['1', '99'])]);
     show();

@@ -3,6 +3,9 @@ import { api, errText } from './common.jsx';
 import { ts } from './i18n/index.js';
 import { Face, rarityClass } from './RecordFace.jsx';
 import { MemberCard, hideBroken, useCodex } from './MemberCard.jsx';
+import BannerPreview from './BannerPreview.jsx';
+import usePlanButtons from './usePlanButtons.jsx';
+import ArtDialog from './ArtDialog.jsx';
 
 // 展示櫃：輸入任何玩家的 UID，看他公開展示的角色和裝備；不需要登入
 const SOURCE_URL = 'https://enka.network/';
@@ -10,6 +13,22 @@ const onlyDigits = (s) => String(s || '').replace(/\D/g, '').slice(0, 12);
 const pad2 = (n) => String(n).padStart(2, '0');
 const clock = (t) => { const d = new Date(t); return t && !Number.isNaN(d.getTime()) ? `${pad2(d.getHours())}:${pad2(d.getMinutes())}` : ''; };
 const badgeOf = (c) => (c.badge && String(c.badge) !== '0' ? String(c.badge) : '');
+const MAX_CHIPS = 8;
+const dayOf = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+/** 今天查的只寫時間，其他天連日期 */
+const when = (t) => (clock(t) && new Date(t).toDateString() !== new Date().toDateString() ? `${dayOf(t)} ${clock(t)}` : clock(t));
+
+const baseId = (id) => String(id ?? '').split('-')[0]; // 原神旅行者等是「id-元素」
+const norm = (s) => String(s || '').toLowerCase().replace(/[\s·・\-_'’"「」()（）]/g, '');
+const namesOf = (c) => [c.name, ...(c.names || [])].map(norm).filter(Boolean);
+/** 兩邊資料裡的同一位：終末地各家的 id 不一樣，用名字對 */
+const sameChar = (gameId, a, b) => (gameId === 'EFMI'
+  ? String(a.id) === String(b.id) || namesOf(a).some((n) => namesOf(b).includes(n))
+  : baseId(a.id) === baseId(b.id));
+/** 本機 MOD 裡這個角色的分類 */
+const categoryOf = (gameId, c, categories) => (categories || []).find((x) => x.character && (gameId === 'EFMI'
+  ? [x.character.name, x.character.nameTw, x.character.en, x.name].some((n) => n && namesOf(c).includes(norm(n)))
+  : baseId(x.character.id) === baseId(c.id)));
 
 function Relic({ r }) {
   return (
@@ -36,14 +55,21 @@ function Relic({ r }) {
   );
 }
 
-/** own：自己戰績裡的角色。終末地查不到別人的立繪，自己也有這位就借用同一張 */
-export default function Showcase({ gameId, ownUid, own, showToast }) {
+/**
+ * own：自己戰績裡的角色。終末地查不到別人的立繪，自己也有這位就借用同一張
+ * focus：{ uid, id } 打開存好的那位玩家並選那個角色；onOwnFresh：查到自己的資料後通知戰績重讀
+ */
+export default function Showcase({ gameId, ownUid, own, showToast, focus, onOwnFresh, onArtChange, onOpenPlanner, categories, onShowLocal, onFindMods }) {
   const [input, setInput] = useState('');
   const [result, setResult] = useState(null);
   const [pending, setPending] = useState(''); // 查詢中的 UID
   const [error, setError] = useState('');
   const [recent, setRecent] = useState([]);
   const [picked, setPicked] = useState(null); // { uid, id }：換了玩家就回到第一位
+  const [allChips, setAllChips] = useState(false);
+  const [keeping, setKeeping] = useState(false);
+  const [shot, setShot] = useState(null); // 要做配裝圖的 { uid, id }
+  const [artFor, setArtFor] = useState(null); // 要換圖的角色
   const codex = useCodex(gameId);
   const seq = useRef(0); // 只認最後一次查詢：舊的晚回來不能蓋掉新的
   const mounted = useRef(true);
@@ -64,6 +90,7 @@ export default function Showcase({ gameId, ownUid, own, showToast }) {
     setInput(uid); setPending(uid); setError('');
     try {
       const r = await api.showcaseQuery(gameId, uid);
+      if (ownUid && String(uid) === String(ownUid)) onOwnFresh?.();
       if (n === seq.current) setResult(r);
     } catch (e) {
       if (n === seq.current) setError(errText(e));
@@ -71,18 +98,75 @@ export default function Showcase({ gameId, ownUid, own, showToast }) {
       if (n === seq.current) { setPending(''); loadRecent(); }
     }
   };
+  /** 先顯示存好的（不連網路），沒有存過才查 */
+  const open = async (uid) => {
+    const n = ++seq.current;
+    setInput(uid); setPending(''); setError('');
+    const r = await Promise.resolve().then(() => api.showcaseSaved(gameId, uid)).catch(() => null);
+    if (n !== seq.current) return;
+    if (r) setResult(r); else query(uid);
+  };
+  useEffect(() => {
+    if (!focus?.uid) return;
+    setPicked({ uid: String(focus.uid), id: String(focus.id), name: focus.name });
+    open(String(focus.uid));
+  }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
+  const keep = async () => {
+    const { uid, kept } = result;
+    setKeeping(true);
+    try {
+      const list = await api.showcaseKeep(gameId, uid, !kept);
+      if (!mounted.current) return;
+      setRecent(list || []);
+      setResult((r) => (r?.uid === uid ? { ...r, kept: !kept } : r));
+    } catch (e) {
+      showToast(errText(e), 'error');
+    } finally {
+      if (mounted.current) setKeeping(false);
+    }
+  };
+  /** 換了角色圖：只更新畫面上的圖，選中的角色和其他資料不動 */
+  const artChanged = async (c, url) => {
+    onArtChange?.();
+    const uid = result?.uid;
+    const r = await Promise.resolve().then(() => api.showcaseSaved(gameId, uid)).catch(() => null);
+    if (!mounted.current) return;
+    setResult((cur) => (cur?.uid !== uid ? cur : {
+      ...cur,
+      characters: cur.characters.map((x) => {
+        const fresh = r?.characters?.find((y) => String(y.id) === String(x.id));
+        if (fresh) return { ...x, art: fresh.art };
+        return sameChar(gameId, x, c) ? { ...x, art: url } : x;
+      }),
+    }));
+  };
   const submit = (e) => { e.preventDefault(); query(input); };
   const paste = (e) => { e.preventDefault(); const text = e.clipboardData.getData('text'); setInput(/\d{6,12}/.exec(text)?.[0] || onlyDigits(text)); };
   const forget = async (uid) => {
-    try { await api.showcaseForget(gameId, uid); } catch (e) { showToast(errText(e), 'error'); }
+    try {
+      await api.showcaseForget(gameId, uid);
+      setResult((r) => (r?.uid === uid ? { ...r, kept: false } : r));
+    } catch (e) { showToast(errText(e), 'error'); }
     loadRecent();
   };
   const openSource = async () => { try { await api.openExternal(SOURCE_URL); } catch (e) { showToast(errText(e), 'error'); } };
 
   const characters = result?.characters || [];
-  const selected = characters.find((c) => picked?.uid === result.uid && String(c.id) === picked.id) || characters[0];
+  const want = picked && String(result?.uid) === picked.uid ? picked : null;
+  const selected = (want && (characters.find((c) => String(c.id) === want.id) || characters.find((c) => sameChar(gameId, c, want)))) || characters[0];
   const relics = selected?.relics || [];
-  const art = selected && !selected.image ? own?.find((c) => c.name === selected.name || selected.names?.includes(c.name))?.image : '';
+  const borrowed = selected && !selected.image ? own?.find((c) => c.name === selected.name || selected.names?.includes(c.name))?.image : '';
+  const card = borrowed ? { ...selected, image: borrowed } : selected;
+
+  const staleText = (c) => (c.seenAt < result.fetchedAt ? ts('{0} 的資料，現在沒有展示', dayOf(c.seenAt)) : '');
+
+  // 加入養成只給自己的角色；戰績裡有同一位就帶戰績的資料（對得到養成、有突破階段）
+  const mine = Boolean(result && ownUid && String(result.uid) === String(ownUid));
+  const planFor = usePlanButtons(gameId, mine && Boolean(selected), onOpenPlanner, showToast);
+  const owned = mine && selected ? own?.find((c) => sameChar(gameId, selected, c)) : null;
+  const plan = mine && selected ? planFor(owned ? { ...owned, level: Math.max(owned.level || 0, selected.level || 0) } : selected) : null;
+  const local = selected ? categoryOf(gameId, selected, categories) : null;
+  const findTerm = () => (gameId !== 'EFMI' && codex.en.get(baseId(selected.id))) || local?.character.en || local?.character.name || selected.name;
 
   return (
     <div className="sc">
@@ -92,18 +176,21 @@ export default function Showcase({ gameId, ownUid, own, showToast }) {
         {ownUid && String(ownUid) !== input && <button type="button" className="btn" title={`UID ${ownUid}`} onClick={() => query(String(ownUid))}>我的</button>}
         {recent.length > 0 && (
           <div className="sc-recent">
-            {recent.map((r) => (
-              <span key={r.uid} className="sc-chip">
-                <button type="button" title={String(r.uid)} translate="no" onClick={() => query(String(r.uid))}>{r.name || r.uid}</button>
-                <button type="button" title="移除紀錄" aria-label={ts('移除 {0}', r.name || r.uid)} onClick={() => forget(r.uid)}>✕</button>
+            {(allChips ? recent : recent.slice(0, MAX_CHIPS)).map((r) => (
+              <span key={r.uid} className={`sc-chip ${r.kept ? 'sc-kept' : ''}`}>
+                <button type="button" title={String(r.uid)} translate="no" onClick={() => open(String(r.uid))}>{r.kept ? '★ ' : ''}{r.name || r.uid}</button>
+                {!r.kept && <button type="button" title="移除紀錄" aria-label={ts('移除 {0}', r.name || r.uid)} onClick={() => forget(r.uid)}>✕</button>}
               </span>
             ))}
+            {recent.length > MAX_CHIPS && <button type="button" className="link" onClick={() => setAllChips(!allChips)}>{allChips ? '收合' : `再看 ${recent.length - MAX_CHIPS} 位`}</button>}
           </div>
         )}
       </form>
-      <p className="card-meta sc-note">
-        UID 會送到 <button type="button" className="link" onClick={openSource}>Enka.Network</button> 查詢；只看得到對方放上展示櫃並公開的角色
-      </p>
+      {!result && (
+        <p className="card-meta sc-note">
+          UID 會送到 <button type="button" className="link" onClick={openSource}>Enka.Network</button> 查詢；只看得到對方放上展示櫃並公開的角色
+        </p>
+      )}
       {error && <div className="warn-box big" role="alert">{error}</div>}
       {pending && !result && <div className="card-meta">查詢中…</div>}
 
@@ -114,7 +201,12 @@ export default function Showcase({ gameId, ownUid, own, showToast }) {
             <span className="card-meta">UID {result.uid}</span>
             {result.level > 0 && <span className="card-meta">Lv.{result.level}</span>}
             {result.region && <span className="card-meta">{result.region}</span>}
-            {clock(result.fetchedAt) && <span className="card-meta">更新於 {clock(result.fetchedAt)}</span>}
+            {when(result.fetchedAt) && <span className="card-meta">更新於 {when(result.fetchedAt)}</span>}
+            <span className="card-meta sc-note">來源 <button type="button" className="link" onClick={openSource}>Enka.Network</button></span>
+            <span className="sc-head-acts">
+              <button type="button" className="btn small" disabled={Boolean(pending)} onClick={() => query(String(result.uid))}>↻ 更新</button>
+              <button type="button" className={`btn small sc-keep ${result.kept ? 'on' : ''}`} aria-pressed={Boolean(result.kept)} disabled={keeping} onClick={keep}>{result.kept ? '★ 已保存' : '☆ 保存'}</button>
+            </span>
           </div>
           {!selected ? (
             <div className="sc-none">
@@ -125,8 +217,8 @@ export default function Showcase({ gameId, ownUid, own, showToast }) {
             <>
               <div className="sc-faces">
                 {characters.map((c) => (
-                  <button key={c.id} type="button" aria-pressed={c === selected} onClick={() => setPicked({ uid: result.uid, id: String(c.id) })}>
-                    <Face m={c} size={56} badge={badgeOf(c)} />
+                  <button key={c.id} type="button" className={staleText(c) ? 'sc-old' : undefined} title={staleText(c) || undefined} aria-pressed={c === selected} onClick={() => setPicked({ uid: String(result.uid), id: String(c.id) })}>
+                    <Face m={c} size={56} badge={badgeOf(c)} title={staleText(c) || undefined} />
                     <span>{c.name}</span>
                   </button>
                 ))}
@@ -134,7 +226,15 @@ export default function Showcase({ gameId, ownUid, own, showToast }) {
               <div className="sc-wrap">
                 <div className="sc-panel">
                   <div className="sc-card">
-                    <MemberCard key={`${result.uid}:${selected.id}`} c={art ? { ...selected, image: art } : selected} gameId={gameId} codex={codex} />
+                    <MemberCard key={`${result.uid}:${selected.id}`} c={card} gameId={gameId} codex={codex} />
+                    {staleText(selected) && <p className="card-meta sc-old-note">{staleText(selected)}</p>}
+                    <div className="sc-acts">
+                      <button type="button" className="btn small" onClick={() => setShot({ uid: String(result.uid), id: selected.id })}>🖼 配裝圖</button>
+                      <button type="button" className="btn small" onClick={() => setArtFor(card)}>換角色圖</button>
+                      {plan && <button type="button" className="btn small" disabled={plan.disabled} title={plan.title} onClick={plan.onClick}>{plan.label}</button>}
+                      {local?.total > 0 && onShowLocal && <button type="button" className="btn small" onClick={() => onShowLocal(local.name)}>本機 MOD（{local.total}）</button>}
+                      {onFindMods && <button type="button" className="btn small" onClick={() => onFindMods(findTerm())}>找 MOD</button>}
+                    </div>
                   </div>
                   <div className="sc-gear">
                     {relics.length > 0
@@ -147,6 +247,8 @@ export default function Showcase({ gameId, ownUid, own, showToast }) {
           )}
         </div>
       )}
+      {shot && <BannerPreview gameId={gameId} build={shot} chars={card ? [card] : undefined} onArtChange={artChanged} onClose={() => setShot(null)} showToast={showToast} />}
+      {artFor && <ArtDialog gameId={gameId} c={artFor} showToast={showToast} onClose={() => setArtFor(null)} onSaved={artChanged} />}
     </div>
   );
 }

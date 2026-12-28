@@ -95,18 +95,24 @@ const weaponHtml = (w) => (w ? `<div class="w" style="--wc:${rarityTier(w.rarity
           <div class="wt"><b>${esc(w.name)}</b><span>Lv.${esc(w.level)}${w.refine ? ` · ${esc(w.refine)}` : ''}</span></div>
         </div>` : '');
 
+// 自訂角色圖（c.custom，圖片內容）：已經是 3:4，不裁，靠上對齊
+const OWN = ' style="object-view-box:none;object-position:center top"';
+
 /** more：武器下面再接的內容（配隊圖的套裝） */
 function card(c, size, gid, more = '') {
   const sig = String(c.badge || '').includes('+');
   const view = ART_OF[gid]?.[c.id];
   const fx = fxOf(c, gid);
   // 立繪載不到時改用頭像（data-fb，見 renderBanner）
-  const pic = c.image
+  const bk = c.custom || (c.image ? artUrl(c.image) : c.icon);
+  const fb = c.image ? artUrl(c.image) : c.icon; // 自訂圖壞掉時用原本的
+  const pic = c.custom ? `<img src="${c.custom}"${OWN}${fb ? ` data-fb="${esc(fb)}"` : ''} referrerpolicy="no-referrer">`
+    : c.image
     ? `<img class="art"${view ? ` style="object-view-box:inset(${view})"` : ''} src="${esc(artUrl(c.image))}"${c.icon ? ` data-fb="${esc(c.icon)}"` : ''} referrerpolicy="no-referrer">`
     : c.icon ? `<img src="${esc(c.icon)}" referrerpolicy="no-referrer">` : `<span class="ph">${esc(String(c.name || '?').slice(0, 1))}</span>`;
   return `
     <div class="c${sig ? ' sig' : ''}${c.weapon ? '' : ' bare'}${fxClass(fx)}" style="${size}">
-      ${c.image || c.icon ? `<img class="bk" src="${esc(c.image ? artUrl(c.image) : c.icon)}" referrerpolicy="no-referrer">` : ''}<div class="pt"></div>
+      ${bk ? `<img class="bk" src="${c.custom ? bk : esc(bk)}"${c.custom ? OWN : ''} referrerpolicy="no-referrer">` : ''}<div class="pt"></div>
       <div class="f">${pic}</div>
       ${badgeHtml(c)}
       <div class="t">
@@ -120,7 +126,7 @@ function card(c, size, gid, more = '') {
 function pickHero(sorted, wanted) {
   if (sorted.length === 2 || sorted.length === 3) return null;
   const c = sorted.find((x) => String(x.id || x.name) === String(wanted || '')) || sorted[0];
-  return c && (c.portrait || c.image) ? c : null;
+  return c && (c.custom || c.portrait || c.image) ? c : null;
 }
 function heroHtml(c, gid) {
   const fx = fxOf(c, gid).replace('low', '');
@@ -128,8 +134,10 @@ function heroHtml(c, gid) {
   const box = big && HERO[gid] ? HERO[gid] : { w: 700, right: 60, view: ART[gid] || '0' };
   const src = big || artUrl(c.image);
   const fb = [c.image && artUrl(c.image), c.icon].filter((u) => u && u !== src).join('\n');
+  // 自訂圖是直幅：框用 3:4，整張看得到
+  const own = c.custom && `<div class="ha" style="width:555px;right:60px"><img class="bk" src="${c.custom}" referrerpolicy="no-referrer"><img class="art"${OWN} src="${c.custom}"${[src, c.icon].some(Boolean) ? ` data-fb="${esc([src, c.icon].filter(Boolean).join('\n'))}"` : ''} referrerpolicy="no-referrer"></div>`;
   return {
-    art: `<div class="ha" style="width:${box.w}px;right:${box.right}px"><img class="bk" src="${esc(src)}" referrerpolicy="no-referrer"><img class="art" style="object-view-box:inset(${box.view})" src="${esc(src)}"${fb ? ` data-fb="${esc(fb)}"` : ''} referrerpolicy="no-referrer"></div>`,
+    art: own || `<div class="ha" style="width:${box.w}px;right:${box.right}px"><img class="bk" src="${esc(src)}" referrerpolicy="no-referrer"><img class="art" style="object-view-box:inset(${box.view})" src="${esc(src)}"${fb ? ` data-fb="${esc(fb)}"` : ''} referrerpolicy="no-referrer"></div>`,
     text: `<div class="ht${String(c.badge || '').includes('+') ? ' sig' : ''}${fxClass(fx)}">
       <b class="hn${String(c.name).length > 6 ? ' long' : ''}">${esc(c.name)}</b>
       <p class="hl"><span>Lv.<strong>${esc(c.level)}</strong></span>${badgeHtml(c)}</p>
@@ -155,6 +163,9 @@ const TEAM_DUO = 5; // 幾隊起一排放兩隊
 const TEAM_COL_GAP = 40;
 const SET_ROWS = 3; // 2+2+2 最多三套
 
+/** 卡片下面的生效套裝；rows 是要留幾行的高度 */
+const setsHtml = (c, rows) => (rows ? `<div class="ss" style="height:${(rows * 2.2).toFixed(1)}em">${(c.sets || []).slice(0, SET_ROWS).map((s) => `<div class="s"><i>${s.icon ? `<img src="${esc(s.icon)}" referrerpolicy="no-referrer">` : ''}</i><b>${esc(s.name)}</b><span>×${esc(s.n)}</span></div>`).join('')}</div>` : '');
+
 /**
  * 配隊圖：每隊一段，一隊一排大卡。整張圖的卡片同高、同字級（以一排四張的寬度算），名字才會對齊；
  * 絕區零（半身特寫）人少的隊卡片變寬，最多 1.35 倍；其他遊戲的立繪是全身，變寬會把臉擠到名字後面，所以維持原寬靠左排。teams = [{ name, members: [角色], buddy }]
@@ -174,9 +185,8 @@ function teamsHtml(teams, gid, named = true) {
   const height = Math.round(std * (duo ? 1.16 : 1.04)) + textPx;
   const size = (w) => `width:${w.toFixed(2)}px;height:${height}px;font-size:${font}px;--fb:${Math.round(textPx - font * 5)}px;--tx:${textPx}px`;
 
-  const setsHtml = (c) => (setRows ? `<div class="ss" style="height:${(setRows * 2.2).toFixed(1)}em">${(c.sets || []).slice(0, SET_ROWS).map((s) => `<div class="s"><i>${s.icon ? `<img src="${esc(s.icon)}" referrerpolicy="no-referrer">` : ''}</i><b>${esc(s.name)}</b><span>×${esc(s.n)}</span></div>`).join('')}</div>` : '');
   // 沒裝武器的也佔住武器那一格
-  const member = (c, w) => card(c, size(w), gid, `${armed && !c.weapon ? '<div class="w"></div>' : ''}${setsHtml(c)}`);
+  const member = (c, w) => card(c, size(w), gid, `${armed && !c.weapon ? '<div class="w"></div>' : ''}${setsHtml(c, setRows)}`);
   const buddyCard = (b, w) => {
     // 邦布卡很窄：名字縮到一行放得下；行高跟著調，基線和隔壁的角色名字對齊
     const em = Math.max(0.95, Math.min(1.7, (w - font * 1.2) / (font * Math.max(1, Array.from(b.name).length))));
@@ -195,10 +205,18 @@ function teamsHtml(teams, gid, named = true) {
     const wide = Math.min(std * (gid === 'ZZMI' ? 1.35 : 1), (line - bw - gap * (n - 1 + (buddy ? 1 : 0))) / n);
     return `<section>${named ? `<h2>${escRaw(x.name) || '&nbsp;'}</h2>` : ''}<div class="row${duo ? ' tight' : ''}">${x.members.map((c) => member(c, wide)).join('')}${buddy ? buddyCard(buddy, bw) : ''}</div></section>`;
   }).join('');
-  return `<div class="tm${duo ? ' duo' : ''}">${sections}</div>`;
+  return `<div class="tm${duo ? ' duo' : ''}" style="--ac:${(THEME[gid] || DEFAULT_THEME).accent}">${sections}</div>`;
+}
+
+/** 背景的柔光：第一位角色的立繪放大柔焦，顏色跟人物搭 */
+function teamGlow(c) {
+  const src = c.custom || esc(c.image ? artUrl(c.image) : c.icon || '');
+  return src ? `<img class="bk glow" src="${src}" referrerpolicy="no-referrer">` : '';
 }
 
 const TEAM_CSS = `
+  .glow { position: absolute; left: -10%; top: -160px; width: 120%; height: 1300px; object-fit: cover; filter: blur(110px) saturate(1.5) brightness(.6); opacity: .5; -webkit-mask-image: linear-gradient(180deg, #000 45%, transparent); mask-image: linear-gradient(180deg, #000 45%, transparent); }
+  .tm h2::before { content: ""; display: inline-block; width: 5px; height: .82em; margin-right: 12px; border-radius: 3px; background: var(--ac); vertical-align: -.06em; }
   .tm h2 { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tm .row { gap: ${GAP}px; }
   .tm.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 32px ${TEAM_COL_GAP}px; }
@@ -220,68 +238,10 @@ const TEAM_CSS = `
   .bn b { display: block; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   `;
 
-/** 圖鑑的完整立繪放進 portrait（封面用）；戰績沒有附立繪的（原神）卡片也用它。旅行者每個元素一筆，立繪都一樣 */
-function withCodexArt(characters, codex) {
-  const items = (codex?.sections || []).flatMap((s) => s.items || []).filter((x) => x.kind === 'character' && x.portrait);
-  const byId = new Map(items.map((x) => [String(x.id).split('-')[0], x.portrait]));
-  return characters.map((c) => {
-    const portrait = byId.get(String(c.id));
-    return portrait ? { ...c, portrait, image: c.image || portrait } : c;
-  });
-}
-
-/**
- * 橫幅 HTML（純函式，方便測試）；opts.group：依稀有度分段（預設開）；opts.showName / showUid：顯示玩家名稱 / UID（預設開）
- * opts.teams：有給就畫配隊圖（沒有封面、分段和抽卡資源），成員已經是角色物件；大標題用 opts.title，沒給而且只有一隊就用隊名
- */
-function bannerHtml(data, characters = data?.characters || [], opts = {}) {
-  const role = data?.role || {};
-  const gid = data?.gameId;
-  const theme = THEME[gid] || DEFAULT_THEME;
+/** 每種圖共用的樣式；art 是這個遊戲立繪要取的範圍 */
+function pageCss(theme, art) {
   const accent = theme.accent;
-  const art = ART[gid] || '0';
-  const teams = opts.teams?.length ? opts.teams : null;
-  const group = opts.group !== false;
-  // opts.showName / opts.showUid：是否顯示玩家名稱與 UID（預設都顯示）
-  const showName = opts.showName !== false;
-  const showUid = opts.showUid !== false;
-  const solo = teams?.length === 1 && teams[0].name;
-  const teamTitle = teams && (opts.title || solo || '');
-  const sub = [teamTitle && showName && role.name ? escRaw(role.name) : '', showUid && role.uid ? `UID ${esc(role.uid)}` : ''].filter(Boolean).join(' · ');
-
-  // 抽卡資源（使用者自己填的）：[{ label, value, pulls? }]，pulls 是換算出來的抽數
-  const res = (!teams && Array.isArray(opts.res) ? opts.res : []).filter((x) => x && Number.isFinite(x.value)).slice(0, 6);
-  const resHtml = res.length ? `<div class="rs">${res.map((x) => `<div${x.pulls ? ' class="pl"' : ''}><b>${Number(x.value).toLocaleString('en-US')}</b><span>${esc(String(x.label).slice(0, 12))}</span></div>`).join('')}</div>` : '';
-
-  const sorted = [...characters].sort(byInvestment);
-  const star = teams ? null : pickHero(sorted, opts.hero?.[gid]);
-  const hero = star ? heroHtml(star, gid) : null;
-  let body = '';
-  if (teams) {
-    body = teamsHtml(teams, gid, teamTitle !== solo);
-  } else if (group) {
-    const groups = new Map();
-    for (const c of sorted) {
-      const k = groupKey(c);
-      if (!groups.has(k)) groups.set(k, []);
-      groups.get(k).push(c);
-    }
-    const order = [...groups.keys()]; // sorted 已經是稀有度高的在前
-    // 人數很少的低稀有度併到上一組，不要自己占一排又留一大片空白
-    const sections = [];
-    for (const k of order) {
-      const all = groups.get(k);
-      const part = { r: rarityTier(k), list: all.filter((c) => c !== star), total: all.length };
-      if (!part.list.length) continue;
-      const last = sections.at(-1);
-      if (sections.length > 1 && part.list.length < 7) last.push(part); else sections.push([part]);
-    }
-    body = sections.map((parts, i) => `<section><h2>${parts.map(({ r, total }) => `<span style="--rc:${r.color}">${esc(r.label)}<small>${total}</small></span>`).join('')}</h2>${rows(parts.flatMap((x) => x.list), i === 0, gid)}</section>`).join('');
-  } else {
-    body = !sorted.some((c) => c !== star) ? '' : `<section>${rows(sorted.filter((c) => c !== star), true, gid)}</section>`;
-  }
-
-  return `<!doctype html><html><head><meta charset="utf-8"><style>
+  return `<style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { background: ${theme.bg[1]}; }
   ::-webkit-scrollbar { display: none; }
@@ -367,13 +327,77 @@ function bannerHtml(data, characters = data?.characters || [], opts = {}) {
   .tight .t { left: .75em; right: .6em; }
   .tight .w { gap: .5em; }
   .tight .wi { width: 3.7em; height: 3.7em; }
-  ${teams ? TEAM_CSS : ''}</style></head><body>
-  <svg class="motif" viewBox="0 0 900 330" preserveAspectRatio="xMaxYMin slice">${theme.motif}</svg>
+  `;
+}
+
+/** 圖鑑的完整立繪放進 portrait（封面用）；戰績沒有附立繪的（原神）卡片也用它。旅行者每個元素一筆，立繪都一樣 */
+function withCodexArt(characters, codex) {
+  const items = (codex?.sections || []).flatMap((s) => s.items || []).filter((x) => x.kind === 'character' && x.portrait);
+  const byId = new Map(items.map((x) => [String(x.id).split('-')[0], x.portrait]));
+  return characters.map((c) => {
+    const portrait = byId.get(String(c.id));
+    return portrait ? { ...c, portrait, image: c.image || portrait } : c;
+  });
+}
+
+/**
+ * 橫幅 HTML（純函式，方便測試）；opts.group：依稀有度分段（預設開）；opts.showName / showUid：顯示玩家名稱 / UID（預設開）
+ * opts.teams：有給就畫配隊圖（沒有封面、分段和抽卡資源），成員已經是角色物件；大標題沒給 opts.title 而且只有一隊就用隊名
+ * opts.title：自訂大標題，玩家名稱改放下面一行
+ */
+function bannerHtml(data, characters = data?.characters || [], opts = {}) {
+  const role = data?.role || {};
+  const gid = data?.gameId;
+  const theme = THEME[gid] || DEFAULT_THEME;
+  const art = ART[gid] || '0';
+  const teams = opts.teams?.length ? opts.teams : null;
+  const group = opts.group !== false;
+  // opts.showName / opts.showUid：是否顯示玩家名稱與 UID（預設都顯示）
+  const showName = opts.showName !== false;
+  const showUid = opts.showUid !== false;
+  const solo = teams?.length === 1 && teams[0].name;
+  const title = opts.title || solo || '';
+  const sub = [title && showName && role.name ? escRaw(role.name) : '', showUid && role.uid ? `UID ${esc(role.uid)}` : ''].filter(Boolean).join(' · ');
+
+  // 抽卡資源（使用者自己填的）：[{ label, value, pulls? }]，pulls 是換算出來的抽數
+  const res = (!teams && Array.isArray(opts.res) ? opts.res : []).filter((x) => x && Number.isFinite(x.value)).slice(0, 6);
+  const resHtml = res.length ? `<div class="rs">${res.map((x) => `<div${x.pulls ? ' class="pl"' : ''}><b>${Number(x.value).toLocaleString('en-US')}</b><span>${esc(String(x.label).slice(0, 12))}</span></div>`).join('')}</div>` : '';
+
+  const sorted = [...characters].sort(byInvestment);
+  const star = teams ? null : pickHero(sorted, opts.hero?.[gid]);
+  const hero = star ? heroHtml(star, gid) : null;
+  let body = '';
+  if (teams) {
+    body = teamsHtml(teams, gid, title !== solo);
+  } else if (group) {
+    const groups = new Map();
+    for (const c of sorted) {
+      const k = groupKey(c);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(c);
+    }
+    const order = [...groups.keys()]; // sorted 已經是稀有度高的在前
+    // 人數很少的低稀有度併到上一組，不要自己占一排又留一大片空白
+    const sections = [];
+    for (const k of order) {
+      const all = groups.get(k);
+      const part = { r: rarityTier(k), list: all.filter((c) => c !== star), total: all.length };
+      if (!part.list.length) continue;
+      const last = sections.at(-1);
+      if (sections.length > 1 && part.list.length < 7) last.push(part); else sections.push([part]);
+    }
+    body = sections.map((parts, i) => `<section><h2>${parts.map(({ r, total }) => `<span style="--rc:${r.color}">${esc(r.label)}<small>${total}</small></span>`).join('')}</h2>${rows(parts.flatMap((x) => x.list), i === 0, gid)}</section>`).join('');
+  } else {
+    body = !sorted.some((c) => c !== star) ? '' : `<section>${rows(sorted.filter((c) => c !== star), true, gid)}</section>`;
+  }
+
+  return `<!doctype html><html><head><meta charset="utf-8">${pageCss(theme, art)}${teams ? TEAM_CSS : ''}</style></head><body>
+  ${teams ? teamGlow(teams[0].members[0]) : ''}<svg class="motif" viewBox="0 0 900 330" preserveAspectRatio="xMaxYMin slice">${theme.motif}</svg>
   ${hero ? `<div class="cover">${hero.art}` : ''}
   <header>
     <div class="who">
       <span class="game">${esc(GAME_NAME[gid] || '')}</span>
-      ${teamTitle ? `<h1>${escRaw(teamTitle)}</h1>` : showName ? `<h1>${escRaw(role.name || '—')}</h1>` : `<h1>${esc(teams ? '配隊' : `${CHARS_WORD[gid] || '角色'}一覽`)}</h1>`}
+      ${title ? `<h1>${escRaw(title)}</h1>` : showName ? `<h1>${escRaw(role.name || '—')}</h1>` : `<h1>${esc(teams ? '配隊' : `${CHARS_WORD[gid] || '角色'}一覽`)}</h1>`}
       ${sub ? `<p>${sub}</p>` : ''}
       ${hero ? resHtml : ''}
     </div>
@@ -381,6 +405,110 @@ function bannerHtml(data, characters = data?.characters || [], opts = {}) {
   </header>
   ${hero ? `${hero.text}</div>` : ''}
   ${body}
+  </body></html>`;
+}
+
+// 配裝圖：立繪直接融進背景，不放在框裡；詞條用半透明面板。只有五件時（.five）最後一件跨滿整排，詞條分兩欄
+// 星鐵用戰績的直幅立繪：圖鑑大圖的人物高低不一，臉常常被名字蓋到
+const BUILD_ART = { ZZMI: { w: 660, left: 10 }, SRMI: { w: 690, left: 0, view: '13% 0 6% 0' } };
+const BUILD_CSS = `
+  body { padding: 0; }
+  .bp { position: relative; height: var(--h); overflow: hidden; }
+  .amb { position: absolute; left: -10%; top: -20%; width: 120%; height: 140%; object-fit: cover; filter: blur(110px) saturate(1.5) brightness(.6); opacity: .5; }
+  .bp .motif { opacity: .35; }
+  .shade { position: absolute; left: 0; top: 0; width: 760px; height: 100%; background: radial-gradient(110% 62% at 0 100%, color-mix(in srgb, var(--bg) 84%, transparent), transparent 74%), radial-gradient(70% 20% at 0 0, color-mix(in srgb, var(--bg) 70%, transparent), transparent); }
+  .ba { position: absolute; left: 0; top: 0; height: 100%; }
+  .ba img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center top; -webkit-mask-image: linear-gradient(90deg, #000 72%, transparent), linear-gradient(180deg, #000 52%, transparent 92%); -webkit-mask-composite: source-in; mask-composite: intersect; }
+  .ba img:not(.art) { object-fit: contain; }
+  .bh { position: absolute; left: 48px; top: 40px; width: 600px; text-shadow: 0 1px 10px rgba(0,0,0,.6); }
+  .bh .game { font-size: 16px; }
+  .bh h1 { margin-top: 4px; font-size: 38px; line-height: 1.25; font-weight: 800; overflow-wrap: anywhere; }
+  .bh p { margin-top: 4px; font-size: 16px; color: #d5d9e4; }
+  .bp .ht { left: 48px; bottom: 40px; width: 590px; font-size: 22px; }
+  .bp .hn { font-size: 88px; white-space: normal; overflow-wrap: anywhere; }
+  .bp .hn.long { font-size: 58px; line-height: 1.15; }
+  .bp .ht .w { margin-top: 14px; }
+  .bp .ss { margin-top: 12px; height: auto !important; }
+  .bp .s { height: auto; min-height: 2em; font-size: 20px; }
+  .bp .s b { white-space: normal; overflow: visible; }
+  .rl { position: absolute; left: 684px; right: 44px; top: 44px; bottom: 44px; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(3, 1fr); gap: 14px; font-size: 17px; }
+  .rl.four { grid-template-rows: repeat(2, 1fr); font-size: 19px; }
+  .rl.five .r:last-child { grid-column: 1 / -1; }
+  .rl.five .r:last-child .ru { display: grid; grid-template-columns: 1fr 1fr; align-content: space-evenly; gap: 0 40px; }
+  .rl.none { grid-template: 1fr / 1fr; }
+  .rl.none p { place-self: center; color: #a4aabb; }
+  .r { display: flex; flex-direction: column; min-width: 0; padding: 1em 1.25em .85em; border-radius: 16px; background: linear-gradient(180deg, rgba(255,255,255,.1), rgba(255,255,255,.045)); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
+  .rh { display: flex; align-items: center; gap: .85em; }
+  .rh i { width: 3.7em; height: 3.7em; flex: none; }
+  .rh img { width: 100%; height: 100%; object-fit: contain; display: block; filter: drop-shadow(0 3px 6px rgba(0,0,0,.45)); }
+  .rm { flex: 1; min-width: 0; }
+  .rm span { display: block; line-height: 1.3; color: #d5d9e4; overflow-wrap: anywhere; }
+  .rm b, .ru b, .rh em { font-family: Bahnschrift, "DIN Alternate", "Segoe UI", "Microsoft JhengHei UI", sans-serif; font-variant-numeric: tabular-nums; }
+  .rm b { display: block; font-size: 2.15em; font-weight: 600; line-height: 1.12; color: var(--ac); }
+  .rp { flex: none; align-self: flex-start; text-align: right; color: #aeb4c4; font-size: .86em; line-height: 1.35; }
+  .rh em { display: block; font-style: normal; font-weight: 600; font-size: 1.3em; color: #f4f5fa; }
+  .ru { flex: 1; display: flex; flex-direction: column; justify-content: space-evenly; margin-top: .55em; padding-top: .35em; border-top: 1px solid rgba(255,255,255,.1); }
+  .ru div { display: flex; align-items: center; gap: .55em; line-height: 1.35; }
+  .ru span { min-width: 0; overflow-wrap: anywhere; color: #e6e8f0; }
+  .ru small { flex: 1; display: flex; gap: 4px; }
+  .ru small u { width: 6px; height: 6px; border-radius: 50%; background: var(--ac); opacity: .85; }
+  .ru b { flex: none; font-weight: 600; font-size: 1.14em; }
+  .rn { margin-top: .3em; font-size: .82em; line-height: 1.35; color: #aeb4c4; overflow-wrap: anywhere; }
+  `;
+
+/** 一件裝備；副詞條後面的小圓點是強化的次數 */
+function relicHtml(r) {
+  const dots = (n) => '<u></u>'.repeat(Math.min(9, Math.max(0, (Number(n) || 0) - 1)));
+  const subs = (r.subs || []).map((s) => `<div><span>${esc(s.label)}</span><small>${dots(s.rolls)}</small><b>${esc(s.value)}</b></div>`).join('');
+  return `<div class="r">
+      <div class="rh">${r.icon ? `<i><img src="${esc(r.icon)}" referrerpolicy="no-referrer"></i>` : ''}
+        <div class="rm">${r.main ? `<span>${esc(r.main.label)}</span><b>${esc(r.main.value)}</b>` : ''}</div>
+        <div class="rp">${esc(r.slot)}${r.level == null ? '' : `<em>+${esc(r.level)}</em>`}</div>
+      </div>
+      <div class="ru">${subs}</div>
+      ${r.setName ? `<div class="rn">${esc(r.setName)}</div>` : ''}
+    </div>`;
+}
+
+/** 配裝圖 HTML：左邊立繪與角色、右邊每件裝備的詞條；opts: { name, uid, title, showName, showUid } */
+function buildHtml(gameId, c, opts = {}) {
+  const theme = THEME[gameId] || DEFAULT_THEME;
+  const relics = (c.relics || []).slice(0, 6);
+  const four = relics.length > 0 && relics.length <= 4;
+  const sub = [opts.showName !== false && opts.name ? escRaw(opts.name) : '', opts.showUid !== false && opts.uid ? `UID ${esc(opts.uid)}` : ''].filter(Boolean).join(' · ');
+  const right = relics.length
+    ? `<div class="rl${four ? ' four' : relics.length === 5 ? ' five' : ''}">${relics.map(relicHtml).join('')}</div>`
+    : `<div class="rl none"><p>${esc('沒有裝備資料')}</p></div>`;
+  // 立繪：自訂的圖 → 圖鑑大圖 → 戰績立繪 → 頭像
+  const tall = gameId === 'SRMI' && c.image;
+  const big = tall ? '' : c.portrait || (gameId === 'EFMI' ? c.image : '');
+  const chain = [big || artUrl(c.image), c.image && artUrl(c.image), c.icon].filter((u, i, all) => u && all.indexOf(u) === i);
+  const src = c.custom || esc(chain[0] || '');
+  const fb = c.custom ? chain : chain.slice(1);
+  const view = c.custom ? '' : tall ? BUILD_ART.SRMI.view : big && HERO[gameId] ? HERO[gameId].view : c.image ? ART[gameId] || '0' : '';
+  const box = c.custom ? { w: 675, left: 0 } : BUILD_ART[gameId] || { w: 800, left: -60 };
+  const isArt = c.custom || c.portrait || c.image;
+  const pic = src ? `<div class="ba" style="width:${box.w}px;left:${box.left}px"><img${isArt ? ' class="art"' : ''}${view ? ` style="object-view-box:inset(${view})"` : ''} src="${src}"${fb.length ? ` data-fb="${esc(fb.join('\n'))}"` : ''} referrerpolicy="no-referrer"></div>` : '';
+  const fx = fxOf(c, gameId).replace('low', '');
+  return `<!doctype html><html><head><meta charset="utf-8">${pageCss(theme, ART[gameId] || '0')}${TEAM_CSS}${BUILD_CSS}</style></head><body>
+  <section class="bp" style="--h:${four ? 780 : 900}px;--ac:${theme.accent};--bg:${theme.bg[1]}">
+    ${src ? `<img class="bk amb" src="${src}" referrerpolicy="no-referrer">` : ''}
+    <svg class="motif" viewBox="0 0 900 330" preserveAspectRatio="xMaxYMin slice">${theme.motif}</svg>
+    ${pic}
+    <div class="shade"></div>
+    <div class="bh">
+      <span class="game">${esc(GAME_NAME[gameId] || '')}</span>
+      ${opts.title ? `<h1>${escRaw(opts.title)}</h1>` : ''}
+      ${sub ? `<p>${sub}</p>` : ''}
+    </div>
+    <div class="ht${String(c.badge || '').includes('+') ? ' sig' : ''}${fxClass(fx)}">
+      <b class="hn${String(c.name).length > 6 ? ' long' : ''}">${esc(c.name)}</b>
+      <p class="hl"><span>Lv.<strong>${esc(c.level)}</strong></span>${badgeHtml(c)}</p>
+      ${weaponHtml(c.weapon)}
+      ${setsHtml(c, c.sets?.length ? 1 : 0)}
+    </div>
+    ${right}
+  </section>
   </body></html>`;
 }
 
@@ -434,10 +562,17 @@ async function renderBanner(html, { BrowserWindow, timeoutMs = 25000, onWindow }
   onWindow?.(win);
   try {
     // loadURL 會等頁面上的圖片全部載完，圖床不回應就永遠等下去：頁面先不載圖，載好後再由 WAIT_IMAGES 開始載並計時
-    const page = html.replace(/(<img\b[^>]*?) src="/g, '$1 data-src="');
+    // 自訂角色圖嵌在 HTML 裡會超過網址長度上限：先換成代號，頁面載好再放回去
+    const data = new Map();
+    const short = html.replace(/data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+/g, (u) => {
+      if (!data.has(u)) data.set(u, `art:${data.size}`);
+      return data.get(u);
+    });
+    const page = short.replace(/(<img\b[^>]*?) src="/g, '$1 data-src="');
     await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`);
     wc.setZoomFactor(SCALE);
     win.setContentSize(BANNER_WIDTH * SCALE, SLICE * SCALE);
+    if (data.size) await wc.executeJavaScript(`{ const art = ${JSON.stringify([...data.keys()])}; for (const im of document.images) { const m = /^art:(\\d+)$/.exec(im.dataset.src); if (m) im.dataset.src = art[m[1]]; } }`, true);
     const { height: tall, missing } = await wc.executeJavaScript(WAIT_IMAGES(timeoutMs), true);
     const total = Math.max(100, tall);
     let png = null;
@@ -458,4 +593,4 @@ async function renderBanner(html, { BrowserWindow, timeoutMs = 25000, onWindow }
   }
 }
 
-module.exports = { fxOf, bannerHtml, renderBanner, withCodexArt, artUrl, rowsOf, BANNER_WIDTH, SCALE };
+module.exports = { fxOf, bannerHtml, buildHtml, renderBanner, withCodexArt, artUrl, rowsOf, BANNER_WIDTH, SCALE };

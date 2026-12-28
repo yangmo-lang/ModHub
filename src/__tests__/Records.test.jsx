@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 
 const member = (id, name, rarity = 5) => ({ id, name, icon: '', level: 80, rank: '0 魂', rarity });
 const DATA = {
@@ -167,7 +167,7 @@ describe('Records 歷史', () => {
     const view = render(<Records gameId="SRMI" gameName="星鐵" showToast={() => {}} />);
     fireEvent.click(await screen.findByText(/🖼 角色圖/));
     const cur = await screen.findByLabelText('星瓊');
-    const apply = screen.getByText('套用');
+    const apply = within(cur.closest('form')).getByText('套用');
     await screen.findByAltText('角色圖');
     expect(api.recordsRenderBanner.mock.lastCall[2]).not.toHaveProperty('res');
     expect(apply.disabled).toBe(true);

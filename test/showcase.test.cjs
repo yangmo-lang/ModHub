@@ -204,7 +204,7 @@ test('ttl 內不重查、同時查詢共用、最近查過最多 6 筆', async (
   assert.strictEqual(n, 2);
   for (let i = 2; i <= 8; i++) { s.clock.t += 1; await s.query('GIMI', `10000000${i}`); }
   assert.deepStrictEqual(s.recent('GIMI').map((x) => x.uid), [8, 7, 6, 5, 4, 3].map((i) => `10000000${i}`));
-  assert.deepStrictEqual(Object.keys(s.recent('GIMI')[0]), ['uid', 'name', 'fetchedAt']);
+  assert.deepStrictEqual(Object.keys(s.recent('GIMI')[0]), ['uid', 'name', 'fetchedAt', 'kept']);
   assert.deepStrictEqual(s.forget('GIMI', '100000008').map((x) => x.uid)[0], '100000007');
 });
 
@@ -260,4 +260,104 @@ test('UID 格式、錯誤訊息', async () => {
   ];
   for (const [status, body, re] of cases) await assert.rejects(service(reply(status, body)).query('GIMI', '100000001'), re);
   await assert.rejects(service(async () => { throw new TypeError('fetch failed'); }).query('GIMI', '100000001'), /連不上 Enka/);
+});
+
+// ---- 保存的玩家 ----
+const avatar = (avatarId) => ({ ...GI_JSON.avatarInfoList[0], avatarId });
+const withChars = (...ids) => ({ ...GI_JSON, avatarInfoList: ids.map(avatar) });
+const ids = (r) => r.characters.map((c) => c.id);
+const UID = '100000001';
+const stored = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')).GIMI;
+function keeper(extra = {}) {
+  const dir = tmp();
+  const clock = { t: 1e12 };
+  const state = { json: withChars(1, 2), calls: 0 };
+  const s = createShowcase({ userData: () => dir, fetchImpl: async () => { state.calls++; return reply(200, state.json)(); }, fetchJson: giFiles, now: () => clock.t, lang: () => 'zh-TW', ...extra });
+  const next = () => { clock.t += 200000; };
+  return { dir, clock, state, next, ...s };
+}
+
+test('保存：搬到另一個檔案、換下的角色留著原本的時間、同一位換新、移出後再查才只留現在的', async () => {
+  const s = keeper();
+  const first = await s.query('GIMI', UID);
+  assert.deepStrictEqual([first.kept, ...first.characters.map((c) => c.seenAt)], [false, first.fetchedAt, first.fetchedAt]);
+  assert.deepStrictEqual(s.keep('GIMI', UID, true).map((x) => [x.uid, x.kept]), [[UID, true]]);
+  assert.deepStrictEqual([stored(s.dir, 'showcase.json'), stored(s.dir, 'showcase-saved.json').length], [[], 1]);
+  s.next();
+  s.state.json = withChars(3, 2);
+  const second = await s.query('GIMI', UID);
+  assert.deepStrictEqual([second.kept, ids(second)], [true, ['3', '2', '1']]);
+  assert.deepStrictEqual(second.characters.map((c) => c.seenAt), [second.fetchedAt, second.fetchedAt, first.fetchedAt]);
+  assert.deepStrictEqual(ids(await s.query('GIMI', UID)), ['3', '2', '1']); // ttl 內回存下來的
+  assert.strictEqual(s.state.calls, 2);
+  assert.deepStrictEqual(ids(s.saved('GIMI', UID)), ['3', '2', '1']);
+  assert.strictEqual(s.saved('GIMI', '999999999'), null);
+  assert.strictEqual(s.state.calls, 2, '讀存下來的不連網');
+  assert.deepStrictEqual(s.keep('GIMI', UID, false).map((x) => x.kept), [false]);
+  assert.deepStrictEqual(ids(s.saved('GIMI', UID)), ['3', '2', '1'], '按兩次星號不會掉資料');
+  assert.deepStrictEqual(ids((s.keep('GIMI', UID, true), s.saved('GIMI', UID))), ['3', '2', '1']);
+  s.keep('GIMI', UID, false);
+  s.next();
+  s.state.json = withChars(4);
+  assert.deepStrictEqual(ids(await s.query('GIMI', UID)), ['4'], '沒保存的只留現在展示的');
+});
+
+test('保存：最多 30 位、120 位角色，保存的排前面，移除兩邊都清掉', async () => {
+  const s = keeper();
+  for (let i = 0; i < 30; i++) { s.next(); await s.query('GIMI', String(200000000 + i)); s.keep('GIMI', String(200000000 + i), true); }
+  s.next();
+  await s.query('GIMI', UID);
+  assert.throws(() => s.keep('GIMI', UID, true), /最多保存 30 位/);
+  assert.throws(() => s.keep('GIMI', '999999999', true), /重新查詢/);
+  const list = s.recent('GIMI');
+  assert.deepStrictEqual([list.length, list[0].kept, list[30].uid, list[30].kept], [31, true, UID, false]);
+  s.state.json = withChars(...Array.from({ length: 130 }, (_, i) => 500 + i).slice(0, 119));
+  s.next();
+  assert.strictEqual((await s.query('GIMI', '200000000')).characters.length, 120);
+  assert.strictEqual(s.forget('GIMI', '200000000').length, 30);
+  assert.strictEqual(s.saved('GIMI', '200000000'), null);
+});
+
+test('自己的 UID 第一次查就保存；移出後不再自動放回去；滿了就照一般的存', async () => {
+  const s = keeper({ ownUid: () => UID });
+  assert.strictEqual((await s.query('GIMI', UID)).kept, true);
+  assert.strictEqual((await s.query('GIMI', '100000002')).kept, false);
+  s.keep('GIMI', UID, false);
+  s.next();
+  assert.strictEqual((await s.query('GIMI', UID)).kept, false);
+  // 1.1.8 查過自己的（沒有 seenAt）：再查一次也會保存，而且只留一份
+  const old = keeper({ ownUid: () => UID });
+  fs.writeFileSync(path.join(old.dir, 'showcase.json'), JSON.stringify({ GIMI: [{ uid: UID, name: 'x', fetchedAt: 1, nextAt: 2, characters: [{ id: '1' }] }] }));
+  assert.strictEqual((await old.query('GIMI', UID)).kept, true);
+  assert.strictEqual(old.recent('GIMI').length, 1);
+  const full = keeper({ ownUid: () => UID });
+  fs.writeFileSync(path.join(full.dir, 'showcase-saved.json'), JSON.stringify({ GIMI: Array.from({ length: 30 }, (_, i) => ({ uid: String(300000000 + i), name: 'x', fetchedAt: i, characters: [] })) }));
+  assert.strictEqual((await full.query('GIMI', UID)).kept, false);
+  assert.strictEqual(full.recent('GIMI').length, 31);
+  assert.strictEqual((await keeper({ ownUid: () => { throw new Error('x'); } }).query('GIMI', UID)).kept, false);
+});
+
+test('1.1.8 存的資料沒有 seenAt、kept', () => {
+  const s = keeper();
+  fs.writeFileSync(path.join(s.dir, 'showcase.json'), JSON.stringify({ GIMI: [{ uid: UID, name: 'x', fetchedAt: 5, characters: [{ id: '1' }] }] }));
+  assert.deepStrictEqual([s.saved('GIMI', UID).kept, s.saved('GIMI', UID).characters[0].seenAt], [false, 5]);
+});
+
+test('保存的檔案暫時讀不到：不覆蓋、也不寫到另一個檔案', async (t) => {
+  const s = keeper();
+  await s.query('GIMI', UID);
+  s.keep('GIMI', UID, true);
+  const before = fs.readFileSync(path.join(s.dir, 'showcase-saved.json'), 'utf8');
+  const real = fs.readFileSync;
+  const mock = t.mock.method(fs, 'readFileSync', (f, ...a) => {
+    if (String(f).endsWith('showcase-saved.json')) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    return real.call(fs, f, ...a);
+  });
+  t.mock.method(console, 'warn', () => {});
+  s.next();
+  assert.strictEqual((await s.query('GIMI', UID)).uid, UID);
+  for (const f of [() => s.keep('GIMI', UID, false), () => s.forget('GIMI', UID)]) assert.throws(f, /暫時讀不到/);
+  mock.mock.restore();
+  assert.strictEqual(fs.readFileSync(path.join(s.dir, 'showcase-saved.json'), 'utf8'), before);
+  assert.deepStrictEqual(stored(s.dir, 'showcase.json'), []);
 });

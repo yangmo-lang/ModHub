@@ -6,7 +6,8 @@ const records = require('./records.cjs');
 const { retryFetch } = require('./net.cjs');
 const history = require('./records-history.cjs');
 const miyoushe = require('./gacha/miyoushe.cjs');
-const { toTw } = require('./characters.cjs');
+const charArt = require('./char-art.cjs');
+const { toTw, toCn, normalizeName } = require('./characters.cjs');
 
 const HOYO_BIZ = { SRMI: 'hkrpg_global', ZZMI: 'nap_global', GIMI: 'hk4e_global' };
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36';
@@ -85,6 +86,7 @@ async function openEndfield({ login, uid, prev, onProgress, http = httpJson }) {
   return { ...pick, warning, uid: hit ? want : '', roles: got.flatMap((x) => x.session.roles.map((r) => ({ uid: r.roleId, name: r.name, server: r.server, provider: x.provider }))) };
 }
 
+const BAD_NAME = /[\\/:*?"<>|]/g; // 檔名不能用的字
 const MAX_TEAMS = 20;
 const TEAM_SIZE = 4;
 /** 照字元切，不能把表情符號切一半（產圖時網址編碼會丟錯） */
@@ -120,10 +122,53 @@ function keepSets(prev, next) {
   for (const c of next.characters || []) if (!c.sets && old.has(String(c.id || c.name))) c.sets = old.get(String(c.id || c.name));
 }
 
+const recordsFile = (userData) => path.join(userData, 'records.json');
+const readRecords = (userData) => readJson(recordsFile(userData), () => ({}), { validate: isObject, soft: true }); // 只給顯示用，要寫回去的不能用這個
+/** 使用者自己在這個遊戲的 UID（展示櫃自動保存用） */
+const ownUid = (userData, gameId) => String(readRecords(userData)[gameId]?.role?.uid || '');
+
+/** 戰績的角色和展示櫃的角色是不是同一位：比 id；終末地兩邊的 id 不同，比名字 */
+function sameCharacter(gameId, mine, shown) {
+  if (gameId !== 'EFMI') return String(mine.id) === String(shown.id);
+  const key = (s) => toCn(normalizeName(s));
+  return !!mine.name && (shown.names?.length ? shown.names : [shown.name]).some((n) => key(n || '') === key(mine.name));
+}
+
+/** 用自己展示櫃的資料補上戰績沒有的套裝，有詳細裝備的標 hasRelics。只在讀出來時補，不寫回 records.json */
+function linkShowcase(gameId, data, stored) {
+  if (!data?.characters || !stored?.characters?.length) return data;
+  return {
+    ...data,
+    characters: data.characters.map((c) => {
+      const hit = stored.characters.find((x) => sameCharacter(gameId, c, x));
+      if (!hit) return c;
+      return { ...c, ...(!c.sets && hit.sets && { sets: hit.sets }), ...(hit.relics?.length && { hasRelics: true }) };
+    }),
+  };
+}
+
 function register(ipcMain, ctx) {
-  // ctx: { userData(), emit(channel, payload) }
-  const file = () => path.join(ctx.userData(), 'records.json');
-  const readAll = () => readJson(file(), () => ({}), { validate: isObject, soft: true }); // 只給顯示用，要寫回去的不能用這個
+  // ctx: { userData(), emit(channel, payload), getCodex(gameId)?, getShowcase(gameId, uid)? }
+  const file = () => recordsFile(ctx.userData());
+  const readAll = () => readRecords(ctx.userData());
+  /** 展示櫃存下來的資料（不連網） */
+  const showcaseOf = (gameId, uid) => {
+    try { return (uid && ctx.getShowcase?.(gameId, String(uid))) || null; } catch { return null; }
+  };
+  /** 給畫面和產圖的戰績：補上展示櫃的資料和自訂角色圖（都不寫回 records.json） */
+  const linked = (gameId, data) => {
+    const d = linkShowcase(gameId, data, showcaseOf(gameId, data?.role?.uid));
+    return d?.characters ? { ...d, characters: charArt.apply(ctx.userData(), gameId, d.characters) } : d;
+  };
+  // 封面的完整立繪、原神的立繪都來自圖鑑；讀不到或太慢就用原本的圖，不擋著產圖
+  async function withArt(gameId, chars) {
+    if (!ctx.getCodex || gameId === 'EFMI') return chars; // 終末地戰績附的就是完整立繪
+    let timer;
+    const late = new Promise((r) => { timer = setTimeout(r, CODEX_WAIT_MS); });
+    const codex = await Promise.race([Promise.resolve().then(() => ctx.getCodex(gameId)).catch(() => null), late]);
+    clearTimeout(timer);
+    return require('./records-banner.cjs').withCodexArt(chars, codex);
+  }
   /** 存這個遊戲的結果；檔案被占用就不存：拿空的存回去會把其他遊戲的戰績洗掉。查到的結果照樣給畫面 */
   const saveResult = (gameId, result) => {
     try {
@@ -187,10 +232,10 @@ function register(ipcMain, ctx) {
     result.fetchedAt = Date.now();
     saveResult(gameId, result);
     saveHist(gameId, result);
-    return result;
+    return linked(gameId, result);
   }
 
-  ipcMain.handle('records:get', (_e, gameId) => readAll()[gameId] || null);
+  ipcMain.handle('records:get', (_e, gameId) => linked(gameId, readAll()[gameId] || null));
   // 挑戰紀錄歷史（以前查過的每一期）；第一次打開時把現有的最後一次結果也補進去
   ipcMain.handle('records:history', (_e, gameId, uid) => {
     const last = readAll()[gameId];
@@ -202,44 +247,64 @@ function register(ipcMain, ctx) {
   // 角色匯出成橫幅圖：先產生預覽（PNG 留在記憶體），再由使用者決定存檔或複製
   // ids 是畫面上目前顯示的角色（有搜尋時只匯出搜尋結果），沒給就全部；opts.group 依稀有度分段
   // opts.teams 有給就改畫配隊圖：[{ name, members: [角色 id], buddy: { name, icon } | null }]
+  // opts.build 有給就改畫展示櫃裡一位角色的配裝圖：{ uid, id }（任何查過的玩家，不用有戰績）
   let lastBanner = null; // { png, name, title }
   let bannerSeq = 0; // 關掉預覽再開一張時，較慢的舊圖不能蓋掉新的，不然會存到別張
-  ipcMain.handle('records:renderBanner', async (e, gameId, ids, opts = {}) => {
-    const seq = ++bannerSeq;
-    const data = readAll()[gameId];
+  /** 配裝圖：資料來自展示櫃 */
+  async function buildPage(gameId, opts) {
+    const { uid, id } = opts.build;
+    const stored = showcaseOf(gameId, uid);
+    const mine = readAll()[gameId]?.characters || [];
+    let c = stored?.characters?.find((x) => String(x.id) === String(id));
+    if (!c && gameId === 'EFMI') { // 從戰績點過來的是戰績的 id
+      const own = mine.find((x) => String(x.id || x.name) === String(id));
+      if (own) c = stored?.characters?.find((x) => sameCharacter(gameId, own, x));
+    }
+    if (!c) throw new Error('找不到這位角色的資料，請重新查詢');
+    if (gameId === 'EFMI' && !c.image) {
+      const own = mine.find((x) => x.image && sameCharacter(gameId, x, c));
+      if (own) c = { ...c, image: own.image };
+    }
+    const [shown] = charArt.embed(ctx.userData(), gameId, await withArt(gameId, [c]));
+    const html = require('./records-banner.cjs').buildHtml(gameId, shown, { name: stored.name, uid: String(uid), showName: opts.showName, showUid: opts.showUid, title: cutText(opts.title) });
+    return { html, count: 1, file: `${c.name}-配裝`.replace(BAD_NAME, '_'), title: '儲存配裝圖' };
+  }
+  /** 角色圖、配隊圖：資料來自戰績 */
+  async function recordsPage(gameId, ids, opts) {
+    const data = linked(gameId, readAll()[gameId]);
     if (!data?.characters?.length) throw new Error('還沒有角色資料，請先查詢戰績');
     const teamed = Array.isArray(opts.teams) && opts.teams.length > 0;
     const pick = !teamed && Array.isArray(ids) && ids.length ? new Set(ids.map(String)) : null;
     const chars = pick ? data.characters.filter((c) => pick.has(String(c.id || c.name))) : data.characters;
+    const shown = charArt.embed(ctx.userData(), gameId, await withArt(gameId, chars));
+    const teams = teamed ? resolveTeams(shown, opts.teams) : null;
+    if (teams && !teams.length) throw new Error('這些配隊裡沒有這個帳號的角色');
+    const view = teams ? { showName: opts.showName, showUid: opts.showUid, title: cutText(opts.title), teams } : { ...opts, title: cutText(opts.title), teams: undefined };
+    const who = opts.showName !== false && data.role?.name ? data.role.name : gameId;
+    return {
+      html: require('./records-banner.cjs').bannerHtml(data, shown, view),
+      count: teams ? new Set(teams.flatMap((x) => x.members)).size : chars.length,
+      file: `${who}${teams ? '-配隊' : ''}`.replace(BAD_NAME, '_'), title: teams ? '儲存配隊圖' : '儲存角色圖', ...(teams && { teams: teams.length }),
+    };
+  }
+  ipcMain.handle('records:renderBanner', async (e, gameId, ids, opts = {}) => {
+    const seq = ++bannerSeq;
+    const page = opts.build ? await buildPage(gameId, opts) : await recordsPage(gameId, ids, opts);
     const { BrowserWindow } = require('electron');
     const banner = require('./records-banner.cjs');
     const { pngSize } = require('./png-stream.cjs');
-    // 封面的完整立繪、原神的立繪都來自圖鑑；讀不到或太慢就用戰績自己的圖，不擋著產圖
-    let shown = chars;
-    if (ctx.getCodex && gameId !== 'EFMI') { // 終末地戰績附的就是完整立繪
-      let timer;
-      const late = new Promise((r) => { timer = setTimeout(r, CODEX_WAIT_MS); });
-      const codex = await Promise.race([Promise.resolve().then(() => ctx.getCodex(gameId)).catch(() => null), late]);
-      clearTimeout(timer);
-      shown = banner.withCodexArt(chars, codex);
-    }
-    const teams = teamed ? resolveTeams(shown, opts.teams) : null;
-    if (teams && !teams.length) throw new Error('這些配隊裡沒有這個帳號的角色');
-    const view = teams ? { showName: opts.showName, showUid: opts.showUid, title: cutText(opts.title), teams } : { ...opts, teams: undefined };
-    const count = teams ? new Set(teams.flatMap((x) => x.members)).size : chars.length;
     // 主視窗關了就不用產了；隱藏的產圖視窗留著會讓程式關不掉
     let hidden = null;
     const stop = () => { if (hidden && !hidden.isDestroyed()) hidden.destroy(); };
     e?.sender?.once?.('destroyed', stop);
     let out;
-    try { out = await banner.renderBanner(banner.bannerHtml(data, shown, view), { BrowserWindow, onWindow: (w) => { hidden = w; } }); } finally { e?.sender?.off?.('destroyed', stop); }
+    try { out = await banner.renderBanner(page.html, { BrowserWindow, onWindow: (w) => { hidden = w; } }); } finally { e?.sender?.off?.('destroyed', stop); }
     const { png, missing } = out;
     const d = new Date();
     const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-    const who = opts.showName !== false && data.role?.name ? data.role.name : gameId;
-    if (seq === bannerSeq) lastBanner = { png, name: `${who}${teams ? '-配隊' : ''}-${stamp}.png`.replace(/[\\/:*?"<>|]/g, '_'), title: teams ? '儲存配隊圖' : '儲存角色圖' };
+    if (seq === bannerSeq) lastBanner = { png, name: `${page.file}-${stamp}.png`, title: page.title };
     const size = pngSize(png);
-    return { dataUrl: `data:image/png;base64,${png.toString('base64')}`, width: size.width, height: size.height, count, missing, ...(teams && { teams: teams.length }) };
+    return { dataUrl: `data:image/png;base64,${png.toString('base64')}`, width: size.width, height: size.height, count: page.count, missing, ...(page.teams && { teams: page.teams }) };
   });
   ipcMain.handle('records:saveBanner', async (e) => {
     if (!lastBanner) throw new Error('請先產生角色圖');
@@ -267,4 +332,4 @@ function register(ipcMain, ctx) {
   });
 }
 
-module.exports = { register, httpJson, openEndfield, keepPrevious, keepSets, toTwDeep, resolveTeams };
+module.exports = { register, httpJson, openEndfield, keepPrevious, keepSets, toTwDeep, resolveTeams, ownUid, linkShowcase };

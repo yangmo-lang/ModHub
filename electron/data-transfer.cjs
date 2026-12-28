@@ -1,18 +1,19 @@
 // 設定與資料的匯出 / 匯入：換電腦或重灌時，一個 JSON 檔帶走設定、預設組合、角色手動對應、抽卡紀錄、養成計畫、
 // 戰績歷史、線上收藏與追蹤作者、兌換碼紀錄、MOD 停用時間、藍圖轉換紀錄，以及介面存在 localStorage 的藍圖收藏、抽卡規劃與配隊
-// 不帶走：Nexus 金鑰（用 Windows 加密，只在這台電腦解得開）、背景圖、登入狀態、各種快取（見 NOT_TRANSFERRED）
+// 不帶走：Nexus 金鑰（用 Windows 加密，只在這台電腦解得開）、背景圖、自訂角色圖（char-art）、登入狀態、各種快取（見 NOT_TRANSFERRED）
 // 匯入前先把會被改到的檔案複製到 <userData>/import-backups/<時間>/，匯入是「合併」不是整個取代
 const fs = require('node:fs');
 const path = require('node:path');
 const store = require('./json-store.cjs');
 const stats = require('./gacha/stats.cjs');
 const { copyTree } = require('./installer.cjs');
+const { merge: mergePlayer } = require('./showcase-main.cjs');
 
 const FORMAT = 1;
-const SECTIONS = ['settings', 'automation', 'presets', 'manualMap', 'tags', 'gacha', 'planner', 'recordsHistory', 'onlineFavs', 'hoyoCodes', 'modUsage', 'bpHistory', 'localData'];
+const SECTIONS = ['settings', 'automation', 'presets', 'manualMap', 'tags', 'gacha', 'planner', 'recordsHistory', 'showcaseSaved', 'onlineFavs', 'hoyoCodes', 'modUsage', 'bpHistory', 'localData'];
 const SECTION_LABEL = {
   settings: '設定', automation: '工具位置與定時', presets: '預設組合', manualMap: '角色手動對應', tags: 'MOD 標籤與備註', gacha: '抽卡紀錄', planner: '養成計畫',
-  recordsHistory: '戰績歷史', onlineFavs: '線上收藏與追蹤作者', hoyoCodes: '兌換碼紀錄', modUsage: 'MOD 停用時間（封存用）', bpHistory: '藍圖轉換紀錄', localData: '藍圖收藏、抽卡規劃與配隊',
+  recordsHistory: '戰績歷史', showcaseSaved: '保存的展示櫃', onlineFavs: '線上收藏與追蹤作者', hoyoCodes: '兌換碼紀錄', modUsage: 'MOD 停用時間（封存用）', bpHistory: '藍圖轉換紀錄', localData: '藍圖收藏、抽卡規劃與配隊',
 };
 // 介面的 localStorage：只帶使用者自己累積或輸入的資料（白名單）。新增鍵時兩邊要選一邊，測試會掃 src/
 const BP_FAVS = 'modhub.blueprint.favs';
@@ -50,7 +51,7 @@ const LOCAL_VALUE_MAX = 200 * 1024;
 const LOCAL_TOTAL_MAX = 512 * 1024;
 // userData 裡的 JSON 檔：要嘛會被匯出（TRANSFERRED），要嘛刻意不帶走（NOT_TRANSFERRED）。
 // 新增存檔時兩邊都要想一下（test/data-transfer.test.cjs 會掃描 electron/ 裡的檔名，沒歸類就失敗）
-const TRANSFERRED = ['settings.json', 'presets.json', 'mod-tags.json', 'plans.json', 'records-history.json', 'online-favs.json', 'hoyo-daily.json', 'mod-usage.json', 'conversions.json'];
+const TRANSFERRED = ['settings.json', 'presets.json', 'mod-tags.json', 'plans.json', 'records-history.json', 'showcase-saved.json', 'online-favs.json', 'hoyo-daily.json', 'mod-usage.json', 'conversions.json'];
 const NOT_TRANSFERRED = {
   'records.json': '最近一次查到的戰績，重新查詢就有',
   'showcase.json': '展示櫃查詢的快取',
@@ -98,6 +99,8 @@ const files = (ud) => ({
   plans: path.join(ud, 'planner', 'plans.json'),
   gacha: path.join(ud, 'gacha'),
   recordsHistory: path.join(ud, 'records-history.json'),
+  showcaseSaved: path.join(ud, 'showcase-saved.json'),
+  showcaseRecent: path.join(ud, 'showcase.json'),
   onlineFavs: path.join(ud, 'online-favs.json'),
   hoyo: path.join(ud, 'hoyo-daily.json'),
   modUsage: path.join(ud, 'mod-usage.json'),
@@ -139,6 +142,35 @@ function cleanLocal(raw) {
   return out;
 }
 
+const SHOWCASE_MAX = 30;
+const SHOWCASE_CHARS = 120;
+const objects = (v) => asArr(v).filter(isObj);
+const leaf = (v) => typeof v === 'string' || typeof v === 'number';
+/** 只留畫面會直接印出來的文字和數字：物件混進來整個畫面會壞掉 */
+const leaves = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => leaf(v)).map(([k, v]) => [k, typeof v === 'string' ? v.slice(0, 500) : v]));
+
+/** 展示櫃的一位玩家：匯入檔可能被改過，畫面會用到的欄位格式要對；不對回傳 null */
+function cleanPlayer(gameId, p, now) {
+  if (!isObj(p) || typeof p.uid !== 'string' || !/^\d{6,12}$/.test(p.uid) || !Number.isFinite(p.fetchedAt) || !Array.isArray(p.characters)) return null;
+  // art / custom 是顯示時才加的（自訂角色圖），檔案裡的不收
+  const fetchedAt = Math.min(p.fetchedAt, now); // 匯出那台電腦的時鐘可能比較快：時間在未來的話會一直不更新
+  const characters = objects(p.characters).filter((c) => typeof c.id === 'string' && typeof c.name === 'string').slice(0, SHOWCASE_CHARS).map(({ art, custom, ...c }) => ({
+    ...leaves(c),
+    seenAt: Math.min(Number(c.seenAt) || fetchedAt, now),
+    weapon: isObj(c.weapon) ? leaves(c.weapon) : null,
+    sets: objects(c.sets).map(leaves),
+    relics: objects(c.relics).map((r) => ({ ...leaves(r), main: isObj(r.main) ? leaves(r.main) : null, subs: objects(r.subs).map(leaves) })),
+    ...(c.names !== undefined && { names: asArr(c.names).filter((n) => typeof n === 'string') }),
+  }));
+  return { ...leaves(p), gameId, name: typeof p.name === 'string' ? p.name : '', fetchedAt, nextAt: Math.min(Number(p.nextAt) || 0, fetchedAt + 86400000), characters };
+}
+
+/** { game: [玩家] } → 只留格式對的，每個遊戲最多 30 位 */
+function cleanShowcase(raw, now = Date.now()) {
+  return Object.fromEntries(Object.entries(asObj(raw)).filter(([g]) => GAME_ID.test(g))
+    .map(([g, list]) => [g, asArr(list).map((p) => cleanPlayer(g, p, now)).filter(Boolean).slice(0, SHOWCASE_MAX)]));
+}
+
 // localStorage 只有介面讀得到：匯出前介面先交過來放著。在這裡註冊是因為只有匯出會用到
 let stashedLocal = {};
 let ipcMain;
@@ -177,6 +209,7 @@ function buildExport(userDataDir, settings, { settingKeys, version = '', now = D
     gacha: readGacha(f.gacha),
     planner: readJson(f.plans, {}),
     recordsHistory: asObj(readJson(f.recordsHistory, {})),
+    showcaseSaved: asObj(readJson(f.showcaseSaved, {})),
     onlineFavs: (() => { const j = asObj(readJson(f.onlineFavs, {})); return { mods: asArr(j.mods), authors: asArr(j.authors) }; })(),
     hoyoCodes: asObj(asObj(readJson(f.hoyo, {})).codes),
     modUsage: asObj(readJson(f.modUsage, {})),
@@ -234,6 +267,7 @@ function summarize(data, { settingKeys = Object.keys(asObj(data.settings)) } = {
     gacha: { count: gacha.length, text: `${gacha.length} 個帳號、${gacha.reduce((s, a) => s + (a.records?.length || 0), 0)} 筆紀錄` },
     planner: { count: plans, text: `${plans} 個養成目標` },
     recordsHistory: (() => { const n = nested(data.recordsHistory, 3); return { count: n, text: `${n} 期挑戰紀錄` }; })(),
+    showcaseSaved: (() => { const n = Object.values(cleanShowcase(data.showcaseSaved)).flat().length; return { count: n, text: `${n} 位玩家` }; })(),
     onlineFavs: (() => {
       const m = asArr(data.onlineFavs?.mods).length; const a = asArr(data.onlineFavs?.authors).length;
       return { count: m + a, text: `${m} 個 MOD、${a} 位作者` };
@@ -266,6 +300,8 @@ function backupBeforeImport(userDataDir, now) {
   copy(f.tags, 'mod-tags.json');
   copy(f.plans, path.join('planner', 'plans.json'));
   copy(f.recordsHistory, 'records-history.json');
+  copy(f.showcaseSaved, 'showcase-saved.json');
+  copy(f.showcaseRecent, 'showcase.json');
   copy(f.onlineFavs, 'online-favs.json');
   copy(f.hoyo, 'hoyo-daily.json');
   copy(f.modUsage, 'mod-usage.json');
@@ -282,6 +318,7 @@ function backupBeforeImport(userDataDir, now) {
  * - 抽卡紀錄：同帳號依紀錄 id 合併，不會少紀錄
  * - 養成計畫：依遊戲取代（匯入檔有的遊戲才換）
  * - 戰績歷史、兌換碼：依遊戲 / 帳號 / 每一期（每個碼）合併
+ * - 保存的展示櫃：依遊戲＋UID 合併，留查詢時間較新的，每個遊戲最多 30 位（這台電腦已有的不會被擠掉）
  * - 線上收藏：依 MOD（遊戲＋來源＋id）、作者 id 合併，這台電腦已有的保留
  * - MOD 停用時間：同一個 MOD 留比較早的時間
  * - 藍圖轉換紀錄：依轉換 id 合併，新的在前
@@ -376,6 +413,28 @@ function applyImport(userDataDir, settings, data, sections, { settingKeys, defau
     }
     writeJson(f.recordsHistory, all);
     done.push('recordsHistory');
+  }
+  if (want.has('showcaseSaved') && isObj(data.showcaseSaved)) {
+    const all = asObj(readJson(f.showcaseSaved, {}));
+    const recent = asObj(readJson(f.showcaseRecent, {}));
+    let moved = false;
+    for (const [g, list] of Object.entries(cleanShowcase(data.showcaseSaved))) {
+      const byUid = new Map(asArr(all[g]).filter((p) => p?.uid).map((p) => [p.uid, p]));
+      for (const p of [...list].sort((a, b) => b.fetchedAt - a.fetchedAt)) {
+        const mine = byUid.get(p.uid);
+        if (!mine && byUid.size >= SHOWCASE_MAX) continue;
+        // 這台電腦「最近查過」裡也有的：一位玩家只放一個地方，三份裡留最新的
+        const looked = asArr(recent[g]).find((x) => x?.uid === p.uid);
+        const [newest, ...older] = [mine, looked, p].filter(Boolean).sort((a, b) => b.fetchedAt - a.fetchedAt);
+        // 較舊的那幾份裡，已經換下展示櫃的角色也要留著
+        byUid.set(p.uid, older.reduce((next, old) => mergePlayer(old, next), newest));
+        if (looked) { recent[g] = recent[g].filter((x) => x?.uid !== p.uid); moved = true; }
+      }
+      all[g] = [...byUid.values()];
+    }
+    writeJson(f.showcaseSaved, all);
+    if (moved) writeJson(f.showcaseRecent, recent);
+    done.push('showcaseSaved');
   }
   if (want.has('onlineFavs') && isObj(data.onlineFavs)) {
     const cur = asObj(readJson(f.onlineFavs, {}));

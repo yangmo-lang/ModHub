@@ -4,6 +4,7 @@ const path = require('node:path');
 const { readJson, writeJson, isObject } = require('./json-store.cjs');
 const { UA, retryFetch, fetchJson: netJson } = require('./net.cjs');
 const { take } = require('./showcase.cjs');
+const charArt = require('./char-art.cjs');
 const { createTables } = require('./showcase-tables.cjs');
 
 const URLS = {
@@ -13,6 +14,10 @@ const URLS = {
   EFMI: 'https://enka.network/api/ef/uid/',
 };
 const MAX_RECENT = 6;
+const MAX_KEPT = 30; // 每個遊戲保存的玩家
+const MAX_KEPT_CHARS = 120; // 保存的玩家換下展示櫃的角色也留著
+const RECENT = 'showcase.json';
+const KEPT = 'showcase-saved.json';
 const MIN_TTL = 60;
 const TIMEOUT_MS = 30000;
 const CODEX_WAIT_MS = 8000;
@@ -38,8 +43,15 @@ function checkGame(gameId) {
   if (!Object.hasOwn(URLS, gameId)) throw new Error('這個遊戲沒有展示櫃查詢');
 }
 
+/** 保存過的玩家再查一次：已經換下的角色接在後面 */
+function merge(old, next) {
+  const ids = new Set(next.characters.map((c) => c.id));
+  const gone = (old.characters || []).filter((c) => !ids.has(c.id)).map((c) => ({ ...c, seenAt: c.seenAt ?? old.fetchedAt }));
+  return { ...next, characters: [...next.characters, ...gone].slice(0, MAX_KEPT_CHARS) };
+}
+
 /**
- * ctx: { userData(), getCodex(gameId), lang()?, fetchImpl?, fetchJson?, now? }（後面幾個是給測試換掉的）
+ * ctx: { userData(), getCodex(gameId), ownUid(gameId)?, lang()?, fetchImpl?, fetchJson?, now? }（lang 之後是給測試換掉的）
  */
 function createShowcase(ctx) {
   const now = ctx.now || Date.now;
@@ -48,18 +60,55 @@ function createShowcase(ctx) {
   const sigJson = ctx.fetchJson || ((url) => netJson(url, { retry: { tries: 1, timeoutMs: 5000 } }));
   const tables = createTables({ userData: ctx.userData, fetchJson: tableJson, now });
   const running = new Map();
+  /** 給畫面的樣子（不寫回檔案）：自訂角色圖；1.1.8 存的沒有 seenAt，當成那次查詢看到的 */
+  const view = (r, kept) => ({ ...r, kept, characters: charArt.apply(ctx.userData(), r.gameId, (r.characters || []).map((c) => ({ ...c, seenAt: c.seenAt ?? r.fetchedAt }))) });
   // Enka 的原始回應留到 ttl 結束：對照表下載失敗、換語言或移除紀錄後再查，都不用再問一次
   const raws = new Map(); // key → { json, fetchedAt, nextAt }
   const dropped = new Set(); // 查詢途中被移除的，查完不要再存回去
-  const file = () => path.join(ctx.userData(), 'showcase.json');
+  const file = (name) => path.join(ctx.userData(), name);
   const entries = (all, gameId) => (Array.isArray(all?.[gameId]) ? all[gameId].filter((x) => x?.uid) : []);
-  const readSoft = () => readJson(file(), () => ({}), { validate: isObject, soft: true });
-  const update = (gameId, fn) => {
-    // 要寫回去的：暫時讀不到就丟錯，不能拿空的蓋掉
-    const all = readJson(file(), () => ({}), { validate: isObject });
-    all[gameId] = fn(entries(all, gameId));
-    writeJson(file(), all);
+  const readSoft = (name) => readJson(file(name), () => ({}), { validate: isObject, soft: true });
+  // 要寫回去的：暫時讀不到就丟錯，不能拿空的蓋掉
+  const read = (name) => readJson(file(name), () => ({}), { validate: isObject });
+  const write = (name, all, gameId, list) => writeJson(file(name), { ...all, [gameId]: list }, { backup: name === KEPT });
+  /** 先找保存的，再找最近查過的 */
+  const lookup = (gameId, uid) => {
+    for (const name of [KEPT, RECENT]) {
+      const entry = entries(readSoft(name), gameId).find((x) => x.uid === uid);
+      if (entry) return { entry, kept: name === KEPT };
+    }
+    return null;
   };
+  const isOwn = (gameId, uid) => {
+    try { return String(ctx.ownUid?.(gameId) || '') === uid; } catch { return false; }
+  };
+
+  /** 存查到的結果，回傳給畫面的樣子。兩個檔案都讀得到才寫，一位玩家只放在其中一個 */
+  function store(gameId, result) {
+    const { uid } = result;
+    const keptAll = read(KEPT);
+    const kept = entries(keptAll, gameId);
+    const old = kept.find((x) => x.uid === uid);
+    if (old) {
+      const next = merge(old, result);
+      write(KEPT, keptAll, gameId, [next, ...kept.filter((x) => x.uid !== uid)]);
+      return view(next, true);
+    }
+    const recentAll = read(RECENT);
+    const list = entries(recentAll, gameId);
+    // 自己的 UID 第一次查就保存
+    if (kept.length < MAX_KEPT && isOwn(gameId, uid)) {
+      const seen = list.find((x) => x.uid === uid);
+      // 1.1.8 查過的沒有 seenAt，也算第一次；有的話是使用者自己取消保存的
+      if (!seen || (seen.characters || []).every((c) => c.seenAt == null)) {
+        write(KEPT, keptAll, gameId, [result, ...kept]);
+        if (seen) write(RECENT, recentAll, gameId, list.filter((x) => x.uid !== uid));
+        return view(result, true);
+      }
+    }
+    write(RECENT, recentAll, gameId, [result, ...list.filter((x) => x.uid !== uid)].slice(0, MAX_RECENT));
+    return view(result, false);
+  }
 
   async function request(gameId, uid) {
     let r;
@@ -118,45 +167,89 @@ function createShowcase(ctx) {
       }
     }
     const { missing, ...shown } = data;
-    const result = { gameId, uid, lang, ...shown, fetchedAt, nextAt };
-    if (dropped.delete(`${gameId}:${uid}`)) return result;
-    try { update(gameId, (l) => [result, ...l.filter((x) => x.uid !== uid)].slice(0, MAX_RECENT)); } catch (e) { console.warn('展示櫃結果沒有存到：', e); }
-    return result;
+    const characters = shown.characters.map((c) => ({ ...c, seenAt: fetchedAt }));
+    const result = { gameId, uid, lang, ...shown, characters, fetchedAt, nextAt };
+    if (dropped.delete(`${gameId}:${uid}`)) return view(result, false);
+    try { return store(gameId, result); } catch (e) { console.warn('展示櫃結果沒有存到：', e); }
+    return view(result, !!lookup(gameId, uid)?.kept);
   }
 
   async function query(gameId, uid) {
     checkGame(gameId);
     const id = checkUid(uid);
     const key = `${gameId}:${id}`;
-    if (running.has(key)) return running.get(key);
-    const cached = entries(readSoft(), gameId).find((x) => x.uid === id);
-    if (cached && cached.lang === langOf() && now() < cached.nextAt) return cached;
+    if (running.has(key)) { dropped.delete(key); return running.get(key); } // 移除後又查同一位：這次要存
+    const hit = lookup(gameId, id);
+    if (hit && hit.entry.lang === langOf() && now() < hit.entry.nextAt) return view(hit.entry, hit.kept);
     const p = fetchShowcase(gameId, id).finally(() => running.delete(key));
     running.set(key, p);
     return p;
   }
 
+  const saved = (gameId, uid) => {
+    checkGame(gameId);
+    const hit = lookup(gameId, String(uid ?? '').trim());
+    return hit ? view(hit.entry, hit.kept) : null;
+  };
+  /** 保存的排前面 */
   const recent = (gameId) => {
     checkGame(gameId);
-    return entries(readSoft(), gameId).map(({ uid, name, fetchedAt }) => ({ uid, name, fetchedAt }))
-      .sort((a, b) => b.fetchedAt - a.fetchedAt).slice(0, MAX_RECENT);
+    const sorted = (list) => [...list].sort((a, b) => b.fetchedAt - a.fetchedAt);
+    const row = (kept) => ({ uid, name, fetchedAt }) => ({ uid, name, fetchedAt, kept });
+    const kept = sorted(entries(readSoft(KEPT), gameId));
+    const ids = new Set(kept.map((x) => x.uid));
+    const rest = sorted(entries(readSoft(RECENT), gameId).filter((x) => !ids.has(x.uid))).slice(0, MAX_RECENT);
+    return [...kept.map(row(true)), ...rest.map(row(false))];
+  };
+  const keep = (gameId, uid, on) => {
+    checkGame(gameId);
+    const id = String(uid ?? '').trim();
+    const keptAll = read(KEPT);
+    const recentAll = read(RECENT);
+    const kept = entries(keptAll, gameId);
+    const list = entries(recentAll, gameId);
+    const rest = (l) => l.filter((x) => x.uid !== id);
+    // 先寫目的地再從原本的地方拿掉：中途失敗最多兩邊都有，不會兩邊都沒有
+    if (on) {
+      if (!kept.some((x) => x.uid === id)) {
+        const hit = list.find((x) => x.uid === id);
+        if (!hit) throw new Error('找不到這位玩家的資料，請重新查詢');
+        if (kept.length >= MAX_KEPT) throw new Error(`最多保存 ${MAX_KEPT} 位，先移除不需要的`);
+        write(KEPT, keptAll, gameId, [hit, ...kept]);
+      }
+      if (list.some((x) => x.uid === id)) write(RECENT, recentAll, gameId, rest(list));
+    } else {
+      const hit = kept.find((x) => x.uid === id);
+      if (hit) {
+        write(RECENT, recentAll, gameId, [hit, ...rest(list)].slice(0, MAX_RECENT));
+        write(KEPT, keptAll, gameId, rest(kept));
+      }
+    }
+    return recent(gameId);
   };
   const forget = (gameId, uid) => {
     checkGame(gameId);
     const id = String(uid ?? '').trim();
     if (running.has(`${gameId}:${id}`)) dropped.add(`${gameId}:${id}`);
-    update(gameId, (l) => l.filter((x) => x.uid !== id));
+    const files = [KEPT, RECENT].map((name) => [name, read(name)]); // 兩個都讀得到才動
+    for (const [name, all] of files) {
+      const list = entries(all, gameId);
+      if (list.some((x) => x.uid === id)) write(name, all, gameId, list.filter((x) => x.uid !== id));
+    }
     return recent(gameId);
   };
 
-  return { query, recent, forget };
+  return { query, saved, recent, keep, forget };
 }
 
 function register(ipcMain, ctx) {
   const s = createShowcase(ctx);
   ipcMain.handle('showcase:query', (_e, gameId, uid) => s.query(gameId, uid));
+  ipcMain.handle('showcase:saved', (_e, gameId, uid) => s.saved(gameId, uid));
   ipcMain.handle('showcase:recent', (_e, gameId) => s.recent(gameId));
+  ipcMain.handle('showcase:keep', (_e, gameId, uid, on) => s.keep(gameId, uid, on === true));
   ipcMain.handle('showcase:forget', (_e, gameId, uid) => s.forget(gameId, uid));
+  return s;
 }
 
-module.exports = { register, createShowcase, errorText };
+module.exports = { register, createShowcase, errorText, merge };

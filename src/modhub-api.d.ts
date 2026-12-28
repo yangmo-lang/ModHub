@@ -203,10 +203,18 @@ interface ModhubApi {
   onOverlayShow(cb: (payload: any) => void): () => void;
   /** showcase:query */
   showcaseQuery(gameId?: any, uid?: any): Promise<any>;
+  /** showcase:saved */
+  showcaseSaved(gameId?: any, uid?: any): Promise<any>;
   /** showcase:recent */
   showcaseRecent(gameId?: any): Promise<any>;
+  /** showcase:keep */
+  showcaseKeep(gameId?: any, uid?: any, on?: any): Promise<any>;
   /** showcase:forget */
   showcaseForget(gameId?: any, uid?: any): Promise<any>;
+  /** charart:set */
+  charArtSet(gameId?: any, c?: any, dataUrl?: any): Promise<any>;
+  /** charart:clear */
+  charArtClear(gameId?: any, c?: any): Promise<any>;
   /** mods:setEnabled */
   setEnabled(gameId?: any, modPath?: any, enabled?: any): Promise<any>;
   /** mods:trash */

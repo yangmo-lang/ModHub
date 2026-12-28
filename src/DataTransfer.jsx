@@ -12,6 +12,7 @@ export const SECTIONS = [
   ['gacha', '抽卡紀錄'],
   ['planner', '養成計畫'],
   ['recordsHistory', '戰績歷史'],
+  ['showcaseSaved', '保存的展示櫃'],
   ['onlineFavs', '線上收藏與追蹤作者'],
   ['hoyoCodes', '兌換碼紀錄'],
   ['modUsage', 'MOD 停用時間'],
