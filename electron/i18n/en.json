@@ -1299,6 +1299,7 @@
  "國服沒有網頁兌換，請在遊戲裡輸入兌換碼": "CN servers have no web redemption. Enter the code in the game",
  "國服的{0}要從遊戲讀取：米游社不提供網頁登入的抽卡憑證。請在{1}後按「從遊戲更新」，或「貼上網址」": "CN server {0} must be read from the game: Miyoushe does not provide pull-history credentials for web logins. In the game, {1}, then click “Update from game” or “Paste URL”",
  "國服的兌換碼只能在遊戲裡輸入": "CN server redemption codes can only be entered in-game",
+ "國服的圖文攻略：照基地順序排好的藍圖、產線地圖與排錯，簡體，可以切換英文、日文": "Illustrated CN server guide: blueprints in base order, production maps and troubleshooting. Also in English and Japanese",
  "國服請用「從遊戲更新」：米游社不提供網頁登入的抽卡憑證。上方的米游社登入用在戰績、簽到和養成同步。": "On the CN server use “Update from game”: Miyoushe does not provide pull-history credentials for web logins. The Miyoushe login above is used for records, check-in and planner sync.",
  "國服（官方啟動器）": "CN server (official launcher)",
  "國際服": "Global server",

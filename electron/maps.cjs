@@ -17,9 +17,10 @@ const BLUEPRINT_SITES = [
   { id: 'eftools', name: 'EndfieldTools', url: 'https://endfieldtools.dev/community-factories/', host: 'endfieldtools.dev', note: '英文，數量最多，分亞服、歐美服、國服，可以依版本篩選' },
   { id: 'gamewith', name: 'GameWith', url: 'https://gamewith.net/akendfield/72615', host: 'gamewith.net', note: '英文攻略站整理的精選，每張都有亞服和歐美服兩組碼' },
   { id: 'gamerch', name: 'Gamerch', url: 'https://gamerch.com/endfield/959290', host: 'gamerch.com', note: '日文攻略 wiki，只有亞服的碼' },
+  { id: 'hongshan', name: 'Hongshan Academy', url: 'https://hongshanacademy.com/?lang={lang}', host: 'hongshanacademy.com', langs: { 'zh-TW': 'zh', 'zh-CN': 'zh', en: 'en' }, note: '國服的圖文攻略：照基地順序排好的藍圖、產線地圖與排錯，簡體，可以切換英文、日文' },
 ];
 const SITE_LANG = { 'zh-TW': 'zh-TW', 'zh-CN': 'zh-CN', en: 'en' };
-const blueprintSites = (lang) => BLUEPRINT_SITES.map(({ host, ...s }) => ({ ...s, site: host, url: s.url.replace('{lang}', SITE_LANG[lang] || 'en') }));
+const blueprintSites = (lang) => BLUEPRINT_SITES.map(({ host, langs = SITE_LANG, ...s }) => ({ ...s, site: host, url: s.url.replace('{lang}', langs[lang] || 'en') }));
 /** 是不是藍圖網站的網址（https，網域完全相同或子網域） */
 function isBlueprintUrl(url) {
   try {
@@ -28,7 +29,7 @@ function isBlueprintUrl(url) {
   } catch { return false; }
 }
 /** 藍圖網站裡的外部連結：只放行影片、社群、文件這些常見的，廣告自己跳出來的視窗不理 */
-const OUTSIDE_RE = /^([a-z0-9-]+\.)*(youtube\.com|youtu\.be|bilibili\.com|b23\.tv|discord\.(com|gg)|github\.com|reddit\.com|x\.com|twitter\.com|docs\.google\.com|skport\.com|gryphline\.com|yituliu\.cn|akedata\.wiki)$/i;
+const OUTSIDE_RE = /^([a-z0-9-]+\.)*(youtube\.com|youtu\.be|bilibili\.com|b23\.tv|discord\.(com|gg)|github\.com|reddit\.com|x\.com|twitter\.com|docs\.google\.com|docs\.qq\.com|enka\.network|skport\.com|gryphline\.com|yituliu\.cn|akedata\.wiki)$/i;
 const allowOutside = (url) => { try { return OUTSIDE_RE.test(new URL(String(url)).hostname); } catch { return false; } };
 
 /** 剪貼簿裡的藍圖碼；其他內容一律不回傳 */

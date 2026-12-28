@@ -30,6 +30,9 @@ test('終末地地圖網址本身通過檢查', () => {
 test('藍圖網站：網址都通過檢查，語言跟著介面；像的網域不行', () => {
   for (const lang of ['zh-TW', 'zh-CN', 'en']) for (const s of blueprintSites(lang)) assert.ok(isBlueprintUrl(s.url), s.url);
   assert.equal(blueprintSites('zh-CN')[0].url, 'https://talospioneers.com/zh-CN/blueprints');
+  const hongshan = (lang) => blueprintSites(lang).find((s) => s.id === 'hongshan');
+  assert.deepEqual(['zh-TW', 'zh-CN', 'en'].map((l) => new URL(hongshan(l).url).searchParams.get('lang')), ['zh', 'zh', 'en'], '這個網站的語言代碼不同');
+  assert.ok(!('langs' in hongshan('en')), '只給介面要用的欄位');
   for (const u of ['http://talospioneers.com/', 'https://eviltalospioneers.com/', 'https://talospioneers.com.evil.example/', 'https://www.zmdmap.com/']) assert.ok(!isBlueprintUrl(u), u);
 });
 
