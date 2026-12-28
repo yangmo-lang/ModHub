@@ -3,6 +3,9 @@
 //   下載完按「重新啟動並更新」（或下次關閉程式時）安裝。安裝包的 SHA-512 由 electron-updater 依 latest.yml 校驗。
 // - 免安裝版（portable）：electron-updater 不支援，只查 GitHub 最新版並提示到 Releases 頁面下載。
 // - 開發模式（npm start / dev）：不檢查。
+const fs = require('node:fs');
+const path = require('node:path');
+
 // electron 在用到時才載入：newer() 是純函式，測試時不需要 Electron 本體
 const electron = () => require('electron');
 
@@ -11,6 +14,7 @@ const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`;
 const RECHECK_EVERY = 4 * 60 * 60 * 1000; // 程式一直開著（或在系統匣）時，每 4 小時重新檢查
 const RECHECK_TICK = 30 * 60 * 1000;
 const SETTINGS_MAX_AGE = 30 * 60 * 1000; // 打開設定時，上次檢查超過 30 分鐘就重查
+const CLEAN_AFTER = 30 * 1000; // 啟動後多久清掉已經裝好的安裝檔
 
 /**
  * 是否該重新檢查：從沒檢查過、或上次檢查超過 maxAge；檢查中 / 下載中 / 已下載時不重查
@@ -36,6 +40,43 @@ function mode() {
   if (!app.isPackaged) return 'dev';
   if (process.env.PORTABLE_EXECUTABLE_DIR) return 'portable';
   return 'installer';
+}
+
+/**
+ * electron-updater 下載的安裝檔裝好後還留在 <快取>\pending（兩百多 MB）。
+ * 裡面的版本都不比目前的新時刪掉；上一層的 installer.exe、current.blockmap 留著（差異下載要用）。
+ * 位置的找法和 electron-updater 一樣：%LOCALAPPDATA%\<app-update.yml 的 updaterCacheDirName>
+ * @returns 刪掉的大小（bytes）
+ */
+function cleanPendingUpdate({ localAppData, dirName, version }) {
+  // 只認單一層的資料夾名稱，免得刪到別的地方
+  if (!localAppData || !path.isAbsolute(localAppData) || !/^[\w.@-]+$/.test(dirName || '') || /^\.+$/.test(dirName)) return 0;
+  const root = path.resolve(localAppData);
+  const cache = path.join(root, dirName);
+  const pending = path.join(cache, 'pending');
+  let entries;
+  try {
+    // 捷徑 / junction 一律不跟：lstat 看到的不是真的資料夾就放棄
+    if (!fs.lstatSync(cache).isDirectory() || !fs.lstatSync(pending).isDirectory()) return 0;
+    const real = fs.realpathSync(cache);
+    if (path.dirname(real).toLowerCase() !== fs.realpathSync(root).toLowerCase() || path.basename(real).toLowerCase() !== dirName.toLowerCase()) return 0;
+    entries = fs.readdirSync(pending, { withFileTypes: true }).filter((e) => e.isFile());
+  } catch { return 0; }
+  const versions = entries.filter((e) => /\.exe$/i.test(e.name)).map((e) => /(\d+\.\d+\.\d+(?:-[\w.]+?)?)\.exe$/i.exec(e.name)?.[1]);
+  // 看不出版本、或有比目前新的（下載好還沒裝）就整個不動
+  if (!versions.length || versions.some((v) => !v || newer(v, version))) return 0;
+  let freed = 0;
+  for (const e of entries) {
+    if (!/\.(exe|blockmap)$/i.test(e.name) && e.name !== 'update-info.json') continue;
+    const file = path.join(pending, e.name);
+    try { const { size } = fs.lstatSync(file); fs.unlinkSync(file); freed += size; } catch { /* 還被占用，下次再刪 */ }
+  }
+  return freed;
+}
+
+/** app-update.yml（electron-builder 打包時產生）裡的快取資料夾名稱 */
+function updaterCacheDirName(resourcesPath) {
+  try { return /^updaterCacheDirName:\s*['"]?([^'"\r\n]+?)['"]?\s*$/m.exec(fs.readFileSync(path.join(resourcesPath, 'app-update.yml'), 'utf8'))?.[1] || ''; } catch { return ''; }
 }
 
 /** 更新套件的錯誤是英文技術訊息：常見的兩種換成看得懂的話 */
@@ -112,9 +153,15 @@ function register(ipcMain, { emit, beforeInstall }) {
   // 啟動後稍等再檢查，不拖慢開啟速度
   if (state.mode !== 'dev') {
     setTimeout(() => { check(); }, 5000);
+    if (state.mode === 'installer') {
+      setTimeout(() => {
+        if (['downloading', 'downloaded'].includes(state.status)) return;
+        cleanPendingUpdate({ localAppData: process.env.LOCALAPPDATA, dirName: updaterCacheDirName(process.resourcesPath), version: state.version });
+      }, CLEAN_AFTER);
+    }
     // 一直開著（或縮在系統匣）也會發現新版本
     setInterval(() => { if (shouldRecheck(state, Date.now(), RECHECK_EVERY)) check(); }, RECHECK_TICK);
   }
 }
 
-module.exports = { register, newer, shouldRecheck, RELEASES_PAGE, RECHECK_EVERY, SETTINGS_MAX_AGE };
+module.exports = { register, newer, shouldRecheck, cleanPendingUpdate, updaterCacheDirName, RELEASES_PAGE, RECHECK_EVERY, SETTINGS_MAX_AGE };

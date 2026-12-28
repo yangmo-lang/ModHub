@@ -157,6 +157,8 @@ contextBridge.exposeInMainWorld('modhub', {
   onUpdatesProgress: on('updates:progress'),
 
   // 備份管理
+  storageUsage: () => ipcRenderer.invoke('storage:usage'),
+  storageClearCache: () => ipcRenderer.invoke('storage:clearCache'),
   backupsList: () => ipcRenderer.invoke('backups:list'),
   backupsRemove: (ids) => ipcRenderer.invoke('backups:remove', ids),
   backupsPrune: (keep) => ipcRenderer.invoke('backups:prune', keep),
@@ -231,6 +233,7 @@ contextBridge.exposeInMainWorld('modhub', {
   recordsRenderBanner: (gameId, ids, opts) => ipcRenderer.invoke('records:renderBanner', gameId, ids, opts),
   recordsSaveBanner: () => ipcRenderer.invoke('records:saveBanner'),
   recordsCopyBanner: () => ipcRenderer.invoke('records:copyBanner'),
+  recordsReleaseBanner: () => ipcRenderer.invoke('records:releaseBanner'),
   recordsRefresh: (gameId, opts) => ipcRenderer.invoke('records:refresh', gameId, opts),
   onRecordsProgress: on('records:progress'),
   gachaLoginStatus: (gameId) => ipcRenderer.invoke('gacha:loginStatus', gameId),

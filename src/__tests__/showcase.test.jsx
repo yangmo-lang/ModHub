@@ -7,7 +7,8 @@ const api = {
   showcaseRecent: vi.fn(),
   showcaseSaved: vi.fn(async () => null),
   showcaseKeep: vi.fn(async () => []),
-  recordsRenderBanner: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,AAAA', width: 900, height: 1200, missing: 0 })),
+  recordsReleaseBanner: vi.fn(async () => true),
+  recordsRenderBanner: vi.fn(async () => ({ url: 'modimg://banner/?v=1', width: 900, height: 1200, missing: 0 })),
   recordsSaveBanner: vi.fn(async () => 'C:\\a.png'),
   plannerGet: vi.fn(async () => ({ entries: [] })),
   plannerEntities: vi.fn(async () => []),
@@ -39,7 +40,7 @@ beforeEach(() => {
   api.showcaseRecent.mockResolvedValue([]);
   api.showcaseSaved.mockResolvedValue(null);
   api.showcaseKeep.mockResolvedValue([]);
-  api.recordsRenderBanner.mockResolvedValue({ dataUrl: 'data:image/png;base64,AAAA', width: 900, height: 1200, missing: 0 });
+  api.recordsRenderBanner.mockResolvedValue({ url: 'modimg://banner/?v=1', width: 900, height: 1200, missing: 0 });
   api.recordsSaveBanner.mockResolvedValue('C:\\a.png');
   api.plannerGet.mockResolvedValue({ entries: [] });
   api.plannerEntities.mockResolvedValue([{ kind: 'character', id: '1', name: '甲' }]);

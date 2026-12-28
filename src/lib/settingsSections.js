@@ -10,6 +10,7 @@ export const SETTINGS_SECTIONS = [
   { title: '自動每日', label: '每日補跑', keywords: '定時 補跑' },
   { title: 'Nexus Mods', label: 'Nexus', keywords: 'nxm api key 金鑰 下載' },
   { title: 'MOD 備份', label: '備份', keywords: 'backup 還原 舊版' },
+  { title: '儲存空間', label: '儲存空間', keywords: 'storage cache 快取 磁碟 硬碟 清除' },
   { title: '匯出 / 匯入設定與資料', label: '匯出匯入', keywords: 'export import 換電腦 重灌' },
   { title: '錯誤紀錄', label: '紀錄', keywords: 'log 診斷 回報' },
   { title: '版本', label: '版本更新', keywords: 'update 檢查更新 modhub' },

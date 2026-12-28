@@ -311,6 +311,60 @@ async function fetchJson(url) {
   }
 }
 
+// ---- 頭像縮小：終末地的官方頭像是 500 KB 左右的大圖，畫面上最多顯示 56 px（高 DPI 也用不到 256） ----
+const AVATAR_MAX_BYTES = 150 * 1024;
+const AVATAR_MAX_SIDE = 256;
+const PNG_HEAD = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/** 用 Electron 把 PNG 縮到指定寬高（透明度保留）；不在 Electron 裡時回 null */
+function nativeResize(buf, width, height) {
+  const { nativeImage } = require('electron');
+  if (!nativeImage) return null;
+  return nativeImage.createFromBuffer(buf).resize({ width, height, quality: 'best' }).toPNG();
+}
+
+/**
+ * 太大的 PNG 頭像就地縮小；任何一步失敗、或結果沒有比較小，原檔不動
+ * @returns 有沒有換掉
+ */
+async function shrinkAvatar(file, resize = nativeResize) {
+  const tmp = `${file}.tmp`;
+  try {
+    const st = await fs.promises.lstat(file);
+    if (!st.isFile() || st.size <= AVATAR_MAX_BYTES) return false;
+    const buf = await fs.promises.readFile(file);
+    if (buf.length < 24 || !buf.subarray(0, 8).equals(PNG_HEAD)) return false;
+    const w = buf.readUInt32BE(16); // IHDR 的寬、高
+    const h = buf.readUInt32BE(20);
+    const scale = AVATAR_MAX_SIDE / Math.max(w, h);
+    if (!w || !h || scale >= 1) return false;
+    const out = resize(buf, Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)));
+    if (!out?.length || out.length >= buf.length) return false;
+    await fs.promises.writeFile(tmp, out);
+    await fs.promises.rename(tmp, file);
+    return true;
+  } catch {
+    await fs.promises.rm(tmp, { force: true }).catch(() => {});
+    return false;
+  }
+}
+
+/** 之前存下來的大頭像，在背景一張一張縮（每張之間停一下，不搶主程序） */
+async function shrinkStoredAvatars(userDataDir, { resize = nativeResize, pauseMs = 300 } = {}) {
+  let done = 0;
+  for (const gameId of Object.keys(SOURCES)) {
+    const dir = path.join(cacheDir(userDataDir, gameId), 'avatars');
+    let names;
+    try { names = await fs.promises.readdir(dir); } catch { continue; }
+    for (const name of names) {
+      if (!/\.png$/i.test(name) || !await shrinkAvatar(path.join(dir, name), resize)) continue;
+      done++;
+      await new Promise((r) => setTimeout(r, pauseMs));
+    }
+  }
+  return done;
+}
+
 async function downloadFile(url, dest) {
   const buf = Buffer.from(await net.getText(url, { as: 'arrayBuffer', timeoutMs: 60000 }));
   fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -442,7 +496,10 @@ async function syncCharacters(userDataDir, gameId, { onProgress, loadEndfield } 
       const c = queue.shift();
       const file = path.join(avatarDir, avatarName(c.id, c.avatarUrl));
       try {
-        if (!fs.existsSync(file)) await downloadFile(c.avatarUrl, file);
+        if (!fs.existsSync(file)) {
+          await downloadFile(c.avatarUrl, file);
+          await shrinkAvatar(file);
+        }
         c.avatar = file;
       } catch {
         failed++;
@@ -523,6 +580,8 @@ module.exports = {
   loadEndfieldEn,
   syncCharacters,
   avatarName,
+  shrinkAvatar,
+  shrinkStoredAvatars,
   loadCache,
   buildIndex,
   matchCharacter,

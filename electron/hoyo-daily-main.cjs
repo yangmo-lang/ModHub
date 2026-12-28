@@ -65,7 +65,7 @@ function register(ipcMain, ctx) {
     if (!cur.EFMI || 'EFMI|cn' in cur) return;
     if (await login().hgAccountToken('gryphline')) { setLogin('EFMI|cn', ''); return; }
     if (!(await login().hgAccountToken('hypergryph'))) return;
-    if ((await login().status?.('gryphline'))?.error) return; // 國際服這次剛好連不上：下次再分
+    if ((await login().status?.('gryphline', { fresh: true }))?.error) return; // 國際服這次剛好連不上：下次再分
     const { EFMI, ...rest } = cur;
     writeState({ login: { ...rest, 'EFMI|cn': EFMI } });
   }
@@ -86,7 +86,7 @@ function register(ipcMain, ctx) {
   async function offlineMessage(gameId, side) {
     const l = login();
     const name = gameId === 'EFMI' ? '鷹角' : side.cn ? '米游社' : ' HoYoLAB';
-    const s = await l.status?.(side.provider);
+    const s = await l.status?.(side.provider, { fresh: true });
     if (s?.error) return isOffline(s.error) ? `連不上${name}，請檢查網路（${s.error}）` : s.error; // 官方暫時出錯也不是登入過期
     // 剛才讀不到、現在又讀得到角色：是網路剛好恢復（開機時常見），不是登入過期
     if (s?.loggedIn && s.roles?.length) return `剛才連不上${name}（網路不穩）`;

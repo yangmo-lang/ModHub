@@ -1,0 +1,68 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const storage = require('../electron/storage.cjs');
+
+function setup(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-storage-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const put = (rel, size) => {
+    const f = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, Buffer.alloc(size));
+    return f;
+  };
+  put('backups/SRMI/a/mod.ini', 1000);
+  put('Cache/Cache_Data/x', 200);
+  put('Code Cache/js/x', 30);
+  put('GPUCache/x', 4);
+  put('thumbs/a.jpg', 500);
+  put('Partitions/modhub-hoyolab/Cache/x', 60);
+  put('Partitions/modhub-hoyolab/Network/Cookies', 7);
+  put('Partitions/zmdmap/Service Worker/x', 9);
+  put('settings.json', 11);
+  const calls = [];
+  const all = new Map();
+  const ses = (n) => {
+    if (!all.has(n)) {
+      const base = n === 'default' ? '' : `Partitions/${n}`;
+      const rm = (c) => fs.rmSync(path.join(dir, base, c), { recursive: true, force: true });
+      all.set(n, {
+        name: n,
+        clearCache: async () => { calls.push(`${n} cache`); rm('Cache'); },
+        clearCodeCaches: async () => { calls.push(`${n} code`); rm('Code Cache'); },
+        clearStorageData: async (o) => { assert.deepEqual(o, { storages: ['shadercache'] }); rm('GPUCache'); },
+      });
+    }
+    return all.get(n);
+  };
+  const session = { get defaultSession() { return ses('default'); }, fromPartition: (p) => ses(p.replace('persist:', '')) };
+  return { dir, session, calls };
+}
+
+test('用量分成備份、快取、其他', async (t) => {
+  const s = setup(t);
+  assert.deepEqual(await storage.usage(s.dir), { backups: 1000, cache: 200 + 30 + 4 + 500 + 60, other: 7 + 9 + 11 });
+});
+
+test('清除快取：只清快取，登入、設定、備份不動', async (t) => {
+  const s = setup(t);
+  assert.deepEqual(await storage.clearCache({ session: s.session, userDataDir: s.dir }), { freed: 794, skipped: 0 });
+  assert.deepEqual(await storage.usage(s.dir), { backups: 1000, cache: 0, other: 27 });
+});
+
+test('有視窗開著的分區跳過', async (t) => {
+  const s = setup(t);
+  const r = await storage.clearCache({ session: s.session, userDataDir: s.dir, isBusy: (x) => x.name === 'modhub-hoyolab' });
+  assert.equal(r.skipped, 1);
+  assert.equal(s.calls.some((c) => c.startsWith('modhub-hoyolab')), false);
+  assert.equal((await storage.usage(s.dir)).cache, 60);
+});
+
+test('離線時不清', async (t) => {
+  const s = setup(t);
+  await assert.rejects(storage.clearCache({ session: s.session, userDataDir: s.dir, isOnline: () => false }), /沒有網路/);
+  assert.deepEqual(s.calls, []);
+});

@@ -73,12 +73,17 @@ function modHashes(modDir, cache = new Map()) {
   return set;
 }
 
-/** 兩個 key（同一個 hash）會不會套到同一次繪製：match_first_index、match_index_count 各自相同，或有一邊沒寫 */
-function overlaps(a, b) {
-  const [, fa = '', ca = ''] = a.split('|');
-  const [, fb = '', cb = ''] = b.split('|');
-  return (!fa || !fb || fa === fb) && (!ca || !cb || ca === cb);
+/** key 裡的 [match_first_index, match_index_count]，沒寫是空字串 */
+function partOf(key) {
+  const a = key.indexOf('|');
+  if (a < 0) return ['', ''];
+  const b = key.indexOf('|', a + 1);
+  if (b < 0) return [key.slice(a + 1), ''];
+  const c = key.indexOf('|', b + 1);
+  return [key.slice(a + 1, b), key.slice(b + 1, c < 0 ? key.length : c)];
 }
+/** 兩個 key（同一個 hash）會不會套到同一次繪製：match_first_index、match_index_count 各自相同，或有一邊沒寫 */
+const overlaps = ([fa, ca], [fb, cb]) => (!fa || !fb || fa === fb) && (!ca || !cb || ca === cb);
 
 /**
  * 找衝突
@@ -91,36 +96,52 @@ function overlaps(a, b) {
  */
 function findConflicts(mods, hashesOf) {
   const enabled = mods.filter((m) => m.enabled);
-  const owners = new Map(); // hash → Map(key → [mod index])
+  // 絕大多數 hash 只有一個 MOD 用到：先只記 { key, i }，出現第二個才展開成 Map(key → [mod index])
+  const owners = new Map(); // hash → { key, i } | Map
   const sizes = [];
-  enabled.forEach((m, i) => {
-    const hashes = hashesOf(m.path);
+  for (let i = 0; i < enabled.length; i++) {
+    const hashes = hashesOf(enabled[i].path);
     sizes[i] = hashes.size ?? hashes.length;
     for (const key of hashes) {
-      const hash = key.split('|')[0];
-      if (!owners.has(hash)) owners.set(hash, new Map());
-      const keys = owners.get(hash);
-      if (!keys.has(key)) keys.set(key, []);
-      keys.get(key).push(i);
+      const bar = key.indexOf('|');
+      const hash = bar < 0 ? key : key.slice(0, bar);
+      let keys = owners.get(hash);
+      if (keys === undefined) { owners.set(hash, { key, i }); continue; }
+      if (!(keys instanceof Map)) { keys = new Map([[keys.key, [keys.i]]]); owners.set(hash, keys); }
+      const list = keys.get(key);
+      if (list) list.push(i); else keys.set(key, [i]);
     }
-  });
-  const hits = new Map(); // "i:j"（i < j）→ [i 被搶的 key, j 被搶的 key]
+  }
+  const hits = new Map(); // i * 總數 + j（i < j）→ [i 被搶的 key, j 被搶的 key]
   const hit = (i, ki, j, kj) => {
-    if (i === j) return;
-    const [a, ka, b, kb] = i < j ? [i, ki, j, kj] : [j, kj, i, ki];
-    const id = `${a}:${b}`;
-    if (!hits.has(id)) hits.set(id, [new Set(), new Set()]);
-    hits.get(id)[0].add(ka);
-    hits.get(id)[1].add(kb);
+    const id = i < j ? i * enabled.length + j : j * enabled.length + i;
+    let pair = hits.get(id);
+    if (!pair) hits.set(id, pair = [new Set(), new Set()]);
+    pair[i < j ? 0 : 1].add(ki);
+    pair[i < j ? 1 : 0].add(kj);
+  };
+  const mark = new Int32Array(enabled.length); // 數「幾個不同的 MOD」用
+  let round = 0;
+  const distinct = (list) => {
+    let n = 0;
+    for (const i of list) if (mark[i] !== round) { mark[i] = round; n++; }
+    return n;
   };
   for (const keys of owners.values()) {
-    const list = [...keys];
-    for (let x = 0; x < list.length; x++) {
-      for (let y = x; y < list.length; y++) {
-        const [kx, ix] = list[x];
-        const [ky, iy] = list[y];
-        if (new Set([...ix, ...iy]).size > 30 || !overlaps(kx, ky)) continue; // 30 個以上都用到的通常是共用資源，不算
-        for (const i of ix) for (const j of iy) if (x !== y || i < j) hit(i, kx, j, ky);
+    if (!(keys instanceof Map) || (keys.size === 1 && keys.values().next().value.length === 1)) continue;
+    const names = [...keys.keys()];
+    const lists = [...keys.values()];
+    const parts = names.length > 1 ? names.map(partOf) : null;
+    for (let x = 0; x < names.length; x++) {
+      for (let y = x; y < names.length; y++) {
+        const ix = lists[x];
+        const iy = lists[y];
+        if (ix.length + iy.length > 30) { // 30 個以上都用到的通常是共用資源，不算
+          round++;
+          if (distinct(ix) + distinct(iy) > 30) continue;
+        }
+        if (x !== y && !overlaps(parts[x], parts[y])) continue;
+        for (const i of ix) for (const j of iy) if (i !== j && (x !== y || i < j)) hit(i, names[x], j, names[y]);
       }
     }
   }
@@ -129,7 +150,8 @@ function findConflicts(mods, hashesOf) {
   const byMod = {};
   for (const [k, [ha, hb]] of hits) {
     const n = Math.min(ha.size, hb.size);
-    const [i, j] = k.split(':').map(Number);
+    const i = Math.floor(k / enabled.length);
+    const j = k % enabled.length;
     const a = enabled[i];
     const b = enabled[j];
     const major = n >= MAJOR_RATIO * Math.min(sizes[i], sizes[j]);

@@ -8,7 +8,8 @@ const api = {
   recordsGet: vi.fn(async () => null),
   onRecordsProgress: vi.fn(() => () => {}),
   gachaLoginStatus: vi.fn(async () => []),
-  recordsRenderBanner: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,AAAA', width: 1600, height: 900, count: 2, missing: 0 })),
+  recordsReleaseBanner: vi.fn(async () => true),
+  recordsRenderBanner: vi.fn(async () => ({ url: 'modimg://banner/?v=1', width: 1600, height: 900, count: 2, missing: 0 })),
   recordsSaveBanner: vi.fn(async () => 'C:\\a.png'),
   recordsCopyBanner: vi.fn(async () => true),
 };

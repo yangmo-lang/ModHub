@@ -67,6 +67,7 @@
 - 啟動後檢查一次 GitHub Releases，之後每 4 小時重查
 - 打開「設定」時，若上次檢查超過 30 分鐘也會重查，並顯示上次檢查時間
 - 安裝版按「下載」後在背景下載，再按「重新啟動並更新」（或下次關閉程式時）安裝；安裝包的 SHA-512 依 `latest.yml` 校驗
+- 安裝版啟動 30 秒後，把已經裝好的安裝檔從 `%LOCALAPPDATA%\modhub-updater\pending\` 刪掉（還沒安裝的新版不動；差異下載用的 `installer.exe`、`current.blockmap` 保留）
 - 開發模式不檢查
 
 ### 從原始碼執行
@@ -324,6 +325,11 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 - **刪除**：移到資源回收筒
 - 「每個 MOD 保留最近 N 份」：選了之後馬上清理一次，之後每次更新也自動清理（預設全部保留）
 - 終末地 EFF 的備份與 EFF 框架本體的備份只列出與刪除，不自動還原（按「開啟」手動處理）
+
+「設定 → 儲存空間」（`electron/storage.cjs`、`src/StorageSettings.jsx`）顯示備份、網頁與圖片快取、其他資料各占多少；「清除快取」不會登出，也不會動到 MOD、備份和紀錄。
+
+- 快取超過上限時自動清（`electron/cache-trim.cjs`）：主畫面 300 MB、地圖與藍圖分區各 50 MB、登入分區 25 MB（含程式碼快取）
+- 超過 150 KB 的 PNG 角色頭像縮到最長邊 256 px
 
 ## 啟動遊戲
 
@@ -1130,6 +1136,8 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 **scripts/release.cjs**：發布流程（見下方）
 
 ## 發布
+
+打包後（`scripts/fuses.cjs`）會拿掉 `dxcompiler.dll`（只有 WebGPU 用得到，約 25 MB）。
 
 ```powershell
 npm version <版本> --no-git-tag-version          # 之後 commit、push

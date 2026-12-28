@@ -314,3 +314,15 @@ test('停用紀錄被占用：批次停用、套用組合、復原都照做，�
   assert.ok(reads <= 2, '隨機換裝');
   assert.deepEqual(JSON.parse(real(file, 'utf8')), kept);
 });
+
+test('衝突：掃描後立刻問可沿用檔案資訊，ModHub 改過 MOD 之後不沿用舊的', async () => {
+  const { mods, call } = setup();
+  const ini = '[TextureOverrideA]\nhash = 1234abcd\nhandling = skip\n';
+  mk(mods, 'Kafka/SkinA/mod.ini', ini);
+  mk(mods, 'Kafka/DISABLED_SkinB/mod.ini', ini);
+  await call('mods:scan', 'SRMI');
+  assert.equal((await call('mods:conflicts', 'SRMI', true)).pairs.length, 0);
+  await call('mods:setEnabled', 'SRMI', path.join(mods, 'Kafka', 'DISABLED_SkinB'), true);
+  await call('mods:scan', 'SRMI');
+  assert.equal((await call('mods:conflicts', 'SRMI', true)).pairs.length, 1);
+});

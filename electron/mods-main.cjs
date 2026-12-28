@@ -72,6 +72,9 @@ async function trashDir(p) {
   }
 }
 
+// 這些只讀不改；其他通道可能動到 MOD 檔案，先丟掉「剛查過的檔案資訊」（dir-cache 的沿用）
+const READ_ONLY = new Set(['mods:scan', 'mods:conflicts', 'mods:keys', 'mods:options', 'mods:undoPeek', 'overview:get', 'presets:list', 'shots:list', 'xxmi:available', 'archive:list', 'backups:list']);
+
 /**
  * @param ctx {
  *   getSettings(), setSettings(next)（存檔）, gameById, gameLogo, effGameDir, effRoots,
@@ -79,7 +82,8 @@ async function trashDir(p) {
  * }
  * @returns { scanOptions }
  */
-function register(ipcMain, ctx) {
+function register(rawIpc, ctx) {
+  const ipcMain = { handle: (ch, fn) => rawIpc.handle(ch, READ_ONLY.has(ch) ? fn : (...args) => { dirCache.forget(); return fn(...args); }) };
   const { gameById, gameLogo, effGameDir, effRoots, matcherFor, getChars, launchXxmi } = ctx;
   // settings 會被其他地方換掉（儲存設定），每次都重新取
   const S = () => ctx.getSettings();
@@ -255,6 +259,7 @@ function register(ipcMain, ctx) {
     return to;
   }
   function moveRaw(gameId, root, modPath, target) {
+    dirCache.forget();
     // target: { charId } 移到角色資料夾；或 { categoryName } 移到既有分類
     if (target.charId) {
       const { c, byId, matchCharacter } = matcherFor(gameId);
@@ -299,6 +304,7 @@ function register(ipcMain, ctx) {
 
   /** @param who 做這件事的視窗（webContents id）：它自己會重新掃描，監看不用再通知它；系統匣做的不給 */
   const setEnabledRaw = (gameId, modPath, enabled, who, usage) => {
+    dirCache.forget(); // 系統匣、啟動遊戲前也走這裡
     if (gameId === eff.EFF_ID) return eff.setEnabled(effGameDir(), modPath, Boolean(enabled));
     const root = config.modsDirFor(S(), gameById(gameId).id);
     const to = scanner.setModEnabled(root, modPath, enabled);
@@ -630,15 +636,16 @@ ${modPath}`,
       const core = coreOf(path.join(S().xxmiRoot, gameById(gameId).id));
       return core && new Set([...core, ...health.looseNamespaces(modsRoot, mods.map((m) => m.path))]);
     };
+    const recent = afterScan ? recentScan(gameId, root) : null;
     return dirCache.batch(() => {
-      const mods = (afterScan && recentScan(gameId, root)) || scanner.scanMods(root, scanOptions(gameId, LIGHT)).mods;
+      const mods = recent || scanner.scanMods(root, scanOptions(gameId, LIGHT)).mods;
       // 缺少前置 MOD 也在這裡算：停用了 RabbitFX 這類函式庫時，不用等人按「檢查」才知道
       const libs = mods.map((m) => ({ path: m.path, name: m.name, enabled: m.enabled, issues: [], ...health.modLibraries(m.path, libCache) }));
       return {
         ...conflicts.findConflicts(mods, (p) => conflicts.modHashes(p, hashCache)),
         libraries: health.checkLibraries(libs, coreAnd(root, mods)),
       };
-    });
+    }, { reuse: Boolean(recent) }); // 剛掃描過的檔案不用再問一次硬碟
   });
 
   // ---------- MOD 選項的預設值（ini [Constants]，persist 的話連 d3dx_user.ini 一起改） ----------

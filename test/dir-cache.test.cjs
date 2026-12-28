@@ -135,3 +135,24 @@ test('掃描快取後，在檔案總管換預覽圖、加 ini、改子資料夾�
   assert.strictEqual(scan().enabled, false);
   assert.strictEqual(scan().preview, path.join(root, 'Kafka', 'DISABLED_Dress', 'preview.jpg'));
 });
+
+test('batch reuse：接著上一批做時不再問硬碟；過期、clear、forget 之後重問', (t) => {
+  const f = path.join(tmp(), 'a.ini');
+  write(f, 'x');
+  const size = (opts) => dirCache.batch(() => dirCache.stat(f).size, opts);
+  const scan = () => { write(f, 'x'); assert.equal(size(), 1); write(f, 'xx'); };
+  scan();
+  assert.equal(size({ reuse: true }), 1, '沿用剛查到的');
+  scan();
+  assert.equal(size(), 2, '沒要求沿用就重問');
+  scan();
+  dirCache.forget();
+  assert.equal(size({ reuse: true }), 2);
+  scan();
+  dirCache.clear();
+  assert.equal(size({ reuse: true }), 2);
+  scan();
+  const real = Date.now;
+  t.mock.method(Date, 'now', () => real() + 1600);
+  assert.equal(size({ reuse: true }), 2, '超過 1.5 秒');
+});

@@ -77,21 +77,14 @@ export default function BannerPreview({ gameId, ids = NONE, chars = NONE, teams,
     return () => { alive = false; };
   }, [gameId, ids, teams, buildUid, buildId, opts, res, ownTitle, rev]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => { try { const p = await api.recordsSaveBanner(); if (p) showToast(build ? `已儲存配裝圖：${p}` : teams ? `已儲存配隊圖：${p}` : `已儲存角色圖：${p}`); } catch (e) { showToast(errText(e), 'error'); } };
-  // 先用瀏覽器的剪貼簿 API（不經主程序），不行再請主程序複製
+  // 由主程序複製：CSP 不讓畫面用 fetch 讀圖
   const copy = async () => {
     try {
-      if (navigator.clipboard?.write && typeof window.ClipboardItem === 'function') {
-        try {
-          const blob = await (await fetch(img.dataUrl)).blob();
-          await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
-          showToast('已複製到剪貼簿，可以直接貼到聊天軟體');
-          return;
-        } catch { /* 改用主程序 */ }
-      }
       await api.recordsCopyBanner();
       showToast('已複製到剪貼簿，可以直接貼到聊天軟體');
     } catch (e) { showToast(`複製失敗：${errText(e)}`, 'error'); }
   };
+  useEffect(() => () => { api.recordsReleaseBanner?.()?.catch?.(() => {}); }, []); // 關掉預覽：主程序的 PNG 不用留著
   const viewRef = useRef(null);
   useEffect(() => { if (viewRef.current) { viewRef.current.scrollLeft = 0; viewRef.current.scrollTop = 0; } }, [zoom, img]);
   return (
@@ -149,7 +142,7 @@ export default function BannerPreview({ gameId, ids = NONE, chars = NONE, teams,
         <div ref={viewRef} className={`rec-banner-view ${zoom ? 'zoom' : ''}`}>
           {busy && <div className="rec-banner-busy">產生中…（等立繪下載完）</div>}
           {error && <div className="warn-box big">{error}</div>}
-          {img && <img src={img.dataUrl} alt={build ? '配裝圖' : teams ? '配隊圖' : '角色圖'} style={{ opacity: busy ? 0.35 : 1, ...(zoom ? { width: Math.round(img.width / 2) } : {}) }} onClick={() => setZoom((z) => !z)} {...pressable(() => setZoom((z) => !z), zoom ? '縮小' : '放大')} />}
+          {img && <img src={img.url} alt={build ? '配裝圖' : teams ? '配隊圖' : '角色圖'} style={{ opacity: busy ? 0.35 : 1, ...(zoom ? { width: Math.round(img.width / 2) } : {}) }} onClick={() => setZoom((z) => !z)} {...pressable(() => setZoom((z) => !z), zoom ? '縮小' : '放大')} />}
         </div>
         <div className="row end">
           <button className="btn" onClick={onClose}>關閉</button>

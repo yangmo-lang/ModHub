@@ -42,7 +42,7 @@ function networkText(e) {
 /** 分清楚「沒登入」和「連不上」：離線時不要叫使用者重新登入 */
 async function throwIfOffline(login, providers, label) {
   for (const p of providers) {
-    const s = p ? await login.status?.(p) : null;
+    const s = p ? await login.status?.(p, { fresh: true }) : null; // 剛讀失敗，不能拿快取的結果
     if (s?.error) throw new Error(`連不上${label}，請檢查網路後再試（${s.error}）`);
   }
 }
@@ -248,7 +248,7 @@ function register(ipcMain, ctx) {
   // ids 是畫面上目前顯示的角色（有搜尋時只匯出搜尋結果），沒給就全部；opts.group 依稀有度分段
   // opts.teams 有給就改畫配隊圖：[{ name, members: [角色 id], buddy: { name, icon } | null }]
   // opts.build 有給就改畫展示櫃裡一位角色的配裝圖：{ uid, id }（任何查過的玩家，不用有戰績）
-  let lastBanner = null; // { png, name, title }
+  let lastBanner = null; // { png, name, title, seq }；預覽關掉就放掉
   let bannerSeq = 0; // 關掉預覽再開一張時，較慢的舊圖不能蓋掉新的，不然會存到別張
   /** 配裝圖：資料來自展示櫃 */
   async function buildPage(gameId, opts) {
@@ -302,18 +302,25 @@ function register(ipcMain, ctx) {
     const { png, missing } = out;
     const d = new Date();
     const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-    if (seq === bannerSeq) lastBanner = { png, name: `${page.file}-${stamp}.png`, title: page.title };
+    if (seq === bannerSeq) lastBanner = { png, name: `${page.file}-${stamp}.png`, title: page.title, seq };
     const size = pngSize(png);
-    return { dataUrl: `data:image/png;base64,${png.toString('base64')}`, width: size.width, height: size.height, count: page.count, missing, ...(page.teams && { teams: page.teams }) };
+    // 圖走 modimg 協定給畫面，不轉成 base64 傳過去
+    return { url: `modimg://banner/?v=${seq}`, width: size.width, height: size.height, count: page.count, missing, ...(page.teams && { teams: page.teams }) };
+  });
+  ipcMain.handle('records:releaseBanner', () => {
+    bannerSeq++; // 還在產的圖也不用留
+    lastBanner = null;
+    return true;
   });
   ipcMain.handle('records:saveBanner', async (e) => {
-    if (!lastBanner) throw new Error('請先產生角色圖');
+    const shot = lastBanner; // 選位置的時候預覽可能關掉了
+    if (!shot) throw new Error('請先產生角色圖');
     const { BrowserWindow, dialog, nativeImage } = require('electron');
     const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), {
-      title: lastBanner.title, defaultPath: lastBanner.name, filters: [{ name: 'PNG 圖片（最清楚）', extensions: ['png'] }, { name: 'JPG 圖片（檔案小，適合傳送）', extensions: ['jpg', 'jpeg'] }],
+      title: shot.title, defaultPath: shot.name, filters: [{ name: 'PNG 圖片（最清楚）', extensions: ['png'] }, { name: 'JPG 圖片（檔案小，適合傳送）', extensions: ['jpg', 'jpeg'] }],
     });
     if (r.canceled || !r.filePath) return null;
-    fs.writeFileSync(r.filePath, /\.jpe?g$/i.test(r.filePath) ? nativeImage.createFromBuffer(lastBanner.png).toJPEG(90) : lastBanner.png);
+    fs.writeFileSync(r.filePath, /\.jpe?g$/i.test(r.filePath) ? nativeImage.createFromBuffer(shot.png).toJPEG(90) : shot.png);
     return r.filePath;
   });
   ipcMain.handle('records:copyBanner', async () => {
@@ -330,6 +337,7 @@ function register(ipcMain, ctx) {
     if (!running.has(gameId)) running.set(gameId, refresh(gameId, opts).catch((e) => { throw networkText(e); }).finally(() => running.delete(gameId)));
     return running.get(gameId);
   });
+  return { bannerPng: (v) => (lastBanner && String(lastBanner.seq) === v ? lastBanner.png : null) };
 }
 
 module.exports = { register, httpJson, openEndfield, keepPrevious, keepSets, toTwDeep, resolveTeams, ownUid, linkShowcase };

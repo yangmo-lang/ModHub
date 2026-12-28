@@ -3,6 +3,7 @@ import { api, errText, img } from './common.jsx';
 import ElevatedSettings from './Elevated.jsx';
 import BackupSettings from './Backups.jsx';
 import DataTransfer from './DataTransfer.jsx';
+import StorageSettings from './StorageSettings.jsx';
 import { locale, t } from './i18n/index.js';
 import { LANGUAGES, THEMES, FONT_SIZES, BG_DEFAULTS } from './theme.js';
 import { useUpdate } from './UpdateBar.jsx';
@@ -250,6 +251,9 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
   const dismiss = () => { if (mayDiscard()) onClose(); };
   const dlg = useDialog({ onClose: dismiss, label: '設定' });
   const [saveErr, setSaveErr] = useState('');
+  // 「儲存空間」的「管理備份」打開備份清單；備份有變動時重算大小
+  const [showBackups, setShowBackups] = useState(0);
+  const [backupsRev, setBackupsRev] = useState(0);
   const jump = (title) => {
     const head = [...(dlg.ref.current?.querySelectorAll('.update-settings > b, .ns-title') || [])].find((el) => el.textContent === t(title));
     head?.parentElement.scrollIntoView?.({ block: 'start' });
@@ -359,7 +363,8 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
           <span className="card-meta">沒勾時只在定時後 30 分鐘內執行，免得晚上打開 ModHub 突然啟動遊戲。</span>
         </div>
         <NexusSettings />
-        <BackupSettings keep={settings.backupKeep} onSaved={onBgChange} />
+        <BackupSettings keep={settings.backupKeep} onSaved={onBgChange} openSignal={showBackups} onChanged={() => setBackupsRev((v) => v + 1)} />
+        <StorageSettings refresh={backupsRev} onManageBackups={() => { setShowBackups((v) => v + 1); jump('MOD 備份'); }} />
         <DataTransfer />
         <DiagSettings />
         <UpdateSettings />

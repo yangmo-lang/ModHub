@@ -4,6 +4,7 @@
 //     舊的未加密 cookie 照樣讀得到，下次寫入時就會加密（單向，之後不要再關掉，否則要重新登入）
 //   - 只從 app.asar 載入程式
 // 沒有開 asar 完整性檢查：Windows 需要額外嵌入雜湊資源，electron-builder 25 還不支援，開了會無法啟動
+const fs = require('node:fs');
 const path = require('node:path');
 const { flipFuses, FuseVersion, FuseV1Options } = require('@electron/fuses');
 
@@ -24,10 +25,17 @@ function exePath(context) {
   return path.join(context.appOutDir, name.toLowerCase());
 }
 
+// WebGPU 編譯著色器用的 DirectX 編譯器（約 27 MB）：ModHub 沒用 WebGPU，畫面與 WebGL 走系統的 d3dcompiler_47.dll
+const UNUSED_DLLS = ['dxcompiler.dll', 'dxil.dll'];
+
 async function afterPack(context) {
+  if (context.electronPlatformName === 'win32') {
+    for (const f of UNUSED_DLLS) fs.rmSync(path.join(context.appOutDir, f), { force: true });
+  }
   await flipFuses(exePath(context), FUSES);
 }
 
 module.exports = afterPack;
 module.exports.FUSES = FUSES;
+module.exports.UNUSED_DLLS = UNUSED_DLLS;
 module.exports.default = afterPack;

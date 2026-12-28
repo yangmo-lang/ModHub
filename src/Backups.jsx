@@ -10,7 +10,7 @@ const GAME_NAME = { SRMI: '星鐵', WWMI: '鳴潮', ZZMI: '絕區零', EFMI: '�
  * - 還原（目前裝著同一個 MOD 時會互換，等於退回上一版）
  * - 刪除（移到資源回收筒）、每個 MOD 只保留最近 N 份
  */
-export default function BackupSettings({ keep: keepInit = 0, onSaved }) {
+export default function BackupSettings({ keep: keepInit = 0, onSaved, openSignal, onChanged }) {
   const [list, setList] = useState(null);
   const [open, setOpen] = useState(false);
   const [keep, setKeep] = useState(Number(keepInit) || 0);
@@ -18,12 +18,13 @@ export default function BackupSettings({ keep: keepInit = 0, onSaved }) {
   const [msg, setMsg] = useState(null);
   const load = () => api.backupsList().then(setList).catch((e) => setMsg({ kind: 'error', text: errText(e) }));
   useEffect(() => { load(); }, []);
+  useEffect(() => { if (openSignal) setOpen(true); }, [openSignal]);
   const total = useMemo(() => (list || []).reduce((s, b) => s + b.size, 0), [list]);
 
   const run = async (fn) => {
     setBusy(true);
     setMsg(null);
-    try { const t = await fn(); if (t) setMsg({ kind: 'info', text: t }); } catch (e) { setMsg({ kind: 'error', text: errText(e) }); } finally { setBusy(false); load(); }
+    try { const t = await fn(); if (t) setMsg({ kind: 'info', text: t }); } catch (e) { setMsg({ kind: 'error', text: errText(e) }); } finally { setBusy(false); load(); onChanged?.(); }
   };
   const saveKeep = (v) => {
     setKeep(v);

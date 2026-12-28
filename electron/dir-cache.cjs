@@ -14,6 +14,7 @@ const fs = require('node:fs');
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
 const SETTLE_MS = 2000;
 const MAX_DIRS = 50000; // 改名 / 刪掉的舊路徑會留著，超過就整個清掉重來
+const REUSE_MS = 1500;
 
 const cache = new Map(); // 資料夾路徑 → { sig, entries, trusted }
 let pass = null; // 一次同步操作裡已經確認過的資料夾，不重複列舉
@@ -78,14 +79,35 @@ function list(dir) {
   return hit.entries.slice();
 }
 
-/** 在一次「同步」操作裡，每個資料夾只確認一次 */
-function batch(fn) {
-  if (pass) return fn();
-  pass = new Set();
-  stats = new Map();
-  try { return fn(); } finally { pass = null; stats = null; }
+let last = null; // 上一批查過的結果 { pass, stats, at }
+let drop = null;
+/** ModHub 自己改了檔案：上一批查到的不能再沿用 */
+function forget() {
+  clearTimeout(drop);
+  last = null;
 }
 
-const clear = () => cache.clear();
+/**
+ * 在一次「同步」操作裡，每個資料夾只確認一次
+ * reuse：接著上一批做的事（掃描完馬上查衝突），剛查過的資料夾和檔案不用再問一次
+ */
+function batch(fn, { reuse = false } = {}) {
+  if (pass) return fn();
+  const kept = reuse && last && Date.now() - last.at < REUSE_MS ? last : null;
+  if (!kept) forget();
+  const seen = kept || { pass: new Set(), stats: new Map() };
+  ({ pass, stats } = seen);
+  try {
+    const result = fn();
+    if (!kept) {
+      last = { ...seen, at: Date.now() };
+      drop = setTimeout(forget, REUSE_MS);
+      drop.unref?.();
+    }
+    return result;
+  } finally { pass = null; stats = null; }
+}
 
-module.exports = { list, stat, batch, clear, SETTLE_MS };
+const clear = () => { cache.clear(); forget(); };
+
+module.exports = { list, stat, batch, forget, clear, SETTLE_MS };

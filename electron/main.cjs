@@ -188,7 +188,8 @@ const releasedWins = new WeakSet();
 const loadedWins = new WeakSet();
 
 /** 圖片快取太大就清掉（啟動後一會兒、釋放主視窗時各看一次） */
-const trimCache = () => trimCaches({ session, userDataDir: app.getPath('userData'), isOnline: () => net.isOnline() })
+const sessionBusy = (ses) => require('electron').webContents.getAllWebContents().some((wc) => wc.session === ses); // 那個分區還有視窗開著
+const trimCache = () => trimCaches({ session, userDataDir: app.getPath('userData'), isOnline: () => net.isOnline(), isBusy: sessionBusy })
   .then((n) => { if (n) logger.write('INFO', `圖片快取超過上限，已清理 ${Math.round(n / 1048576)} MB`); });
 
 const releaser = releaseMod.createReleaser({
@@ -379,8 +380,14 @@ app.whenReady().then(() => {
   const thumbDir = path.join(app.getPath('userData'), 'thumbs');
   const makeThumb = thumbs.nativeMakerAsync(nativeImage);
   setTimeout(() => thumbs.prune(thumbDir), 10000);
+  // modimg://banner/?v=<序號>：剛產生的角色圖（records-main.cjs）
+  let bannerPng = () => null;
   protocol.handle('modimg', async (req) => {
-    const q = new URL(req.url).searchParams;
+    const { hostname, searchParams: q } = new URL(req.url);
+    if (hostname === 'banner') {
+      const png = bannerPng(q.get('v'));
+      return png ? new Response(png, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' } }) : new Response('not found', { status: 404 });
+    }
     const p = q.get('p');
     // 只給圖片：允許的資料夾裡也有 ini、設定檔等（例如使用者自己指定的截圖資料夾），不能被當成任意讀檔
     if (!p || !IMAGE_FILE.test(p) || !isInsideAnyRoot(p) || !fs.existsSync(p)) {
@@ -583,12 +590,12 @@ app.whenReady().then(() => {
   });
 
   // ---- 戰績（角色狀況與深淵類挑戰） ----
-  recordsMain.register(ipcMain, {
+  ({ bannerPng } = recordsMain.register(ipcMain, {
     userData: () => app.getPath('userData'),
     getShowcase: (gameId, uid) => showcase.saved(gameId, uid),
     getCodex: (gameId) => codex.getCodex(app.getPath('userData'), gameId, { loadWiki: () => skland.loadWiki(), DETAIL: skland.DETAIL }),
     emit: emitAll,
-  });
+  }));
 
   // ---- HoYoLAB 每日：即時便籤、每日簽到（可定時）、兌換碼 ----
   hoyoDailyMain.register(ipcMain, {
@@ -775,6 +782,8 @@ app.whenReady().then(() => {
   // ---------- 內嵌互動地圖 ----------
   maps.setupMapWebviews({ app, session, shell });
   setTimeout(trimCache, 60000);
+  require('./storage.cjs').register(ipcMain, { session, userData: () => app.getPath('userData'), isOnline: () => net.isOnline(), isBusy: sessionBusy });
+  setTimeout(() => chars.shrinkStoredAvatars(app.getPath('userData')), 75000); // 舊的大頭像慢慢縮小
   ipcMain.handle('maps:list', () => maps.MAPS);
   ipcMain.handle('blueprint:sites', () => maps.blueprintSites(i18n.lang()));
   // 按「轉換剛複製的碼」才讀一次剪貼簿，而且只回傳藍圖碼

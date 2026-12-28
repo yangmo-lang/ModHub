@@ -230,7 +230,7 @@ function register(ipcMain, ctx) {
     // 離線時帳號讀不到，但那不是沒登入：不要叫使用者重新登入
     const offline = async (providers, label) => {
       for (const provider of providers) {
-        const s = provider ? await login.status?.(provider) : null;
+        const s = provider ? await login.status?.(provider, { fresh: true }) : null; // 剛讀失敗，不能拿快取的結果
         if (s?.error) throw new Error(`連不上${label}，請檢查網路後再試（${s.error}）`);
       }
     };

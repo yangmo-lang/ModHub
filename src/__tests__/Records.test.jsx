@@ -24,7 +24,8 @@ const api = {
   recordsRefresh: vi.fn(async () => DATA),
   onRecordsProgress: vi.fn(() => () => {}),
   gachaLoginStatus: vi.fn(async () => [{ provider: 'hoyolab-sr', label: 'HoYoLAB', loggedIn: true, roles: [{ uid: '800000001', name: '開拓者' }] }]),
-  recordsRenderBanner: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,AAAA', width: 3200, height: 1200, count: 2 })),
+  recordsReleaseBanner: vi.fn(async () => true),
+  recordsRenderBanner: vi.fn(async () => ({ url: 'modimg://banner/?v=1', width: 3200, height: 1200, count: 2 })),
   recordsSaveBanner: vi.fn(async () => 'C:\\a.png'),
   recordsCopyBanner: vi.fn(async () => true),
   gachaLogin: vi.fn(),
@@ -91,6 +92,11 @@ describe('Records', () => {
     await vi.waitFor(() => expect(api.recordsSaveBanner).toHaveBeenCalled());
     fireEvent.click(screen.getByText('📋 複製圖片'));
     await vi.waitFor(() => expect(api.recordsCopyBanner).toHaveBeenCalled());
+    expect(document.querySelector('.rec-banner-view img').getAttribute('src')).toBe('modimg://banner/?v=1');
+    expect(api.recordsReleaseBanner).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('關閉'));
+    expect(api.recordsReleaseBanner).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText(/角色圖/, { selector: 'button' }));
     fireEvent.click(screen.getByLabelText(/依稀有度分段/));
     await vi.waitFor(() => expect(api.recordsRenderBanner).toHaveBeenLastCalledWith('SRMI', ['1212'], { group: false, showName: true, showUid: true }));
     fireEvent.click(screen.getByLabelText(/顯示 UID/));

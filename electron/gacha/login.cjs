@@ -4,7 +4,9 @@
 // ModHub 不碰帳號密碼，也不把 token 寫進自己的檔案：登入狀態留在獨立、持久的瀏覽器分區（Chromium 會加密保存 cookie），
 // 需要時再用該分區的 cookie 呼叫官方 API 換取臨時憑證。「登出」= 清除該分區。
 const https = require('node:https');
-const { BrowserWindow, session } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const { app, BrowserWindow, session } = require('electron');
 const { UA, retryFetch, withRetry, fetchWithTimeout } = require('../net.cjs');
 const miyoushe = require('./miyoushe.cjs');
 
@@ -60,7 +62,49 @@ const hoyoProviderFor = (gameBiz) => (gameBiz === 'hkrpg_global' ? 'hoyolab-sr' 
 /** 同一款遊戲可以用的登入：國際服、國服 */
 const hoyoProvidersFor = (gameBiz) => [hoyoProviderFor(gameBiz), miyoushe.PROVIDER_OF[gameBiz]].filter(Boolean);
 
-const ses = (provider) => session.fromPartition(PROVIDERS[provider].partition);
+const used = new Set(); // 這次執行開過的登入分區
+const ses = (provider) => { used.add(provider); return session.fromPartition(PROVIDERS[provider].partition); };
+
+/** 沒用過的分區不要去開：fromPartition 會替它建一份空資料夾。判斷不出來就當用過 */
+function partitionUsed(provider) {
+  if (used.has(provider)) return true;
+  try {
+    const base = app.getPath('sessionData');
+    fs.statSync(path.join(base, 'Partitions', PROVIDERS[provider].partition.replace(/^persist:/, '')));
+    return true;
+  } catch (e) { return e.code !== 'ENOENT'; }
+}
+
+/** 回 false ＝分區裡沒有登入憑據，不用問官方；不確定就回 true */
+async function mayBeLoggedIn(provider) {
+  try {
+    if (!partitionUsed(provider)) return false;
+    const all = await ses(provider).cookies.get({});
+    if (isHoyo(provider)) return all.some((c) => c.value && isLoginCookie(c.name));
+    // 鷹角的登入 cookie 名稱沒有文件：官方網域底下完全沒有 cookie 才算沒登入
+    return all.some((c) => new RegExp(`(^|\\.)${provider}\\.com$`, 'i').test(String(c.domain || '')));
+  } catch { return true; }
+}
+
+// 登入狀態快取：每個分頁一開就問，不用每次都等官方回應
+const STATUS_MS = 5 * 60 * 1000;
+const cached = new Map(); // provider → { at, value }
+const pending = new Map(); // provider → Promise
+const losses = new Map(); // provider → 發現登入失效的次數
+
+function forgetStatus(provider) {
+  cached.delete(provider);
+  pending.delete(provider);
+}
+/** 別的請求發現登入已失效：快取裡「已登入」的不能再用 */
+function loginLost(provider) {
+  losses.set(provider, (losses.get(provider) || 0) + 1);
+  if (cached.get(provider)?.value.loggedIn) cached.delete(provider);
+}
+function checkReply(provider, j) {
+  if (j?.retcode === -100 || j?.retcode === 10001) loginLost(provider);
+  return j;
+}
 
 // 官方 API 單次請求的逾時；網路卡住時不讓同步 / 更新一直轉圈
 const REQUEST_TIMEOUT_MS = 30000;
@@ -114,7 +158,7 @@ async function netRequestJson(provider, url, method, headers, body) {
         try {
           if (isCn(provider)) keepCookies(provider, url, res.headers['set-cookie']);
           scheduleFlush(provider);
-          resolve(JSON.parse(text));
+          resolve(checkReply(provider, JSON.parse(text)));
         } catch (e) {
           reject(e);
         }
@@ -152,7 +196,7 @@ async function cnCookies(provider) {
 async function cnFetchJson(role, url, init = {}, { raw = false } = {}) {
   const { provider } = role;
   const cookies = await cnCookies(provider);
-  if (![...cookies.keys()].some(isLoginCookie)) return { retcode: -100, message: '還沒登入米游社', data: null };
+  if (![...cookies.keys()].some(isLoginCookie)) return checkReply(provider, { retcode: -100, message: '還沒登入米游社', data: null });
   const req = raw ? { url, init } : miyoushe.translate(url, init, { role, device: { id: cookies.get('_MHYUUID'), fp: cookies.get('DEVICEFP') } });
   const method = String(req.init.method || 'GET').toUpperCase();
   const headers = { 'User-Agent': UA, Accept: 'application/json', ...(req.init.headers || {}), Cookie: [...cookies].map(([k, v]) => `${k}=${v}`).join('; ') };
@@ -171,9 +215,12 @@ async function sfetchJson(provider, url, init = {}) {
     const ac = new AbortController();
     return withTimeout((async () => {
       const r = await ses(provider).fetch(url, { ...init, credentials: 'include', headers, signal: ac.signal });
-      if (!r.ok) { const e = new Error(`HTTP ${r.status}`); e.status = r.status; throw e; }
+      if (!r.ok) {
+        if (r.status === 401 || r.status === 403) loginLost(provider);
+        const e = new Error(`HTTP ${r.status}`); e.status = r.status; throw e;
+      }
       scheduleFlush(provider); // 官方 API 可能換發 cookie
-      return r.json();
+      return checkReply(provider, await r.json());
     })(), REQUEST_TIMEOUT_MS, timeoutMsg(url), () => ac.abort());
   });
 }
@@ -203,16 +250,18 @@ async function readHgToken(provider) {
   try {
     j = await sfetchJson(provider, PROVIDERS[provider].tokenUrl);
   } catch (e) {
-    if (e.status) return null; // 官方有回應（401 等）＝沒登入
+    if (e.status && e.status !== 429 && e.status < 500) return null; // 官方有回應（401 等）＝沒登入；忙線或故障不算
     throw e;
   }
   const t = j?.data?.content || j?.data?.token;
-  return (j.code === 0 || j.status === 0) && t ? t : null;
+  if ((j.code === 0 || j.status === 0) && t) return t;
+  loginLost(provider);
+  return null;
 }
 
 async function hgOAuth(provider, accountToken) {
   const j = await postJson(`https://as.${provider}.com/user/oauth2/v2/grant`, { token: accountToken, appCode: PROVIDERS[provider].appCode, type: 1 });
-  if (j.status !== 0 || !j.data?.token) throw new Error('鷹角帳號授權失敗，請重新登入');
+  if (j.status !== 0 || !j.data?.token) { loginLost(provider); throw new Error('鷹角帳號授權失敗，請重新登入'); }
   return j.data.token;
 }
 
@@ -259,7 +308,7 @@ async function queryHoyoRoles(provider) {
   const { gameBiz } = PROVIDERS[provider];
   if (isCn(provider)) {
     const j = await cnFetchJson({ provider }, miyoushe.ROLES_URL(gameBiz), {}, { raw: true });
-    if (j.retcode === -100 || j.retcode === 10001 || /登录|login/i.test(j.message || '')) return null;
+    if (j.retcode === -100 || j.retcode === 10001 || /登录|login/i.test(j.message || '')) { loginLost(provider); return null; }
     // 官方暫時出錯：不是登入過期，不能叫使用者重新登入，更不能把還有效的登入清掉
     if (j.retcode !== 0) throw Object.assign(new Error(`米游社暫時讀不到角色（${j.retcode} ${j.message || ''}）`), { transient: true });
     return (j.data?.list || []).map((r) => ({ uid: String(r.game_uid), name: r.nickname || '', region: r.region, server: r.region_name || r.region, level: r.level, gameBiz, provider, cn: true }));
@@ -271,9 +320,10 @@ async function queryHoyoRoles(provider) {
       if (j.retcode === 0) {
         return (j.data?.list || []).map((r) => ({ uid: String(r.game_uid), name: r.nickname || '', region: r.region, server: r.region_name || r.region, level: r.level, base, gameBiz, provider }));
       }
-      if (j.retcode === -100 || /login|登入|登录/i.test(j.message || '')) return null;
+      if (j.retcode === -100 || j.retcode === 10001 || /login|登入|登录/i.test(j.message || '')) { loginLost(provider); return null; }
+      offline = Object.assign(new Error(`HoYoLAB 暫時讀不到角色（${j.retcode} ${j.message || ''}）`), { transient: true }); // 和米游社一樣：不是登入過期
     } catch (e) {
-      if (!e.status) offline = e;
+      if (!e.status || e.status === 429 || e.status >= 500) offline = e;
     }
   }
   if (offline) throw offline;
@@ -322,9 +372,28 @@ async function hoyoOfficial(role) {
 
 // ---------------- 登入視窗 / 狀態 ----------------
 
-/** gameBiz：HoYoLAB 要查哪個遊戲的角色（同一個帳號底下星鐵、絕區零的 UID 不同） */
-async function status(provider) {
+/**
+ * 登入狀態：{ loggedIn, roles? }，連不上時是 { loggedIn: false, error }。成功的結果留 5 分鐘，fresh 一定重問
+ */
+function status(provider, { fresh = false } = {}) {
+  const hit = cached.get(provider);
+  if (!fresh && hit && Date.now() - hit.at < STATUS_MS) return Promise.resolve(hit.value);
+  if (!fresh && pending.has(provider)) return pending.get(provider);
+  const seen = losses.get(provider) || 0;
+  const run = queryStatus(provider).then((value) => {
+    if (pending.get(provider) !== run) return value; // 期間登入 / 登出過：不留
+    pending.delete(provider);
+    // 只記「已登入」：沒登入的下次再問（沒有登入 cookie 的本來就不用連網）
+    if (value.loggedIn && (losses.get(provider) || 0) === seen) cached.set(provider, { at: Date.now(), value });
+    return value;
+  });
+  pending.set(provider, run);
+  return run;
+}
+
+async function queryStatus(provider) {
   try {
+    if (!(await mayBeLoggedIn(provider))) return { loggedIn: false };
     if (isHoyo(provider)) {
       const roles = await queryHoyoRoles(provider);
       return roles ? { loggedIn: true, roles } : { loggedIn: false };
@@ -346,13 +415,16 @@ async function hgTokenState(provider) {
   if (!acc) return 'none';
   try {
     const j = await postJson(`https://as.${provider}.com/user/oauth2/v2/grant`, { token: acc, appCode: PROVIDERS[provider].appCode, type: 1 });
-    return j.status === 0 && j.data?.token ? 'ok' : 'invalid';
+    if (j.status === 0 && j.data?.token) return 'ok';
+    loginLost(provider);
+    return 'invalid';
   } catch { return 'unknown'; }
 }
 
 async function openLogin(provider, parent) {
   const p = PROVIDERS[provider];
   if (!p) throw new Error('不支援的帳號類型');
+  forgetStatus(provider);
   // 舊登入已失效（例如改了密碼）：先清掉，否則官方頁一直顯示「登入狀態已失效」，而且舊 token 會讓視窗誤判已登入自己關掉
   if (!isHoyo(provider) && (await hgTokenState(provider)) === 'invalid') {
     await ses(provider).clearStorageData().catch(() => {});
@@ -372,6 +444,7 @@ async function openLogin(provider, parent) {
       if (done) return;
       done = true;
       clearInterval(timer);
+      forgetStatus(provider); // 視窗開著的期間可能有人問過、記了「沒登入」
       // Chromium 預設約 30 秒才把 cookie 寫回磁碟：登入後馬上關掉 ModHub 會遺失登入，所以立刻寫入
       ses(provider).cookies.flushStore().catch(() => {});
       if (!win.isDestroyed()) win.close();
@@ -407,7 +480,9 @@ const logoutListeners = [];
 const onLogout = (fn) => logoutListeners.push(fn);
 
 async function logout(provider) {
+  forgetStatus(provider);
   await ses(provider).clearStorageData();
+  forgetStatus(provider);
   await ses(provider).cookies.flushStore().catch(() => {});
   for (const fn of logoutListeners) { try { fn(provider); } catch (e) { console.warn('登出後的處理失敗：', e); } }
   return true;
@@ -415,7 +490,7 @@ async function logout(provider) {
 
 /** 關閉程式前把所有登入分區的 cookie 寫回磁碟 */
 function flushAll() {
-  return Promise.all(Object.keys(PROVIDERS).map((p) => ses(p).cookies.flushStore().catch(() => {})));
+  return Promise.all(Object.keys(PROVIDERS).filter(partitionUsed).map((p) => ses(p).cookies.flushStore().catch(() => {})));
 }
 
 /**

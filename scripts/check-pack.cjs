@@ -32,6 +32,7 @@ const sevenZip = path.join(unpacked, 'resources', 'app.asar.unpacked', 'vendor',
 if (!fs.existsSync(sevenZip)) die('app.asar.unpacked 裡找不到 7za.exe（解壓縮會失敗）');
 const exe = path.join(unpacked, 'ModHub.exe');
 if (!fs.existsSync(exe)) die('找不到 ModHub.exe');
+for (const f of require('./fuses.cjs').UNUSED_DLLS) if (fs.existsSync(path.join(unpacked, f))) die(`${f} 應該在打包時拿掉`);
 
 // Electron fuses（scripts/fuses.cjs）要真的翻轉成功
 (async () => {

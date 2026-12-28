@@ -277,6 +277,10 @@ interface ModhubApi {
   shaderFixRemove(gameId?: any, names?: any): Promise<any>;
   /** 事件 updates:progress；回傳取消訂閱的函式 */
   onUpdatesProgress(cb: (payload: any) => void): () => void;
+  /** storage:usage */
+  storageUsage(): Promise<any>;
+  /** storage:clearCache */
+  storageClearCache(): Promise<any>;
   /** backups:list */
   backupsList(): Promise<any>;
   /** backups:remove */
@@ -402,6 +406,8 @@ interface ModhubApi {
   recordsSaveBanner(): Promise<any>;
   /** records:copyBanner */
   recordsCopyBanner(): Promise<any>;
+  /** records:releaseBanner */
+  recordsReleaseBanner(): Promise<any>;
   /** records:refresh */
   recordsRefresh(gameId?: any, opts?: any): Promise<any>;
   /** 事件 records:progress；回傳取消訂閱的函式 */

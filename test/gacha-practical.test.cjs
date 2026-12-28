@@ -13,7 +13,7 @@ const electron = {
   BrowserWindow: class {},
   session: {
     fromPartition: () => ({
-      cookies: { get: async () => [], flushStore: async () => {} },
+      cookies: { get: async () => [{ name: 'cookie_token', value: 'v', domain: '.gryphline.com' }], flushStore: async () => {} },
       fetch: async () => { if (offline) throw new TypeError('net::ERR_INTERNET_DISCONNECTED'); return { ok: false, status: 401 }; },
     }),
   },
@@ -92,7 +92,7 @@ test('登入狀態：離線回報連線錯誤，官方回 401 才算沒登入', 
   offline = false;
   assert.deepEqual(await login.status('gryphline'), { loggedIn: false });
   offline = true;
-  const s = await login.status('gryphline');
+  const s = await login.status('gryphline', { fresh: true });
   assert.equal(s.loggedIn, false);
   assert.match(s.error, /DISCONNECTED/);
   const h = await login.status('hoyolab');

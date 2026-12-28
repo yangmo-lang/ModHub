@@ -2,6 +2,11 @@
 .update-bar { position: fixed; right: 20px; bottom: 20px; z-index: 50; display: flex; align-items: center; gap: 12px; background: #2a2f45; border: 1px solid var(--accent); padding: 10px 14px; border-radius: 10px; font-size: 13px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4); }
 .update-settings { display: flex; flex-direction: column; gap: 6px; font-size: 13px; border-top: 1px solid var(--line); padding-top: 12px; }
 .update-settings .row { gap: 10px; align-items: center; }
+.storage-row { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+.storage-row > span:first-child { flex: 1; }
+.storage-size { color: var(--muted); font-variant-numeric: tabular-nums; }
+.storage-row > .btn { min-width: 84px; margin: 0; }
+.storage-row > .storage-size:last-child { margin-right: 94px; } /* 沒有按鈕的列，大小和上面對齊 */
 .dt-import { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255,255,255,.03); }
 .dt-auto { margin: 0 0 4px 24px; padding: 6px 8px; border-left: 2px solid var(--warn, #d9a441); overflow-wrap: anywhere; }
 .data-transfer .card-meta { word-break: break-all; }
