@@ -38,6 +38,7 @@ const thumbs = require('./thumbs.cjs');
 const planner = require('./planner/index.cjs');
 const gacha = require('./gacha/index.cjs');
 const recordsMain = require('./records-main.cjs');
+const showcaseMain = require('./showcase-main.cjs');
 const hoyoDailyMain = require('./hoyo-daily-main.cjs');
 const updater = require('./updater.cjs');
 const blueprint = require('./blueprint.cjs');
@@ -575,6 +576,12 @@ app.whenReady().then(() => {
     userData: () => app.getPath('userData'),
     getCodex: (gameId) => codex.getCodex(app.getPath('userData'), gameId, { loadWiki: () => skland.loadWiki(), DETAIL: skland.DETAIL }),
     emit: emitAll,
+  });
+
+  // ---- 展示櫃（用 UID 查別人公開展示的角色） ----
+  showcaseMain.register(ipcMain, {
+    userData: () => app.getPath('userData'),
+    getCodex: (gameId) => codex.getCodex(app.getPath('userData'), gameId, { loadWiki: () => skland.loadWiki(), DETAIL: skland.DETAIL }),
   });
 
   // ---- HoYoLAB 每日：即時便籤、每日簽到（可定時）、兌換碼 ----

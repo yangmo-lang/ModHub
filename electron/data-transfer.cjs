@@ -53,6 +53,7 @@ const LOCAL_TOTAL_MAX = 512 * 1024;
 const TRANSFERRED = ['settings.json', 'presets.json', 'mod-tags.json', 'plans.json', 'records-history.json', 'online-favs.json', 'hoyo-daily.json', 'mod-usage.json', 'conversions.json'];
 const NOT_TRANSFERRED = {
   'records.json': '最近一次查到的戰績，重新查詢就有',
+  'showcase.json': '展示櫃查詢的快取',
   'window-state.json': '這台電腦的視窗大小與位置',
   'record-signatures.json': '專武對照快取',
   'relic-sets.json': '星鐵遺器套裝名稱快取',

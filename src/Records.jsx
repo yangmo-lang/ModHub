@@ -10,6 +10,7 @@ import { RES_FIELDS, loadRes, resItems, saveRes } from './lib/gachaRes.js';
 import { addCharacterToPlan, findTarget, matchCharacter } from './lib/plannerAdd.js';
 import { Face, rarityClass, shortRefine } from './RecordFace.jsx';
 import Teams from './Teams.jsx';
+import Showcase from './Showcase.jsx';
 
 // 戰績：角色狀況與深淵類挑戰（星鐵、絕區零、終末地）
 const TEXT = {
@@ -597,7 +598,7 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
           </div>
         )}
 
-        {!data && !error && (
+        {!data && !error && tab !== 'showcase' && (
           <div className="gacha-intro">
             <h3>{gameName}戰績</h3>
             <p>查看{T.chars}的等級、{{ EFMI: '潛能、突破', SRMI: '星魂', ZZMI: '影畫', GIMI: '命座' }[gameId]}與裝備{T.challenges ? `，以及${T.challenges}每一層的星數和隊伍` : '，以及理智、通行證、地區發展等帳號概況'}。</p>
@@ -606,6 +607,13 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
               {T.setting && <li>確認 {T.setting}。</li>}
               <li>按「查詢戰績」。資料會留在本機，下次打開直接看得到。</li>
             </ol>
+          </div>
+        )}
+
+        {!data && (
+          <div className="seg rec-tabs">
+            <button className={tab !== 'showcase' ? 'active' : ''} onClick={() => setTab('chars')}>戰績</button>
+            <button className={tab === 'showcase' ? 'active' : ''} onClick={() => setTab('showcase')}>展示櫃</button>
           </div>
         )}
 
@@ -628,6 +636,7 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
               {(challenges.length > 0 || gameId !== 'EFMI') && <button className={tab === 'challenges' ? 'active' : ''} onClick={() => setTab('challenges')}>挑戰紀錄</button>}
               {(challenges.length > 0 || gameId !== 'EFMI') && <button className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}>歷史</button>}
               {hasDomains && <button className={tab === 'domains' ? 'active' : ''} onClick={() => setTab('domains')}>地區發展</button>}
+              <button className={tab === 'showcase' ? 'active' : ''} onClick={() => setTab('showcase')}>展示櫃</button>
             </div>
 
             {tab === 'chars' && (
@@ -671,11 +680,14 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
               </div>
             )}
 
-            {data.note && <div className="card-meta">{data.note}</div>}
+            {data.note && tab !== 'showcase' && <div className="card-meta">{data.note}</div>}
             {bannerFor && <BannerPreview gameId={gameId} chars={data.characters} ids={bannerFor} onClose={() => setBannerFor(null)} showToast={showToast} />}
             {bannerTeams && <BannerPreview gameId={gameId} chars={data.characters} ids={NO_IDS} teams={bannerTeams} onClose={() => setBannerTeams(null)} showToast={showToast} />}
           </>
         )}
+
+        {/* 不需要登入；放在外面，戰績讀進來時才不會重新掛載、把查到的結果清掉 */}
+        {tab === 'showcase' && <Showcase key={gameId} gameId={gameId} ownUid={data?.role?.uid} own={data?.characters} showToast={showToast} />}
       </div>
     </div>
   );

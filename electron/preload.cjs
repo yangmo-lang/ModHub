@@ -110,6 +110,10 @@ contextBridge.exposeInMainWorld('modhub', {
   onEffProgress: on('eff:progress'),
   overlayOpenMain: () => ipcRenderer.invoke('overlay:openMain'),
   onOverlayShow: on('overlay:show'),
+  // 展示櫃：用 UID 查玩家公開展示的角色
+  showcaseQuery: (gameId, uid) => ipcRenderer.invoke('showcase:query', gameId, uid),
+  showcaseRecent: (gameId) => ipcRenderer.invoke('showcase:recent', gameId),
+  showcaseForget: (gameId, uid) => ipcRenderer.invoke('showcase:forget', gameId, uid),
   setEnabled: (gameId, modPath, enabled) => ipcRenderer.invoke('mods:setEnabled', gameId, modPath, enabled),
   trashMod: (gameId, modPath) => ipcRenderer.invoke('mods:trash', gameId, modPath),
   openPath: (gameId, p) => ipcRenderer.invoke('shell:open', gameId, p),

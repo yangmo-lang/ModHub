@@ -201,6 +201,12 @@ interface ModhubApi {
   overlayOpenMain(): Promise<any>;
   /** 事件 overlay:show；回傳取消訂閱的函式 */
   onOverlayShow(cb: (payload: any) => void): () => void;
+  /** showcase:query */
+  showcaseQuery(gameId?: any, uid?: any): Promise<any>;
+  /** showcase:recent */
+  showcaseRecent(gameId?: any): Promise<any>;
+  /** showcase:forget */
+  showcaseForget(gameId?: any, uid?: any): Promise<any>;
   /** mods:setEnabled */
   setEnabled(gameId?: any, modPath?: any, enabled?: any): Promise<any>;
   /** mods:trash */
