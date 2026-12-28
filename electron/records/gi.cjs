@@ -1,7 +1,7 @@
 // 原神戰績（HoYoLAB）
 const { isSignature } = require('../signature.cjs');
 const { humanize } = require('../err-text.cjs');
-const { GI_RECORD, fmtTime, fmtSecs, stat, compact, STARS, byRarityLevel, badgeOf, hoyoHeaders, hoyoError } = require('./shared.cjs');
+const { GI_RECORD, fmtTime, fmtSecs, stat, compact, STARS, byRarityLevel, badgeOf, activeSets, hoyoHeaders, hoyoError } = require('./shared.cjs');
 
 const GI_ELEMENT = { Pyro: '火', Hydro: '水', Anemo: '風', Electro: '雷', Dendro: '草', Cryo: '冰', Geo: '岩', None: '' };
 const giMember = (a) => ({
@@ -10,12 +10,15 @@ const giMember = (a) => ({
   rarity: Number(a.rarity) || 0, element: GI_ELEMENT[a.element] ?? a.element ?? '',
 });
 
-function giCharacters(list) {
+/** @param relics Map<角色 id, 聖遺物[]>；沒讀到是 undefined */
+function giCharacters(list, relics) {
   return (list || []).map((a) => {
     const w = a.weapon;
     const weapon = w ? { id: String(w.id ?? ''), name: w.name || '', icon: w.icon || '', level: Number(w.level) || 0, refine: `精煉 ${Number(w.affix_level) || 1}`, refineNum: Number(w.affix_level) || 1, rarity: Number(w.rarity) || 0 } : null;
     const m = giMember(a);
-    return { ...m, weapon, badge: badgeOf(a.actived_constellation_num, weapon, isSignature('GIMI', m, weapon)), friendship: Number(a.fetter) || 0 };
+    const worn = relics?.get(m.id);
+    const sets = activeSets(Array.isArray(worn) ? worn.map((r) => ({ key: r?.set?.id, name: r?.set?.name, icon: r?.icon })) : undefined, [4, 2]);
+    return { ...m, ...(sets && { sets }), weapon, badge: badgeOf(a.actived_constellation_num, weapon, isSignature('GIMI', m, weapon)), friendship: Number(a.fetter) || 0 };
   }).sort(byRarityLevel);
 }
 
@@ -93,7 +96,7 @@ function giStygian(d, period) {
   };
 }
 
-function normalizeGi({ role, index, chars, abyss, theater, stygian }) {
+function normalizeGi({ role, index, chars, relics, abyss, theater, stygian }) {
   const s = index?.stats || {};
   return {
     gameId: 'GIMI',
@@ -102,7 +105,7 @@ function normalizeGi({ role, index, chars, abyss, theater, stygian }) {
       stat('活躍天數', s.active_day_number), stat('角色', s.avatar_number), stat('成就', s.achievement_number),
       stat('深境螺旋', s.spiral_abyss), stat('滿好感角色', s.full_fetter_avatar_num), stat('傳送點', s.way_point_number), stat('秘境', s.domain_number),
     ]),
-    characters: giCharacters(chars?.list || index?.avatars),
+    characters: giCharacters(chars?.list || index?.avatars, relics),
     challenges: compact([
       ...(abyss || []).map((d, i) => giAbyss(d, i ? '上期' : '本期')),
       ...((theater?.data || []).slice(0, 2).map((d, i) => giTheater(d, i ? '上期' : '本期'))),
@@ -134,7 +137,18 @@ async function fetchGi({ role, fetchJson, onProgress }) {
   const theater = await soft('role_combat', '幻想真境劇詩', { extra: { need_detail: 'true' } });
   onProgress?.('讀取幽境危戰');
   const stygian = await soft('hard_challenge', '幽境危戰', { extra: { need_detail: 'true' } });
-  return { ...normalizeGi({ role, index, chars, abyss, theater, stygian }), warnings };
+  // 角色清單沒有聖遺物，要另外查一次全部角色的詳情。只有配隊用得到：放在最後查，失敗也不算這次戰績沒讀到
+  let relics;
+  let setsError = '';
+  const ids = (chars?.list || []).map((a) => Number(a.id)).filter(Boolean);
+  if (ids.length) {
+    onProgress?.('讀取聖遺物');
+    try {
+      const detail = await call('character/detail', '聖遺物', { method: 'POST', extra: { character_ids: ids } });
+      if (detail?.list) relics = new Map(detail.list.filter(Boolean).map((x) => [String(x.base?.id ?? x.id), x.relics]));
+    } catch (e) { setsError = humanize(e); }
+  }
+  return { ...normalizeGi({ role, index, chars, relics, abyss, theater, stygian }), warnings, ...(setsError && { setsError }) };
 }
 
 module.exports = { giAbyss, giTheater, giStygian, normalizeGi, fetchGi };

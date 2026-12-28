@@ -1,7 +1,7 @@
 // 絕區零戰績（HoYoLAB）
 const { isSignature } = require('../signature.cjs');
 const { humanize } = require('../err-text.cjs');
-const { ZZZ_RECORD, fmtTime, fmtSecs, fmtPercent, stat, compact, STARS, byRarityLevel, badgeOf, hoyoHeaders, hoyoError } = require('./shared.cjs');
+const { ZZZ_RECORD, fmtTime, fmtSecs, fmtPercent, stat, compact, STARS, byRarityLevel, badgeOf, activeSets, hoyoHeaders, hoyoError } = require('./shared.cjs');
 
 // 玄墨、烈霜、燎源是特殊屬性，element_type 仍是以太 / 冰 / 火（儀玄 205、雅 202、挽晝 201）；300 是流明（蕾米埃爾）
 const ZZZ_ELEMENT = { 200: '物理', 201: '火', 202: '冰', 203: '電', 204: '風', 205: '以太', 300: '流明' };
@@ -14,8 +14,10 @@ function zzzCharacters(basic, infos) {
     const w = info?.weapon;
     const skills = (info?.skills || []).map((s) => Number(s.level) || 0).filter(Boolean);
     const weapon = w ? { id: String(w.id ?? ''), name: w.name || '', icon: w.icon || '', level: Number(w.level) || 0, refine: `精煉 ${Number(w.star) || 1}`, refineNum: Number(w.star) || 1, rarity: w.rarity || '' } : null;
+    const sets = activeSets(info?.equip?.map((e) => ({ key: e?.equip_suit?.suit_id, name: e?.equip_suit?.name, icon: e?.icon })), [4, 2]);
     return {
       ...zzzMember(a),
+      ...(sets && { sets }),
       image: info?.role_vertical_painting_url || '',
       weapon,
       badge: badgeOf(a.rank, weapon, isSignature('ZZMI', a, weapon)),

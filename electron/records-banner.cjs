@@ -95,7 +95,8 @@ const weaponHtml = (w) => (w ? `<div class="w" style="--wc:${rarityTier(w.rarity
           <div class="wt"><b>${esc(w.name)}</b><span>Lv.${esc(w.level)}${w.refine ? ` · ${esc(w.refine)}` : ''}</span></div>
         </div>` : '');
 
-function card(c, size, gid) {
+/** more：武器下面再接的內容（配隊圖的套裝） */
+function card(c, size, gid, more = '') {
   const sig = String(c.badge || '').includes('+');
   const view = ART_OF[gid]?.[c.id];
   const fx = fxOf(c, gid);
@@ -110,7 +111,7 @@ function card(c, size, gid) {
       ${badgeHtml(c)}
       <div class="t">
         <div class="nl"><b class="n">${esc(c.name)}</b><small>Lv.<strong>${esc(c.level)}</strong></small></div>
-        ${weaponHtml(c.weapon)}
+        ${weaponHtml(c.weapon)}${more}
       </div>
     </div>`;
 }
@@ -150,6 +151,75 @@ function rows(list, lead, gid) {
   }).join('');
 }
 
+const TEAM_DUO = 5; // 幾隊起一排放兩隊
+const TEAM_COL_GAP = 40;
+const SET_ROWS = 3; // 2+2+2 最多三套
+
+/**
+ * 配隊圖：每隊一段，一隊一排大卡。整張圖的卡片同高、同字級（以一排四張的寬度算），名字才會對齊；
+ * 絕區零（半身特寫）人少的隊卡片變寬，最多 1.35 倍；其他遊戲的立繪是全身，變寬會把臉擠到名字後面，所以維持原寬靠左排。teams = [{ name, members: [角色], buddy }]
+ */
+function teamsHtml(teams, gid, named = true) {
+  const duo = teams.length >= TEAM_DUO;
+  const gap = duo ? 10 : GAP;
+  const line = duo ? (INNER - TEAM_COL_GAP) / 2 : INNER;
+  const std = (line - gap * 3) / 4;
+  const font = Math.round((9.4 + std * 0.027) * 10) / 10;
+  const all = teams.flatMap((x) => x.members);
+  const armed = all.some((c) => c.weapon);
+  const setRows = Math.min(SET_ROWS, Math.max(0, ...all.map((c) => c.sets?.length || 0)));
+  // 文字區的高度（em）：名字、武器、套裝；沒有的那一張也照樣留位置
+  const textEm = 2.13 + (armed ? 4.55 : 0) + (setRows ? 0.45 + setRows * 2.2 : 0);
+  const textPx = Math.round((textEm + 0.85) * font);
+  const height = Math.round(std * (duo ? 1.16 : 1.04)) + textPx;
+  const size = (w) => `width:${w.toFixed(2)}px;height:${height}px;font-size:${font}px;--fb:${Math.round(textPx - font * 5)}px;--tx:${textPx}px`;
+
+  const setsHtml = (c) => (setRows ? `<div class="ss" style="height:${(setRows * 2.2).toFixed(1)}em">${(c.sets || []).slice(0, SET_ROWS).map((s) => `<div class="s"><i>${s.icon ? `<img src="${esc(s.icon)}" referrerpolicy="no-referrer">` : ''}</i><b>${esc(s.name)}</b><span>×${esc(s.n)}</span></div>`).join('')}</div>` : '');
+  // 沒裝武器的也佔住武器那一格
+  const member = (c, w) => card(c, size(w), gid, `${armed && !c.weapon ? '<div class="w"></div>' : ''}${setsHtml(c)}`);
+  const buddyCard = (b, w) => {
+    // 邦布卡很窄：名字縮到一行放得下；行高跟著調，基線和隔壁的角色名字對齊
+    const em = Math.max(0.95, Math.min(1.7, (w - font * 1.2) / (font * Math.max(1, Array.from(b.name).length))));
+    return `
+    <div class="c bd" style="${size(w)}">
+      <div class="pt"></div>
+      <div class="bi">${b.icon ? `<img src="${esc(b.icon)}" referrerpolicy="no-referrer">` : ''}</div>
+      <div class="bn" style="height:${textEm.toFixed(2)}em"><b style="font-size:${em.toFixed(2)}em;line-height:${((2 * (1.66 - 0.35 * em)) / em).toFixed(2)}">${esc(b.name)}</b></div>
+    </div>`;
+  };
+
+  const sections = teams.map((x) => {
+    const buddy = gid === 'ZZMI' ? x.buddy : null;
+    const n = x.members.length;
+    const bw = buddy ? std * 0.5 : 0;
+    const wide = Math.min(std * (gid === 'ZZMI' ? 1.35 : 1), (line - bw - gap * (n - 1 + (buddy ? 1 : 0))) / n);
+    return `<section>${named ? `<h2>${escRaw(x.name) || '&nbsp;'}</h2>` : ''}<div class="row${duo ? ' tight' : ''}">${x.members.map((c) => member(c, wide)).join('')}${buddy ? buddyCard(buddy, bw) : ''}</div></section>`;
+  }).join('');
+  return `<div class="tm${duo ? ' duo' : ''}">${sections}</div>`;
+}
+
+const TEAM_CSS = `
+  .tm h2 { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tm .row { gap: ${GAP}px; }
+  .tm.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 32px ${TEAM_COL_GAP}px; }
+  .tm.duo section { margin-top: 0; min-width: 0; }
+  .tm.duo .row { gap: 10px; }
+  .tm .c .f { inset: 0 0 var(--fb); }
+  .ss { margin-top: .45em; overflow: hidden; }
+  .s { display: flex; align-items: center; gap: .45em; height: 2.2em; }
+  .s i { width: 1.9em; height: 1.9em; flex: none; }
+  .s img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .s b { min-width: 0; font-size: 1.05em; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .s span { flex: none; font-family: Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif; font-size: 1.05em; color: #c3c8d6; }
+  .tm .tight .s { gap: .3em; }
+  .tm .tight .s i { width: 1.6em; height: 1.6em; }
+  .tm .tight .s b { font-size: 1em; }
+  .bi { position: absolute; left: 8%; right: 8%; top: 0; bottom: var(--tx); display: grid; place-items: center; }
+  .bi img { position: absolute; width: 100%; height: 100%; object-fit: contain; }
+  .bn { position: absolute; left: .5em; right: .5em; bottom: .85em; text-align: center; }
+  .bn b { display: block; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  `;
+
 /** 圖鑑的完整立繪放進 portrait（封面用）；戰績沒有附立繪的（原神）卡片也用它。旅行者每個元素一筆，立繪都一樣 */
 function withCodexArt(characters, codex) {
   const items = (codex?.sections || []).flatMap((s) => s.items || []).filter((x) => x.kind === 'character' && x.portrait);
@@ -160,27 +230,36 @@ function withCodexArt(characters, codex) {
   });
 }
 
-/** 橫幅 HTML（純函式，方便測試）；opts.group：依稀有度分段（預設開）；opts.showName / showUid：顯示玩家名稱 / UID（預設開） */
+/**
+ * 橫幅 HTML（純函式，方便測試）；opts.group：依稀有度分段（預設開）；opts.showName / showUid：顯示玩家名稱 / UID（預設開）
+ * opts.teams：有給就畫配隊圖（沒有封面、分段和抽卡資源），成員已經是角色物件；大標題用 opts.title，沒給而且只有一隊就用隊名
+ */
 function bannerHtml(data, characters = data?.characters || [], opts = {}) {
   const role = data?.role || {};
   const gid = data?.gameId;
   const theme = THEME[gid] || DEFAULT_THEME;
   const accent = theme.accent;
   const art = ART[gid] || '0';
+  const teams = opts.teams?.length ? opts.teams : null;
   const group = opts.group !== false;
   // opts.showName / opts.showUid：是否顯示玩家名稱與 UID（預設都顯示）
   const showName = opts.showName !== false;
   const showUid = opts.showUid !== false;
+  const solo = teams?.length === 1 && teams[0].name;
+  const teamTitle = teams && (opts.title || solo || '');
+  const sub = [teamTitle && showName && role.name ? escRaw(role.name) : '', showUid && role.uid ? `UID ${esc(role.uid)}` : ''].filter(Boolean).join(' · ');
 
   // 抽卡資源（使用者自己填的）：[{ label, value, pulls? }]，pulls 是換算出來的抽數
-  const res = (Array.isArray(opts.res) ? opts.res : []).filter((x) => x && Number.isFinite(x.value)).slice(0, 6);
+  const res = (!teams && Array.isArray(opts.res) ? opts.res : []).filter((x) => x && Number.isFinite(x.value)).slice(0, 6);
   const resHtml = res.length ? `<div class="rs">${res.map((x) => `<div${x.pulls ? ' class="pl"' : ''}><b>${Number(x.value).toLocaleString('en-US')}</b><span>${esc(String(x.label).slice(0, 12))}</span></div>`).join('')}</div>` : '';
 
   const sorted = [...characters].sort(byInvestment);
-  const star = pickHero(sorted, opts.hero?.[gid]);
+  const star = teams ? null : pickHero(sorted, opts.hero?.[gid]);
   const hero = star ? heroHtml(star, gid) : null;
   let body = '';
-  if (group) {
+  if (teams) {
+    body = teamsHtml(teams, gid, teamTitle !== solo);
+  } else if (group) {
     const groups = new Map();
     for (const c of sorted) {
       const k = groupKey(c);
@@ -288,14 +367,14 @@ function bannerHtml(data, characters = data?.characters || [], opts = {}) {
   .tight .t { left: .75em; right: .6em; }
   .tight .w { gap: .5em; }
   .tight .wi { width: 3.7em; height: 3.7em; }
-  </style></head><body>
+  ${teams ? TEAM_CSS : ''}</style></head><body>
   <svg class="motif" viewBox="0 0 900 330" preserveAspectRatio="xMaxYMin slice">${theme.motif}</svg>
   ${hero ? `<div class="cover">${hero.art}` : ''}
   <header>
     <div class="who">
       <span class="game">${esc(GAME_NAME[gid] || '')}</span>
-      ${showName ? `<h1>${escRaw(role.name || '—')}</h1>` : `<h1>${esc(`${CHARS_WORD[gid] || '角色'}一覽`)}</h1>`}
-      ${showUid && role.uid ? `<p>UID ${esc(role.uid)}</p>` : ''}
+      ${teamTitle ? `<h1>${escRaw(teamTitle)}</h1>` : showName ? `<h1>${escRaw(role.name || '—')}</h1>` : `<h1>${esc(teams ? '配隊' : `${CHARS_WORD[gid] || '角色'}一覽`)}</h1>`}
+      ${sub ? `<p>${sub}</p>` : ''}
       ${hero ? resHtml : ''}
     </div>
     ${hero ? '' : resHtml}

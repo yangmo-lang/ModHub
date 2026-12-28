@@ -1,4 +1,4 @@
-import { searchable, lang } from './i18n/index.js';
+import { searchable } from './i18n/index.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, errText } from './common.jsx';
 import { useDialog } from './lib/useDialog.js';
@@ -8,6 +8,8 @@ import { getRecordsTab, setRecordsTab } from './lib/recordsTab.js';
 import { LEVEL_CAP, undertrained } from './lib/undertrained.js';
 import { RES_FIELDS, loadRes, resItems, saveRes } from './lib/gachaRes.js';
 import { addCharacterToPlan, findTarget, matchCharacter } from './lib/plannerAdd.js';
+import { Face, rarityClass, shortRefine } from './RecordFace.jsx';
+import Teams from './Teams.jsx';
 
 // 戰績：角色狀況與深淵類挑戰（星鐵、絕區零、終末地）
 const TEXT = {
@@ -18,24 +20,13 @@ const TEXT = {
 };
 const pad2 = (n) => String(n).padStart(2, '0');
 const fmtAt = (t) => { if (!t) return ''; const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
-const rarityClass = (r) => `r-${String(r || '').toLowerCase()}`;
 // 越小越好的欄位：變小才是進步
 const LOWER_BETTER = /排名|時間|最快/;
 const ELEMENT = { physical: '物理', fire: '火', ice: '冰', lightning: '雷', wind: '風', quantum: '量子', imaginary: '虛數' }; // 舊的星鐵紀錄存的是英文
+const NO_IDS = []; // 配隊圖不挑角色；固定同一個陣列，才不會一直重新產圖
 const refreshing = new Map(); // 遊戲 → 進行中的查詢：切走再回來時接上，結果不會不見
 const SORT_KEY = 'modhub.recordsSort';
 const savedSort = () => { try { return localStorage.getItem(SORT_KEY) === 'level' ? 'level' : 'rarity'; } catch { return 'rarity'; } };
-
-function Face({ m, size = 44, badge, level = true }) {
-  const [bad, setBad] = useState(false);
-  return (
-    <div className={`rec-face ${rarityClass(m.rarity)}`} style={size ? { width: size, height: size } : undefined} title={`${m.name || ''} Lv.${m.level}${m.rank ? ` · ${m.rank}` : ''}`}>
-      {m.icon && !bad ? <img src={m.icon} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(true)} /> : <span>{(m.name || '?').slice(0, 1)}</span>}
-      {level && <small>{m.level}</small>}
-      {badge != null && badge !== '' && <em className={`rec-badge ${badge.includes('+') ? 'sig' : ''}`} title={badge.includes('+') ? '命座／星魂／影畫／潛能 + 專武的精煉／疊影' : '命座／星魂／影畫／潛能'}>{badge}</em>}
-    </div>
-  );
-}
 
 /** plan：null 表示這款不顯示「加入養成」；否則是按鈕的狀態 */
 function CharCard({ c, plan }) {
@@ -101,9 +92,6 @@ const shortWhen = (t) => String(t || '').replace(/^\d{4}\//, ''); // 挑戰時�
 const ownOf = (m, char) => (char && Number(m.level) <= Number(char.level) ? char : null);
 /** 官方的挑戰紀錄沒有武器：用角色目前裝備的 */
 const weaponOf = (m, char) => ownOf(m, char)?.weapon || null;
-
-/** 格子窄：英文用玩家習慣的縮寫（S5、R5） */
-const shortRefine = (s) => (lang() === 'en' ? String(s || '').replace(/^疊影 ?/, 'S').replace(/^精煉 ?/, 'R') : s);
 
 function TeamMember({ m: raw, char, cap }) {
   const m = raw.name ? raw : { ...raw, name: char?.name || '' }; // 絕區零的挑戰紀錄只給代號，沒有名字
@@ -268,9 +256,9 @@ function Undertrained({ list, planFor }) {
   );
 }
 
-/** 角色圖預覽：主程序產生 PNG，這裡顯示，再決定儲存或複製 */
-function BannerPreview({ gameId, ids, chars, onClose, showToast }) {
-  const dlg = useDialog({ onClose, label: '角色圖預覽' });
+/** 角色圖預覽：主程序產生 PNG，這裡顯示，再決定儲存或複製。給了 teams 就是配隊圖 */
+function BannerPreview({ gameId, ids, chars, teams, onClose, showToast }) {
+  const dlg = useDialog({ onClose, label: teams ? '配隊圖預覽' : '角色圖預覽' });
   const [img, setImg] = useState(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
@@ -280,6 +268,10 @@ function BannerPreview({ gameId, ids, chars, onClose, showToast }) {
   });
   const setOpt = (k, v) => setOpts((o) => { const n = { ...o, [k]: v }; try { localStorage.setItem('modhub.recordsBanner', JSON.stringify(n)); } catch {} return n; });
   const hero = opts.hero?.[gameId] || '';
+  // 多隊的圖可以自己取標題（一隊的就用隊名）；按「套用」才重新產圖
+  const teamTitle = teams?.length > 1 ? opts.teamTitle?.[gameId] || '' : '';
+  const [titleDraft, setTitleDraft] = useState(teamTitle);
+  const applyTitle = (e) => { e.preventDefault(); if (!busy && titleDraft.trim() !== teamTitle) setOpt('teamTitle', { ...opts.teamTitle, [gameId]: titleDraft.trim() }); };
   // 抽卡資源：draft 是正在填的，按「套用」才重新產圖
   const [res, setRes] = useState(() => loadRes(gameId));
   const [draft, setDraft] = useState(res);
@@ -289,14 +281,17 @@ function BannerPreview({ gameId, ids, chars, onClose, showToast }) {
   useEffect(() => {
     let alive = true;
     setBusy(true); setError('');
-    const items = resItems(gameId, res);
-    api.recordsRenderBanner(gameId, ids.length ? ids : null, items.length ? { ...opts, res: items } : opts)
+    const items = teams ? [] : resItems(gameId, res);
+    const job = teams
+      ? api.recordsRenderBanner(gameId, null, { showName: opts.showName, showUid: opts.showUid, ...(teamTitle && { title: teamTitle }), teams })
+      : api.recordsRenderBanner(gameId, ids.length ? ids : null, items.length ? { ...opts, res: items } : opts);
+    job
       .then((r) => { if (alive) setImg(r); })
       .catch((e) => { if (alive) setError(errText(e)); })
       .finally(() => { if (alive) setBusy(false); });
     return () => { alive = false; };
-  }, [gameId, ids, opts, res]);
-  const save = async () => { try { const p = await api.recordsSaveBanner(); if (p) showToast(`已儲存角色圖：${p}`); } catch (e) { showToast(errText(e), 'error'); } };
+  }, [gameId, ids, teams, opts, res, teamTitle]);
+  const save = async () => { try { const p = await api.recordsSaveBanner(); if (p) showToast(teams ? `已儲存配隊圖：${p}` : `已儲存角色圖：${p}`); } catch (e) { showToast(errText(e), 'error'); } };
   // 先用瀏覽器的剪貼簿 API（不經主程序），不行再請主程序複製
   const copy = async () => {
     try {
@@ -318,11 +313,13 @@ function BannerPreview({ gameId, ids, chars, onClose, showToast }) {
     <div className="modal-bg" onClick={onClose}>
       <div className="modal rec-banner-modal" onClick={(e) => e.stopPropagation()} {...dlg}>
         <div className="row rec-banner-head">
-          <h3>角色圖預覽</h3>
-          {img && <span className="card-meta">{img.count} 位 · {img.width}×{img.height}</span>}
+          <h3>{teams ? '配隊圖預覽' : '角色圖預覽'}</h3>
+          {img && (teams
+            ? <span className="card-meta">{img.teams ?? teams.length} 隊 · {img.width}×{img.height}</span>
+            : <span className="card-meta">{img.count} 位 · {img.width}×{img.height}</span>)}
           {img?.missing > 0 && !busy && <span className="error-text">有 {img.missing} 張圖沒載到，檢查網路後關掉再開一次</span>}
           <div className="spacer" />
-          {heroes.length > 3 && (
+          {!teams && heroes.length > 3 && (
             <label className="rec-hero-pick">封面角色
               <select value={heroes.some((c) => (c.id || c.name) === hero) ? hero : ''} disabled={busy} onChange={(e) => setOpt('hero', { ...opts.hero, [gameId]: e.target.value })}>
                 <option value="">自動（練度最高）</option>
@@ -330,23 +327,31 @@ function BannerPreview({ gameId, ids, chars, onClose, showToast }) {
               </select>
             </label>
           )}
+          {teams?.length > 1 && (
+            <form className="rec-title" onSubmit={applyTitle}>
+              <label className="rec-hero-pick">標題 <input maxLength={20} value={titleDraft} placeholder="自己取一個" onChange={(e) => setTitleDraft(e.target.value)} /></label>
+              <button className="btn" disabled={busy || titleDraft.trim() === teamTitle}>套用</button>
+            </form>
+          )}
           <label className="check"><input type="checkbox" checked={opts.showName} disabled={busy} onChange={(e) => setOpt('showName', e.target.checked)} /> 顯示名字</label>
           <label className="check"><input type="checkbox" checked={opts.showUid} disabled={busy} onChange={(e) => setOpt('showUid', e.target.checked)} /> 顯示 UID</label>
-          <label className="check"><input type="checkbox" checked={opts.group} disabled={busy} onChange={(e) => setOpt('group', e.target.checked)} /> 依稀有度分段</label>
+          {!teams && <label className="check"><input type="checkbox" checked={opts.group} disabled={busy} onChange={(e) => setOpt('group', e.target.checked)} /> 依稀有度分段</label>}
           <button className="btn" onClick={() => setZoom((z) => !z)} disabled={!img || busy}>{zoom ? '符合寬度' : '原始大小'}</button>
         </div>
-        <form className="row rec-res" onSubmit={applyRes}>
-          <span title="官方戰績沒有提供目前的數量，要自己填">抽卡資源</span>
-          {(RES_FIELDS[gameId] || []).map(([k, label]) => (
-            <label key={k}>{label} <input type="number" min="0" inputMode="numeric" value={draft[k]} onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} /></label>
-          ))}
-          <button className="btn" disabled={busy || RES_FIELDS[gameId].every(([k]) => String(draft[k]) === String(res[k]))}>套用</button>
-          <small className="muted">官方查不到，要自己填；留空就不顯示</small>
-        </form>
+        {!teams && (
+          <form className="row rec-res" onSubmit={applyRes}>
+            <span title="官方戰績沒有提供目前的數量，要自己填">抽卡資源</span>
+            {(RES_FIELDS[gameId] || []).map(([k, label]) => (
+              <label key={k}>{label} <input type="number" min="0" inputMode="numeric" value={draft[k]} onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} /></label>
+            ))}
+            <button className="btn" disabled={busy || RES_FIELDS[gameId].every(([k]) => String(draft[k]) === String(res[k]))}>套用</button>
+            <small className="muted">官方查不到，要自己填；留空就不顯示</small>
+          </form>
+        )}
         <div ref={viewRef} className={`rec-banner-view ${zoom ? 'zoom' : ''}`}>
           {busy && <div className="rec-banner-busy">產生中…（等立繪下載完）</div>}
           {error && <div className="warn-box big">{error}</div>}
-          {img && <img src={img.dataUrl} alt="角色圖" style={{ opacity: busy ? 0.35 : 1, ...(zoom ? { width: Math.round(img.width / 2) } : {}) }} onClick={() => setZoom((z) => !z)} {...pressable(() => setZoom((z) => !z), zoom ? '縮小' : '放大')} />}
+          {img && <img src={img.dataUrl} alt={teams ? '配隊圖' : '角色圖'} style={{ opacity: busy ? 0.35 : 1, ...(zoom ? { width: Math.round(img.width / 2) } : {}) }} onClick={() => setZoom((z) => !z)} {...pressable(() => setZoom((z) => !z), zoom ? '縮小' : '放大')} />}
         </div>
         <div className="row end">
           <button className="btn" onClick={onClose}>關閉</button>
@@ -476,12 +481,13 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
   const [chKey, setChKey] = useState('');
   const [q, setQ] = useState('');
   const [bannerFor, setBannerFor] = useState(null); // null = 關閉；[] = 全部；[id…] = 搜尋結果
+  const [bannerTeams, setBannerTeams] = useState(null); // 要產配隊圖的隊伍
   const [sort, setSortState] = useState(savedSort);
   const setSort = (v) => { setSortState(v); try { localStorage.setItem(SORT_KEY, v); } catch { /* 存不了就只記這一次 */ } };
 
   const refreshLogins = async () => { try { setLogins(await api.gachaLoginStatus(gameId)); } catch { setLogins([]); } };
   useEffect(() => {
-    setData(null); setError(''); setLogins(null); setChKey(''); setQ('');
+    setData(null); setError(''); setLogins(null); setChKey(''); setQ(''); setBannerFor(null); setBannerTeams(null);
     api.recordsGet(gameId).then(setData).catch(() => {});
     refreshLogins();
     if (refreshing.has(gameId)) follow(refreshing.get(gameId));
@@ -618,6 +624,7 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
 
             <div className="seg rec-tabs">
               <button className={tab === 'chars' ? 'active' : ''} onClick={() => setTab('chars')}>{T.chars}（{data.characters?.length || 0}）</button>
+              <button className={tab === 'teams' ? 'active' : ''} onClick={() => setTab('teams')}>配隊</button>
               {(challenges.length > 0 || gameId !== 'EFMI') && <button className={tab === 'challenges' ? 'active' : ''} onClick={() => setTab('challenges')}>挑戰紀錄</button>}
               {(challenges.length > 0 || gameId !== 'EFMI') && <button className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}>歷史</button>}
               {hasDomains && <button className={tab === 'domains' ? 'active' : ''} onClick={() => setTab('domains')}>地區發展</button>}
@@ -637,6 +644,8 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
                 {chars.length ? <div className="rec-chars">{chars.map((c) => <CharCard key={c.id || c.name} c={c} plan={planFor(c)} />)}</div> : <div className="card-meta">沒有符合的{T.chars}</div>}
               </>
             )}
+
+            {tab === 'teams' && <Teams key={gameId} gameId={gameId} data={data} showToast={showToast} onExport={setBannerTeams} />}
 
             {tab === 'challenges' && (
               challenges.length ? (
@@ -664,6 +673,7 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner }) 
 
             {data.note && <div className="card-meta">{data.note}</div>}
             {bannerFor && <BannerPreview gameId={gameId} chars={data.characters} ids={bannerFor} onClose={() => setBannerFor(null)} showToast={showToast} />}
+            {bannerTeams && <BannerPreview gameId={gameId} chars={data.characters} ids={NO_IDS} teams={bannerTeams} onClose={() => setBannerTeams(null)} showToast={showToast} />}
           </>
         )}
       </div>

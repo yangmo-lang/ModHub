@@ -171,6 +171,18 @@ test('electron/ 裡存在 userData 的每個 JSON 檔都有歸類（匯出或刻
   assert.deepStrictEqual(missing, [], `新的存檔要加到 data-transfer.cjs 的 TRANSFERRED 或 NOT_TRANSFERRED：${missing.join(', ')}`);
 });
 
+test('localStorage：自己組的配隊會帶走，格式不對的隊伍略過', () => {
+  const { ud, settings } = source();
+  const team = { id: 'a', name: '主力', members: ['1', '2'], buddy: { id: 'b', name: '邦', icon: 'https://x/b.png' } };
+  const localData = { 'modhub.teams.ZZMI': JSON.stringify([{ ...team, extra: 1 }, null, { id: 'x' }, { ...team, id: 'c', members: ['3', 4], buddy: 5 }]), 'modhub.teams.SRMI': '{"a":1}' };
+  const data = dt.buildExport(ud, settings, { settingKeys: KEYS, now: 0, localData });
+  assert.deepStrictEqual(JSON.parse(data.localData['modhub.teams.ZZMI']), [team, { id: 'c', name: '主力', members: ['3'], buddy: null }]);
+  assert.ok(!data.localData['modhub.teams.SRMI']);
+  const sum = dt.summarize(data);
+  assert.strictEqual(sum.localData.count, 2);
+  assert.match(sum.localData.text, /2 個配隊/);
+});
+
 test('localStorage：匯出只帶白名單，匯入檔動過手腳的內容略過', () => {
   const { ud, settings } = source();
   const localData = {

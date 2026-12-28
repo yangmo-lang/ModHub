@@ -1,6 +1,7 @@
 import { locale } from './i18n/index.js';
 import React, { useState } from 'react';
 import { api, errText } from './common.jsx';
+import { loadTeams, mergeTeams, teamsGame } from './lib/teams.js';
 
 export const SECTIONS = [
   ['settings', '設定'],
@@ -15,7 +16,7 @@ export const SECTIONS = [
   ['hoyoCodes', '兌換碼紀錄'],
   ['modUsage', 'MOD 停用時間'],
   ['bpHistory', '藍圖轉換紀錄'],
-  ['localData', '藍圖收藏與抽卡規劃'],
+  ['localData', '藍圖收藏、抽卡規劃與配隊'],
 ];
 const BP_FAVS = 'modhub.blueprint.favs';
 
@@ -23,7 +24,7 @@ const BP_FAVS = 'modhub.blueprint.favs';
 const localSnapshot = () => Object.fromEntries(Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))
   .filter((k) => k.startsWith('modhub.')).map((k) => [k, localStorage.getItem(k)]));
 
-/** 匯入的 localStorage 內容寫回：藍圖收藏和現有的合併，其他以匯入的為準 */
+/** 匯入的 localStorage 內容寫回：藍圖收藏和配隊跟現有的合併，其他以匯入的為準 */
 function restoreLocal(values = {}) {
   for (const [k, v] of Object.entries(values)) {
     let next = v;
@@ -32,6 +33,7 @@ function restoreLocal(values = {}) {
       try { const list = JSON.parse(localStorage.getItem(k)); if (Array.isArray(list)) mine = list; } catch { /* 壞掉的就用匯入的 */ }
       next = JSON.stringify([...new Set([...mine, ...JSON.parse(v)])]);
     }
+    if (teamsGame(k)) next = JSON.stringify(mergeTeams(loadTeams(teamsGame(k)), JSON.parse(v)));
     localStorage.setItem(k, next);
   }
 }

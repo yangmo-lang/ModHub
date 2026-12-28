@@ -1,5 +1,5 @@
 // 設定與資料的匯出 / 匯入：換電腦或重灌時，一個 JSON 檔帶走設定、預設組合、角色手動對應、抽卡紀錄、養成計畫、
-// 戰績歷史、線上收藏與追蹤作者、兌換碼紀錄、MOD 停用時間、藍圖轉換紀錄，以及介面存在 localStorage 的藍圖收藏與抽卡規劃
+// 戰績歷史、線上收藏與追蹤作者、兌換碼紀錄、MOD 停用時間、藍圖轉換紀錄，以及介面存在 localStorage 的藍圖收藏、抽卡規劃與配隊
 // 不帶走：Nexus 金鑰（用 Windows 加密，只在這台電腦解得開）、背景圖、登入狀態、各種快取（見 NOT_TRANSFERRED）
 // 匯入前先把會被改到的檔案複製到 <userData>/import-backups/<時間>/，匯入是「合併」不是整個取代
 const fs = require('node:fs');
@@ -12,15 +12,17 @@ const FORMAT = 1;
 const SECTIONS = ['settings', 'automation', 'presets', 'manualMap', 'tags', 'gacha', 'planner', 'recordsHistory', 'onlineFavs', 'hoyoCodes', 'modUsage', 'bpHistory', 'localData'];
 const SECTION_LABEL = {
   settings: '設定', automation: '工具位置與定時', presets: '預設組合', manualMap: '角色手動對應', tags: 'MOD 標籤與備註', gacha: '抽卡紀錄', planner: '養成計畫',
-  recordsHistory: '戰績歷史', onlineFavs: '線上收藏與追蹤作者', hoyoCodes: '兌換碼紀錄', modUsage: 'MOD 停用時間（封存用）', bpHistory: '藍圖轉換紀錄', localData: '藍圖收藏與抽卡規劃',
+  recordsHistory: '戰績歷史', onlineFavs: '線上收藏與追蹤作者', hoyoCodes: '兌換碼紀錄', modUsage: 'MOD 停用時間（封存用）', bpHistory: '藍圖轉換紀錄', localData: '藍圖收藏、抽卡規劃與配隊',
 };
 // 介面的 localStorage：只帶使用者自己累積或輸入的資料（白名單）。新增鍵時兩邊要選一邊，測試會掃 src/
 const BP_FAVS = 'modhub.blueprint.favs';
+const TEAMS = 'modhub.teams.';
 const LOCAL_CARRIED = [
   BP_FAVS, // 一個個按 ☆ 收藏的藍圖
   /^modhub\.gachaPlan\.[A-Z]{4}$/, // 抽卡規劃自己填的抽數、貨幣、目標數（鍵名只有遊戲代號，沒有 UID）
   /^modhub\.gachaTwd\.[A-Z]{4}$/, // 自己填的每抽台幣單價
   /^modhub\.gachaRes\.[A-Z]{4}$/, // 角色圖上自己填的抽卡資源數量
+  /^modhub\.teams\.[A-Z]{4}$/, // 自己組的配隊
 ];
 // 不帶走：都是介面狀態，重按一次就回來，有些還綁這台電腦
 const LOCAL_NOT_CARRIED = {
@@ -53,6 +55,7 @@ const NOT_TRANSFERRED = {
   'records.json': '最近一次查到的戰績，重新查詢就有',
   'window-state.json': '這台電腦的視窗大小與位置',
   'record-signatures.json': '專武對照快取',
+  'relic-sets.json': '星鐵遺器套裝名稱快取',
   'mod-updates.json': 'MOD 檢查更新的結果，重新檢查就有',
   'shader-fixes.json': '放進這台電腦 ShaderFixes 的檔案',
   'download-jobs.json': '下載清單與暫存檔的對應，暫存檔只在這台電腦',
@@ -108,6 +111,14 @@ function cleanLocalValue(key, value) {
   try { v = JSON.parse(value); } catch { return null; }
   if (key === BP_FAVS) return Array.isArray(v) ? JSON.stringify([...new Set(v.filter((x) => typeof x === 'string'))]) : null;
   if (key.startsWith('modhub.gachaTwd.')) return typeof v === 'number' && v >= 0 ? value : null;
+  if (key.startsWith(TEAMS)) {
+    if (!Array.isArray(v)) return null;
+    const text = (x) => typeof x === 'string' && x !== '';
+    return JSON.stringify(v.filter((x) => isObj(x) && text(x.id) && text(x.name) && Array.isArray(x.members)).map((x) => ({
+      id: x.id, name: x.name, members: x.members.filter(text),
+      buddy: isObj(x.buddy) && text(x.buddy.id) && text(x.buddy.name) ? { id: x.buddy.id, name: x.buddy.name, icon: text(x.buddy.icon) ? x.buddy.icon : '' } : null,
+    })));
+  }
   if (!isObj(v)) return null;
   // 抽卡規劃只有數字和開關：字串混進來會讓抽數被接成文字
   return JSON.stringify(Object.fromEntries(Object.entries(v).filter(([, x]) => typeof x === 'number' || typeof x === 'boolean')));
@@ -233,8 +244,9 @@ function summarize(data, { settingKeys = Object.keys(asObj(data.settings)) } = {
     localData: (() => {
       const values = cleanLocal(data.localData);
       const favs = values[BP_FAVS] ? JSON.parse(values[BP_FAVS]).length : 0;
-      const others = Object.keys(values).filter((k) => k !== BP_FAVS).length;
-      return { count: favs + others, text: `${favs} 個收藏藍圖、${others} 項規劃設定`, values };
+      const teams = Object.keys(values).filter((k) => k.startsWith(TEAMS)).reduce((s, k) => s + JSON.parse(values[k]).length, 0);
+      const others = Object.keys(values).filter((k) => k !== BP_FAVS && !k.startsWith(TEAMS)).length;
+      return { count: favs + others + teams, text: `${favs} 個收藏藍圖、${others} 項規劃設定、${teams} 個配隊`, values };
     })(),
   };
 }
@@ -272,7 +284,7 @@ function backupBeforeImport(userDataDir, now) {
  * - 線上收藏：依 MOD（遊戲＋來源＋id）、作者 id 合併，這台電腦已有的保留
  * - MOD 停用時間：同一個 MOD 留比較早的時間
  * - 藍圖轉換紀錄：依轉換 id 合併，新的在前
- * - 藍圖收藏與抽卡規劃：這裡只回報有匯入，實際由介面寫回 localStorage
+ * - 藍圖收藏、抽卡規劃與配隊：這裡只回報有匯入，實際由介面寫回 localStorage
  * @returns { settings: 新設定, backupDir, done: [區塊], skipped: [這台電腦上不存在、沒有匯入的路徑設定] }
  */
 function applyImport(userDataDir, settings, data, sections, { settingKeys, defaults, now = Date.now(), pathExists = fs.existsSync } = {}) {

@@ -33,10 +33,11 @@ describe('DataTransfer', () => {
     expect(api.dataStashLocal).toHaveBeenCalledWith({ 'modhub.blueprint.favs': '["EF01a"]' });
   });
 
-  it('匯入：藍圖收藏和現有的合併，抽卡規劃以匯入的為準', async () => {
+  it('匯入：藍圖收藏和配隊跟現有的合併，抽卡規劃以匯入的為準', async () => {
     localStorage.setItem('modhub.blueprint.favs', '["mine","both"]');
     localStorage.setItem('modhub.gachaTwd.SRMI', '1');
-    const values = { 'modhub.blueprint.favs': '["both","theirs"]', 'modhub.gachaTwd.SRMI': '42' };
+    const values = { 'modhub.blueprint.favs': '["both","theirs"]', 'modhub.gachaTwd.SRMI': '42', 'modhub.teams.SRMI': JSON.stringify([{ id: 'a', name: '舊', members: ['1'], buddy: null }, { id: 'b', name: '新', members: ['2'], buddy: null }]) };
+    localStorage.setItem('modhub.teams.SRMI', JSON.stringify([{ id: 'a', name: '我的', members: ['1'], buddy: null }]));
     api.dataImportPick.mockResolvedValueOnce({ file: 'C:\\ModHub.json', summary: { ...summary, localData: { count: 3, text: '2 個收藏藍圖、1 項規劃設定', values } } });
     render(<DataTransfer onImported={() => {}} />);
     fireEvent.click(screen.getByText('匯入…'));
@@ -44,6 +45,7 @@ describe('DataTransfer', () => {
     await screen.findByText(/匯入完成/);
     expect(JSON.parse(localStorage.getItem('modhub.blueprint.favs'))).toEqual(['mine', 'both', 'theirs']);
     expect(localStorage.getItem('modhub.gachaTwd.SRMI')).toBe('42');
+    expect(JSON.parse(localStorage.getItem('modhub.teams.SRMI')).map((x) => x.name)).toEqual(['我的', '新']);
   });
 
   it('匯出後顯示檔案與內容摘要', async () => {

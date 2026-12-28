@@ -67,6 +67,22 @@ const rarityNum = (r) => (typeof r === 'number' ? r : RARITY_RANK[r] || Number(S
 const byRarityLevel = (a, b) => rarityNum(b.rarity) - rarityNum(a.rarity) || (b.level || 0) - (a.level || 0) || String(a.name).localeCompare(String(b.name));
 
 /**
+ * 身上生效中的套裝。pieces = [{ key, name, icon }]，key 相同算同一套（icon 取第一件的）
+ * tiers 是件數門檻（大的在前），n 記最高達到的那一級。讀不到裝備（pieces 是 undefined）回 undefined，跟「沒有生效的套裝」分開
+ */
+function activeSets(pieces, tiers) {
+  if (!pieces) return undefined;
+  const sets = new Map();
+  for (const p of pieces) {
+    if (!p?.key) continue;
+    const s = sets.get(String(p.key)) || { name: p.name || '', icon: p.icon || '', count: 0 };
+    s.count++;
+    sets.set(String(p.key), s);
+  }
+  return [...sets.values()].map(({ name, icon, count }) => ({ name, icon, n: tiers.find((x) => count >= x) })).filter((s) => s.n).sort((a, b) => b.n - a.n);
+}
+
+/**
  * 頭像右上角的「幾+幾」：命座／星魂／影畫／潛能，穿專武時再加上精煉／疊影（專武的判定見 signature.cjs）
  * 例：6 命 + 精煉 1 的專武 → '6+1'；沒穿專武 → '6'
  */
@@ -106,6 +122,6 @@ function hoyoError(where, j, game) {
 
 module.exports = {
   RECORD_GAMES, HSR_RECORD, ZZZ_RECORD, GI_RECORD, DS_SALT_OS, SK, SK_PLATFORM, SK_VNAME,
-  fmtTime, fmtSecs, fmtPercent, stat, compact, STARS, byRarityLevel, badgeOf,
+  fmtTime, fmtSecs, fmtPercent, stat, compact, STARS, byRarityLevel, badgeOf, activeSets,
   hoyoDs, hoyoHeaders, hoyoError,
 };

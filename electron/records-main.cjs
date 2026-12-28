@@ -85,6 +85,24 @@ async function openEndfield({ login, uid, prev, onProgress, http = httpJson }) {
   return { ...pick, warning, uid: hit ? want : '', roles: got.flatMap((x) => x.session.roles.map((r) => ({ uid: r.roleId, name: r.name, server: r.server, provider: x.provider }))) };
 }
 
+const MAX_TEAMS = 20;
+const TEAM_SIZE = 4;
+/** 照字元切，不能把表情符號切一半（產圖時網址編碼會丟錯） */
+const cutText = (s) => Array.from(String(s ?? '').toWellFormed().trim()).slice(0, 20).join('');
+/** 畫面傳來的配隊（成員是角色 id）→ 角色物件；查不到的成員略過、整隊都沒有的不畫 */
+function resolveTeams(characters, teams) {
+  const byId = new Map(characters.map((c) => [String(c.id || c.name), c]));
+  return (teams || []).map((x) => {
+    const b = x?.buddy;
+    const icon = /^https:\/\//i.test(b?.icon || '') ? String(b.icon) : '';
+    return {
+      name: cutText(x?.name),
+      members: (Array.isArray(x?.members) ? x.members : []).map((id) => byId.get(String(id))).filter(Boolean).slice(0, TEAM_SIZE),
+      buddy: b && (b.name || icon) ? { name: cutText(b.name), icon } : null,
+    };
+  }).filter((x) => x.members.length).slice(0, MAX_TEAMS);
+}
+
 /** 某一部分讀取失敗（例如角色清單要求驗證）時，沿用上次同一個角色的資料，不要用空白蓋掉 */
 function keepPrevious(prev, next) {
   if (!next.warnings?.length || !prev?.role?.uid || prev.role.uid !== next.role?.uid) return;
@@ -93,6 +111,13 @@ function keepPrevious(prev, next) {
     next[key] = prev[key];
     next.warnings.push(`${label}沿用上次查到的資料`);
   }
+}
+
+/** 套裝這次沒讀到的角色沿用上次的（同一個帳號才行） */
+function keepSets(prev, next) {
+  if (!prev?.role?.uid || prev.role.uid !== next.role?.uid) return;
+  const old = new Map((prev.characters || []).filter((c) => c.sets).map((c) => [String(c.id || c.name), c.sets]));
+  for (const c of next.characters || []) if (!c.sets && old.has(String(c.id || c.name))) c.sets = old.get(String(c.id || c.name));
 }
 
 function register(ipcMain, ctx) {
@@ -104,6 +129,7 @@ function register(ipcMain, ctx) {
     try {
       const all = readJson(file(), () => ({}), { validate: isObject });
       keepPrevious(all[gameId], result);
+      keepSets(all[gameId], result);
       all[gameId] = result;
       writeJson(file(), all);
     } catch (e) {
@@ -140,9 +166,14 @@ function register(ipcMain, ctx) {
       const fetchJson = (url, init) => login.hoyoFetchJson(url, init, role.cn ? role : biz);
       const fetcher = { SRMI: records.fetchHsr, ZZMI: records.fetchZzz, GIMI: records.fetchGi }[gameId];
       // 星鐵的專武對照：向 nanoka 查一次後存在 record-signatures.json
+      // nanoka 只是用來對照名稱，連不上時不能讓查好的戰績一直等
+      const nanoka = (url) => require('./net.cjs').fetchJson(url, { retry: { tries: 2, timeoutMs: 8000 } });
       const sigFile = path.join(ctx.userData(), 'record-signatures.json');
-      const signatures = (ids) => require('./signature.cjs').hsrSignatures(ids, { file: sigFile, fetchJson: require('./net.cjs').fetchJson });
-      result = await miyoushe.asCn(role, () => fetcher({ role, fetchJson, onProgress, signatures }));
+      const signatures = (ids) => require('./signature.cjs').hsrSignatures(ids, { file: sigFile, fetchJson: nanoka });
+      // 星鐵遺器的套裝名稱：同樣向 nanoka 查，存在 relic-sets.json
+      const relicFile = path.join(ctx.userData(), 'relic-sets.json');
+      const relicSets = (ids) => require('./relic-sets.cjs').relicSets(ids, { file: relicFile, fetchJson: nanoka });
+      result = await miyoushe.asCn(role, () => fetcher({ role, fetchJson, onProgress, signatures, relicSets }));
       if (role.cn) result = toTwDeep({ ...result, warnings: (result.warnings || []).map(miyoushe.text), cn: true });
       result.roles = roles.map((r) => ({ uid: r.uid, name: r.name, server: r.server }));
     } else {
@@ -170,13 +201,15 @@ function register(ipcMain, ctx) {
   });
   // 角色匯出成橫幅圖：先產生預覽（PNG 留在記憶體），再由使用者決定存檔或複製
   // ids 是畫面上目前顯示的角色（有搜尋時只匯出搜尋結果），沒給就全部；opts.group 依稀有度分段
-  let lastBanner = null; // { png, name }
+  // opts.teams 有給就改畫配隊圖：[{ name, members: [角色 id], buddy: { name, icon } | null }]
+  let lastBanner = null; // { png, name, title }
   let bannerSeq = 0; // 關掉預覽再開一張時，較慢的舊圖不能蓋掉新的，不然會存到別張
   ipcMain.handle('records:renderBanner', async (e, gameId, ids, opts = {}) => {
     const seq = ++bannerSeq;
     const data = readAll()[gameId];
     if (!data?.characters?.length) throw new Error('還沒有角色資料，請先查詢戰績');
-    const pick = Array.isArray(ids) && ids.length ? new Set(ids.map(String)) : null;
+    const teamed = Array.isArray(opts.teams) && opts.teams.length > 0;
+    const pick = !teamed && Array.isArray(ids) && ids.length ? new Set(ids.map(String)) : null;
     const chars = pick ? data.characters.filter((c) => pick.has(String(c.id || c.name))) : data.characters;
     const { BrowserWindow } = require('electron');
     const banner = require('./records-banner.cjs');
@@ -190,24 +223,29 @@ function register(ipcMain, ctx) {
       clearTimeout(timer);
       shown = banner.withCodexArt(chars, codex);
     }
+    const teams = teamed ? resolveTeams(shown, opts.teams) : null;
+    if (teams && !teams.length) throw new Error('這些配隊裡沒有這個帳號的角色');
+    const view = teams ? { showName: opts.showName, showUid: opts.showUid, title: cutText(opts.title), teams } : { ...opts, teams: undefined };
+    const count = teams ? new Set(teams.flatMap((x) => x.members)).size : chars.length;
     // 主視窗關了就不用產了；隱藏的產圖視窗留著會讓程式關不掉
     let hidden = null;
     const stop = () => { if (hidden && !hidden.isDestroyed()) hidden.destroy(); };
     e?.sender?.once?.('destroyed', stop);
     let out;
-    try { out = await banner.renderBanner(banner.bannerHtml(data, shown, opts), { BrowserWindow, onWindow: (w) => { hidden = w; } }); } finally { e?.sender?.off?.('destroyed', stop); }
+    try { out = await banner.renderBanner(banner.bannerHtml(data, shown, view), { BrowserWindow, onWindow: (w) => { hidden = w; } }); } finally { e?.sender?.off?.('destroyed', stop); }
     const { png, missing } = out;
     const d = new Date();
     const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-    if (seq === bannerSeq) lastBanner = { png, name: `${opts.showName !== false && data.role?.name ? data.role.name : gameId}-${stamp}.png`.replace(/[\\/:*?"<>|]/g, '_') };
+    const who = opts.showName !== false && data.role?.name ? data.role.name : gameId;
+    if (seq === bannerSeq) lastBanner = { png, name: `${who}${teams ? '-配隊' : ''}-${stamp}.png`.replace(/[\\/:*?"<>|]/g, '_'), title: teams ? '儲存配隊圖' : '儲存角色圖' };
     const size = pngSize(png);
-    return { dataUrl: `data:image/png;base64,${png.toString('base64')}`, width: size.width, height: size.height, count: chars.length, missing };
+    return { dataUrl: `data:image/png;base64,${png.toString('base64')}`, width: size.width, height: size.height, count, missing, ...(teams && { teams: teams.length }) };
   });
   ipcMain.handle('records:saveBanner', async (e) => {
     if (!lastBanner) throw new Error('請先產生角色圖');
     const { BrowserWindow, dialog, nativeImage } = require('electron');
     const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), {
-      title: '儲存角色圖', defaultPath: lastBanner.name, filters: [{ name: 'PNG 圖片（最清楚）', extensions: ['png'] }, { name: 'JPG 圖片（檔案小，適合傳送）', extensions: ['jpg', 'jpeg'] }],
+      title: lastBanner.title, defaultPath: lastBanner.name, filters: [{ name: 'PNG 圖片（最清楚）', extensions: ['png'] }, { name: 'JPG 圖片（檔案小，適合傳送）', extensions: ['jpg', 'jpeg'] }],
     });
     if (r.canceled || !r.filePath) return null;
     fs.writeFileSync(r.filePath, /\.jpe?g$/i.test(r.filePath) ? nativeImage.createFromBuffer(lastBanner.png).toJPEG(90) : lastBanner.png);
@@ -229,4 +267,4 @@ function register(ipcMain, ctx) {
   });
 }
 
-module.exports = { register, httpJson, openEndfield, keepPrevious, toTwDeep };
+module.exports = { register, httpJson, openEndfield, keepPrevious, keepSets, toTwDeep, resolveTeams };

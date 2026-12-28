@@ -1,7 +1,7 @@
 // 終末地戰績與每日簽到（SKPORT 國際服 / 森空島國服）
 const crypto = require('node:crypto');
 const { isSignature } = require('../signature.cjs');
-const { SK, SK_PLATFORM, SK_VNAME, fmtTime, stat, compact, byRarityLevel, badgeOf } = require('./shared.cjs');
+const { SK, SK_PLATFORM, SK_VNAME, fmtTime, stat, compact, byRarityLevel, badgeOf, activeSets } = require('./shared.cjs');
 
 /** SKPORT / 森空島簽名：MD5( HEX( HMAC-SHA256( path + query或body + timestamp + headerJson, salt ) ) ) */
 function skSign(path, queryOrBody, timestamp, salt, vName = SK_VNAME) {
@@ -13,13 +13,22 @@ function skSign(path, queryOrBody, timestamp, salt, vName = SK_VNAME) {
 const efRarity = (r) => Number(String(r?.key ?? r ?? '').replace(/\D/g, '')) || 0;
 const efText = (v) => (v == null ? '' : typeof v === 'object' ? v.value || v.name || '' : String(v));
 
+const EF_SLOTS = ['bodyEquip', 'armEquip', 'firstAccessory', 'secondAccessory'];
+/** 四個欄位都沒有才算讀不到；有欄位但是 null 只是沒穿 */
+function efSets(c) {
+  if (!EF_SLOTS.some((k) => k in c)) return undefined;
+  return activeSets(EF_SLOTS.map((k) => c[k]?.equipData).map((d) => ({ key: d?.suit?.id, name: d?.suit?.name, icon: d?.iconUrl })), [3]);
+}
+
 function efCharacters(chars) {
   return (chars || []).map((c) => {
     const cd = c.charData || {};
     const w = c.weapon;
     const wd = w?.weaponData || {};
     const skills = Object.values(c.userSkills || {}).map((s) => Number(s?.level) || 0).filter(Boolean);
+    const sets = efSets(c);
     return {
+      ...(sets && { sets }),
       id: String(cd.id || c.id || ''),
       name: cd.name || '',
       icon: cd.avatarSqUrl || cd.avatarRtUrl || '',

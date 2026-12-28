@@ -14,8 +14,8 @@ test('介面會存的設定鍵都在白名單裡', () => {
   const main = fs.readFileSync(path.join(ROOT, 'electron', 'main.cjs'), 'utf8');
   const allowed = new Set([...main.match(/RENDERER_KEYS = new Set\(\[([\s\S]*?)\]\)/)[1].matchAll(/'(\w+)'/g)].map((m) => m[1]));
   const used = new Map();
-  // 這兩個檔案裡的 save 是存自己的東西（抽卡規劃在 localStorage、一條龍細項寫進 OneDragon）
-  const OWN_SAVE = new Set(['GachaPlanner.jsx', 'OneDragonSettingsForm.jsx']);
+  // 這幾個檔案裡的 save 是存自己的東西（抽卡規劃和配隊在 localStorage、一條龍細項寫進 OneDragon）
+  const OWN_SAVE = new Set(['GachaPlanner.jsx', 'OneDragonSettingsForm.jsx', 'Teams.jsx']);
   for (const f of files(path.join(ROOT, 'src'))) {
     if (OWN_SAVE.has(path.basename(f))) continue;
     for (const m of fs.readFileSync(f, 'utf8').matchAll(/\b(?:save|saveSettings|onSave|onDone)\(\{([^{}]*)\}/g)) {

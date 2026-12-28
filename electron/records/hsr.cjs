@@ -1,16 +1,36 @@
 // 崩壞：星穹鐵道戰績（HoYoLAB）
 const { isSignature } = require('../signature.cjs');
 const { humanize } = require('../err-text.cjs');
-const { HSR_RECORD, fmtTime, stat, compact, STARS, byRarityLevel, badgeOf, hoyoHeaders, hoyoError } = require('./shared.cjs');
+const { toTw } = require('../characters.cjs');
+const { apiLang } = require('../i18n/main.cjs');
+const { relicSetId, TW_NAMES } = require('../relic-sets.cjs');
+const { HSR_RECORD, fmtTime, stat, compact, STARS, byRarityLevel, badgeOf, activeSets, hoyoHeaders, hoyoError } = require('./shared.cjs');
 
 // HoYoLAB 星鐵的屬性回的是英文小寫
 const HSR_ELEMENT = { physical: '物理', fire: '火', ice: '冰', lightning: '雷', wind: '風', quantum: '量子', imaginary: '虛數' };
 const hsrMember = (a) => ({ id: String(a.id), name: a.name || '', icon: a.icon || '', level: Number(a.level) || 0, rank: `${Number(a.rank) || 0} 魂`, rarity: Number(a.rarity) || 0, element: HSR_ELEMENT[a.element] || a.element || '' });
 
-function hsrCharacters(list, sig) {
+/** 生效中的套裝，name 先放套裝編號；遺器和飾品兩個欄位都沒有 = 讀不到 */
+function hsrWorn(a) {
+  if (!a.relics && !a.ornaments) return undefined;
+  return activeSets([...(a.relics || []), ...(a.ornaments || [])].map((r) => { const id = relicSetId(r?.id); return { key: id, name: id }; }), [4, 2]);
+}
+/** 換上套裝名稱與圖示（查不到的那一套不列）；table 是 null = 名稱整個沒載到 */
+function hsrSets(a, table) {
+  const worn = table && hsrWorn(a);
+  if (!worn) return undefined;
+  const en = apiLang() === 'en-us';
+  return worn.flatMap(({ name: id, n }) => {
+    const s = table[id];
+    return s ? [{ name: (en && s.en) || TW_NAMES[id] || toTw(s.zh || s.en), icon: s.icon || '', n }] : [];
+  });
+}
+
+function hsrCharacters(list, sig, table) {
   return (list || []).map((a) => {
     const weapon = a.equip ? { id: String(a.equip.id ?? ''), name: a.equip.name || '', icon: a.equip.icon || '', level: Number(a.equip.level) || 0, refine: `疊影 ${Number(a.equip.rank) || 1}`, refineNum: Number(a.equip.rank) || 1, rarity: Number(a.equip.rarity) || 0 } : null;
-    return { ...hsrMember(a), image: a.image || '', weapon, badge: badgeOf(a.rank, weapon, isSignature('SRMI', a, weapon, sig)) };
+    const sets = hsrSets(a, table);
+    return { ...hsrMember(a), ...(sets && { sets }), image: a.image || '', weapon, badge: badgeOf(a.rank, weapon, isSignature('SRMI', a, weapon, sig)) };
   }).sort(byRarityLevel);
 }
 
@@ -77,7 +97,7 @@ function hsrPeak(rec, period) {
   };
 }
 
-function normalizeHsr({ role, index, avatars, moc, pf, as, peak, sig }) {
+function normalizeHsr({ role, index, avatars, moc, pf, as, peak, sig, sets }) {
   const s = index?.stats || {};
   return {
     gameId: 'SRMI',
@@ -86,7 +106,7 @@ function normalizeHsr({ role, index, avatars, moc, pf, as, peak, sig }) {
       stat('活躍天數', s.active_days), stat('解鎖角色', s.avatar_num), stat('達成成就', s.achievement_num),
       stat('戰利品開啟', s.chest_num), stat('忘卻之庭', s.abyss_process), stat('夢境護照貼紙', s.dream_paster_num),
     ]),
-    characters: hsrCharacters(avatars?.avatar_list || index?.avatar_list, sig),
+    characters: hsrCharacters(avatars?.avatar_list || index?.avatar_list, sig, sets),
     challenges: compact([
       ...(moc || []).map((d, i) => hsrChallenge('moc', '忘卻之庭', d, i ? '上期' : '本期')),
       ...(pf || []).map((d, i) => hsrChallenge('pf', '虛構敘事', d, i ? '上期' : '本期')),
@@ -96,8 +116,11 @@ function normalizeHsr({ role, index, avatars, moc, pf, as, peak, sig }) {
   };
 }
 
-/** @param signatures 選用：(5★ 角色 id[]) => Promise<{ 角色 id: 專武光錐 id }> */
-async function fetchHsr({ role, fetchJson, onProgress, signatures }) {
+/**
+ * @param signatures 選用：(5★ 角色 id[]) => Promise<{ 角色 id: 專武光錐 id }>
+ * @param relicSets 選用：(套裝編號[]) => Promise<{ 編號: { zh, en, icon } } | null>（relic-sets.cjs）
+ */
+async function fetchHsr({ role, fetchJson, onProgress, signatures, relicSets }) {
   const warnings = [];
   const get = async (p, extra = {}, where = p) => {
     const q = new URLSearchParams({ server: role.region, role_id: role.uid, ...extra });
@@ -124,7 +147,12 @@ async function fetchHsr({ role, fetchJson, onProgress, signatures }) {
     onProgress?.('對照專武');
     try { sig = await signatures(fives); } catch { /* 查不到就用內建的常駐對照 */ }
   }
-  return { ...normalizeHsr({ role, index, avatars, moc, pf, as, peak, sig }), warnings };
+  let sets = null;
+  if (relicSets && avatars?.avatar_list) {
+    onProgress?.('讀取遺器套裝名稱');
+    try { sets = await relicSets(avatars.avatar_list.flatMap((a) => (hsrWorn(a) || []).map((s) => s.name))); } catch { /* 名稱查不到就不列套裝 */ }
+  }
+  return { ...normalizeHsr({ role, index, avatars, moc, pf, as, peak, sig, sets }), warnings, ...(relicSets && !sets && avatars?.avatar_list && { setsError: '連不上 nanoka，查不到遺器套裝名稱' }) };
 }
 
 module.exports = { hsrChallenge, hsrPeak, normalizeHsr, fetchHsr };
