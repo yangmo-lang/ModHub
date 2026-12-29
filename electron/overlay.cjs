@@ -66,6 +66,17 @@ function normalizeHotkey(input) {
 }
 
 /**
+ * 把鍵盤焦點還給遊戲。置頂視窗放掉焦點時，系統會先給別的置頂視窗（第二螢幕的工作列、另一個小視窗），遊戲收不到按鍵；
+ * 先暫時取消置頂再放，焦點才會回到底下的遊戲。焦點不在這個視窗時照常執行就好
+ */
+function giveBack(win, fn) {
+  if (!win.isFocused()) { fn(); return; }
+  win.setAlwaysOnTop(false);
+  fn();
+  if (!win.isDestroyed()) win.setAlwaysOnTop(true, 'screen-saver');
+}
+
+/**
  * @param ctx { BrowserWindow, globalShortcut, screen, preload, load(win, hash), currentGame(), listProcesses?, sleep?, onShow? }
  */
 function createOverlay(ctx) {
@@ -118,7 +129,8 @@ function createOverlay(ctx) {
 
   function hide() {
     if (win && !win.isDestroyed() && win.isVisible()) {
-      win.hide();
+      const w = win;
+      giveBack(w, () => { if (w.isFocused()) w.blur(); w.hide(); });
       lastHide = Date.now();
     }
   }
@@ -203,4 +215,4 @@ function createOverlay(ctx) {
   return { setHotkey, suspend, toggle, show, hide, destroy, setWide, get hotkey() { return hotkey; }, get window() { return win; } };
 }
 
-module.exports = { createOverlay, normalizeHotkey, parseTasklist, detectGame, isGameRunning, DEFAULT_HOTKEY, GAME_EXE, exesOf };
+module.exports = { createOverlay, giveBack, normalizeHotkey, parseTasklist, detectGame, isGameRunning, DEFAULT_HOTKEY, GAME_EXE, exesOf };

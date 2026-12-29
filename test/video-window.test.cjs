@@ -45,6 +45,8 @@ function setup(t, { taken = [], saved, overlayKey = 'Alt+N' } = {}) {
     blur() { this.focused = false; this.calls.push('blur'); }
     focus() { this.focused = true; this.calls.push('focus'); }
     isFocused() { return this.focused; }
+    setFocusable(v) { this.focusable = v; this.focused = false; }
+    setSkipTaskbar(v) { this.skipTaskbar = v; }
     moveTop() {}
     show() { this.shown = true; this.calls.push('show'); }
     showInactive() { this.shown = true; this.calls.push('showInactive'); }
@@ -277,6 +279,28 @@ test('收起時靜音；螢幕不見了移回來；介面重新載入後再送�
   w.webContents.fire('did-finish-load');
   await new Promise((r) => setTimeout(r, 5));
   assert.deepEqual(w.sent.filter(([c]) => c === 'video:show'), [['video:show', { gameId: 'ZZMI' }]]);
+});
+
+test('只看影片時點視窗不搶焦點；要打字或離開後再點才拿焦點；遊戲在前景時不亂動', async (t) => {
+  const e = setup(t);
+  await e.video.open({ gameId: 'SRMI' });
+  const { guest } = e.attach();
+  const w = e.wins[0];
+  const click = () => guest.fire('before-mouse-event', {}, { type: 'mouseDown' });
+  w.focused = false; // 焦點在遊戲
+  guest.fire('enter-html-full-screen');
+  assert.equal(w.focusable, undefined, '焦點不在影片視窗時不能呼叫 setFocusable');
+  w.focused = true;
+  click();
+  assert.equal(w.focusable, false);
+  e.video.type();
+  assert.deepEqual([w.focusable, w.focused, w.skipTaskbar], [true, true, true]);
+  click();
+  assert.equal(w.focusable, false);
+  guest.fire('leave-html-full-screen');
+  assert.equal(w.focusable, false, '影片自己結束全螢幕時不搶焦點');
+  click();
+  assert.deepEqual([w.focusable, w.focused], [true, true]);
 });
 
 test('快捷鍵：鎖定不亂動焦點，操作失敗會說原因，只看影片時工具列跟著進全螢幕', async (t) => {

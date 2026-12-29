@@ -2,11 +2,17 @@ import React, { useEffect, useRef, useState } from 'react';
 import { api, errText } from './common.jsx';
 import { useAppearance } from './theme.js';
 import { lang } from './i18n/index.js';
-import { guideQuery, isVideoPage, parseVideoInput, readVideoMemory, saveVideoMemory, searchUrl, siteOf, VIDEO_HOTKEYS } from './lib/videoUrl.js';
+import { guideQuery, isVideoPage, parseVideoInput, readVideoMemory, sameVideo, saveVideoMemory, searchUrl, siteOf, VIDEO_HOTKEYS, withTime } from './lib/videoUrl.js';
 
 const PARTITION = 'persist:modhub-video';
 const SHORT = { SRMI: '星鐵', ZZMI: '絕區零', WWMI: '鳴潮', EFMI: '終末地', GIMI: '原神' };
 const SIZES = [['s', '小'], ['m', '中'], ['l', '大']];
+// 在影片網頁裡讀目前看到幾秒；廣告中不算
+const READ_TIME = `(() => {
+  if (document.querySelector('#movie_player.ad-showing')) return null;
+  const v = [...document.querySelectorAll('video')].filter((x) => x.clientWidth > 0).sort((a, b) => b.clientWidth - a.clientWidth)[0];
+  return v ? [location.href, v.currentTime, v.duration] : null;
+})()`;
 const INITIAL = { opacity: 1, locked: false, only: false, playing: false, hotkeys: {}, hotkeyErrors: {}, sites: [] };
 
 const ICON = {
@@ -104,7 +110,9 @@ export default function VideoWindow() {
       if (!site) return;
       current.current = e.url;
       setSiteId(site);
-      saveVideoMemory(gameRef.current, isVideoPage(e.url) ? { site, url: e.url } : { site });
+      // 同一支影片只是網址變了（網站把 t 拿掉）：留著記住的秒數
+      const known = readVideoMemory()[gameRef.current]?.url;
+      saveVideoMemory(gameRef.current, isVideoPage(e.url) && !(known && sameVideo(known, e.url)) ? { site, url: e.url } : { site });
     };
     const closeMenu = () => setMenu(false); // 點到影片就收起選單
     const events = [['dom-ready', onReady], ['did-start-loading', onStart], ['did-fail-load', onFail], ['did-navigate', onNav], ['did-navigate-in-page', onNav], ['focus', closeMenu]];
@@ -142,9 +150,27 @@ export default function VideoWindow() {
     return () => clearTimeout(t);
   }, [st.locked]);
 
+  const keepTime = async () => {
+    const gameId = gameRef.current;
+    try {
+      const r = ready.current && gameId ? await web.current.executeJavaScript(READ_TIME) : null;
+      const url = r && withTime(...r);
+      if (url) saveVideoMemory(gameId, { site: siteOf(url), url });
+    } catch { /* 網頁剛好在換頁 */ }
+  };
+  useEffect(() => {
+    if (!st.playing) return undefined;
+    const t = setInterval(keepTime, 15000);
+    return () => { clearInterval(t); keepTime(); }; // 暫停、收起時也記一次
+  }, [st.playing]);
+  const close = async () => {
+    await Promise.race([keepTime(), new Promise((r) => { setTimeout(r, 300); })]); // 網頁卡住也要關得掉
+    api.videoClose();
+  };
+
   useEffect(() => {
     if (!msg) return undefined;
-    const t = setTimeout(() => setMsg(''), 4000);
+    const t = setTimeout(() => setMsg(''), msg.length > 20 ? 8000 : 4000);
     return () => clearTimeout(t);
   }, [msg]);
 
@@ -169,7 +195,7 @@ export default function VideoWindow() {
   const lock = () => { setMenu(false); Promise.resolve(api.videoLock(true)).catch((e) => setMsg(errText(e))); };
   const opacity = (v) => { setSt((s) => ({ ...s, opacity: v / 100 })); api.videoSet({ opacity: v / 100 }); };
   const toggleMenu = () => { setMenu((v) => !v); setHelp(false); };
-  const key = (name) => st.hotkeys[name] || '';
+  const key = (name) => (st.hotkeyErrors?.[name] ? '' : st.hotkeys[name] || ''); // 沒註冊成功的不要顯示成能用
   const tip = (label, name) => (key(name) ? `${label}（${key(name)}）` : label);
 
   const siteSeg = (cls) => (
@@ -190,6 +216,7 @@ export default function VideoWindow() {
     return () => clearTimeout(t);
   }, [shownGame]);
 
+  const hints = VIDEO_HOTKEYS.filter(([name]) => name !== 'lock' && key(name));
   const other = chip && game && shownGame && shownGame !== game ? shownGame : null;
 
   return (
@@ -201,7 +228,7 @@ export default function VideoWindow() {
             {siteSeg('vw-wide')}
             {backBtn('vw-wide')}
             <input className="vw-input" aria-label="搜尋攻略影片，或貼上網址" placeholder="搜尋攻略影片，或貼上網址" value={text}
-              onChange={(e) => setText(e.target.value)} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
+              onChange={(e) => setText(e.target.value)} onPointerDown={() => { if (st.only) api.videoType(); }} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) submit(); }} />
             {seekBack('vw-mid')}
             <button className="vw-btn" onClick={() => control('play')} title={tip('播放／暫停', 'play')} aria-label="播放／暫停"><Icon name="play" /></button>
@@ -209,7 +236,7 @@ export default function VideoWindow() {
             {onlyBtn('vw-wide')}
             <button className={`vw-btn ${menu ? 'active' : ''}`} aria-expanded={menu} onClick={toggleMenu} title="更多" aria-label="更多">⋯</button>
             <button className="vw-btn" onClick={() => api.videoHide()} title={tip('隱藏', 'toggle')} aria-label="隱藏">—</button>
-            <button className="vw-btn vw-close" onClick={() => api.videoClose()} title="關閉" aria-label="關閉">✕</button>
+            <button className="vw-btn vw-close" onClick={close} title="關閉" aria-label="關閉">✕</button>
           </header>
         )}
         {!st.locked && menu && (
@@ -229,15 +256,13 @@ export default function VideoWindow() {
             <button className="vw-item" aria-expanded={help} onClick={() => setHelp(!help)}>快捷鍵一覽</button>
             {help && (
               <dl className="vw-keys">
-                {VIDEO_HOTKEYS.map(([name, label]) => <React.Fragment key={name}><dt>{label}</dt><dd>{key(name) ? <kbd>{key(name)}</kbd> : '已停用'}</dd></React.Fragment>)}
+                {VIDEO_HOTKEYS.map(([name, label]) => <React.Fragment key={name}><dt>{label}</dt><dd>{key(name) ? <kbd>{key(name)}</kbd> : st.hotkeyErrors?.[name] ? '被佔用' : '已停用'}</dd></React.Fragment>)}
               </dl>
             )}
           </div>
         )}
         {!st.locked && other && <button className="vw-chip" onClick={() => openGame(other)}>看{SHORT[other] || other}的攻略</button>}
-        {!st.locked && st.only && flash && (
-          <div className="vw-note">{key('play')} 播放 · {key('back')}／{key('forward')} 退／進 5 秒 · {key('toggle')} 顯示／隱藏</div>
-        )}
+        {!st.locked && st.only && flash && hints.length > 0 && <div className="vw-note vw-hint">{hints.map(([name, label]) => <span key={name}><kbd>{key(name)}</kbd> {label}</span>)}</div>}
         {lockHint && <div className="vw-note" role="status">{key('lock') ? <>已鎖定，按 <kbd>{key('lock')}</kbd> 解除</> : '已鎖定'}</div>}
         {!st.locked && msg && <div className="vw-note" role="alert">{msg}</div>}
       </div>

@@ -241,6 +241,7 @@ body.video-body { overflow: hidden; }
 .vw-chip { min-height: 28px; cursor: pointer; -webkit-app-region: no-drag; }
 .vw-chip ~ .vw-note { top: calc(100% + 40px); }
 .vw-note kbd { background: transparent; color: #fff; border-color: rgba(255, 255, 255, 0.4); }
+.vw-hint { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; border-radius: 14px; }
 .vw.locked .vw-note { top: 6px; }
 .vw-failed { flex: none; margin: 6px; }
 .vw-narrow, .vw-tiny { display: none; }

@@ -200,8 +200,8 @@ const releaser = releaseMod.createReleaser({
   canRelease: (win) => {
     if (!tray || quitting) return false;
     if (!win.isEnabled()) return false; // 開著原生對話框
-    // 其他看得到的視窗（登入、離愁軒、叫出中的遊戲內面板）或主視窗的子視窗還在
-    return BrowserWindow.getAllWindows().every((w) => w === win || w.isDestroyed() || (w.getParentWindow() !== win && !w.isVisible()));
+    // 其他看得到的視窗（登入、離愁軒、叫出中的遊戲內面板）或主視窗的子視窗還在；攻略影片小視窗不算，邊玩邊看時正需要省記憶體
+    return BrowserWindow.getAllWindows().every((w) => w === win || w === video?.window || w.isDestroyed() || (w.getParentWindow() !== win && !w.isVisible()));
   },
   release: async (win) => {
     // 設定、標籤備註等對話框開到一半：釋放會把打的字丟掉，先留著。安裝確認不算，重建時會再跳一次
@@ -217,6 +217,12 @@ const releaser = releaseMod.createReleaser({
     win.destroy();
   },
 });
+
+/** 換面板的快捷鍵：影片視窗的先放掉再重新註冊，兩邊才不會互相佔住、或留著已經不成立的錯誤 */
+function setPanelHotkey(key) {
+  video?.suspend(true);
+  try { return overlay.setHotkey(key); } finally { video?.suspend(false); }
+}
 
 /** 叫出主視窗；沒有就建立 */
 function showMain() {
@@ -359,7 +365,11 @@ app.whenReady().then(() => {
   ipcMain.handle('i18n:names', () => gameNames());
   logger.init(path.join(app.getPath('userData'), 'logs'));
   logger.write('INFO', `ModHub ${app.getVersion()} 啟動`);
-  app.on('render-process-gone', (_e, _wc, d) => logger.write('ERROR', 'render-process-gone', d));
+  app.on('render-process-gone', (_e, wc, d) => {
+    logger.write('ERROR', 'render-process-gone', d);
+    // 正在錄快捷鍵時當掉：把暫停的快捷鍵恢復
+    if (wc === mainWin?.webContents) { overlay?.suspend(false); video?.suspend(false); }
+  });
   app.on('child-process-gone', (_e, d) => logger.write('ERROR', 'child-process-gone', d));
   ipcMain.on('log:renderer', (_e, level, msg) => logger.write(level === 'warn' ? 'WARN' : 'ERROR', '[介面]', String(msg).slice(0, 4000)));
   ipcMain.handle('diag:export', async () => {
@@ -513,7 +523,7 @@ app.whenReady().then(() => {
       try { startup.applyLoginItem(app, settings.openAtLogin); } catch (e) { logger.write('WARN', '開機啟動設定失敗', e); }
     }
     if (before.overlayHotkey !== settings.overlayHotkey && settings.overlayHotkey !== undefined) {
-      try { overlay?.setHotkey(settings.overlayHotkey); tray?.refreshMenu(); } catch (e) { logger.write('WARN', '匯入的面板快捷鍵無法使用', e); }
+      try { setPanelHotkey(settings.overlayHotkey); tray?.refreshMenu(); } catch (e) { logger.write('WARN', '匯入的面板快捷鍵無法使用', e); }
     }
     return { done: r.done, backupDir: r.backupDir, skipped: r.skipped };
   });
@@ -654,7 +664,9 @@ app.whenReady().then(() => {
     },
   });
   // 需要系統管理員權限的程式：工作排程 → 否則 fallback（預設 ShellExecute runas，跳 UAC）
-  const startElevated = (name, exe, args, dir, fallback) => elevApi.start(name, fallback || (() => elevated.runAsAdmin(exe, args, dir)));
+  // 自動每日、匯入藍圖都靠看畫面和模擬滑鼠操作遊戲：置頂的影片小視窗、面板會擋住畫面、接走點擊，開始前先收起來
+  const clearScreen = () => { video?.hide(); overlay?.hide(); };
+  const startElevated = (name, exe, args, dir, fallback) => { clearScreen(); return elevApi.start(name, fallback || (() => elevated.runAsAdmin(exe, args, dir))); };
   // 透過 XXMI 啟動遊戲（gui = 只開 XXMI 視窗，不走工作排程）
   const launchXxmi = async (gameId, opts = {}) => {
     const id = gameById(gameId).id;
@@ -687,7 +699,7 @@ app.whenReady().then(() => {
     shell,
     BrowserWindow,
     downloadsDir: () => app.getPath('downloads'),
-    launchGame: () => launchXxmi('ZZMI'),
+    launchGame: () => { clearScreen(); return launchXxmi('ZZMI'); },
     xxmiRoot: () => settings.xxmiRoot,
     // ModHub 抽卡紀錄裡的絕區零 UID（最近更新的在前），用來分辨國際服的區服
     zzzUids: () => {
@@ -712,10 +724,10 @@ app.whenReady().then(() => {
     BrowserWindow,
     modsDir: () => config.modsDirFor(settings, 'EFMI'),
     downloadsDir: () => app.getPath('downloads'),
-    launchGame: () => launchXxmi('EFMI'),
+    launchGame: () => { clearScreen(); return launchXxmi('EFMI'); },
     startElevated,
     // 匯入藍圖的啟動參數和定時工作排程裡的不一樣，不能走工作排程
-    runAsAdmin: elevated.runAsAdmin,
+    runAsAdmin: (...a) => { clearScreen(); return elevated.runAsAdmin(...a); },
     emit: emitAll,
     notify,
   });
@@ -730,7 +742,7 @@ app.whenReady().then(() => {
     BrowserWindow,
     downloadsDir: () => app.getPath('downloads'),
     xxmiRoot: () => settings.xxmiRoot,
-    launchGame: () => launchXxmi('SRMI'),
+    launchGame: () => { clearScreen(); return launchXxmi('SRMI'); },
     startElevated,
     emit: emitAll,
     notify,
@@ -805,7 +817,7 @@ app.whenReady().then(() => {
   ipcMain.handle('game:running', (_e, gameId) => overlayMod.isGameRunning(gameById(gameId).id));
   ipcMain.handle('overlay:getHotkey', () => ({ hotkey: overlay.hotkey, saved: savedHotkey, default: overlayMod.DEFAULT_HOTKEY, error: hotkeyError }));
   ipcMain.handle('overlay:setHotkey', (_e, key) => {
-    const hotkey = overlay.setHotkey(String(key ?? ''));
+    const hotkey = setPanelHotkey(String(key ?? ''));
     hotkeyError = '';
     settings = { ...settings, overlayHotkey: hotkey };
     config.saveSettings(app.getPath('userData'), settings);
@@ -816,8 +828,8 @@ app.whenReady().then(() => {
   ipcMain.handle('overlay:hide', () => overlay.hide());
   ipcMain.handle('overlay:setWide', (_e, on) => overlay.setWide(Boolean(on)));
   ipcMain.handle('overlay:openMain', () => {
-    overlay.hide();
     showMain();
+    overlay.hide(); // 主視窗先拿到焦點，才不會繞去遊戲
   });
   // ---------- 攻略影片視窗 ----------
   video = videoMod.createVideoWindow({
@@ -829,9 +841,11 @@ app.whenReady().then(() => {
     emit: (state) => emitAll('video:state', state),
   });
   ipcMain.handle('video:open', (_e, opts) => {
-    overlay.hide();
-    return video.open({ gameId: gameById(opts?.gameId || settings.lastGame || 'SRMI').id });
+    const opened = video.open({ gameId: gameById(opts?.gameId || settings.lastGame || 'SRMI').id });
+    overlay.hide(); // 影片視窗先拿到焦點，才不會繞去遊戲
+    return opened;
   });
+  ipcMain.handle('video:type', () => video.type());
   ipcMain.handle('video:hide', () => video.hide());
   ipcMain.handle('video:close', () => video.close());
   ipcMain.handle('video:state', () => video.state());

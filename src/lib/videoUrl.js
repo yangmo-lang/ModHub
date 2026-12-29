@@ -23,6 +23,21 @@ export function isVideoPage(url) {
   return /^\/([a-z]{2}(-[a-z]+)?\/)?(video|bangumi\/play)\/[^/]+/i.test(u.pathname); // 前面可能有語言：/zh-Hans/video/…
 }
 
+/** 同一支影片（網址上的時間、來源參數不同也算） */
+export function sameVideo(a, b) {
+  const id = (url) => { const u = isVideoPage(url) && parse(url); return u && (u.searchParams.get('v') || `${u.pathname.replace(/\/$/, '')}?${u.searchParams.get('p') || ''}`); };
+  return Boolean(id(a)) && id(a) === id(b);
+}
+
+/** 記住看到哪裡：把秒數放進網址的 t（兩個網站都認得），下次從那裡開始；快看完了就拿掉。不用記的回 null */
+export function withTime(url, time, duration) {
+  if (!isVideoPage(url) || !Number.isFinite(duration) || !(time >= 30)) return null; // 直播沒有長度
+  const u = parse(url);
+  if (time > duration - 10) u.searchParams.delete('t');
+  else u.searchParams.set('t', String(Math.floor(time)));
+  return u.href;
+}
+
 const toHttps = (url) => url.replace(/^http:\/\//i, 'https://');
 
 export const searchUrl = (site, q) => site.search.replace('{q}', () => encodeURIComponent(q));

@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('modhub', {
   overlaySetWide: (on) => ipcRenderer.invoke('overlay:setWide', on),
   // 攻略影片視窗
   videoOpen: (opts) => ipcRenderer.invoke('video:open', opts),
+  videoType: () => ipcRenderer.invoke('video:type'), // 要打字了，讓視窗拿鍵盤焦點
   videoHide: () => ipcRenderer.invoke('video:hide'),
   videoClose: () => ipcRenderer.invoke('video:close'),
   videoState: () => ipcRenderer.invoke('video:state'),

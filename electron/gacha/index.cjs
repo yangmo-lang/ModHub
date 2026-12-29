@@ -401,14 +401,15 @@ function register(ipcMain, ctx) {
 
   // ---- 離愁軒摘要：在 ModHub 開的視窗裡登入離愁軒，讀取頁面上的卡池卡片 ----
   let lcxWin = null;
+  let lcxParent = null; // 按下按鈕的那個視窗（不能隨便挑一個：掛在攻略影片視窗下，關影片會連登入一起關掉）
   const lcxWindow = () => {
     if (!lcxWin) {
       const { BrowserWindow } = require('electron');
-      lcxWin = createLcxWindow({ BrowserWindow, parent: () => BrowserWindow.getAllWindows().find((w) => !w.getParentWindow?.() && w.isVisible()) });
+      lcxWin = createLcxWindow({ BrowserWindow, parent: () => lcxParent });
     }
     return lcxWin;
   };
-  ipcMain.handle('gacha:lcxOpen', () => { lcxWindow().open(); return true; });
+  ipcMain.handle('gacha:lcxOpen', (e) => { lcxParent = require('electron').BrowserWindow.fromWebContents(e.sender); lcxWindow().open(); return true; });
   ipcMain.handle('gacha:lcxClose', () => { lcxWindow().close(); return true; });
   ipcMain.handle('gacha:lcxRead', async () => {
     const data = await lcxWindow().read();

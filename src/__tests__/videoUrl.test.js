@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { VIDEO_KEY, guideQuery, isVideoPage, parseVideoInput, readVideoMemory, saveVideoMemory, siteOf } from '../lib/videoUrl.js';
+import { VIDEO_KEY, guideQuery, isVideoPage, parseVideoInput, readVideoMemory, sameVideo, saveVideoMemory, siteOf, withTime } from '../lib/videoUrl.js';
 
 const site = { id: 'youtube', search: 'https://www.youtube.com/results?search_query={q}' };
 const url = (s) => parseVideoInput(s, site)?.url;
@@ -46,5 +46,23 @@ describe('影片頁、搜尋字、記憶', () => {
     expect(readVideoMemory().B).toEqual({ url: 'https://youtu.be/a', site: 'bilibili' });
     localStorage.setItem(VIDEO_KEY, '{');
     expect(readVideoMemory()).toEqual({});
+  });
+});
+
+describe('看到哪裡', () => {
+  it('秒數放進網址；太前面、直播、搜尋頁不記；快看完就拿掉', () => {
+    expect(withTime('https://www.youtube.com/watch?v=a&t=5s', 194.7, 600)).toBe('https://www.youtube.com/watch?v=a&t=194');
+    expect(withTime('https://www.bilibili.com/video/BV1/?p=2', 60, 600)).toBe('https://www.bilibili.com/video/BV1/?p=2&t=60');
+    expect(withTime('https://www.youtube.com/watch?v=a&t=194', 595, 600)).toBe('https://www.youtube.com/watch?v=a');
+    expect(withTime('https://www.youtube.com/watch?v=a', 10, 600)).toBeNull();
+    expect(withTime('https://www.youtube.com/watch?v=a', 100, Infinity)).toBeNull();
+    expect(withTime('https://www.youtube.com/results?search_query=a', 100, 600)).toBeNull();
+  });
+  it('同一支影片', () => {
+    expect(sameVideo('https://www.youtube.com/watch?v=a&t=194', 'https://www.youtube.com/watch?v=a&pp=x')).toBe(true);
+    expect(sameVideo('https://www.youtube.com/watch?v=a', 'https://www.youtube.com/watch?v=b')).toBe(false);
+    expect(sameVideo('https://www.bilibili.com/video/BV1?t=60', 'https://www.bilibili.com/video/BV1/')).toBe(true);
+    expect(sameVideo('https://www.bilibili.com/video/BV1?p=1', 'https://www.bilibili.com/video/BV1?p=2')).toBe(false);
+    expect(sameVideo('https://www.youtube.com/', 'https://www.youtube.com/')).toBe(false);
   });
 });

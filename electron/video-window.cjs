@@ -6,7 +6,7 @@
 /* global document, window */ // guestControl 是在影片網頁裡執行的
 const path = require('node:path');
 const store = require('./json-store.cjs');
-const { normalizeHotkey } = require('./overlay.cjs');
+const { giveBack, normalizeHotkey } = require('./overlay.cjs');
 const { VIDEO_SITES } = require('./maps.cjs');
 
 const DEFAULT_HOTKEYS = { toggle: 'Alt+V', play: 'Alt+\\', back: 'Alt+[', forward: 'Alt+]', lock: 'Alt+;' };
@@ -128,6 +128,7 @@ function createVideoWindow(ctx) {
   let locked = false;
   let only = false;
   let playing = false;
+  let quiet = false; // 點了也不搶鍵盤焦點（只看影片時）
   let suspended = false;
   let hoverTimer = null;
   let hoverTop = false;
@@ -247,8 +248,22 @@ function createVideoWindow(ctx) {
     locked = on;
     if (!alive()) return;
     win.setIgnoreMouseEvents(on);
-    if (on && win.isFocused()) win.blur(); // 焦點還給遊戲；焦點本來就在遊戲時不要動（會跳到別的視窗）
+    if (on) giveBack(win, () => { if (win.isFocused()) win.blur(); }); // 焦點本來就在遊戲時不要動
   }
+
+  /**
+   * 只看影片時點影片、點工具列都不搶焦點，角色照樣能走。
+   * setFocusable 會順便放掉焦點，遊戲在前景時呼叫會害遊戲失焦：進入前要先確認焦點在影片視窗
+   */
+  function setQuiet(on) {
+    if (!alive() || quiet === on || (on && !win.isFocused())) return;
+    quiet = on;
+    if (on) { giveBack(win, () => win.setFocusable(false)); return; }
+    win.setFocusable(true);
+    win.setSkipTaskbar(true); // setFocusable(true) 會讓它出現在工作列
+    win.focus();
+  }
+  const pressed = (ev, mouse) => mouse?.type === 'mouseDown';
 
   // ---------- 視窗 ----------
   function workAreas() { return ctx.screen.getAllDisplays().map((d) => d.workArea); }
@@ -284,7 +299,8 @@ function createVideoWindow(ctx) {
       set({ playing: true });
     });
     g.on('media-paused', () => set({ playing: false }));
-    g.on('enter-html-full-screen', () => { set({ only: true }); if (g === guest) liftToolbar(); });
+    g.on('enter-html-full-screen', () => { set({ only: true }); if (g === guest) { liftToolbar(); setQuiet(true); } });
+    g.on('before-mouse-event', (ev, mouse) => { if (g === guest && pressed(ev, mouse)) setQuiet(only); });
     g.on('leave-html-full-screen', () => set({ only: false }));
     g.on('did-navigate', () => { set({ only: false, playing: false }); if (g === guest) fitPage(); });
     g.on('dom-ready', () => { if (g === guest) fitPage(); });
@@ -296,7 +312,7 @@ function createVideoWindow(ctx) {
     win = null;
     guest = null;
     readyWin = null;
-    locked = only = playing = false;
+    locked = only = playing = quiet = false;
     if (hoverTimer) stopEvery(hoverTimer);
     hoverTimer = null;
     hoverTop = false;
@@ -340,6 +356,7 @@ function createVideoWindow(ctx) {
       await waitReady(w);
       if (!w.isDestroyed()) w.webContents.send('video:show', { gameId });
     });
+    w.webContents.on('before-mouse-event', (ev, mouse) => { if (!only && pressed(ev, mouse)) setQuiet(false); });
     w.webContents.on('did-attach-webview', (_e, g) => watchGuest(g));
     ctx.load(w, 'video');
     return w;
@@ -367,8 +384,12 @@ function createVideoWindow(ctx) {
     applyLock(false);
     bringBack();
     if (w.isMinimized()) w.restore();
-    w.show();
-    w.focus();
+    if (only) w.showInactive();
+    else {
+      w.show();
+      if (quiet) setQuiet(false);
+      else w.focus();
+    }
     w.moveTop();
     changed();
     await waitReady(w);
@@ -401,7 +422,7 @@ function createVideoWindow(ctx) {
     mute(true);
     run('pause');
     playing = false;
-    win.hide();
+    giveBack(win, () => { if (win.isFocused()) win.blur(); win.hide(); });
     changed();
   }
 
@@ -488,7 +509,7 @@ function createVideoWindow(ctx) {
     w.destroy();
   }
 
-  return { open, note, hide, close: destroy, destroy, toggle, state, set, size, lock, control, setHotkey, resetHotkeys, suspend, get window() { return win; } };
+  return { open, note, type: () => setQuiet(false), hide, close: destroy, destroy, toggle, state, set, size, lock, control, setHotkey, resetHotkeys, suspend, get window() { return win; } };
 }
 
 module.exports = { createVideoWindow, guestControl, pageZoom, fitBounds, resizeAtCorner, DEFAULT_HOTKEYS, PRESETS, TOOLBAR_HEIGHT };

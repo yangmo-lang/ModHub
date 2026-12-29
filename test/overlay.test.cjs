@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { createOverlay, normalizeHotkey, parseTasklist, detectGame, DEFAULT_HOTKEY, isGameRunning } = require('../electron/overlay.cjs');
+const { createOverlay, giveBack, normalizeHotkey, parseTasklist, detectGame, DEFAULT_HOTKEY, isGameRunning } = require('../electron/overlay.cjs');
 
 test('快捷鍵格式：正規化、需要修飾鍵（F 鍵除外）、拒絕不認得的按鍵', () => {
   assert.equal(DEFAULT_HOTKEY, 'Alt+N');
@@ -58,6 +58,15 @@ test('換快捷鍵：成功才換；被佔用時保留原本的；空字串 = �
   assert.equal(ov.setHotkey(''), '');
   assert.equal(gs.reg.size, 0);
   ov.destroy();
+});
+
+test('還焦點給遊戲：有焦點時先取消置頂再放，做完恢復；沒有焦點時不動置頂', () => {
+  const calls = [];
+  const win = (focused) => ({ isFocused: () => focused, isDestroyed: () => false, setAlwaysOnTop: (v) => calls.push(v) });
+  giveBack(win(true), () => calls.push('hide'));
+  assert.deepEqual(calls.splice(0), [false, 'hide', true]);
+  giveBack(win(false), () => calls.push('hide'));
+  assert.deepEqual(calls, ['hide']);
 });
 
 test('第一次叫出：等介面掛好才送 overlay:show；叫出中再按不會重複送', async () => {

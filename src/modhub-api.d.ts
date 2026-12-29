@@ -47,6 +47,8 @@ interface ModhubApi {
   overlaySetWide(on?: any): Promise<any>;
   /** video:open */
   videoOpen(opts?: any): Promise<any>;
+  /** video:type */
+  videoType(): Promise<any>;
   /** video:hide */
   videoHide(): Promise<any>;
   /** video:close */

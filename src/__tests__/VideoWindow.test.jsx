@@ -17,7 +17,7 @@ const api = {
   videoState: vi.fn(async () => state),
   onVideoState: on('state'), onVideoShow: on('show'), onVideoHover: on('hover'), onVideoNote: on('note'),
   videoHide: vi.fn(), videoClose: vi.fn(), videoSize: vi.fn(), videoSet: vi.fn(),
-  videoLock: vi.fn(async () => {}),
+  videoLock: vi.fn(async () => {}), videoType: vi.fn(),
   videoControl: vi.fn(async () => ({ ok: true })),
   openExternal: vi.fn(),
 };
@@ -125,7 +125,7 @@ describe('攻略影片視窗', () => {
     expect(away()).toBe(false);
     await push({ only: true });
     expect(away()).toBe(false);
-    expect(screen.getByText(/Alt\+P 播放/)).toBeTruthy();
+    expect(screen.getByText('Alt+P')).toBeTruthy();
     await act(async () => { vi.advanceTimersByTime(2000); });
     expect(away()).toBe(true);
     await act(async () => { cbs.hover({ top: true }); });
@@ -135,6 +135,23 @@ describe('攻略影片視窗', () => {
     await act(async () => { cbs.note({ message: '廣告播放中不能快轉' }); });
     expect(away()).toBe(false);
     expect(screen.getByText('廣告播放中不能快轉')).toBeTruthy();
+  });
+
+  it('暫停和關閉時記住看到哪裡；沒註冊成功的快捷鍵不顯示成能用', async () => {
+    const { container } = await open();
+    const wv = container.querySelector('webview');
+    const url = 'https://www.youtube.com/watch?v=abc';
+    wv.executeJavaScript = vi.fn(async () => [url, 194.7, 600]);
+    await act(async () => { fireEvent(wv, new Event('dom-ready')); });
+    await push({ playing: true });
+    await push({ playing: false });
+    expect(JSON.parse(localStorage.getItem('modhub.video')).SRMI.url).toBe(`${url}&t=194`);
+    wv.executeJavaScript.mockResolvedValue([url, 300, 600]);
+    await push({ hotkeyErrors: { play: '可能已被其他程式佔用' } });
+    expect(screen.getByLabelText('播放／暫停').title).toBe('播放／暫停');
+    await act(async () => { fireEvent.click(screen.getByLabelText('關閉')); });
+    expect(JSON.parse(localStorage.getItem('modhub.video')).SRMI.url).toBe(`${url}&t=300`);
+    expect(api.videoClose).toHaveBeenCalled();
   });
 
   it('鎖定：沒有工具列，提示 3 秒後消失', async () => {
