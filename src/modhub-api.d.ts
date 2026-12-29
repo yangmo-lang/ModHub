@@ -45,6 +45,34 @@ interface ModhubApi {
   overlayHide(): Promise<any>;
   /** overlay:setWide */
   overlaySetWide(on?: any): Promise<any>;
+  /** video:open */
+  videoOpen(opts?: any): Promise<any>;
+  /** video:hide */
+  videoHide(): Promise<any>;
+  /** video:close */
+  videoClose(): Promise<any>;
+  /** video:state */
+  videoState(): Promise<any>;
+  /** video:set */
+  videoSet(patch?: any): Promise<any>;
+  /** video:size */
+  videoSize(size?: any): Promise<any>;
+  /** video:lock */
+  videoLock(on?: any): Promise<any>;
+  /** video:control */
+  videoControl(action?: any): Promise<any>;
+  /** video:setHotkey */
+  videoSetHotkey(name?: any, key?: any): Promise<any>;
+  /** video:resetHotkeys */
+  videoResetHotkeys(): Promise<any>;
+  /** 事件 video:show；回傳取消訂閱的函式 */
+  onVideoShow(cb: (payload: any) => void): () => void;
+  /** 事件 video:state；回傳取消訂閱的函式 */
+  onVideoState(cb: (payload: any) => void): () => void;
+  /** 事件 video:hover；回傳取消訂閱的函式 */
+  onVideoHover(cb: (payload: any) => void): () => void;
+  /** 事件 video:note；回傳取消訂閱的函式 */
+  onVideoNote(cb: (payload: any) => void): () => void;
   /** maps:list */
   mapsList(): Promise<any>;
   /** blueprint:sites */

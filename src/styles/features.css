@@ -205,3 +205,49 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .pl-scope { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px 0; }
 .pl-scope .seg button { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pl-scope .seg button:disabled { opacity: 0.45; }
+
+/* 攻略影片視窗（#video） */
+body.video-body { overflow: hidden; }
+.vw { display: flex; flex-direction: column; height: 100vh; background: var(--bg); }
+.vw-chrome { position: relative; flex: none; z-index: 2; }
+/* 只看影片：影片在下面一層全螢幕，.vw 疊在上面，只有工具列和影片接滑鼠 */
+.vw.only .vw-chrome { position: fixed; inset: 0 0 auto 0; }
+.vw-chrome.away { display: none; }
+.vw:fullscreen { background: transparent; pointer-events: none; }
+.vw:fullscreen::backdrop { background: transparent; }
+.vw:fullscreen .vw-chrome { pointer-events: auto; }
+.vw-web { flex: 1; min-height: 0; width: 100%; border: 0; }
+.vw-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 40px; padding: 4px 6px; background: var(--panel); border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
+.vw-bar button, .vw-bar input { -webkit-app-region: no-drag; }
+.vw-grip { flex: none; width: 14px; text-align: center; color: var(--muted); cursor: move; }
+.vw-input { flex: 1; min-width: 96px; height: 30px; padding: 0 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--text); font-size: 12px; }
+.vw-btn { flex: none; min-width: 30px; height: 30px; padding: 0 6px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; color: var(--text); font-size: 13px; white-space: nowrap; cursor: pointer; }
+.vw-btn svg { display: block; margin: 0 auto; }
+.vw-btn:hover { border-color: var(--accent); }
+.vw-btn.active { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
+.vw-close:hover { border-color: var(--danger); color: var(--danger); }
+.vw-site { flex: none; }
+.vw-site button, .vw-menu .seg button { height: 28px; padding: 0 9px; font-size: 12px; white-space: nowrap; cursor: pointer; }
+.vw-site button.active { background: var(--accent-fill); color: #fff; }
+.vw-menu { position: absolute; top: 100%; right: 6px; z-index: 3; display: flex; flex-direction: column; gap: 4px; width: 240px; max-width: calc(100% - 12px); max-height: calc(100vh - 56px); overflow-y: auto; margin-top: 4px; padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); font-size: 12px; -webkit-app-region: no-drag; }
+.vw-row { display: flex; flex: none; align-items: center; gap: 8px; min-height: 30px; padding: 0 4px; }
+.vw-row input[type='range'] { flex: 1; min-width: 0; }
+.vw-num { width: 36px; text-align: right; color: var(--muted); }
+.vw-item { display: flex; flex: none; justify-content: space-between; align-items: center; gap: 8px; min-height: 30px; padding: 0 8px; background: none; border: 0; border-radius: 6px; color: var(--text); text-align: left; cursor: pointer; }
+.vw-item:hover:not(:disabled) { background: var(--panel-2); }
+.vw-keys { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; margin: 0; padding: 4px 8px; color: var(--muted); }
+.vw-keys dd { margin: 0; text-align: right; }
+.vw-chip, .vw-note { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 16px); padding: 5px 12px; border-radius: 999px; background: rgba(0, 0, 0, 0.82); border: 1px solid rgba(255, 255, 255, 0.18); color: #fff; font-size: 12px; text-align: center; }
+.vw-chip { min-height: 28px; cursor: pointer; -webkit-app-region: no-drag; }
+.vw-chip ~ .vw-note { top: calc(100% + 40px); }
+.vw-note kbd { background: transparent; color: #fff; border-color: rgba(255, 255, 255, 0.4); }
+.vw.locked .vw-note { top: 6px; }
+.vw-failed { flex: none; margin: 6px; }
+.vw-narrow, .vw-tiny { display: none; }
+@media (max-width: 599px) { .vw-bar .vw-wide { display: none; } .vw-row.vw-narrow { display: flex; } }
+@media (max-width: 399px) { .vw-bar .vw-mid { display: none; } .vw-row.vw-tiny { display: flex; } }
+.vw-settings { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.vw-settings summary { cursor: pointer; color: var(--muted); }
+.vw-settings details > .row { margin-top: 6px; }
+.vw-hotkey > span:first-child { width: 88px; flex: none; }
+.vw-settings .row input.hotkey-input { flex: none; }

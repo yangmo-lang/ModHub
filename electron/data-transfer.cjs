@@ -28,6 +28,7 @@ const LOCAL_CARRIED = [
 // 不帶走：都是介面狀態，重按一次就回來，有些還綁這台電腦
 const LOCAL_NOT_CARRIED = {
   'modhub.view': '上次停在哪個分頁',
+  'modhub.video': '攻略影片視窗上次看的網頁',
   'modhub.installLater': '這台電腦下載清單裡按過稍後的工作',
   'modhub.efmiLoader': '終末地用哪個載入器，看這台電腦裝了什麼',
   'modhub.sidebar': '側欄排序與篩選',
@@ -56,6 +57,7 @@ const NOT_TRANSFERRED = {
   'records.json': '最近一次查到的戰績，重新查詢就有',
   'showcase.json': '展示櫃查詢的快取',
   'window-state.json': '這台電腦的視窗大小與位置',
+  'video-window.json': '這台電腦上攻略影片視窗的大小、位置與快捷鍵',
   'record-signatures.json': '專武對照快取',
   'relic-sets.json': '星鐵遺器套裝名稱快取',
   'mod-updates.json': 'MOD 檢查更新的結果，重新檢查就有',

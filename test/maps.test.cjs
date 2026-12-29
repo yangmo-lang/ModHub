@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { isMapUrl, isWebUrl, MAPS, MAP_PARTITION, BLUEPRINT_PARTITION, blueprintSites, isBlueprintUrl, codeIn, setupMapWebviews } = require('../electron/maps.cjs');
+const { isMapUrl, isWebUrl, MAPS, MAP_PARTITION, BLUEPRINT_PARTITION, blueprintSites, isBlueprintUrl, codeIn, setupMapWebviews, isVideoUrl, VIDEO_PARTITION } = require('../electron/maps.cjs');
 
 test('isMapUrl 只接受 https 的 zmdmap.com 與子網域', () => {
   assert.ok(isMapUrl('https://www.zmdmap.com/'));
@@ -72,4 +72,60 @@ test('內嵌網頁：地圖和藍圖各待在自己的分區與網域，藍圖�
   const bp = sessions[BLUEPRINT_PARTITION];
   assert.deepEqual(['clipboard-sanitized-write', 'clipboard-read', 'media'].map((p) => bp.check(null, p)), [true, false, false]);
   assert.equal(sessions[MAP_PARTITION].check(null, 'clipboard-sanitized-write'), false);
+});
+
+test('攻略影片：只認 https 的影片網域', () => {
+  for (const u of ['https://www.youtube.com/watch?v=1', 'https://youtu.be/1', 'https://www.youtube-nocookie.com/embed/1', 'https://search.bilibili.com/all?keyword=x', 'https://b23.tv/abc']) assert.ok(isVideoUrl(u), u);
+  for (const u of ['http://www.youtube.com/', 'https://evilyoutube.com/', 'https://youtube.com.evil.example/', 'https://accounts.google.com/', 'file:///C:/x', undefined]) assert.ok(!isVideoUrl(u), String(u));
+});
+
+test('攻略影片：分區只給影片視窗用，權限只有全螢幕與寫入剪貼簿', () => {
+  const sessions = {};
+  const session = { fromPartition: (p) => (sessions[p] ||= {
+    setPermissionRequestHandler(f) { this.ask = f; }, setPermissionCheckHandler(f) { this.check = f; },
+    on(e, f) { this[e] = f; }, webRequest: { onBeforeRequest: (_f, f) => { sessions[p].before = f; } },
+  }) };
+  const appOn = {};
+  const outside = [];
+  const host = {};
+  setupMapWebviews({ app: { on: (e, f) => { appOn[e] = f; } }, session, shell: { openExternal: (u) => outside.push(u) }, isVideoHost: (wc) => wc === host });
+  const attach = (contents, src) => {
+    const on = {};
+    contents.on = (e, f) => { on[e] = f; };
+    appOn['web-contents-created'](null, contents);
+    const p = { src };
+    const prefs = {};
+    let blocked = false;
+    on['will-attach-webview']({ preventDefault: () => { blocked = true; } }, prefs, p);
+    return { blocked, partition: p.partition, prefs, on };
+  };
+  const ok = attach(host, 'https://www.youtube.com/');
+  assert.equal(ok.partition, VIDEO_PARTITION);
+  assert.equal(ok.prefs.disableHtmlFullscreenWindowResize, true);
+  assert.equal(ok.prefs.disablePopups, false, '開新分頁的連結要送得到 setWindowOpenHandler');
+  assert.equal(ok.prefs.sandbox, true);
+  assert.equal(attach(host, 'https://www.zmdmap.com/').blocked, true, '影片視窗不能放地圖');
+  assert.equal(attach({}, 'https://www.youtube.com/').blocked, true, '其他視窗不能放影片');
+
+  const ses = sessions[VIDEO_PARTITION];
+  assert.deepEqual(['fullscreen', 'clipboard-sanitized-write', 'media', 'geolocation'].map((p) => ses.check(null, p)), [true, true, false, false]);
+  let cancelled = false;
+  ses['will-download']({ preventDefault: () => { cancelled = true; } });
+  assert.ok(cancelled);
+  const cancel = (resourceType, url) => { let r; ses.before({ resourceType, url }, (x) => { r = x.cancel; }); return r; };
+  assert.equal(cancel('mainFrame', 'https://example.com/'), true);
+  assert.equal(cancel('mainFrame', 'https://www.bilibili.com/'), false);
+  assert.equal(cancel('script', 'https://ads.example.com/a.js'), false);
+
+  const g = { session: ses, on: (_e, f) => { g.nav = f; }, setWindowOpenHandler: (f) => { g.open = f; }, loadURL: (u) => { g.loaded = u; } };
+  ok.on['did-attach-webview'](null, g);
+  g.open({ url: 'https://www.bilibili.com/video/BV1' });
+  assert.equal(g.loaded, 'https://www.bilibili.com/video/BV1');
+  g.open({ url: 'https://ads.example.com/' });
+  g.open({ url: 'https://github.com/x' });
+  g.open({ url: 'https://github.com/y' });
+  assert.deepEqual(outside, ['https://github.com/x'], '連續開視窗只放一個');
+  let stopped = false;
+  g.nav({ preventDefault: () => { stopped = true; } }, 'https://example.com/');
+  assert.ok(stopped);
 });

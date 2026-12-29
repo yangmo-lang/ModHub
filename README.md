@@ -5,7 +5,7 @@
 - **首頁總覽**：一頁看所有遊戲的 MOD 數、可更新數、卡池剩餘天數、抽卡保底與自動每日；即時便籤、每天定時自動簽到（國際服、國服都可以）、兌換碼
 - **MOD 管理**：啟用 / 停用（可復原）、多選批次、鍵盤操作與拖曳移動、改名與自訂預覽圖、標籤與備註、衝突偵測、MOD 檢查與封存、按鍵說明與選項預設值、隨機換裝、預設組合（可分享）、線上下載安裝（GameBanana / Nexus Mods）、一鍵檢查更新、舊版備份與還原
 - **啟動遊戲**：透過 XXMI 載入 MOD 並啟動，開遊戲前先檢查 MOD；Epic 版自動處理登入；可設定免 UAC 確認
-- **遊戲內面板**：Alt+N 叫出置頂面板，不離開遊戲就能開關 MOD；系統匣可直接啟動遊戲、套用預設組合
+- **遊戲內面板**：Alt+N 叫出置頂面板，不離開遊戲就能開關 MOD；系統匣可直接啟動遊戲、套用預設組合；也能在遊戲上面開小視窗看攻略影片
 - **介面與設定**：Ctrl+K 指令面板、深色 / 淺色主題與字體大小、自訂背景、設定與資料的匯出 / 匯入、錯誤紀錄
 - **圖鑑 / 前瞻 / 卡池**、**養成計算**（星鐵 / 絕區零 / 原神可從 HoYoLAB／米游社同步進度與背包，終末地可從 SKPORT／森空島同步進度；換算要刷幾天）、**抽卡紀錄**（星鐵、絕區零、終末地、原神；含圖像化總覽、UIGF、花費統計、抽卡規劃）、**戰績**（星鐵、絕區零、終末地、原神：角色狀況與深淵類挑戰，每期存成歷史）
 - **自動每日**：星鐵交給三月七小助手（March7thAssistant）、絕區零交給一條龍（OneDragon）、終末地交給 MaaEnd；在 ModHub 裡設定任務與定時（原神沒有）
@@ -395,6 +395,17 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 - 自動每日的執行按鈕：星鐵「▶ 三月七」、絕區零「▶ 一條龍」、終末地「▶ MaaEnd」
 - 不注入遊戲，只是一般的置頂視窗：遊戲要設為「視窗化」或「無邊框全螢幕」，獨占全螢幕時看不到
 - `ModHub.exe --toggle-overlay` 也能叫出 / 收起（可綁到搖桿或其他快捷鍵工具）
+
+### 攻略影片視窗
+
+`electron/video-window.cjs`：
+
+- 一個置頂、可拉大小的小視窗，在遊戲畫面上播 YouTube / Bilibili 的攻略影片，不用離開遊戲；遊戲一樣要是「視窗化」或「無邊框全螢幕」
+- 快捷鍵（可改、可停用）：**Alt+V** 顯示 / 隱藏、**Alt+\\** 播放 / 暫停、**Alt+[** 倒退 5 秒、**Alt+]** 快轉 5 秒、**Alt+;** 鎖定 / 解除；第一次打開視窗後才生效，關閉視窗就放掉
+- 可以調透明度、切小 / 中 / 大三種大小、「只看影片」（影片填滿小視窗，滑鼠移到上緣叫出工具列）、鎖定（滑鼠點擊穿過視窗，直接操作遊戲）
+- 點回遊戲不會收起；隱藏時影片暫停
+- 只能瀏覽 youtube.com、youtu.be、youtube-nocookie.com、bilibili.com、b23.tv；獨立的 `persist:modhub-video` 分區、沙箱、無 preload，只給全螢幕與寫入剪貼簿權限，不下載檔案、不擋廣告；Bilibili 可以在網站自己的頁面裡登入，ModHub 不碰；YouTube 登入要到 Google 的網頁，小視窗裡不開放
+- 不注入遊戲、不錄音
 
 ### 系統匣
 
@@ -1070,6 +1081,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 | `prelaunch.cjs` | 開遊戲前檢查（衝突、缺檔、有新版） |
 | `elevated.cjs`、`elevated-main.cjs` | 免確認啟動（工作排程） |
 | `overlay.cjs`、`tray.cjs` | 遊戲內面板、系統匣（圖示在 `assets/`） |
+| `video-window.cjs` | 攻略影片視窗（置頂小視窗、快捷鍵、播放控制） |
 | `codex.cjs`、`schedule.cjs` | 圖鑑 / 前瞻、卡池時間表與活動 |
 | `planner/` | 養成計算：`index.cjs`（IPC 與快取）、`calc.cjs`（材料計算）、`nanoka.cjs` / `endfield.cjs`（資料轉換）、`hoyosync.cjs`（HoYoLAB 同步）、`exp-constants.json` |
 | `gacha/` | 抽卡紀錄：`index.cjs`（IPC 與存檔）、`hsr.cjs` / `zzz.cjs` / `gi.cjs` / `endfield.cjs`（各遊戲 API）、`login.cjs`（官方帳號登入）、`stats.cjs`、`visual.cjs`（圖像化總覽）、`uigf.cjs`、`lcx.cjs` / `lcx-window.cjs`（離愁軒） |

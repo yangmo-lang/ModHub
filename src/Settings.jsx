@@ -9,6 +9,8 @@ import { LANGUAGES, THEMES, FONT_SIZES, BG_DEFAULTS } from './theme.js';
 import { useUpdate } from './UpdateBar.jsx';
 import { useDialog } from './lib/useDialog.js';
 import { SETTINGS_SECTIONS } from './lib/settingsSections.js';
+import HotkeyRecorder from './HotkeyRecorder.jsx';
+import { VIDEO_HOTKEYS } from './lib/videoUrl.js';
 
 function NexusSettings() {
   const [st, setSt] = useState(null);
@@ -52,48 +54,17 @@ function NexusSettings() {
   );
 }
 
-// KeyboardEvent → Electron accelerator 的按鍵名稱
-function keyName(e) {
-  const c = e.code || '';
-  if (/^Key[A-Z]$/.test(c)) return c.slice(3);
-  if (/^Digit\d$/.test(c)) return c.slice(5);
-  if (/^F\d{1,2}$/.test(c)) return c;
-  if (/^Numpad\d$/.test(c)) return `num${c.slice(6)}`;
-  const map = {
-    Space: 'Space', Tab: 'Tab', Backspace: 'Backspace', Delete: 'Delete', Insert: 'Insert', Enter: 'Enter',
-    ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Home: 'Home', End: 'End',
-    PageUp: 'PageUp', PageDown: 'PageDown', Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[',
-    BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/',
-  };
-  return map[c] || null;
-}
-
-/** 遊戲內疊加介面的快捷鍵：點輸入框後直接按組合鍵 */
-function OverlaySettings() {
+/** 遊戲內疊加介面的快捷鍵，以及攻略影片視窗 */
+function OverlaySettings({ gameId }) {
   const [info, setInfo] = useState(null);
-  const [recording, setRecording] = useState(false);
   const [err, setErr] = useState('');
   const refresh = () => api.overlayGetHotkey().then((h) => { setInfo(h); if (h.error) setErr(h.error); }).catch(() => {});
   useEffect(() => { refresh(); }, []);
-  useEffect(() => () => { api.overlaySuspend(false); }, []);
 
   const apply = async (key) => {
     setErr('');
     try { await api.overlaySetHotkey(key); } catch (e) { setErr(errText(e)); }
-    setRecording(false);
     refresh();
-  };
-  const start = () => { setErr(''); setRecording(true); api.overlaySuspend(true); };
-  const stop = () => { setRecording(false); api.overlaySuspend(false); };
-  const onKeyDown = (e) => {
-    if (!recording) return;
-    e.preventDefault();
-    e.stopPropagation();
-    if (e.key === 'Escape' && !e.altKey && !e.ctrlKey && !e.shiftKey) { stop(); return; }
-    const k = keyName(e);
-    if (!k) return; // 只按了修飾鍵，繼續等
-    const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Super'].filter(Boolean);
-    apply([...mods, k].join('+'));
   };
 
   if (!info) return null;
@@ -102,19 +73,62 @@ function OverlaySettings() {
       <b>遊戲內面板</b>
       <span className="card-meta">在遊戲中按快捷鍵叫出 MOD 開關面板（遊戲需為視窗化或無邊框全螢幕）</span>
       <div className="row">
-        <input
-          className={`hotkey-input ${recording ? 'recording' : ''}`}
-          readOnly
-          value={recording ? '請按下組合鍵…（Esc 取消）' : info.hotkey || '（已停用）'}
-          onClick={start}
-          onBlur={() => recording && stop()}
-          onKeyDown={onKeyDown}
-          title="點一下後按下新的組合鍵"
-        />
+        <HotkeyRecorder value={info.hotkey} onApply={apply} suspend={(v) => api.overlaySuspend(v)} onStart={() => setErr('')} />
         <button className="btn small" onClick={() => apply(info.default)} disabled={info.hotkey === info.default}>恢復預設（{info.default}）</button>
         <button className="btn small" onClick={() => apply('')} disabled={!info.hotkey}>停用</button>
       </div>
       {err && <div className="error-text">{err}</div>}
+      <VideoGuideSettings gameId={gameId} />
+    </div>
+  );
+}
+
+/** 攻略影片視窗：打開，以及五個快捷鍵 */
+function VideoGuideSettings({ gameId }) {
+  const [st, setSt] = useState(null);
+  const [errs, setErrs] = useState({});
+  const [err, setErr] = useState('');
+  const refresh = () => api.videoState?.().then(setSt).catch(() => {});
+  useEffect(() => {
+    refresh();
+    return api.onVideoState?.(setSt);
+  }, []);
+
+  const apply = async (name, key) => {
+    setErrs((e) => ({ ...e, [name]: '' }));
+    try { await api.videoSetHotkey(name, key); } catch (e) { setErrs((old) => ({ ...old, [name]: errText(e) })); }
+    refresh();
+  };
+  const reset = async () => {
+    setErrs({});
+    try { await api.videoResetHotkeys(); } catch (e) { setErr(errText(e)); }
+    refresh();
+  };
+
+  return (
+    <div className="vw-settings">
+      <div className="row">
+        <span>攻略影片視窗</span>
+        <button className="btn small" onClick={() => { setErr(''); api.videoOpen({ gameId }).catch((e) => setErr(errText(e))); }}>打開</button>
+      </div>
+      {err && <div className="error-text">{err}</div>}
+      {st && (
+        <details>
+          <summary>快捷鍵</summary>
+          {VIDEO_HOTKEYS.map(([name, label]) => {
+            const problem = errs[name] || st.hotkeyErrors?.[name];
+            return (
+              <div className="row vw-hotkey" key={name}>
+                <span>{label}</span>
+                <HotkeyRecorder label={label} value={st.hotkeys?.[name]} onApply={(k) => apply(name, k)} suspend={(v) => api.overlaySuspend(v)} />
+                <button className="btn small" disabled={!st.hotkeys?.[name]} onClick={() => apply(name, '')}>停用</button>
+                {problem && <span className="error-text">{problem}</span>}
+              </div>
+            );
+          })}
+          <button className="btn small" onClick={reset}>恢復預設</button>
+        </details>
+      )}
     </div>
   );
 }
@@ -244,7 +258,7 @@ function BackgroundSettings({ settings, onChange }) {
   );
 }
 
-export default function Settings({ settings, onClose, onSave, onBgChange, onShowWelcome, onOpenDaily, section }) {
+export default function Settings({ settings, onClose, onSave, onBgChange, onShowWelcome, onOpenDaily, section, gameId }) {
   // 點到視窗外或按 Esc 很容易誤觸：有還沒儲存的欄位時先問一聲（「取消」是明確要放棄，不問）
   const dirtyRef = useRef(false);
   const mayDiscard = () => !dirtyRef.current || window.confirm('有變更還沒按「儲存」，要放棄嗎？');
@@ -344,7 +358,7 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
           <label className="check"><input type="checkbox" checked={prelaunchCheck} onChange={(e) => setPrelaunchCheck(e.target.checked)} />按「▶ 啟動」前先檢查啟用中的 MOD（衝突、缺檔、有新版），有問題時先提醒</label>
           <span className="card-meta">只看本機的檔案與上次「檢查更新」的結果，不會連網；從系統匣啟動時不檢查。</span>
         </div>
-        <OverlaySettings />
+        <OverlaySettings gameId={gameId} />
         <div className="update-settings">
           <b>系統匣</b>
           <label className="check"><input type="checkbox" checked={trayOnMinimize} onChange={(e) => setTrayOnMinimize(e.target.checked)} />最小化時縮到系統匣</label>

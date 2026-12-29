@@ -1,0 +1,79 @@
+// 攻略影片視窗：網址判斷、搜尋字、記住上次看的網頁（只認 YouTube 與 Bilibili）
+export const VIDEO_KEY = 'modhub.video';
+export const VIDEO_HOTKEYS = [['toggle', '顯示／隱藏'], ['play', '播放／暫停'], ['back', '退 5 秒'], ['forward', '進 5 秒'], ['lock', '鎖定／解除']];
+const HOSTS = { youtube: ['youtube.com', 'youtu.be'], bilibili: ['bilibili.com', 'b23.tv'] };
+const SITE_IDS = Object.keys(HOSTS);
+
+const parse = (url) => { try { return new URL(url); } catch { return null; } };
+
+/** 網址屬於哪個網站；不是允許的網站回 null */
+export function siteOf(url) {
+  const u = parse(url);
+  if (!u || (u.protocol !== 'https:' && u.protocol !== 'http:') || u.username || u.password) return null;
+  return SITE_IDS.find((id) => HOSTS[id].some((h) => u.hostname === h || u.hostname.endsWith(`.${h}`))) || null;
+}
+
+/** 是不是影片頁（只有影片頁才記起來，搜尋結果不記） */
+export function isVideoPage(url) {
+  const site = siteOf(url);
+  if (!site) return false;
+  const u = parse(url);
+  if (u.hostname === 'youtu.be' || u.hostname === 'b23.tv') return u.pathname.length > 1;
+  if (site === 'youtube') return (u.pathname === '/watch' && u.searchParams.has('v')) || /^\/(shorts|live)\/[^/]+/.test(u.pathname);
+  return /^\/([a-z]{2}(-[a-z]+)?\/)?(video|bangumi\/play)\/[^/]+/i.test(u.pathname); // 前面可能有語言：/zh-Hans/video/…
+}
+
+const toHttps = (url) => url.replace(/^http:\/\//i, 'https://');
+
+export const searchUrl = (site, q) => site.search.replace('{q}', () => encodeURIComponent(q));
+
+/** 輸入框的字 → { url } 或 { error }；空字串回 null。site 是目前的網站（一般文字用它搜尋） */
+export function parseVideoInput(text, site) {
+  const s = String(text || '').trim();
+  if (!s) return null;
+  if (/^BV[0-9A-Za-z]{10}$/.test(s)) return { url: `https://www.bilibili.com/video/${s}` };
+  // 分享出來的「【標題】 https://b23.tv/…」：拿裡面的網址
+  const inside = s.match(/https?:\/\/[^\s]+/i)?.[0];
+  if (inside && siteOf(inside)) return { url: toHttps(inside) };
+  const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(s);
+  if (hasScheme || /^([a-z0-9-]+\.)+[a-z]{2,}([/?#]\S*)?$/i.test(s)) {
+    const url = hasScheme ? s : `https://${s}`;
+    return siteOf(url) ? { url: toHttps(url) } : { error: '只能看 YouTube 和 Bilibili' };
+  }
+  return site ? { url: searchUrl(site, s) } : null;
+}
+
+// Bilibili 用簡中名稱、YouTube 依介面語言用繁中或英文
+const NAMES = {
+  SRMI: ['崩壞：星穹鐵道', '崩坏星穹铁道', 'Honkai: Star Rail'],
+  ZZMI: ['絕區零', '绝区零', 'Zenless Zone Zero'],
+  WWMI: ['鳴潮', '鸣潮', 'Wuthering Waves'],
+  EFMI: ['明日方舟：終末地', '明日方舟终末地', 'Arknights: Endfield'],
+  GIMI: ['原神', '原神', 'Genshin Impact'],
+};
+
+export function guideQuery(gameId, siteId, lang) {
+  const [tw, cn, en] = NAMES[gameId] || [gameId, gameId, gameId];
+  if (siteId === 'bilibili') return `${cn} 攻略`;
+  return lang === 'en' ? `${en} guide` : `${tw} 攻略`;
+}
+
+/** { [gameId]: { url?, site? } }；讀的時候檢查，不認得的丟掉 */
+export function readVideoMemory() {
+  let raw;
+  try { raw = JSON.parse(localStorage.getItem(VIDEO_KEY)); } catch { return {}; }
+  const out = {};
+  for (const [game, v] of Object.entries(raw && typeof raw === 'object' ? raw : {})) {
+    const url = typeof v?.url === 'string' && siteOf(v.url) ? toHttps(v.url) : undefined;
+    const site = SITE_IDS.includes(v?.site) ? v.site : undefined;
+    if (url || site) out[game] = { url, site };
+  }
+  return out;
+}
+
+export function saveVideoMemory(gameId, patch) {
+  if (!gameId) return;
+  const all = readVideoMemory();
+  all[gameId] = { ...all[gameId], ...patch };
+  try { localStorage.setItem(VIDEO_KEY, JSON.stringify(all)); } catch { /* 存不進去就算了 */ }
+}

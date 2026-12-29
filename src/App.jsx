@@ -628,6 +628,7 @@ export default function App() {
     A('rescan', '重新掃描 MOD 資料夾', () => rescan(), 'rescan refresh 重新整理');
     A('conflict', '只看有衝突的 MOD', () => showLocal({ filter: 'conflict' }), 'conflict 衝突');
     A('enabled', '只看啟用中的 MOD', () => showLocal({ filter: 'on' }), 'enabled on');
+    A('video', '攻略影片視窗', () => api.videoOpen({ gameId }).catch((e) => showToast(errText(e), 'error')), 'video guide youtube bilibili b站 影片', game?.short);
     A('settings', '設定', () => setShowSettings(true), 'settings 主題 字體 背景');
     for (const s of SETTINGS_SECTIONS) {
       out.push({ id: `s:${s.title}`, group: '設定', label: `設定：${s.label}`, keywords: `${s.title} ${s.keywords}`, hideWhenEmpty: true, run: () => setShowSettings(s.title) });
@@ -879,7 +880,7 @@ export default function App() {
       )}
 
       {showSettings && (
-        <Settings settings={state.settings} onClose={() => setShowSettings(false)} section={typeof showSettings === 'string' ? showSettings : null}
+        <Settings gameId={gameId} settings={state.settings} onClose={() => setShowSettings(false)} section={typeof showSettings === 'string' ? showSettings : null}
           onShowWelcome={() => { setShowSettings(false); setWelcome(true); }}
           onOpenDaily={(g) => { setShowSettings(false); openFromOverview(g, 'daily'); }}
           onBgChange={(ns) => setState((s) => ({ ...s, settings: ns }))}

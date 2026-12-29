@@ -305,6 +305,8 @@ export default function Overlay() {
             <button className="ov-od" disabled={busy} onClick={runMaaEnd} title="用 MaaEnd 執行終末地自動每日；實例與設定在主畫面「終末地 → 自動每日」">▶ MaaEnd</button>
           )}
         </div>
+        <button className="link" disabled={!gameId} title="在遊戲上面開小視窗看攻略影片"
+          onClick={() => api.videoOpen({ gameId }).then(() => api.overlayHide()).catch((e) => setMsg({ text: errText(e), kind: 'error' }))}>🎬 影片</button>
         <button className="link" onClick={() => api.overlayOpenMain()} title="開啟 ModHub 主視窗">主視窗</button>
         <button className="ov-close" onClick={() => api.overlayHide()} title="收起（Esc）">✕</button>
       </header>

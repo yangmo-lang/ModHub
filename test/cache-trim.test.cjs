@@ -67,3 +67,9 @@ test('離線時不清；一個分區失敗不影響其他', async (t) => {
   try { await trimCaches(s); } finally { console.warn = warn; }
   assert.deepEqual(s.cleared, ['default', 'modhub-b']);
 });
+
+test('影片分區和地圖一樣 50 MB，影片視窗開著時不清', async (t) => {
+  const s = setup(t, { default: 0, 'modhub-video': PARTITION_LIMIT + 1 });
+  assert.equal(await trimCaches({ ...s, isBusy: () => true }), 0);
+  assert.equal(await trimCaches(s), PARTITION_LIMIT + 1);
+});

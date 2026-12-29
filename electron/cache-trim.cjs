@@ -7,8 +7,8 @@ const path = require('node:path');
 const MB = 1024 * 1024;
 const MAIN_LIMIT = 300 * MB;
 const LOGIN_LIMIT = 25 * MB; // 登入視窗一年開不了幾次，留著快取沒什麼用
-const PARTITION_LIMIT = 50 * MB; // 地圖、藍圖網站各自一份
-const BROWSE_PARTITIONS = new Set(['zmdmap', 'modhub-blueprints']);
+const PARTITION_LIMIT = 50 * MB; // 地圖、藍圖、影片網站各自一份
+const BROWSE_PARTITIONS = new Set(['zmdmap', 'modhub-blueprints', 'modhub-video']);
 
 /** 資料夾裡所有檔案的總大小；不跟著捷徑 / junction 走，讀不到的當 0 */
 async function folderSize(dir, depth = 0) {

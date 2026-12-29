@@ -1,0 +1,158 @@
+import React from 'react';
+import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
+
+const cbs = {};
+const state = {
+  opacity: 0.9, locked: false, only: false, playing: false, hotkeyErrors: {},
+  hotkeys: { toggle: 'Alt+V', play: 'Alt+P', back: 'Alt+[', forward: 'Alt+]', lock: 'Alt+;' },
+  sites: [
+    { id: 'youtube', name: 'YouTube', home: 'https://www.youtube.com/', search: 'https://www.youtube.com/results?search_query={q}' },
+    { id: 'bilibili', name: 'Bilibili', home: 'https://www.bilibili.com/', search: 'https://search.bilibili.com/all?keyword={q}' },
+  ],
+};
+const on = (name) => vi.fn((cb) => { cbs[name] = cb; return () => {}; });
+const api = {
+  getState: vi.fn(async () => ({ settings: {} })),
+  videoState: vi.fn(async () => state),
+  onVideoState: on('state'), onVideoShow: on('show'), onVideoHover: on('hover'), onVideoNote: on('note'),
+  videoHide: vi.fn(), videoClose: vi.fn(), videoSize: vi.fn(), videoSet: vi.fn(),
+  videoLock: vi.fn(async () => {}),
+  videoControl: vi.fn(async () => ({ ok: true })),
+  openExternal: vi.fn(),
+};
+const yt = (q) => `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
+const bili = (q) => `https://search.bilibili.com/all?keyword=${encodeURIComponent(q)}`;
+let VideoWindow;
+beforeAll(async () => {
+  window.modhub = api;
+  VideoWindow = (await import('../VideoWindow.jsx')).default;
+});
+afterEach(() => {
+  cleanup(); vi.clearAllMocks(); vi.useRealTimers(); localStorage.clear();
+});
+
+/** 打開並回傳 webview（jsdom 沒有它的方法，補上假的） */
+const open = async (gameId = 'SRMI') => {
+  const r = render(<VideoWindow />);
+  await act(async () => {});
+  await act(async () => { cbs.show({ gameId }); });
+  const wv = r.container.querySelector('webview');
+  Object.assign(wv, { loadURL: vi.fn(async () => {}), canGoBack: () => true, goBack: vi.fn() });
+  await act(async () => { wv.dispatchEvent(new Event('dom-ready')); });
+  return { ...r, wv };
+};
+const emit = (wv, type, props) => act(async () => { wv.dispatchEvent(Object.assign(new Event(type), props)); });
+const push = (patch) => act(async () => { cbs.state({ ...state, ...patch }); });
+const input = () => screen.getByLabelText('搜尋攻略影片，或貼上網址');
+const enter = async (text, more) => {
+  await act(async () => { fireEvent.change(input(), { target: { value: text } }); });
+  await act(async () => { fireEvent.keyDown(input(), { key: 'Enter', ...more }); });
+};
+
+describe('攻略影片視窗', () => {
+  it('第一次打開搜尋這款遊戲的攻略，用自己的分區', async () => {
+    const { wv } = await open();
+    expect(wv.getAttribute('src')).toBe(yt('崩壞：星穹鐵道 攻略'));
+    expect(wv.getAttribute('partition')).toBe('persist:modhub-video');
+    expect(window.__vwReady).toBe(true);
+  });
+
+  it('打開上次看的影片；看別的影片會記起來，搜尋頁不記', async () => {
+    localStorage.setItem('modhub.video', JSON.stringify({ SRMI: { site: 'bilibili', url: 'https://www.bilibili.com/video/BV1xx411c7mD' } }));
+    const { wv } = await open();
+    expect(wv.getAttribute('src')).toBe('https://www.bilibili.com/video/BV1xx411c7mD');
+    await emit(wv, 'did-navigate-in-page', { url: 'https://www.bilibili.com/video/BV2xx411c7mD', isMainFrame: true });
+    await emit(wv, 'did-navigate', { url: bili('x') });
+    expect(JSON.parse(localStorage.getItem('modhub.video')).SRMI).toEqual({ site: 'bilibili', url: 'https://www.bilibili.com/video/BV2xx411c7mD' });
+  });
+
+  it('切換網站、搜尋、貼網址都走 loadURL，不換掉 webview；選字中的 Enter 不算', async () => {
+    const { wv, container } = await open('ZZMI');
+    await act(async () => { fireEvent.click(screen.getByText('Bilibili')); });
+    expect(wv.loadURL).toHaveBeenLastCalledWith(bili('绝区零 攻略'));
+    await enter('星見雅', { isComposing: true });
+    expect(wv.loadURL).toHaveBeenCalledTimes(1);
+    await enter('星見雅');
+    expect(wv.loadURL).toHaveBeenLastCalledWith(bili('星見雅'));
+    await enter('youtu.be/abc');
+    expect(wv.loadURL).toHaveBeenLastCalledWith('https://youtu.be/abc');
+    await enter('https://example.com');
+    expect(screen.getByText('只能看 YouTube 和 Bilibili')).toBeTruthy();
+    expect(wv.loadURL).toHaveBeenCalledTimes(3);
+    await push({ only: true });
+    await push({ locked: true });
+    expect(container.querySelector('webview')).toBe(wv);
+    expect(wv.getAttribute('src')).toBe(yt('絕區零 攻略'));
+  });
+
+  it('換了遊戲不打斷正在看的，按小按鈕才換', async () => {
+    const { wv } = await open();
+    await act(async () => { cbs.show({ gameId: 'GIMI' }); });
+    expect(wv.loadURL).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByText('看原神的攻略')); });
+    expect(wv.loadURL).toHaveBeenLastCalledWith(yt('原神 攻略'));
+    expect(screen.queryByText('看原神的攻略')).toBeNull();
+  });
+
+  it('播放控制：失敗要說原因；選單裡的透明度、大小、鎖定、瀏覽器開啟', async () => {
+    await open();
+    await act(async () => { fireEvent.click(screen.getByLabelText('播放／暫停')); });
+    expect(api.videoControl).toHaveBeenLastCalledWith('play');
+    api.videoControl.mockResolvedValueOnce({ ok: false, message: '這一頁沒有影片' });
+    await act(async () => { fireEvent.click(screen.getByLabelText('退 5 秒')); });
+    expect(screen.getByText('這一頁沒有影片')).toBeTruthy();
+    const more = () => act(async () => { fireEvent.click(screen.getByLabelText('更多')); });
+    await more();
+    await act(async () => { fireEvent.change(screen.getByRole('slider'), { target: { value: '50' } }); });
+    expect(api.videoSet).toHaveBeenCalledWith({ opacity: 0.5 });
+    fireEvent.click(screen.getByText('大'));
+    expect(api.videoSize).toHaveBeenCalledWith('l');
+    await act(async () => { fireEvent.click(screen.getByText('在瀏覽器開啟')); });
+    expect(api.openExternal).toHaveBeenCalledWith(yt('崩壞：星穹鐵道 攻略'));
+    api.videoLock.mockRejectedValueOnce(new Error('快捷鍵沒註冊成功'));
+    await more();
+    await act(async () => { fireEvent.click(screen.getByText(/鎖定（滑鼠穿過）/)); });
+    expect(api.videoLock).toHaveBeenCalledWith(true);
+    expect(screen.getByText('快捷鍵沒註冊成功')).toBeTruthy();
+  });
+
+  it('只看影片：工具列露出 2 秒後收起，滑鼠到上緣才出現；快捷鍵失敗的原因也看得到', async () => {
+    const { container } = await open();
+    vi.useFakeTimers();
+    const chrome = container.querySelector('.vw-chrome');
+    const away = () => chrome.classList.contains('away');
+    expect(away()).toBe(false);
+    await push({ only: true });
+    expect(away()).toBe(false);
+    expect(screen.getByText(/Alt\+P 播放/)).toBeTruthy();
+    await act(async () => { vi.advanceTimersByTime(2000); });
+    expect(away()).toBe(true);
+    await act(async () => { cbs.hover({ top: true }); });
+    expect(away()).toBe(false);
+    await act(async () => { cbs.hover({ top: false }); });
+    expect(away()).toBe(true);
+    await act(async () => { cbs.note({ message: '廣告播放中不能快轉' }); });
+    expect(away()).toBe(false);
+    expect(screen.getByText('廣告播放中不能快轉')).toBeTruthy();
+  });
+
+  it('鎖定：沒有工具列，提示 3 秒後消失', async () => {
+    const { container } = await open();
+    vi.useFakeTimers();
+    await push({ locked: true });
+    expect(container.querySelector('.vw-bar')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('已鎖定，按 Alt+; 解除');
+    await act(async () => { vi.advanceTimersByTime(3000); });
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('載入失敗可以重試', async () => {
+    const { wv } = await open();
+    await emit(wv, 'did-fail-load', { isMainFrame: true, errorCode: -105, errorDescription: 'ERR_NAME', validatedURL: 'https://youtu.be/a' });
+    expect(screen.getByText(/網頁載入失敗/)).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByText('重試')); });
+    expect(wv.loadURL).toHaveBeenLastCalledWith('https://youtu.be/a');
+    expect(screen.queryByText(/網頁載入失敗/)).toBeNull();
+  });
+});

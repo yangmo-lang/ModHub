@@ -32,6 +32,20 @@ function isBlueprintUrl(url) {
 const OUTSIDE_RE = /^([a-z0-9-]+\.)*(youtube\.com|youtu\.be|bilibili\.com|b23\.tv|discord\.(com|gg)|github\.com|reddit\.com|x\.com|twitter\.com|docs\.google\.com|docs\.qq\.com|enka\.network|skport\.com|gryphline\.com|yituliu\.cn|akedata\.wiki)$/i;
 const allowOutside = (url) => { try { return OUTSIDE_RE.test(new URL(String(url)).hostname); } catch { return false; } };
 
+// 攻略影片視窗（electron/video-window.cjs）：只能看 YouTube、Bilibili，廣告和登入照網站原本的樣子，不下載東西
+const VIDEO_PARTITION = 'persist:modhub-video';
+const VIDEO_HOSTS = ['youtube.com', 'youtu.be', 'youtube-nocookie.com', 'bilibili.com', 'b23.tv'];
+const VIDEO_SITES = [
+  { id: 'youtube', name: 'YouTube', home: 'https://www.youtube.com/', search: 'https://www.youtube.com/results?search_query={q}' },
+  { id: 'bilibili', name: 'Bilibili', home: 'https://www.bilibili.com/', search: 'https://search.bilibili.com/all?keyword={q}' },
+];
+function isVideoUrl(url) {
+  try {
+    const u = new URL(String(url));
+    return u.protocol === 'https:' && VIDEO_HOSTS.some((h) => u.hostname === h || u.hostname.endsWith(`.${h}`));
+  } catch { return false; }
+}
+
 /** 剪貼簿裡的藍圖碼；其他內容一律不回傳 */
 const codeIn = (text) => /(?<![A-Za-z0-9])EFO?01[A-Za-z0-9]{8,60}(?![A-Za-z0-9])/.exec(String(text || '').slice(0, 5000))?.[0] || '';
 
@@ -50,9 +64,9 @@ function isWebUrl(url) {
 
 /**
  * 管理所有視窗裡的 <webview>：只放行地圖、強制安全設定
- * @param ctx { app, session, shell }
+ * @param ctx { app, session, shell, isVideoHost?(contents)（是不是攻略影片視窗）, onVideoBlocked?()（影片網頁裡的連結不能在這裡開） }
  */
-function setupMapWebviews({ app, session, shell }) {
+function setupMapWebviews({ app, session, shell, isVideoHost = () => false, onVideoBlocked = () => {} }) {
   const ses = session.fromPartition(MAP_PARTITION);
   // 地圖不需要任何權限（定位、通知、相機…）
   ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
@@ -63,24 +77,45 @@ function setupMapWebviews({ app, session, shell }) {
   bpSes.setPermissionRequestHandler((_wc, perm, cb) => cb(writeOnly(perm)));
   bpSes.setPermissionCheckHandler((_wc, perm) => writeOnly(perm));
 
+  // 影片網站只多給「全螢幕」（在小視窗裡只看影片）和「寫入剪貼簿」（分享鈕）
+  const videoSes = session.fromPartition(VIDEO_PARTITION);
+  const videoAllows = (perm) => perm === 'fullscreen' || writeOnly(perm);
+  videoSes.setPermissionRequestHandler((_wc, perm, cb) => cb(videoAllows(perm)));
+  videoSes.setPermissionCheckHandler((_wc, perm) => videoAllows(perm));
+  videoSes.on?.('will-download', (ev) => ev.preventDefault());
+  // 整頁導到別的網站（伺服器轉址、介面直接載入）也擋；頁面裡的資源與廣告不動
+  videoSes.webRequest?.onBeforeRequest({ urls: ['*://*/*'], types: ['mainFrame'] }, (d, cb) => cb({ cancel: d.resourceType === 'mainFrame' && !isVideoUrl(d.url) }));
+
   const openOutside = (url) => { if (isWebUrl(url)) shell.openExternal(url); };
 
   app.on('web-contents-created', (_e, contents) => {
     contents.on('will-attach-webview', (ev, webPreferences, params) => {
-      const blueprint = isBlueprintUrl(params.src);
-      if (!blueprint && !isMapUrl(params.src)) { ev.preventDefault(); return; }
+      // 攻略影片視窗只能放影片，其他視窗不能放影片
+      const video = isVideoHost(contents);
+      const blueprint = !video && isBlueprintUrl(params.src);
+      if (video ? !isVideoUrl(params.src) : !blueprint && !isMapUrl(params.src)) { ev.preventDefault(); return; }
       delete webPreferences.preload;
       webPreferences.nodeIntegration = false;
       webPreferences.contextIsolation = true;
       webPreferences.sandbox = true;
       webPreferences.webSecurity = true;
-      params.partition = blueprint ? BLUEPRINT_PARTITION : MAP_PARTITION;
-      params.allowpopups = '';
+      if (video) webPreferences.disableHtmlFullscreenWindowResize = true; // 網頁的全螢幕只填滿小視窗
+      params.partition = video ? VIDEO_PARTITION : blueprint ? BLUEPRINT_PARTITION : MAP_PARTITION;
+      // 開新分頁的連結交給下面的 setWindowOpenHandler（這時才改 params.allowpopups 沒有用）；地圖不需要
+      webPreferences.disablePopups = !video && !blueprint;
     });
     contents.on('did-attach-webview', (_ev, guest) => {
       const blueprint = guest.session === bpSes;
-      const inside = blueprint ? isBlueprintUrl : isMapUrl; // 地圖和藍圖網站各待在自己的範圍
-      const leave = (url) => { if (!blueprint || allowOutside(url)) openOutside(url); };
+      const video = guest.session === videoSes;
+      const inside = video ? isVideoUrl : blueprint ? isBlueprintUrl : isMapUrl; // 各待在自己的範圍
+      let leftAt = 0;
+      const leave = (url) => {
+        if ((blueprint || video) && !allowOutside(url)) { if (video) onVideoBlocked(); return; }
+        // 網頁自己連續開視窗（計時器）最多兩秒一次，不洗版使用者的瀏覽器
+        if (Date.now() - leftAt < 2000) return;
+        leftAt = Date.now();
+        openOutside(url);
+      };
       guest.setWindowOpenHandler(({ url }) => {
         if (inside(url)) guest.loadURL(url);
         else leave(url);
@@ -93,4 +128,4 @@ function setupMapWebviews({ app, session, shell }) {
   });
 }
 
-module.exports = { BLUEPRINT_SITES, BLUEPRINT_PARTITION, blueprintSites, isBlueprintUrl, codeIn, MAPS, MAP_PARTITION, isMapUrl, isWebUrl, setupMapWebviews };
+module.exports = { VIDEO_PARTITION, VIDEO_SITES, isVideoUrl, BLUEPRINT_SITES, BLUEPRINT_PARTITION, blueprintSites, isBlueprintUrl, codeIn, MAPS, MAP_PARTITION, isMapUrl, isWebUrl, setupMapWebviews };

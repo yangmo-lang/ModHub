@@ -48,6 +48,7 @@ const launcher = require('./launcher.cjs');
 const overlayMod = require('./overlay.cjs');
 const trayMod = require('./tray.cjs');
 const maps = require('./maps.cjs');
+const videoMod = require('./video-window.cjs');
 const navGuard = require('./nav-guard.cjs');
 const eff = require('./eff.cjs');
 const epic = require('./epic.cjs');
@@ -86,6 +87,7 @@ let settings;
 let handleNxm = null;
 let mainWin = null;
 let overlay = null;
+let video = null; // 攻略影片視窗
 const pendingNxm = [];
 const nxmFromArgv = (argv) => argv.filter((a) => /^nxm:\/\//i.test(a));
 const gotLock = app.requestSingleInstanceLock();
@@ -272,7 +274,7 @@ function createWindow() {
   // 疊加視窗是隱藏的常駐視窗，主視窗關閉時一起關掉，程式才會結束
   win.on('closed', () => {
     if (releasedWins.has(win)) return; // 刻意釋放：系統匣與遊戲內面板照常
-    mainWin = null; overlay?.destroy(); tray?.destroy(); tray = null;
+    mainWin = null; overlay?.destroy(); video?.destroy(); tray?.destroy(); tray = null;
   });
 }
 
@@ -328,13 +330,13 @@ function applyLang() {
   const lang = i18n.resolve(settings?.language, app.getLocale());
   i18n.setLang(lang, lang === 'en' ? gameNames() : []);
 }
-/** 換語言：介面的文字在載入時決定，主視窗和遊戲內面板各重新載入一次。main=false：主視窗會自己重新載入（匯入設定，要先讓人看完結果） */
+/** 換語言：介面的文字在載入時決定，主視窗、遊戲內面板、攻略影片視窗各重新載入一次。main=false：主視窗會自己重新載入（匯入設定，要先讓人看完結果） */
 function changeLang({ main = true } = {}) {
   const was = i18n.lang();
   applyLang();
   if (i18n.lang() === was) return;
   tray?.refreshMenu();
-  setTimeout(() => { for (const w of [main && mainWin, overlay?.window]) if (w && !w.isDestroyed()) w.webContents.reload(); }, 100);
+  setTimeout(() => { for (const w of [main && mainWin, overlay?.window, video?.window]) if (w && !w.isDestroyed()) w.webContents.reload(); }, 100);
 }
 
 app.whenReady().then(() => {
@@ -780,7 +782,7 @@ app.whenReady().then(() => {
   });
 
   // ---------- 內嵌互動地圖 ----------
-  maps.setupMapWebviews({ app, session, shell });
+  maps.setupMapWebviews({ app, session, shell, isVideoHost: (wc) => video?.window?.webContents === wc, onVideoBlocked: () => video?.note('這個連結不能在小視窗裡開') });
   setTimeout(trimCache, 60000);
   require('./storage.cjs').register(ipcMain, { session, userData: () => app.getPath('userData'), isOnline: () => net.isOnline(), isBusy: sessionBusy });
   setTimeout(() => chars.shrinkStoredAvatars(app.getPath('userData')), 75000); // 舊的大頭像慢慢縮小
@@ -810,15 +812,38 @@ app.whenReady().then(() => {
     tray?.refreshMenu();
     return hotkey;
   });
-  ipcMain.handle('overlay:suspend', (_e, on) => overlay.suspend(Boolean(on)));
+  ipcMain.handle('overlay:suspend', (_e, on) => { overlay.suspend(Boolean(on)); video.suspend(Boolean(on)); });
   ipcMain.handle('overlay:hide', () => overlay.hide());
   ipcMain.handle('overlay:setWide', (_e, on) => overlay.setWide(Boolean(on)));
   ipcMain.handle('overlay:openMain', () => {
     overlay.hide();
     showMain();
   });
+  // ---------- 攻略影片視窗 ----------
+  video = videoMod.createVideoWindow({
+    BrowserWindow, globalShortcut, screen,
+    preload: path.join(__dirname, 'preload.cjs'),
+    userData: app.getPath('userData'),
+    load: (w, hash) => { loadRenderer(w, hash); guardWindow(w, '攻略影片', hash); },
+    overlayHotkey: () => overlay.hotkey,
+    emit: (state) => emitAll('video:state', state),
+  });
+  ipcMain.handle('video:open', (_e, opts) => {
+    overlay.hide();
+    return video.open({ gameId: gameById(opts?.gameId || settings.lastGame || 'SRMI').id });
+  });
+  ipcMain.handle('video:hide', () => video.hide());
+  ipcMain.handle('video:close', () => video.close());
+  ipcMain.handle('video:state', () => video.state());
+  ipcMain.handle('video:set', (_e, patch) => video.set({ opacity: Number(patch?.opacity) }));
+  ipcMain.handle('video:size', (_e, size) => video.size(String(size)));
+  ipcMain.handle('video:lock', (_e, on) => video.lock(Boolean(on)));
+  ipcMain.handle('video:control', (_e, action) => video.control(String(action)));
+  ipcMain.handle('video:setHotkey', (_e, name, key) => video.setHotkey(String(name), String(key ?? '')));
+  ipcMain.handle('video:resetHotkeys', () => video.resetHotkeys());
+
   // 主視窗已釋放時結束程式：沒有視窗的 closed 事件可以收尾，在這裡移除系統匣圖示
-  app.on('will-quit', () => { globalShortcut.unregisterAll(); tray?.destroy(); tray = null; });
+  app.on('will-quit', () => { video?.destroy(); globalShortcut.unregisterAll(); tray?.destroy(); tray = null; });
 
   // ---------- 系統匣 ----------
   tray = trayMod.createTray({

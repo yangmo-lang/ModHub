@@ -14,6 +14,7 @@ const api = {
   onModsChanged: vi.fn(() => () => {}),
   overlaySetWide: vi.fn(async () => {}),
   overlayHide: vi.fn(),
+  videoOpen: vi.fn(async () => {}),
   scan: vi.fn(async () => ({ mods, categories: [] })),
   presetList: vi.fn(async () => []),
   randomOutfit: vi.fn(async () => ({ categories: 1, enabled: 1, disabled: 1, errors: [], picked: ['B'] })),
@@ -209,5 +210,21 @@ describe('Overlay 按鍵頁', () => {
     await act(async () => { showCb({ gameId: 'SRMI', detected: true }); });
     expect(screen.queryByText('啟用中的 MOD 都沒有設定按鍵')).toBeNull();
     expect(screen.getByText('A', { selector: '.ov-card-name' })).toBeTruthy();
+  });
+});
+
+describe('Overlay 攻略影片', () => {
+  it('打開影片小視窗後收起面板；打不開就留著面板並說原因', async () => {
+    render(<Overlay />);
+    await act(async () => { showCb({ gameId: 'SRMI', detected: true }); });
+    await screen.findByText('流螢');
+    await act(async () => { fireEvent.click(screen.getByText('🎬 影片')); });
+    expect(api.videoOpen).toHaveBeenCalledWith({ gameId: 'SRMI' });
+    expect(api.overlayHide).toHaveBeenCalled();
+    api.overlayHide.mockClear();
+    api.videoOpen.mockRejectedValueOnce(new Error('開不了視窗'));
+    await act(async () => { fireEvent.click(screen.getByText('🎬 影片')); });
+    expect(screen.getByText('開不了視窗')).toBeTruthy();
+    expect(api.overlayHide).not.toHaveBeenCalled();
   });
 });
