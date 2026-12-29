@@ -110,10 +110,10 @@ export function estimate(gameId, materials, farm = {}) {
       const runs = m.short / drop;
       const stamina = Math.ceil(runs) * cost;
       total += runs * cost;
-      rows.push({ id: m.id, name: m.name, icon: m.icon, rarity: m.rarity, isExp: m.isExp, short: m.short, source: pick, label, runs, stamina, guessed: farm.sources?.[m.id] == null });
+      rows.push({ id: m.id, name: m.name, icon: m.icon, rarity: m.rarity, week: m.week, isExp: m.isExp, short: m.short, source: pick, label, runs, stamina, guessed: farm.sources?.[m.id] == null });
     } else {
       if (pick === 'none' || pick == null) unknown++;
-      rows.push({ id: m.id, name: m.name, icon: m.icon, rarity: m.rarity, isExp: m.isExp, short: m.short, source: pick || 'none', label, runs: 0, stamina: 0, guessed: farm.sources?.[m.id] == null });
+      rows.push({ id: m.id, name: m.name, icon: m.icon, rarity: m.rarity, week: m.week, isExp: m.isExp, short: m.short, source: pick || 'none', label, runs: 0, stamina: 0, guessed: farm.sources?.[m.id] == null });
     }
   }
   const stamina = Math.ceil(total);

@@ -170,3 +170,22 @@ describe('養成自動存檔失敗', () => {
     expect((await readPlan(api, 'SRMI')).inventory.gem).toBe(7);
   });
 });
+
+describe('換遊戲時晚到的資料', () => {
+  it('上一款的養成資料晚到，不會蓋掉這一款同編號的', async () => {
+    store.SRMI.entries = [entry('k1', '1221')];
+    store.ZZMI.entries = [entry('z1', '1221')];
+    let late;
+    api.plannerModel = vi.fn((g, kind, id) => {
+      const model = { kind, id, name: `${g} 的角色`, maxLevel: 80, stages: [], skills: [], nodes: [] };
+      return g === 'SRMI' ? new Promise((r) => { late = () => r(model); }) : Promise.resolve(model);
+    });
+    const v = render(view('SRMI'));
+    await waitFor(() => expect(late).toBeTruthy());
+    v.rerender(view('ZZMI'));
+    await waitFor(() => expect(screen.getAllByText('ZZMI 的角色').length).toBeGreaterThan(0));
+    await act(async () => { late(); });
+    expect(screen.queryByText('SRMI 的角色')).toBeNull();
+    expect(screen.getAllByText('ZZMI 的角色').length).toBeGreaterThan(0);
+  });
+});

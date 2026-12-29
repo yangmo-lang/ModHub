@@ -628,6 +628,7 @@ app.whenReady().then(() => {
   const onlineApi = online.register(ipcMain, {
     focusMain,
     recentScan: (gameId, root) => modsApi.recentScan(gameId, root),
+    disableMods: (gameId, paths, label) => modsApi.disableMods(gameId, paths, label),
     // 下載完（等使用者確認安裝）或失敗時，主視窗看不到就用系統匣通知
     onJobSettled: (j) => notify(j.status === 'ready'
       ? { title: 'MOD 可以安裝了', body: `${j.title}：打開 ModHub 確認安裝`, level: 'info', replay: false }
@@ -756,7 +757,7 @@ app.whenReady().then(() => {
     ctx: { getSettings: () => settings, saveSettings: saveQuiet, emit: emitAll, notify },
     id: 'chain',
     options: dailyChainMod.scheduleSettings,
-    run: () => dailyChain.startScheduled(),
+    run: (o) => dailyChain.startScheduled(o),
     queueOpts: { extraBusy: () => dailyChain.preparing() },
   });
   if (settings.chainLeft?.length) {

@@ -84,17 +84,42 @@ const dateKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2
 /** 定時的識別：日期 + 時間（今天把時間改到稍晚，新時間仍會執行） */
 const scheduleKey = (now, time) => `${dateKey(now)} ${String(time || '').trim()}`;
 
+const ON_TIME_MIN = 30;
+const timeOn = (now, back, t) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - back, t.h, t.m, 0);
+
+/**
+ * 現在算在哪一次定時裡 → { at, key }，不在容許時間內回傳 null。
+ * 剛過午夜時，昨天深夜那一次還在 30 分鐘內也算；key 用那一次的日期，才不會隔一會兒又觸發
+ */
+function occurrence(now, time, windowMin = ON_TIME_MIN) {
+  const t = parseTime(time);
+  if (!t) return null;
+  for (const back of [0, 1]) {
+    const at = timeOn(now, back, t);
+    const late = now.getTime() - at.getTime();
+    if (late >= 0 && late <= (back ? Math.min(windowMin, ON_TIME_MIN) : windowMin) * 60000) return { at: at.getTime(), key: scheduleKey(at, time) };
+  }
+  return null;
+}
+
+/** 最近一次已經過了容許時間、卻沒有觸發的定時 → { at, key, yesterday }；沒有（或在 since 之前）回傳 null */
+function missedRun(now, { odScheduleTime, odLastScheduleKey }, since = 0) {
+  const t = parseTime(odScheduleTime);
+  if (!t || occurrence(now, odScheduleTime)) return null;
+  const yesterday = timeOn(now, 0, t) > now;
+  const at = timeOn(now, yesterday ? 1 : 0, t);
+  const key = scheduleKey(at, odScheduleTime);
+  return key !== odLastScheduleKey && at.getTime() > since ? { at: at.getTime(), key, yesterday } : null;
+}
+
 /**
  * 該不該定時執行：時間到了、這個「日期 + 時間」還沒定時執行過、而且還在 windowMin 分鐘內
  * （晚上才打開 ModHub 時不會突然啟動遊戲）。手動執行不算在內（odLastScheduleKey 只由定時寫入）
  */
-function dueNow(now, { odScheduleEnabled, odScheduleTime, odLastScheduleKey }, windowMin = 30) {
+function dueNow(now, { odScheduleEnabled, odScheduleTime, odLastScheduleKey }, windowMin = ON_TIME_MIN) {
   if (!odScheduleEnabled) return false;
-  const t = parseTime(odScheduleTime);
-  if (!t) return false;
-  if (odLastScheduleKey === scheduleKey(now, odScheduleTime)) return false;
-  const at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), t.h, t.m, 0).getTime();
-  return now.getTime() >= at && now.getTime() - at <= windowMin * 60000;
+  const o = occurrence(now, odScheduleTime, windowMin);
+  return Boolean(o) && o.key !== odLastScheduleKey;
 }
 
 /**
@@ -103,7 +128,7 @@ function dueNow(now, { odScheduleEnabled, odScheduleTime, odLastScheduleKey }, w
  */
 const CATCH_UP_MIN = 24 * 60;
 function windowFor(settings) {
-  return settings?.dailyCatchUp ? CATCH_UP_MIN : 30;
+  return settings?.dailyCatchUp ? CATCH_UP_MIN : ON_TIME_MIN;
 }
 
 /** 下一次定時執行：{ day: 'today' | 'tomorrow', time } 或 null（沒開定時 / 時間格式不對） */
@@ -132,4 +157,4 @@ function pickInstaller(release) {
   };
 }
 
-module.exports = { GAME_EXE, EXE, RUNTIME_EXE, EXES, REPO, PAGES, AFTER, DEFAULTS, options, launchArgs, launcherPath, detect, parseTime, dateKey, scheduleKey, dueNow, nextRun, windowFor, CATCH_UP_MIN, pickInstaller };
+module.exports = { GAME_EXE, EXE, RUNTIME_EXE, EXES, REPO, PAGES, AFTER, DEFAULTS, options, launchArgs, launcherPath, detect, parseTime, dateKey, scheduleKey, occurrence, missedRun, dueNow, nextRun, windowFor, CATCH_UP_MIN, pickInstaller };

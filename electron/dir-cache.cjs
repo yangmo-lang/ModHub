@@ -1,6 +1,6 @@
 // MOD 資料夾的目錄清單快取
 // 一個 MOD 常有上千個貼圖 / 緩衝檔（星鐵 48 個 MOD 實測 4 萬多個檔案），掃描時找預覽圖、數 ini、讀按鍵、衝突偵測
-// 會把同一批資料夾列舉好幾次，每次啟用 / 停用後又整份重來。這裡只記掃描用得到的項目（子資料夾、ini、圖片、_cover.*），
+// 會把同一批資料夾列舉好幾次，每次啟用 / 停用後又整份重來。這裡只記掃描用得到的項目（子資料夾、連結、ini、圖片、_cover.*），
 // 之後只要問資料夾本身的時間有沒有變。
 //
 // 不能顯示舊資料，所以：
@@ -30,7 +30,7 @@ function stat(p) {
 }
 
 function relevant(e) {
-  if (e.isDirectory()) return true;
+  if (e.isDirectory() || e.isSymbolicLink()) return true; // 連結只拿來告訴使用者有這些，不會跟進去
   if (!e.isFile()) return false;
   const name = e.name.toLowerCase();
   const dot = name.lastIndexOf('.');

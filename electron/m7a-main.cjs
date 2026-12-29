@@ -184,7 +184,7 @@ function register(ipcMain, ctx) {
   }));
 
   // 定時（排隊、先記下不重試）見 automation.cjs startSchedule
-  const scheduler = auto.startSchedule({ ctx, id: 'm7a', options: m7a.options, run: () => run('schedule') });
+  const scheduler = auto.startSchedule({ ctx, id: 'm7a', options: m7a.options, run: () => run('schedule'), ownActive: () => (busy ? 'preparing' : watcher.active() ? 'watching' : '') });
 
   const stop = () => { scheduler.stop?.(); watcher.stop(); };
   // 一鍵依序執行用（daily-chain.cjs）

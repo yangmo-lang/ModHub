@@ -95,6 +95,24 @@ describe('攻略影片視窗', () => {
     expect(screen.queryByText('看原神的攻略')).toBeNull();
   });
 
+  it('選單：點別的地方、焦點移到網頁就收起，點選單裡面不收', async () => {
+    const { container, wv } = await open();
+    const more = () => act(async () => { fireEvent.click(screen.getByLabelText('更多')); });
+    const menu = () => container.querySelector('.vw-menu');
+    await more();
+    await act(async () => { fireEvent.pointerDown(screen.getByText('快捷鍵一覽')); });
+    expect(menu()).toBeTruthy();
+    await act(async () => { fireEvent.pointerDown(input()); });
+    expect(menu()).toBeNull();
+    await more();
+    await act(async () => { fireEvent.blur(window); });
+    expect(menu()).toBeNull();
+    await act(async () => { fireEvent.pointerDown(screen.getByLabelText('更多')); });
+    await more();
+    expect(menu()).toBeTruthy();
+    expect(container.querySelector('webview')).toBe(wv);
+  });
+
   it('播放控制：失敗要說原因；選單裡的透明度、大小、鎖定、瀏覽器開啟', async () => {
     await open();
     await act(async () => { fireEvent.click(screen.getByLabelText('播放／暫停')); });

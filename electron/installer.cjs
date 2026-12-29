@@ -23,12 +23,16 @@ function sevenZipPath() {
   return path.join(__dirname, '..', 'vendor', '7zip', '7za.exe').replace('app.asar', 'app.asar.unpacked');
 }
 
-/** 把壓縮檔內的路徑整理成安全的相對路徑（去掉磁碟代號、開頭斜線、.. 與非法字元） */
+/**
+ * 把壓縮檔內的路徑整理成安全的相對路徑（去掉磁碟代號、開頭斜線、.. 與非法字元）
+ * 結尾的句點與空白也去掉：Node 建得出「Skin.」這種資料夾，但檔案總管和遊戲都打不開、也刪不掉；
+ * Windows 讀路徑時本來就會略過它們，所以 ini 裡寫「Skin.\a.dds」的照樣找得到
+ */
 function sanitizeEntryPath(name) {
   const parts = String(name).replace(/\\/g, '/').split('/')
     .map((p) => p.trim())
     .filter((p) => p && p !== '.' && p !== '..' && !/^[a-z]:$/i.test(p))
-    .map((p) => p.replace(/[<>:"|?*\x00-\x1f]/g, '_'));
+    .map((p) => p.replace(/[<>:"|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '') || '_');
   return parts.join(path.sep) || '_';
 }
 
@@ -302,6 +306,8 @@ function install(o) {
   if (analysis.shellFiles?.length) removeFiles(analysis.root, analysis.shellFiles);
 
   const folderName = sanitizeEntryPath(o.folderName || analysis.rootName).split(path.sep).pop();
+  const { isLoose, demoteCover } = require('./scanner.cjs');
+  const loose = isLoose(modsRoot, o.replacePath && fs.existsSync(o.replacePath) ? o.replacePath : path.join(categoryDir, folderName));
   let target;
   if (o.replacePath && fs.existsSync(o.replacePath)) {
     // 更新：沿用舊資料夾名稱（含 DISABLED_）與位置。標籤、備註、預設組合和遊戲記住的切換狀態都是用路徑認的，
@@ -331,26 +337,27 @@ function install(o) {
       fs.rmSync(`${backupPath}.json`, { force: true });
       throw e.code === 'ENOSPC' ? e : require('./scanner.cjs').fsError(e, target);
     }
-    keepCustomCover(backupPath, target);
+    keepCustomCover(backupPath, target, loose);
   } else {
     target = uniqueTarget(categoryDir, folderName);
     o.onPlan?.({ target });
     try { moveDir(analysis.root, target); } catch (e) { throw e.code === 'ENOSPC' ? e : require('./scanner.cjs').fsError(e, target); }
   }
+  if (loose) demoteCover(target);
   if (o.meta) fs.writeFileSync(path.join(target, '.modhub.json'), JSON.stringify({ ...o.meta, installedAt: new Date().toISOString() }, null, 2), 'utf8');
   return target;
 }
 
-/** 使用者自訂的預覽圖（第一層的 _cover.*）帶到新版 */
-function keepCustomCover(from, to) {
-  const covers = (dir) => fs.readdirSync(dir, { withFileTypes: true })
-    .filter((e) => e.isFile() && path.parse(e.name).name.toLowerCase() === '_cover' && IMAGE_EXT.has(path.extname(e.name).toLowerCase()))
-    .map((e) => e.name);
+/** 使用者自訂的預覽圖帶到新版：分類裡的是 _cover.*，未分類（loose）的是 preview.*（見 scanner.writeModCover） */
+function keepCustomCover(from, to, loose) {
+  const { customCover, modCoverFiles, COVER_MARK } = require('./scanner.cjs');
   try {
-    const old = covers(from);
-    if (!old.length) return;
-    for (const n of covers(to)) fs.rmSync(path.join(to, n), { force: true });
-    for (const n of old) fs.copyFileSync(path.join(from, n), path.join(to, n));
+    const old = customCover(from);
+    if (!old) return;
+    for (const f of modCoverFiles(to, loose)) fs.rmSync(f, { force: true });
+    const name = `${loose ? 'preview' : '_cover'}${path.extname(old)}`;
+    fs.copyFileSync(path.join(from, old), path.join(to, name));
+    if (loose) fs.writeFileSync(path.join(to, COVER_MARK), name);
   } catch (e) { console.warn('帶入自訂預覽圖失敗：', e); }
 }
 

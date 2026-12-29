@@ -161,7 +161,11 @@ function makeExists(modDir, given) {
       index ||= fileIndex(modDir);
       if (index.has(k)) return true;
     }
-    if (!outside.has(k)) outside.set(k, fs.existsSync(target));
+    if (!outside.has(k)) {
+      // Windows 會忽略資料夾名稱結尾的句點和空白（Node 不會）：ini 寫「Skin.\a.buf」也找得到 Skin
+      const plain = target.split(path.sep).map((p) => (/^\.+$/.test(p) ? p : p.replace(/[. ]+$/, ''))).join(path.sep);
+      outside.set(k, fs.existsSync(target) || (plain !== target && fs.existsSync(plain)));
+    }
     return outside.get(k);
   };
 }
@@ -189,17 +193,31 @@ function sectionsOf(text, into = new Map()) {
 const MENU = /(?:UI|HUD|GUI)(?=[A-Z_\d.]|$)|Menu|Icon|Button/; // 資源與指令的命名習慣，例如 ResourceUIHeader、ResourceMenuPage1
 const OWN_TEXTURE = (left, right) => (/^ps-t\d+$/.test(left) || left.startsWith('resource\\rabbitfx\\')) && /(?:^|\s)resource/.test(right);
 
+/** 資源（小寫）→ 用到它的行 [{ key, s, left }]；缺的檔案很多時，不用每個都把整個 MOD 的 ini 翻一遍 */
+function usersOf(sections) {
+  const out = new Map();
+  for (const [key, s] of sections) {
+    for (const [left, right] of s.lines) {
+      for (const n of new Set([...right.matchAll(TOKEN)].map((m) => m[0].split('->')[0]))) {
+        const list = out.get(n);
+        if (list) list.push({ key, s, left }); else out.set(n, [{ key, s, left }]);
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * 少了這張貼圖，外觀會不會受影響？能從 ini 證明不會時回傳原因，不確定就回傳 ''（照常提醒）
  * @param sections sectionsOf 的結果（整個 MOD 的 ini 合在一起）
+ * @param usersBy usersOf(sections)
  * @param ref { file, section }
  */
-function whyHarmless(sections, ref) {
+function whyHarmless(sections, usersBy, ref) {
   if (/\s/.test(ref.section)) return '';
   const name = sections.get(ref.section)?.name || '';
-  const users = [];
-  for (const [key, s] of sections) for (const [left, right] of s.lines) if ([...right.matchAll(TOKEN)].some((m) => m[0].split('->')[0] === ref.section)) users.push({ key, s, left });
-  if (!users.length) return '';
+  const users = usersBy.get(ref.section);
+  if (!users) return '';
   // 某個部位畫出來時，作者有沒有另外指定貼圖（自己的指令清單也算）；沒有畫東西的部位不用管
   const covered = (n) => {
     const draw = sections.get(`commandlist_draw_component${n}`);
@@ -221,10 +239,11 @@ function whyHarmless(sections, ref) {
 
 /**
  * 檢查一個 MOD 資料夾
- * @param o { index?（dirStats 的索引，沒給就自己掃一次）, importerDir?（SRMI、ZZMI… 資料夾：3DMigoto 找不到時會再從這裡找一次） }
+ * @param o { index?（dirStats 的索引，沒給就自己掃一次）, importerDir?（SRMI、ZZMI… 資料夾：3DMigoto 找不到時會再從這裡找一次）,
+ *   cache?（Map，跨次共用：ini 沒變就用上次解析的，引用的檔案在不在仍然每次都看；這時不算 fingerprint） }
  * @returns { issues, iniCount, fingerprint, namespaces, needs, keys }
  */
-function checkMod(modDir, { index = null, importerDir = '' } = {}) {
+function checkMod(modDir, { index = null, importerDir = '', cache = null } = {}) {
   const issues = [];
   const inis = listAllInis(modDir);
   const exists = makeExists(modDir, index);
@@ -238,32 +257,49 @@ function checkMod(modDir, { index = null, importerDir = '' } = {}) {
   let readAny = false;
   for (const ini of inis) {
     const rel = path.relative(modDir, ini);
-    let buf;
+    let c;
+    let text = null;
     try {
       const st = fs.statSync(ini);
       if (st.size > MAX_INI) { issues.push({ kind: 'syntax', level: 'info', text: 'ini 太大，沒有檢查內容', file: rel }); continue; }
-      buf = fs.readFileSync(ini);
+      const sig = `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.ino}`;
+      c = cache?.get(ini);
+      if (!c || c.sig !== sig) {
+        const buf = fs.readFileSync(ini);
+        if (!cache) hash.update(rel.toLowerCase()).update('\0').update(buf);
+        const utf16 = (buf[0] === 0xff && buf[1] === 0xfe) || (buf[0] === 0xfe && buf[1] === 0xff);
+        if (!utf16) text = decodeIni(buf);
+        c = { sig, utf16, ...(!utf16 && { r: checkIniText(text), keys: parseOverrideHashes(text).map((h) => h.key) }) };
+        // 複製一份再存：解析出來的字串是整個 ini 內文的片段，直接存會把內文一起留在記憶體
+        cache?.set(ini, structuredClone(c));
+      }
     } catch { continue; }
-    readAny = true;
-    hash.update(rel.toLowerCase()).update('\0').update(buf);
-    if ((buf[0] === 0xff && buf[1] === 0xfe) || (buf[0] === 0xfe && buf[1] === 0xff)) {
+    readAny = !cache;
+    if (c.utf16) {
       issues.push({ kind: 'syntax', level: 'bad', text: 'ini 是 UTF-16 編碼，3DMigoto 讀不到：請用記事本開啟，另存成 UTF-8', file: rel });
       continue;
     }
-    const text = decodeIni(buf);
-    const r = checkIniText(text);
+    const { r } = c;
     parsed.push({ ini, rel, r, text });
     for (const u of r.uses) uses.add(u);
     for (const [n, label] of r.needs) if (!needs.has(n)) needs.set(n, label);
     if (r.namespace) namespaces.add(r.namespace);
     spaced += r.spaced;
-    for (const h of parseOverrideHashes(text)) keys.add(h.key);
+    for (const k of c.keys) keys.add(k);
     for (const it of r.issues) issues.push({ ...it, file: rel });
   }
   let sections = null;
+  let usersBy = null;
   const harmless = (ref) => {
-    if (!sections) { sections = new Map(); for (const p of parsed) sectionsOf(p.text, sections); }
-    return whyHarmless(sections, ref);
+    if (!sections) {
+      sections = new Map();
+      for (const p of parsed) {
+        // 解析結果是上次的：真的要看內容時才重讀
+        try { sectionsOf(p.text ?? decodeIni(fs.readFileSync(p.ini)), sections); } catch { /* 剛被移走 */ }
+      }
+      usersBy = usersOf(sections);
+    }
+    return whyHarmless(sections, usersBy, ref);
   };
   // 缺檔要等所有 ini 都讀完才知道有沒有人用（資源常定義在另一個 ini）
   for (const { ini, rel, r } of parsed) {

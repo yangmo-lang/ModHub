@@ -41,7 +41,7 @@ function expPools(gameId) {
   };
 }
 
-/** 材料目錄：id → { name, icon, rarity } */
+/** 材料目錄：id → { name, icon, rarity }；原神多一個 week（秘境輪替，0 = 週一四） */
 async function itemCatalog(gameId, version) {
   const game = GAME[gameId];
   const raw = await fetchJson(`${BASE}/${game}/${encodeURIComponent(version)}/zh/item.json`);
@@ -49,7 +49,7 @@ async function itemCatalog(gameId, version) {
   for (const [id, it] of Object.entries(raw)) {
     if (game === 'hsr') out[id] = { name: toTw(it.item_name), icon: `${BASE}/assets/hsr/itemfigures/${id}.webp`, rarity: HSR_RARITY[it.rarity] || 1 };
     else if (game === 'ww') out[id] = { name: toTw(it.name), icon: wwAsset(it.icon), rarity: it.rank || 1 };
-    else if (game === 'gi') out[id] = { name: toTw(it.name), icon: it.icon ? `${BASE}/assets/gi/${it.icon}.webp` : null, rarity: it.rank || 1 };
+    else if (game === 'gi') out[id] = { name: toTw(it.name), icon: it.icon ? `${BASE}/assets/gi/${it.icon}.webp` : null, rarity: it.rank || 1, ...(Number.isInteger(it.week) && { week: it.week }) };
     else out[id] = { name: toTw(it.name), icon: zzzAsset(it.icon), rarity: it.rank || 1 };
   }
   return out;

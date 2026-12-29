@@ -13,7 +13,7 @@ const teamName = (n) => ts('配隊 {0}', n);
 /** 新增／編輯配隊。team 是 null 表示新增 */
 function Editor({ gameId, data, codex, teams, team, onSave, onClose }) {
   const title = team ? '編輯配隊' : '新增配隊';
-  const dlg = useDialog({ onClose, label: title });
+  const dlg = useDialog({ onClose, label: title, dirty: () => name !== (team?.name || '') || members.join() !== (team?.members || []).join() || (buddy?.id || '') !== (team?.buddy?.id || '') });
   const size = TEAM_SIZE[gameId] || 4;
   const [name, setName] = useState(team?.name || '');
   const [members, setMembers] = useState(team?.members || []);

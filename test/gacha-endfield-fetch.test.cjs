@@ -140,3 +140,24 @@ test('從日誌找網址：取最後一個、兩個伺服器挑比較新的日�
   log('Hypergryph', url('hypergryph', 'cn'), new Date(2026, 0, 3));
   assert.equal(ef.findFromLog().provider, 'hypergryph');
 });
+
+test('角色和武器的 seqId 一樣時，不會把武器當成已經有的', async (t) => {
+  fakeNet(t, basic({
+    '/api/record/weapon/pool': () => ({ code: 0, data: [{ poolId: 'w1', poolName: '武器池' }] }),
+    '/api/record/weapon': () => ok([row(12), row(11)]),
+  }));
+  assert.deepEqual((await ef.fetchRecords(AUTH, new Set(['c:11', 'c:12']))).records.map((x) => x.id), ['w:12', 'w:11']);
+  assert.deepEqual((await ef.fetchRecords(AUTH, new Set(['c:12', 'w:11']))).records.map((x) => x.id), ['w:12']);
+});
+
+test('同一次十連跨過 100：照號碼排，墊抽才對；其他遊戲的 id 排法不變', () => {
+  const stats = require('../electron/gacha/stats.cjs');
+  const recs = Array.from({ length: 110 }, (_, i) => ef.normChar(row(i + 1, { rarity: i === 99 ? 6 : 4, gachaTs: String(1.79e12 + Math.floor(i / 10) * 60000) }), SPECIAL));
+  const list = stats.mergeRecords([], [...recs].reverse());
+  assert.deepEqual(list.map((r) => r.id), recs.map((r) => r.id));
+  const [pool] = stats.summary(list, ef.rulesFor(list)).pools;
+  assert.deepEqual([pool.tops[0].pity, pool.pity], [100, 10]);
+  assert.ok(stats.compareId('99', '100') < 0);
+  assert.ok(stats.compareId('c:5', 'w:1') < 0);
+  assert.equal(stats.compareId('c:7', 'c:7'), 0);
+});

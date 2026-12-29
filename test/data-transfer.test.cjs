@@ -335,3 +335,34 @@ test('保存的展示櫃：匯出、依 UID 留較新的、最多 30 位、格�
   assert.deepStrictEqual(got.GIMI[0].characters, [{ id: '2', name: 'c', seenAt: 1, relics: [{ subs: [], main: null }], weapon: null, sets: [] }]);
   assert.strictEqual(got.GIMI[0].nextAt, 86400001);
 });
+
+test('匯入以前的備份：官方統計、離愁軒摘要、戰績歷史都留比較新的，只補沒有的', () => {
+  const pool = (name, total) => ({ name, total, start: 1, end: 2, entries: [] });
+  const lcx = (fetchedAt, ...weapon) => ({ source: 'lcx', ...(fetchedAt && { fetchedAt }), groups: { weapon } });
+  const star = (value, savedAt) => ({ id: 'abyss|a', key: 'abyss', ...(savedAt && { savedAt }), summary: [{ label: '星數', value }] });
+  const run = (mine, theirs) => {
+    const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-old-'));
+    write(path.join(dst, 'gacha', 'ZZMI', '1.json'), { account: { id: '1', name: mine.name }, updatedAt: mine.at, records: [rec('1', 1), rec('2', 2)], official: { fetchedAt: mine.at, tag: mine.name } });
+    write(path.join(dst, 'gacha', 'EFMI', 'e.json'), { account: { id: 'e' }, updatedAt: mine.at, records: [], history: lcx(mine.at, pool('甲', 20), pool('乙', 5)) });
+    write(path.join(dst, 'records-history.json'), { GIMI: { 9: { 'abyss|a': star('36', mine.at) } } });
+    dt.applyImport(dst, {}, {
+      app: 'ModHub', format: 1,
+      gacha: {
+        ZZMI: [{ account: { id: '1', name: theirs.name }, updatedAt: theirs.at, records: [rec('1', 1), rec('0', 0)], official: { fetchedAt: theirs.at, tag: theirs.name } }],
+        EFMI: [{ account: { id: 'e' }, updatedAt: theirs.at, records: [], history: lcx(theirs.at, pool('甲', 10), pool('丙', 7)) }],
+      },
+      recordsHistory: { GIMI: { 9: { 'abyss|a': star('12', theirs.at), 'abyss|b': star('30', theirs.at) } } },
+    }, ['gacha', 'recordsHistory'], { settingKeys: KEYS, now: 1000 });
+    const z = read(path.join(dst, 'gacha', 'ZZMI', '1.json'));
+    const h = read(path.join(dst, 'records-history.json')).GIMI[9];
+    return {
+      name: z.account.name, official: z.official.tag, ids: z.records.map((r) => r.id).join(''),
+      lcx: Object.fromEntries(read(path.join(dst, 'gacha', 'EFMI', 'e.json')).history.groups.weapon.map((b) => [b.name, b.total])),
+      stars: [h['abyss|a'].summary[0].value, h['abyss|b'].summary[0].value],
+    };
+  };
+  const local = { name: '本機', official: '本機', ids: '012', lcx: { 甲: 20, 乙: 5, 丙: 7 }, stars: ['36', '30'] };
+  assert.deepStrictEqual(run({ name: '本機', at: 200 }, { name: '備份', at: 100 }), local);
+  assert.deepStrictEqual(run({ name: '本機' }, { name: '備份', at: 100 }), local, '沒寫時間就留這台電腦的');
+  assert.deepStrictEqual(run({ name: '本機', at: 100 }, { name: '備份', at: 200 }), { name: '備份', official: '備份', ids: '012', lcx: { 甲: 10, 乙: 5, 丙: 7 }, stars: ['12', '30'] });
+});

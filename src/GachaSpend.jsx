@@ -4,8 +4,8 @@ import { CURRENCY, KIND_LABEL, spendByMonth } from './lib/gachaSpend.js';
 const PRICE_KEY = (g) => `modhub.gachaTwd.${g}`;
 const num = (n) => Math.round(n).toLocaleString();
 
-/** 抽卡紀錄的「花費」分頁：每月抽數長條圖、最兇的月份、換算貨幣與台幣 */
-export default function GachaSpend({ gameId, accountId, T }) {
+/** 抽卡紀錄的「花費」分頁：每月抽數長條圖、最兇的月份、換算貨幣與台幣。version 變了就重讀紀錄 */
+export default function GachaSpend({ gameId, accountId, version, T }) {
   const cur = CURRENCY[gameId] || { name: '貨幣', perPull: 160, twd: 0 };
   const [records, setRecords] = useState(null);
   const [twd, setTwd] = useState(() => {
@@ -17,7 +17,7 @@ export default function GachaSpend({ gameId, accountId, T }) {
     setRecords(null);
     window.modhub.gachaGet(gameId, accountId).then((d) => alive && setRecords(d?.records || [])).catch(() => alive && setRecords([]));
     return () => { alive = false; };
-  }, [gameId, accountId]);
+  }, [gameId, accountId, version]);
   const s = useMemo(() => spendByMonth(records || [], gameId), [records, gameId]);
   const setPrice = (v) => { const n = Math.max(0, Number(v) || 0); setTwd(n); localStorage.setItem(PRICE_KEY(gameId), String(n)); };
   if (!records) return <div className="g-spend"><div className="card-meta">讀取中…</div></div>;

@@ -135,11 +135,100 @@ test('定時排隊：正在玩遊戲時先等，停手後才開始', async () =>
   assert.equal(h.runs, 1);
 });
 
+test('定時排隊：說過等 3 分鐘後，關掉遊戲還在用電腦也一樣要等；一開始就沒玩的不用', async () => {
+  const procs = ['zenlesszonezero.exe'];
+  const h = playing({ idle: 5, procs });
+  await h.s.tick();
+  procs.length = 0;
+  h.t = 30000;
+  await h.s.tick();
+  assert.deepEqual([h.runs, h.s.pending(), h.waiting.length], [0, true, 1]);
+  h.idle = queue.PLAYING_IDLE_S;
+  await h.s.tick();
+  assert.equal(h.runs, 1);
+});
+
+/** 排隊中的定時：other = 還在跑的工具，走 min 分鐘（gap = 每次檢查的間隔） */
+function queued({ restore } = {}) {
+  const h = { t: 1e9, other: ['maaend.exe'], late: [], errors: [], settled: 0 };
+  h.s = queue.createScheduler({
+    id: 'od', due: () => !h.claimed, claim: () => { h.claimed = true; }, run: async ({ late }) => { h.late.push(late); }, restore: restore && (() => h.t - restore),
+    settle: () => { h.settled += 1; }, onError: (e) => h.errors.push(e.message), list: async () => new Set(h.other), state: () => null, now: () => h.t, autoStart: false,
+  });
+  h.walk = async (min, gap = 1) => { for (let i = 0; i < min; i += gap) { h.t += gap * 60000; await h.s.tick(); } };
+  return h;
+}
+
+test('排隊時電腦睡到隔天：放棄並說明，不會一早自己開遊戲（更不會跑完關機）', async () => {
+  const h = queued();
+  await h.s.tick();
+  h.other = [];
+  await h.walk(660, 660);
+  assert.deepEqual([h.late, h.settled, h.s.pending()], [[], 1, false]);
+  assert.match(h.errors[0], /排隊等太久了/);
+});
+
+test('排隊時電腦睡一下或 ModHub 關過：照跑但不算準時；一直醒著的不管等多久都算準時', async () => {
+  const nap = queued();
+  await nap.s.tick();
+  await nap.walk(60, 60);
+  nap.other = [];
+  await nap.walk(1);
+  assert.deepEqual([nap.late, nap.errors], [[true], []]);
+
+  queue._reset();
+  const awake = queued();
+  await awake.s.tick();
+  await awake.walk(150);
+  awake.other = [];
+  await awake.walk(1);
+  assert.deepEqual(awake.late, [false]);
+
+  for (const [min, late] of [[60, true], [5, false]]) {
+    queue._reset();
+    const back = queued({ restore: min * 60000 });
+    back.other = [];
+    await back.walk(1);
+    assert.deepEqual(back.late, [late], `關掉 ${min} 分鐘`);
+  }
+});
+
+test('自己手動的那次還在跑時定時到了：安靜算今天跑過；沒真的在跑就等，結束後照跑', async () => {
+  const h = { own: 'preparing', procs: ['onedragon-launcher.exe'], claims: 0, runs: 0, settled: 0, errors: [], waiting: [] };
+  const make = () => queue.createScheduler({
+    id: 'od', due: () => !h.claims, claim: () => { h.claims += 1; }, run: async () => { h.runs += 1; }, settle: () => { h.settled += 1; }, ownActive: () => h.own,
+    onError: (e) => h.errors.push(e), onWaiting: (w) => h.waiting.push(w), list: async () => (h.procs ? new Set(h.procs) : null), state: () => ({ idleSeconds: 0 }), autoStart: false,
+  });
+  let s = make();
+  await s.tick();
+  assert.equal(h.claims, 0, '還在準備：可能開不成，先不算');
+  h.own = 'watching';
+  h.procs = null;
+  await s.tick();
+  assert.equal(h.claims, 0, '查不到程序清單也先不算');
+  h.procs = ['onedragon-launcher.exe'];
+  await s.tick();
+  await s.tick();
+  assert.deepEqual([h.claims, h.settled, h.runs, h.errors, h.waiting, s.pending()], [1, 1, 0, [], [], false]);
+
+  Object.assign(h, { claims: 0, procs: [] });
+  s = make();
+  await s.tick();
+  assert.deepEqual([h.claims, h.runs], [0, 0], '監看還沒收尾，但工具已經不在了');
+  h.own = '';
+  await s.tick();
+  assert.deepEqual([h.claims, h.runs], [1, 1]);
+});
+
+/** 電腦醒著：每 5 分鐘檢查一次直到 to（一次跳太久會被當成睡著過） */
+async function awake(h, to) {
+  while (h.t < to) { h.t = Math.min(to, h.t + 5 * 60000); await h.s.tick(); }
+}
+
 test('定時排隊：一直在玩超過最長等待就放棄並說明，不搶操作', async () => {
   const h = playing({ idle: 5 });
   await h.s.tick();
-  h.t = queue.MAX_WAIT_MS;
-  await h.s.tick();
+  await awake(h, queue.MAX_WAIT_MS);
   assert.equal(h.runs, 0);
   assert.equal(h.s.pending(), false);
   assert.match(h.errors[0], /沒有執行/);
@@ -193,14 +282,11 @@ test('其他工具跑超過 3 小時：放棄的原因是工具還在跑，不�
 test('等使用者玩完的 3 小時從開始玩算起，不含等其他工具的時間；連續玩滿才放棄', async () => {
   const h = withPlayer(harness({ procs: ['march7th assistant.exe', 'starrail.exe'] }));
   await h.s.tick();
-  h.t = 2.9 * HOUR;
-  await h.s.tick();
+  await awake(h, 2.9 * HOUR);
   h.procs = new Set(['starrail.exe']);
-  h.t = 3.1 * HOUR;
-  await h.s.tick();
+  await awake(h, 3.1 * HOUR);
   assert.deepEqual([h.runs, h.errors.length, h.waiting.at(-1).playing], [0, 0, true], '才剛開始玩，先等');
-  h.t = 6.2 * HOUR;
-  await h.s.tick();
+  await awake(h, 6.2 * HOUR);
   assert.equal(h.errors.length, 1);
   assert.equal(h.runs, 0);
 });
@@ -253,4 +339,20 @@ test('定時排隊：排隊中重開 ModHub 接著排，跑完才清掉；排隊
   procs = new Set();
   await s2.tick();
   assert.deepEqual([runs, settled, s2.pending()], [1, 2, false]);
+});
+
+test('睡很久才醒、醒來時在玩遊戲：直接說不補跑，不先說等一下就開始', async () => {
+  let at = 0;
+  const errors = [];
+  const waiting = [];
+  const s = queue.createScheduler({
+    id: 'od', due: () => at === 0, claim: () => {}, run: async () => assert.fail('不能跑'), onError: (e) => errors.push(e.message), onWaiting: (w) => waiting.push(w),
+    list: async () => new Set(at ? ['starrail.exe'] : ['maaend.exe']), state: () => ({ idleSeconds: 0 }), now: () => at, autoStart: false,
+  });
+  await s.tick();
+  assert.equal(waiting.length, 1);
+  at = 5 * 3600000;
+  await s.tick();
+  assert.deepEqual([waiting.length, errors.length, s.pending()], [1, 1, false]);
+  assert.match(errors[0], /排隊等太久/);
 });

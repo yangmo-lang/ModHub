@@ -62,9 +62,10 @@ function readOdRecord(root, idx, appId) {
 /** 這次執行用到的帳號實例 [{ idx, name }] */
 function odInstances(root, odInstance) {
   let list = [];
-  try { list = odTasks.readInstances(root); } catch { /* 清單讀不懂就只看指定的編號 */ }
+  let auto = [1];
+  try { list = odTasks.readInstances(root); auto = odTasks.defaultInstances(root); } catch { /* 清單讀不懂就只看指定的編號 */ }
   const wanted = String(odInstance || '').split(',').map((s) => s.trim()).filter((s) => /^\d+$/.test(s)).map(Number);
-  const idxs = wanted.length ? [...new Set(wanted)] : [odTasks.pickInstance(list, '') ?? 1];
+  const idxs = wanted.length ? [...new Set(wanted)] : auto;
   return idxs.map((idx) => ({ idx, name: list.find((i) => i.idx === idx)?.name || String(idx).padStart(2, '0') }));
 }
 

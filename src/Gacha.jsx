@@ -187,7 +187,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
         )}
         <div className="spacer" />
         {progress && <span className="codex-src">{progress.stage}{progress.count != null ? ` · 已讀 ${progress.count} 筆` : ''}</span>}
-        <button className="btn" title={UIGF_GAMES.has(gameId) ? '支援 ModHub JSON、UIGF v4 與 SRGF' : 'ModHub JSON'} onClick={async () => {
+        <button className="btn" title={gameId === 'GIMI' ? '支援 ModHub JSON 與 UIGF v2～v4' : UIGF_GAMES.has(gameId) ? '支援 ModHub JSON、UIGF v4 與 SRGF' : 'ModHub JSON'} onClick={async () => {
           try {
             const v = await api.gachaImport(gameId);
             if (!v) return;
@@ -297,7 +297,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
               <button className={groupKey === SPEND ? 'active' : ''} onClick={() => setGroupKey(SPEND)} title="每月抽了幾抽、換算貨幣與台幣">💰 花費</button>
             </div>
 
-            {groupKey === SPEND && <GachaSpend gameId={gameId} accountId={accountId} T={T} />}
+            {groupKey === SPEND && <GachaSpend gameId={gameId} accountId={accountId} version={`${vis.updatedAt}|${vis.recordCount}`} T={T} />}
             {group && groupKey !== SPEND && <GroupView gameId={gameId} group={group} T={T} onOpen={(banner) => setDetail({ group, banner })} />}
 
             {vis.totals.source === 'records' && (
@@ -560,7 +560,7 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack }) {
 }
 
 function PasteDialog({ busy, onClose, onSubmit, error, T }) {
-  const dlg = useDialog({ onClose: busy ? null : onClose, label: '貼上網址' });
+  const dlg = useDialog({ onClose: busy ? null : onClose, label: '貼上網址', dirty: () => Boolean(url.trim()) });
   const [url, setUrl] = useState('');
   return (
     <div className="modal-bg" onClick={onClose}>

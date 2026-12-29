@@ -19,8 +19,9 @@ function labelsFor(strings) {
 }
 
 const CHARGE_TAB = '训练';
-const CHARGE_CATEGORIES = ['实战模拟室', '区域巡防', '专业挑战室', '恶名狩猎'];
-const SKIP_TYPES = new Set(['代理人方案培养', '自定义模板']); // 需要在 OneDragon 裡另外設定的類型
+const CHARGE_CATEGORIES = ['实战模拟室', '区域巡防', '专业挑战室', '恶名狩猎', '合成电池'];
+const AGENT_PLAN = '代理人方案培养'; // 遊戲裡設定的「特訓目標」
+const BATTERY = '合成电池'; // 沒有副本：類型存空字串、名稱存 null
 
 // OneDragon 新增體力計畫時的預設值（ChargePlanItem）
 const PLAN_DEFAULTS = {
@@ -46,7 +47,7 @@ function readTransportPoints(root, appDir) {
 }
 
 /**
- * 副本選項 [{ category, types: [{ name, drop, missions: [名稱], drops: { 名稱: 產出 } }] }]（沒有 missions 的類型直接選類型）
+ * 副本選項 [{ category, types: [{ name, drop, missions: [名稱], drops: { 名稱: 產出 } }] }]（合成電池沒有 types；沒有 missions 的類型直接選類型）
  * drop / drops：OneDragon 資料裡的 *_display 欄位（區域巡防 = 驅動盤套裝、實戰模擬室 = 產出），沒有就是空字串
  */
 function readCompendium(root) {
@@ -58,15 +59,15 @@ function readCompendium(root) {
     .map((c) => ({
       category: c.category_name,
       types: (c.mission_type_list || [])
-        .filter((t) => t?.mission_type_name && !SKIP_TYPES.has(t.mission_type_name))
+        .filter((t) => t?.mission_type_name)
         .map((t) => ({
           name: t.mission_type_name,
-          drop: dropText(t.mission_type_name_display),
+          drop: t.mission_type_name === AGENT_PLAN ? '' : dropText(t.mission_type_name_display), // 特訓目標的這一欄是名稱，不是掉落物
           missions: (t.mission_list || []).map((m) => m?.mission_name).filter(Boolean),
-          drops: Object.fromEntries((t.mission_list || []).filter((m) => m?.mission_name && m.mission_name_display).map((m) => [m.mission_name, dropText(m.mission_name_display)])),
+          drops: Object.fromEntries((t.mission_list || []).filter((m) => m?.mission_name && m.mission_name !== AGENT_PLAN && m.mission_name_display).map((m) => [m.mission_name, dropText(m.mission_name_display)])),
         })),
     }))
-    .filter((c) => c.types.length);
+    .filter((c) => c.types.length || c.category === BATTERY);
 }
 
 /** 「摇摆爵士 混沌重金属」→「摇摆爵士、混沌重金属」（區域巡防的兩個驅動盤套裝） */
@@ -105,8 +106,9 @@ function readAppConfig(root, idx, appId) {
   }
   if (appId === 'charge_plan' || appId === 'notorious_hunt') {
     const compendium = compendiumFor(root, appId);
+    const plans = Array.isArray(doc.plan_list) ? doc.plan_list : [];
     return {
-      plan_list: (Array.isArray(doc.plan_list) ? doc.plan_list : []).map((p) => ({
+      plan_list: plans.map((p) => ({
         plan_id: p.plan_id || null, category_name: p.category_name, mission_type_name: p.mission_type_name,
         mission_name: p.mission_name ?? null, plan_times: Number(p.plan_times) || 1,
         run_times: Number(p.run_times) || 0,
@@ -119,7 +121,13 @@ function readAppConfig(root, idx, appId) {
       loop: doc.loop !== false,
       compendium,
       choices: PLAN_CHOICES,
-      labels: labelsFor(compendium.flatMap((c) => [c.category, ...c.types.flatMap((t) => [t.name, t.drop, ...t.missions, ...Object.values(t.drops)])])),
+      labels: {
+        ...labelsFor([
+          ...compendium.flatMap((c) => [c.category, ...c.types.flatMap((t) => [t.name, t.drop, ...t.missions, ...Object.values(t.drops)])]),
+          ...plans.flatMap((p) => [p.category_name, p.mission_type_name, p.mission_name]),
+        ]),
+        [AGENT_PLAN]: '特訓目標',
+      },
     };
   }
   throw new Error(`這個任務沒有可以在 ModHub 調整的設定：${appId}`);
@@ -128,6 +136,7 @@ function readAppConfig(root, idx, appId) {
 /** 檢查一筆體力計畫是否在副本清單裡 */
 function validPlan(compendium, p) {
   const cat = compendium.find((c) => c.category === p.category_name);
+  if (cat?.category === BATTERY) return !p.mission_type_name && p.mission_name == null;
   const type = cat?.types.find((t) => t.name === p.mission_type_name);
   if (!type) return false;
   return type.missions.length ? type.missions.includes(p.mission_name) : p.mission_name == null;
@@ -151,17 +160,25 @@ function writeAppConfig(root, idx, appId, patch, sources = {}) {
   } else if (appId === 'charge_plan' || appId === 'notorious_hunt') {
     const compendium = compendiumFor(root, appId);
     const list = Array.isArray(patch?.plan_list) ? patch.plan_list.slice(0, 50) : [];
-    const old = new Map((Array.isArray(doc.plan_list) ? doc.plan_list : []).filter((p) => p?.plan_id).map((p) => [p.plan_id, p]));
+    const old = (Array.isArray(doc.plan_list) ? doc.plan_list : []).filter(Boolean);
+    const same = (a, b) => ['category_name', 'mission_type_name', 'mission_name'].every((k) => (a[k] || null) === (b[k] || null));
+    // plan_id 是 null：舊設定檔裡還沒有編號的計畫，用副本找
+    const take = (p, plan) => { const i = old.findIndex((o) => (p.plan_id ? o.plan_id === p.plan_id : p.plan_id === null && !o.plan_id && same(o, plan))); return i < 0 ? null : old.splice(i, 1)[0]; };
     doc.plan_list = list.map((p) => {
       const plan = { category_name: String(p.category_name || ''), mission_type_name: String(p.mission_type_name || ''), mission_name: p.mission_name == null || p.mission_name === '' ? null : String(p.mission_name) };
-      if (!validPlan(compendium, plan)) throw new Error(`不認得這個副本：${plan.category_name} / ${plan.mission_type_name}${plan.mission_name ? ` / ${plan.mission_name}` : ''}`);
+      const prev = take(p, plan);
+      // 沒換副本的既有計畫不檢查：OneDragon 認得、這裡不認得的，不能害整份存不進去
+      const kept = prev && same(prev, plan);
+      if (!kept && !validPlan(compendium, plan)) throw new Error(`不認得這個副本：${plan.category_name} / ${plan.mission_type_name}${plan.mission_name ? ` / ${plan.mission_name}` : ''}`);
       const times = Math.max(1, Math.min(999, Math.round(Number(p.plan_times) || 1)));
-      const prev = p.plan_id && old.get(p.plan_id);
       // 既有計畫：保留它的戰鬥設定（配隊、卡片數、等級…）；新計畫用 OneDragon 的預設值
-      const base = prev && prev.category_name === plan.category_name && prev.mission_type_name === plan.mission_type_name && (prev.mission_name ?? null) === plan.mission_name
-        ? { ...prev, plan_times: times }
+      const base = kept
+        ? { ...prev, plan_times: times, plan_id: prev.plan_id || crypto.randomUUID() }
         : { ...PLAN_DEFAULTS, ...(prev ? pickBattle(prev) : {}), ...plan, plan_times: times, plan_id: (prev && prev.plan_id) || crypto.randomUUID() };
-      return { ...base, ...planDetail(p, sources, times) };
+      const out = { ...base, ...planDetail(p, sources, times, base) };
+      // 次數改少：已完成的不能超過，不然 OneDragon 換輪時會多跳過一輪
+      if (kept && times !== prev.plan_times && out.run_times > times) out.run_times = times;
+      return out;
     });
   } else {
     throw new Error(`這個任務沒有可以在 ModHub 調整的設定：${appId}`);
@@ -189,12 +206,13 @@ function compendiumFor(root, appId) {
 
 /**
  * patch 裡有提供的計畫細項才寫（沒提供就沿用）：卡片數、Buff、等級、預備編隊、自動戰鬥、已完成次數
- * sources = { teams: [值], autoBattle: [名稱] }（讀不到時不檢查）
+ * sources = { teams: [值], autoBattle: [名稱] }（讀不到時不檢查）；和原本（base）一樣的不檢查也不寫
  */
-function planDetail(p, sources, times) {
+function planDetail(p, sources, times, base = {}) {
   const out = {};
+  const changed = (key) => p[key] !== undefined && !(base[key] !== undefined && String(base[key]) === String(p[key]));
   const pick = (key) => {
-    if (p[key] === undefined) return;
+    if (!changed(key)) return;
     const hit = PLAN_CHOICES[key].find(([v]) => String(v) === String(p[key]));
     if (!hit) throw new Error(`不認得這個選項：${p[key]}`);
     out[key] = hit[0];
@@ -202,17 +220,17 @@ function planDetail(p, sources, times) {
   pick('card_num');
   pick('notorious_hunt_buff_num');
   pick('level');
-  if (p.predefined_team_idx !== undefined) {
+  if (changed('predefined_team_idx')) {
     const t = Number(p.predefined_team_idx);
     if (!Number.isInteger(t) || t < -1 || t > 19) throw new Error('不認得這個預備編隊');
     out.predefined_team_idx = t;
   }
-  if (p.auto_battle_config !== undefined) {
+  if (changed('auto_battle_config')) {
     const a = String(p.auto_battle_config);
     if (sources.autoBattle?.length && !sources.autoBattle.includes(a)) throw new Error(`不認得這個自動戰鬥設定：${a}`);
     out.auto_battle_config = a;
   }
-  if (p.run_times !== undefined) out.run_times = Math.max(0, Math.min(times, Math.round(Number(p.run_times) || 0)));
+  if (changed('run_times')) out.run_times = Math.max(0, Math.min(times, Math.round(Number(p.run_times) || 0)));
   return out;
 }
 

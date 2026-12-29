@@ -43,4 +43,12 @@ describe('gachaSpend', () => {
     expect(screen.getByText('NT$ 400')).toBeTruthy();
     expect(localStorage.getItem('modhub.gachaTwd.SRMI')).toBe('100');
   });
+  it('停在花費頁更新紀錄後，數字跟著重讀', async () => {
+    const spend = (version) => <GachaSpend gameId="SRMI" accountId="1" version={version} T={{ top: '5★' }} />;
+    const v = render(spend('1|4'));
+    expect(await screen.findByText('640')).toBeTruthy();
+    api.gachaGet.mockImplementationOnce(async () => ({ records: [...recs, { time: t('2026-03-03T10:00:00'), pool: 'hsr:11', tier: 'low' }] }));
+    v.rerender(spend('2|5'));
+    expect(await screen.findByText('800')).toBeTruthy();
+  });
 });

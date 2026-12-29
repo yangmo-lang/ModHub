@@ -182,8 +182,7 @@ test('定時不會插隊：佔住期間等再久也不開，放開後才開；�
   queue.hold('chain');
   const s = make(async () => { runs += 1; });
   await s.tick();
-  t = queue.MAX_WAIT_MS + 1;
-  await s.tick();
+  while (t <= queue.MAX_WAIT_MS) { t += 5 * 60000; await s.tick(); }
   assert.equal(runs, 0);
   queue.release('chain');
   await s.tick();
@@ -521,6 +520,8 @@ test('各工具自己的定時：剛打開、改時間、勾錯過補跑，今�
   assert.deepEqual(chainMod.holdPast(on, { ...on, odScheduleTime: '18:45' }, now), key('18:45'));
   assert.deepEqual(chainMod.holdPast(on, { ...on, dailyCatchUp: true }, now), key('04:30'));
   assert.deepEqual(chainMod.holdPast(on, { ...on, odScheduleTime: '20:00' }, now), {}, '還沒到的照常');
+  const midnight = new Date(2026, 11, 27, 0, 5);
+  assert.deepEqual(chainMod.holdPast(off, { ...on, odScheduleTime: '23:50' }, midnight), { odLastScheduleKey: '2026-12-26 23:50' }, '剛過午夜：昨天深夜那次也不馬上開');
   assert.deepEqual(chainMod.holdPast(on, { ...on, theme: 'dark' }, now), {}, '沒動到定時就不管');
   const chain = { chainScheduleEnabled: true, chainScheduleTime: '04:30' };
   assert.deepEqual(chainMod.holdPast(chain, { ...chain, dailyCatchUp: true }, now), { chainLastScheduleKey: od.scheduleKey(now, '04:30') });
@@ -533,6 +534,7 @@ test('關機會不會影響後面的定時：3 小時內的、排隊中的才算
   assert.deepEqual(chainMod.timersAfter({ ...s, m7aPendingAt: 5 }, 'od', 720, { live: true, now }), ['星鐵']);
   assert.deepEqual(chainMod.timersAfter(s, 'od', 720, { live: true, now }), []);
   assert.equal(chainMod.isLate({ odScheduleTime: '04:30' }, 'od', now), true);
+  assert.equal(chainMod.isLate({ odScheduleTime: '23:50' }, 'od', new Date(2026, 11, 27, 0, 5)), false, '剛過午夜才開始的不算晚');
   assert.equal(chainMod.isLate({ odScheduleTime: '04:30', odPendingAt: new Date(2026, 11, 26, 4, 31).getTime() }, 'od', now), false, '準時但排隊排很久不算');
 });
 
@@ -560,6 +562,14 @@ test('依序定時準時跑，但還有別套自己的定時要跑：一條龍�
   }
   const h = setup({ power: { m7a: 'Shutdown' }, unready: ['od', 'me'], settings: { ...settings, dailyCatchUp: true } });
   assert.deepEqual(h.chain.config().powerNote, { power: '關機', next: ['終末地'], catchUp: true });
+});
+
+test('依序定時排隊時電腦睡過：就算排隊的時間是準時的，最後的一條龍也只關遊戲', async () => {
+  const h = setup({ power: { od: 'shutdown' }, unready: ['m7a', 'me'], settings: { chainScheduleEnabled: true, chainScheduleTime: '11:50' } });
+  h.t = new Date(2026, 11, 26, 12, 0).getTime();
+  await h.chain.startScheduled({ late: true });
+  await h.end('od'); await h.finished();
+  assert.deepEqual(h.runs[0].opts, { after: 'close' });
 });
 
 test('正在開遊戲、還沒交棒的那一套也算沒跑：這時關掉 ModHub 要能提醒', async () => {

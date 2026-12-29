@@ -1,7 +1,7 @@
 // 絕區零戰績（HoYoLAB）
 const { isSignature } = require('../signature.cjs');
 const { humanize } = require('../err-text.cjs');
-const { ZZZ_RECORD, fmtTime, fmtSecs, fmtPercent, stat, compact, STARS, byRarityLevel, badgeOf, activeSets, hoyoHeaders, hoyoError } = require('./shared.cjs');
+const { ZZZ_RECORD, fmtTime, fmtSecs, fmtPercent, stat, compact, STARS, byRarityLevel, badgeOf, activeSets, partialOf, hoyoHeaders, hoyoError } = require('./shared.cjs');
 
 // 玄墨、烈霜、燎源是特殊屬性，element_type 仍是以太 / 冰 / 火（儀玄 205、雅 202、挽晝 201）；300 是流明（蕾米埃爾）
 const ZZZ_ELEMENT = { 200: '物理', 201: '火', 202: '冰', 203: '電', 204: '風', 205: '以太', 300: '流明' };
@@ -148,7 +148,8 @@ async function fetchZzz({ role, fetchJson, onProgress }) {
   };
   const rq = (extra = {}) => new URLSearchParams({ server: role.region, role_id: role.uid, ...extra });
   const uq = (extra = {}) => new URLSearchParams({ uid: role.uid, region: role.region, ...extra });
-  const soft = async (p, params, where) => { try { return await get(p, params, where); } catch (e) { warnings.push(humanize(e)); return null; } };
+  const lost = []; // 沒讀到的挑戰「種類:now / last（本期、上期）」
+  const soft = async (p, params, where, ...ids) => { try { return await get(p, params, where); } catch (e) { warnings.push(humanize(e)); lost.push(...ids); return null; } };
   onProgress?.('讀取帳號概況');
   const index = await get('index', rq(), '戰績概況');
   onProgress?.('讀取代理人');
@@ -173,10 +174,11 @@ async function fetchZzz({ role, fetchJson, onProgress }) {
   }
   if (ids.length && infos.size < ids.length && infoError) warnings.push(`${infoError}（${ids.length - infos.size} 位代理人沒有音擎與技能資料）`);
   onProgress?.('讀取式輿防衛戰');
-  const shiyu = [await soft('hadal_info_v2', rq({ schedule_type: '1' }), '式輿防衛戰'), await soft('hadal_info_v2', rq({ schedule_type: '2' }), '式輿防衛戰（上期）')];
+  const shiyu = [await soft('hadal_info_v2', rq({ schedule_type: '1' }), '式輿防衛戰', 'shiyu:now'), await soft('hadal_info_v2', rq({ schedule_type: '2' }), '式輿防衛戰（上期）', 'shiyu:last')];
   onProgress?.('讀取危局強襲戰');
-  const assault = [await soft('hadal_mem_detail_v2', uq({ schedule_type: '1' }), '危局強襲戰'), await soft('hadal_mem_detail_v2', uq({ schedule_type: '2' }), '危局強襲戰（上期）')];
-  return { ...normalizeZzz({ role, index, basic, infos, shiyu, assault }), warnings };
+  const assault = [await soft('hadal_mem_detail_v2', uq({ schedule_type: '1' }), '危局強襲戰', 'assault:now'), await soft('hadal_mem_detail_v2', uq({ schedule_type: '2' }), '危局強襲戰（上期）', 'assault:last')];
+  const out = normalizeZzz({ role, index, basic, infos, shiyu, assault });
+  return { ...out, warnings, ...partialOf(out, { roster: !basic?.avatar_list, lost, unread: infoError ? ids.filter((id) => !infos.has(id)) : [] }) };
 }
 
 module.exports = { zzzShiyu, zzzAssault, normalizeZzz, fetchZzz };

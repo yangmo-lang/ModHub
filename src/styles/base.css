@@ -50,6 +50,14 @@ input { font: inherit; }
 .settings-btn { font-size: 13px; }
 :root[lang='en'] .game-badge { font-size: 13px; letter-spacing: 0; text-align: center; line-height: 1.15; }
 .settings-btn.on { background: var(--panel-2); }
+/* 視窗矮（或字體調大）：圖塊本身就看得出是哪個遊戲，收掉下面的字，讓「搜尋」「設定」留在畫面裡 */
+@media (max-height: 690px) {
+  .games { padding-block: 8px; gap: 4px; }
+  .brand { margin-bottom: 2px; }
+  .game { padding-block: 4px; }
+  .game-logo { aspect-ratio: auto; height: min(51px, 8vh); }
+  .game-logo + .game-id { display: none; }
+}
 
 /* 分類欄 */
 .cats { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
@@ -164,7 +172,7 @@ img.cat-cover { object-position: center top; }
 /* 對話框最後一列的按鈕（取消 / 儲存）捲動時固定在底部 */
 .modal > .row.end:last-child { position: sticky; bottom: -20px; margin: 0 -20px -20px; padding: 12px 20px; background: var(--panel); border-top: 1px solid var(--line); z-index: 1; }
 .modal { scroll-padding-bottom: 72px; } /* 用 Tab 移動時，焦點不要停在固定的底列後面 */
-.modal h3 { margin: 0; }
+.modal h3 { margin: 0; overflow-wrap: anywhere; }
 .modal label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
 .modal label.pl-remember { flex-direction: row; }
 .row { display: flex; gap: 8px; }
@@ -186,6 +194,8 @@ img.cat-cover { object-position: center top; }
 .sel.wide { max-width: none; width: 100%; }
 .sel.fit { max-width: none; }
 .check { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.modal .check { white-space: normal; }
+.check input { flex: none; }
 .search-form { flex: 1; display: flex; min-width: 160px; }
 .search-form .search { width: 100%; }
 .error-text { color: var(--danger); font-size: 12px; white-space: pre-wrap; }

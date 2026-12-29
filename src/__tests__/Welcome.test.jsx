@@ -66,7 +66,9 @@ describe('Welcome', () => {
     fireEvent.click(await screen.findByText('到官方 GitHub 下載'));
     expect(api.openExternal).toHaveBeenCalledWith('https://github.com/SpectrumQT/XXMI-Launcher/releases');
     expect(screen.queryByText('自己選的資料夾', { exact: false })).toBeNull();
-    expect(screen.getByText('先跳過')).toBeTruthy();
+    expect(screen.getByText('先跳過').className).not.toContain('primary');
+    expect(screen.queryByText('之後再說')).toBeNull();
+    expect(screen.getByText('選擇資料夾…').className).toContain('primary');
     fireEvent.click(screen.getByText('重新尋找'));
     expect(await screen.findByText('D:\\Games\\XXMI Launcher')).toBeTruthy();
     expect(screen.getByText('下一步')).toBeTruthy();

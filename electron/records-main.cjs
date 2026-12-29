@@ -8,6 +8,7 @@ const history = require('./records-history.cjs');
 const miyoushe = require('./gacha/miyoushe.cjs');
 const charArt = require('./char-art.cjs');
 const { toTw, toCn, normalizeName } = require('./characters.cjs');
+const { byRarityLevel } = require('./records/shared.cjs');
 
 const HOYO_BIZ = { SRMI: 'hkrpg_global', ZZMI: 'nap_global', GIMI: 'hk4e_global' };
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36';
@@ -105,13 +106,64 @@ function resolveTeams(characters, teams) {
   }).filter((x) => x.members.length).slice(0, MAX_TEAMS);
 }
 
-/** 某一部分讀取失敗（例如角色清單要求驗證）時，沿用上次同一個角色的資料，不要用空白蓋掉 */
+const consOf = (c) => Number(/\d+/.exec(c.rank || '')?.[0]) || 0;
+/** 裝備沒讀到的角色：等級、命座用新的（只會變高），武器、套裝、立繪沿用上次的 */
+function withGear(old, c) {
+  const out = { ...old };
+  for (const [k, v] of Object.entries(c)) if (v && !['level', 'rank', 'badge', 'weapon', 'sets'].includes(k)) out[k] = v;
+  out.level = Math.max(Number(old.level) || 0, Number(c.level) || 0);
+  if (consOf(c) > consOf(old)) {
+    out.rank = c.rank;
+    out.badge = [consOf(c), ...String(old.badge || '').split('+').slice(1)].join('+');
+  }
+  return out;
+}
+
+const idOf = (c) => String(c.id || c.name);
+const CHALLENGE_ORDER = ['moc', 'pf', 'as', 'peak', 'shiyu', 'assault', 'abyss', 'theater', 'stygian'];
+/** 沒讀到的那幾種挑戰用上次的；期間換過期的話，上次的「本期」就是現在的「上期」 */
+function keepChallenges(prev, next, lost) {
+  const now = [...(next.challenges || [])];
+  const at = (list, key, period) => list.find((c) => c.key === key && c.period === period);
+  let kept = false;
+  for (const id of lost) {
+    const [key, when] = id.split(':');
+    const period = when === 'last' ? '上期' : '本期';
+    const cur = at(now, key, '本期');
+    const last = at(prev.challenges || [], key, '本期');
+    const old = period === '上期' && cur?.begin && last?.begin && last.begin !== cur.begin ? last : at(prev.challenges || [], key, period);
+    if (!old || at(now, key, period) || now.some((c) => c.key === key && c.begin && c.begin === old.begin)) continue;
+    now.push({ ...old, period });
+    kept = true;
+  }
+  if (!kept) return false;
+  const rank = (c) => CHALLENGE_ORDER.indexOf(c.key) * 2 + (c.period === '上期' ? 1 : 0);
+  next.challenges = now.sort((a, b) => rank(a) - rank(b));
+  return true;
+}
+
+/** 某一部分讀取失敗（例如角色清單要求驗證）時，沿用上次同一個角色的資料，不要用空白或不完整的蓋掉 */
 function keepPrevious(prev, next) {
-  if (!next.warnings?.length || !prev?.role?.uid || prev.role.uid !== next.role?.uid) return;
+  const { partial } = next;
+  delete next.partial;
+  if (!(next.warnings?.length || partial) || !prev?.role?.uid || prev.role.uid !== next.role?.uid) return;
+  const note = (label) => { next.warnings = [...(next.warnings || []), `${label}沿用上次查到的資料`]; };
+  if (partial && prev.characters?.length) {
+    const old = new Map(prev.characters.map((c) => [idOf(c), c]));
+    const unread = new Set(partial.unread.map(String));
+    const list = next.characters.map((c) => (old.has(idOf(c)) && (partial.roster || unread.has(idOf(c))) ? withGear(old.get(idOf(c)), c) : c));
+    if (partial.roster) {
+      const have = new Set(list.map(idOf));
+      list.push(...prev.characters.filter((c) => !have.has(idOf(c))));
+      note('角色清單');
+    }
+    next.characters = list.sort(byRarityLevel);
+  }
+  if (partial?.lost.length && next.challenges?.length && keepChallenges(prev, next, partial.lost)) note('挑戰紀錄');
   for (const [key, label] of [['characters', '角色清單'], ['challenges', '挑戰紀錄']]) {
     if (next[key]?.length || !prev[key]?.length) continue;
     next[key] = prev[key];
-    next.warnings.push(`${label}沿用上次查到的資料`);
+    note(label);
   }
 }
 
@@ -230,8 +282,8 @@ function register(ipcMain, ctx) {
       if (ef.warning) result.warnings = [...(result.warnings || []), ef.warning];
     }
     result.fetchedAt = Date.now();
+    saveHist(gameId, result); // 先存：只有這次真的查到的才算新的一筆，沿用上次的不算
     saveResult(gameId, result);
-    saveHist(gameId, result);
     return linked(gameId, result);
   }
 

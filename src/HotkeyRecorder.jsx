@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { t } from './i18n/index.js';
 
 // KeyboardEvent → Electron accelerator 的按鍵名稱
 function keyName(e) {
@@ -38,7 +39,7 @@ export default function HotkeyRecorder({ value, onApply, suspend, onStart, label
       className={`hotkey-input ${recording ? 'recording' : ''}`}
       aria-label={label}
       readOnly
-      value={recording ? '請按下組合鍵…（Esc 取消）' : value || '（已停用）'}
+      value={recording ? t('請按下組合鍵…（Esc 取消）') : value || t('（已停用）')} // 編譯時不會翻 value
       onClick={start}
       onBlur={() => recording && stop()}
       onKeyDown={onKeyDown}

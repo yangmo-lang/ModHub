@@ -8,7 +8,7 @@ const UNSURE = '?';
 /** 替自己放進 Mods 的 MOD 連結線上頁面：貼網址 → 選裝的是哪個檔案。按「確定」才寫入 */
 export default function LinkDialog({ gameId, mod, onClose, onDone, showToast }) {
   const [busy, setBusy] = useState(false);
-  const dlg = useDialog({ onClose: busy ? null : onClose, label: '連結線上來源' });
+  const dlg = useDialog({ onClose: busy ? null : onClose, label: '連結線上來源', dirty: () => Boolean(url.trim()) && url !== (mod.origin?.url || '') });
   const [url, setUrl] = useState(mod.origin?.url || '');
   const [page, setPage] = useState(null);
   const [fileId, setFileId] = useState('');

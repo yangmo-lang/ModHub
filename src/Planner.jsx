@@ -122,10 +122,9 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
     for (const e of plan.entries) {
       const k = `${e.kind}:${e.id}`;
       if (models[k]) continue;
-      setModels((m) => ({ ...m, [k]: 'loading' }));
-      api.plannerModel(gameId, e.kind, e.id)
-        .then((m) => setModels((s) => ({ ...s, [k]: m })))
-        .catch((err) => setModels((s) => ({ ...s, [k]: { error: errText(err) } })));
+      const put = (m) => { if (gameRef.current === gameId) setModels((s) => ({ ...s, [k]: m })); }; // 各款的 id 會重複，晚到的不能放進別款
+      put('loading');
+      api.plannerModel(gameId, e.kind, e.id).then(put).catch((err) => put({ error: errText(err) }));
     }
   }, [plan.entries, gameId, loaded, reload]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -156,7 +155,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
           }
         }
       } catch (e) {
-        if (g === gameRef.current) showToast(`計算失敗：${errText(e)}`, 'error');
+        if (g === gameRef.current && plan.entries.length) showToast(`計算失敗：${errText(e)}`, 'error');
       }
     }, calcedFor.current === g ? 250 : 0);
     return () => clearTimeout(t);
@@ -523,7 +522,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
                     <div className="mat-row" onClick={() => setOpenMat(openMat === m.id ? null : m.id)} {...pressable(() => setOpenMat(openMat === m.id ? null : m.id))} aria-expanded={openMat === m.id} title="點擊查看用途">
                       <Icon src={m.icon} name={m.name} size={34} className={`r${m.rarity || 0}`} />
                       <div className="mat-text">
-                        <b>{m.name}{gameId === 'GIMI' && <BookDay name={m.name} />}</b>
+                        <b>{m.name}{gameId === 'GIMI' && <BookDay name={m.name} week={m.week} />}</b>
                         <small>需要 {fmt(m.need)}{m.short > 0 ? <> · <span className="bad">缺 {fmt(m.short)}</span></> : ' · 足夠 ✓'}</small>
                       </div>
                       <input className="num small" type="number" min="0" value={plan.inventory[m.id] ?? ''} placeholder="持有"

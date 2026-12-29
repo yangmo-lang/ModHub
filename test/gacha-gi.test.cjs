@@ -74,3 +74,17 @@ test('原神：圖像化總覽依卡池分期判斷 UP / 歪', () => {
   assert.equal(wp.banners[0].entries[0].isUp, false, '常駐武器算歪');
   assert.equal(v.totals.upKnown, 4);
 });
+
+test('兩期相接：最後一天和開池當天各算各的期；只有資料對不上時才放寬一天', () => {
+  const at = (s) => Date.parse(`${s}:00+08:00`);
+  const pools = [
+    { start: at('2026-11-04T11:00'), end: at('2026-11-24T18:00'), version: '7.2', phase: 1, kind: 'character', characters: [{ name: '乙乙' }] },
+    { start: at('2026-10-13T18:00'), end: at('2026-11-03T15:00'), version: '7.1', phase: 2, kind: 'character', characters: [{ name: '甲甲' }] },
+  ];
+  const pull = (id, time, name, rank_type = '5') => gi.norm({ id, time, name, rank_type, gacha_type: '301' }, gi.POOLS[0], 'os_asia');
+  const recs = [pull('1', '2026-10-18 18:00:00', 'z', '3'), pull('2', '2026-11-03 12:00:00', '甲甲'), pull('3', '2026-11-04 12:00:00', '乙乙'), pull('4', '2026-11-25 10:00:00', 'z', '3')];
+  for (const bhPools of [pools, [...pools].reverse()]) {
+    const [g] = visual.buildGi(recs, {}, { bhPools }).groups;
+    assert.deepEqual(g.banners.map((b) => [b.name, b.pulls]), [['乙乙', 2], ['甲甲', 2]]);
+  }
+});

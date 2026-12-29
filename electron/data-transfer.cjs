@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const store = require('./json-store.cjs');
 const stats = require('./gacha/stats.cjs');
+const lcx = require('./gacha/lcx.cjs');
 const { copyTree } = require('./installer.cjs');
 const { merge: mergePlayer } = require('./showcase-main.cjs');
 
@@ -109,6 +110,9 @@ const files = (ud) => ({
   bpHistory: path.join(ud, 'blueprints', 'conversions.json'),
 });
 const asObj = (v) => (isObj(v) ? v : {});
+/** 兩邊都有時間才比得出先後 */
+const laterThan = (a, b) => Number(a) > 0 && Number(b) > 0 && Number(a) > Number(b);
+const pickLater = (mine, other, key) => (!mine || laterThan(other?.[key], mine[key]) ? other : mine);
 const asArr = (v) => (Array.isArray(v) ? v : []);
 
 /** 一個鍵的內容整理成介面讀得懂的樣子；格式不對回傳 null */
@@ -317,9 +321,9 @@ function backupBeforeImport(userDataDir, now) {
  * - 設定：只收 settingKeys 裡的鍵，覆蓋目前的值；資料夾與定時（automation）要另外勾才會匯入
  * - 預設組合：依組合 id 合併（同 id 用匯入的）
  * - 角色手動對應、MOD 標籤：依資料夾 / MOD 合併（同一個用匯入的）
- * - 抽卡紀錄：同帳號依紀錄 id 合併，不會少紀錄
+ * - 抽卡紀錄：同帳號依紀錄 id 合併，不會少紀錄；官方統計和離愁軒摘要留比較新的
  * - 養成計畫：依遊戲取代（匯入檔有的遊戲才換）
- * - 戰績歷史、兌換碼：依遊戲 / 帳號 / 每一期（每個碼）合併
+ * - 戰績歷史、兌換碼：依遊戲 / 帳號 / 每一期（每個碼）合併；戰績同一期留比較晚查到的
  * - 保存的展示櫃：依遊戲＋UID 合併，留查詢時間較新的，每個遊戲最多 30 位（這台電腦已有的不會被擠掉）
  * - 線上收藏：依 MOD（遊戲＋來源＋id）、作者 id 合併，這台電腦已有的保留
  * - MOD 停用時間：同一個 MOD 留比較早的時間
@@ -386,12 +390,18 @@ function applyImport(userDataDir, settings, data, sections, { settingKeys, defau
         if (!acc?.account?.id || !Array.isArray(acc.records)) continue;
         const file = path.join(f.gacha, g, accountFile(acc.account.id));
         const old = readJson(file, null);
+        // 可能是以前的備份：兩邊都有的以比較新的為準，沒寫時間就留這台電腦的
+        const [base, top] = !old || laterThan(acc.updatedAt, old.updatedAt) ? [old, acc] : [acc, old];
+        const official = pickLater(old?.official, acc.official, 'fetchedAt');
+        const history = lcx.mergeHistory(old?.history, acc.history);
         writeJson(file, {
-          ...old,
-          ...acc,
-          account: { ...old?.account, ...acc.account },
+          ...base,
+          ...top,
+          account: { ...base?.account, ...top.account },
           updatedAt: Math.max(old?.updatedAt || 0, acc.updatedAt || 0) || now,
-          records: stats.mergeRecords(old?.records, acc.records),
+          records: stats.mergeRecords(base?.records, top.records),
+          ...(official && { official }),
+          history, // 沒有就是 undefined，不會寫進檔案
         });
       }
     }
@@ -410,7 +420,11 @@ function applyImport(userDataDir, settings, data, sections, { settingKeys, defau
     for (const [g, byUid] of Object.entries(data.recordsHistory)) {
       if (!GAME_ID.test(g) || !isObj(byUid)) continue;
       const cur = { ...asObj(all[g]) };
-      for (const [uid, entries] of Object.entries(byUid)) if (isObj(entries)) cur[uid] = { ...asObj(cur[uid]), ...entries };
+      for (const [uid, entries] of Object.entries(byUid)) if (isObj(entries)) {
+        const mine = { ...asObj(cur[uid]) };
+        for (const [id, e] of Object.entries(entries)) mine[id] = pickLater(mine[id], e, 'savedAt');
+        cur[uid] = mine;
+      }
       all[g] = cur;
     }
     writeJson(f.recordsHistory, all);

@@ -124,8 +124,10 @@ test('currentOf：同一個網頁裝了好幾個造型，只認原本位置的�
   const entry = (originalRel) => ({ source: 'gamebanana', modId: '7', originalRel });
   assert.equal(backups.currentOf(entry(path.join('流萤', '乙')), [a, b], root), b);
   assert.equal(backups.currentOf(entry(path.join('流萤', '丙')), [a, b], root), null);
-  assert.equal(backups.currentOf(entry(''), [a], root), a);
-  assert.equal(backups.currentOf({ ...entry(''), modId: '8' }, [a], root), null);
+  assert.equal(backups.currentOf({ ...entry(''), folder: 'DISABLED_甲' }, [a], root), a);
+  assert.equal(backups.currentOf({ ...entry(''), folder: '甲', modId: '8' }, [a], root), null);
+  assert.equal(backups.currentOf(entry(path.join('別的分類', '甲')), [a], root), a, '只是換了分類');
+  assert.equal(backups.currentOf(entry(path.join('流萤', '丙')), [a], root), null, '丙刪掉了，只剩另一個造型：不能把它換走');
 });
 
 test('restore：備份搬不出來時，目前的 MOD 放回原位', (t) => {

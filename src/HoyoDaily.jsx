@@ -163,7 +163,8 @@ export function RedeemDialog({ onClose, showToast, initialGame, onOpenRecords })
   const [uid, setUid] = useState('');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const dlg = useDialog({ onClose: busy ? null : onClose, label: '兌換碼' });
+  const dlg = useDialog({ onClose: busy ? null : onClose, label: '兌換碼', dirty: () => Boolean(text.trim()) && text !== sent })
+  const [sent, setSent] = useState(''); // 已經送出兌換的那些;
   const [prog, setProg] = useState(null);
   const [results, setResults] = useState(null);
   useEffect(() => {
@@ -178,6 +179,7 @@ export function RedeemDialog({ onClose, showToast, initialGame, onOpenRecords })
     try {
       const r = await api.hoyoRedeem(gameId, uid, text);
       setResults(r.results);
+      setSent(text);
       const ok = r.results.filter((x) => x.ok).length;
       showToast?.(`兌換完成：成功 ${ok} 個${r.results.length > ok ? `，其他 ${r.results.length - ok} 個看清單` : ''}`);
     } catch (e) { showToast?.(errText(e), 'error'); } finally { setBusy(false); setProg(null); }

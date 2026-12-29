@@ -82,7 +82,7 @@ async function queryRole(auth) {
 }
 
 /** 分頁讀取；遇到已知紀錄就停止 */
-async function pages(baseUrl, params, known, onPage) {
+async function pages(baseUrl, params, isKnown, onPage) {
   const all = [];
   let seq = '';
   for (let guard = 0; guard < 500; guard++) {
@@ -99,7 +99,7 @@ async function pages(baseUrl, params, known, onPage) {
     }
     const list = j.data?.list || [];
     if (!list.length) break;
-    const fresh = list.filter((x) => !known.has(String(x.seqId)));
+    const fresh = list.filter((x) => !isKnown(x.seqId));
     all.push(...fresh);
     onPage?.(all.length);
     if (fresh.length < list.length || !j.data?.hasMore) break;
@@ -162,7 +162,9 @@ function normWeapon(x, pool) {
 async function fetchRecords(auth, known = new Set(), onProgress) {
   const base = `https://ef-webview.${auth.provider}.com/api/record`;
   const common = { token: auth.token, server_id: auth.serverId, lang: auth.lang };
-  const knownSeq = new Set([...known].map((id) => id.replace(/^[cw]:/, '')));
+  // 角色和武器的 seqId 可能一樣，要分開比
+  const knownChar = (seq) => known.has(`c:${seq}`);
+  const knownWeapon = (seq) => known.has(`w:${seq}`);
   const out = [];
   const rules = {};
 
@@ -176,7 +178,7 @@ async function fetchRecords(auth, known = new Set(), onProgress) {
   } catch {}
   for (const pt of poolTypes) {
     onProgress?.({ stage: `角色：${CHAR_POOLS[pt]?.label || pt}`, count: out.length });
-    const list = await pages(`${base}/char`, { ...common, pool_type: pt }, knownSeq, (n) => onProgress?.({ stage: `角色：${CHAR_POOLS[pt]?.label || pt}`, count: out.length + n }));
+    const list = await pages(`${base}/char`, { ...common, pool_type: pt }, knownChar, (n) => onProgress?.({ stage: `角色：${CHAR_POOLS[pt]?.label || pt}`, count: out.length + n }));
     out.push(...list.map((x) => normChar(x, pt)));
     rules[`char:${pt}`] = CHAR_POOLS[pt] || { label: pt, order: 9, pityMax: 80 };
   }
@@ -196,7 +198,7 @@ async function fetchRecords(auth, known = new Set(), onProgress) {
   for (const p of pools) {
     if (!p?.poolId) continue;
     onProgress?.({ stage: `武器：${toTw(p.poolName || p.poolId)}`, count: out.length });
-    const list = await pages(`${base}/weapon`, { ...common, pool_id: p.poolId }, knownSeq);
+    const list = await pages(`${base}/weapon`, { ...common, pool_id: p.poolId }, knownWeapon);
     out.push(...list.map((x) => normWeapon(x, p)));
     const type = weaponPoolType(p.poolId);
     rules[`weapon:${p.poolId}`] = { label: `${toTw(p.poolName || p.poolId)}（${WEAPON_POOL_LABEL[type]}）`, order: order++, pityMax: 40, bannerPityMax: type === 'special' ? 80 : undefined };

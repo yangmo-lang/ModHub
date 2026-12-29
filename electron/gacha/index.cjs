@@ -37,7 +37,11 @@ function register(ipcMain, ctx) {
   const file = (gameId, accountId) => path.join(dir(gameId), `${String(accountId).replace(/[^\w.-]/g, '_')}.json`);
   // 官方只保留約 6 個月（終末地約 90 天），這份蓋掉就救不回來：壞檔先用 .bak 還原，讀不到就丟錯，不能當成沒有紀錄
   const readAccount = (f, opts) => readJson(f, null, { validate: (d) => isObject(d) && isObject(d.account) && Array.isArray(d.records), ...opts });
-  const load = (gameId, accountId) => readAccount(file(gameId, accountId));
+  const load = (gameId, accountId) => {
+    const d = readAccount(file(gameId, accountId));
+    if (gameId === 'EFMI' && d) d.records.sort(stats.compareRecord); // 舊版存的同一次十連，順序可能是錯的
+    return d;
+  };
   const save = (gameId, data) => {
     writeJson(file(gameId, data.account.id), data, { backup: true });
   };
@@ -486,7 +490,7 @@ function register(ipcMain, ctx) {
     if (j.app !== 'ModHub' || j.game !== gameId || !Array.isArray(j.records) || !j.account?.id) throw new Error('不是這個遊戲的 ModHub 抽卡紀錄檔');
     const old = load(gameId, j.account.id);
     const data = { ...old, account: { ...j.account, ...old?.account }, updatedAt: importedAt(old, j.records), records: stats.mergeRecords(j.records, old?.records) };
-    if (j.history?.groups) data.history = lcx.mergeInto(old?.history, j.history);
+    if (j.history?.groups) data.history = lcx.mergeHistory(old?.history, j.history);
     save(gameId, data);
     return view(gameId, data);
   });

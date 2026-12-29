@@ -92,6 +92,15 @@ function badgeOf(cons, weapon, sig) {
   return String(c);
 }
 
+/**
+ * 這次哪些沒讀到，存檔時拿上次的補（records-main.cjs keepPrevious）；都讀到了就不帶這個欄位
+ * roster：角色清單沒讀到，characters 只是概況附的前幾位；unread：清單有、裝備沒讀到的角色 id；lost：沒讀到的挑戰
+ */
+function partialOf(out, { roster = false, unread = [], lost = [] }) {
+  const short = roster && out.characters.length > 0;
+  return short || unread.length || lost.length ? { partial: { roster: short, unread, lost } } : {};
+}
+
 function hoyoDs(salt = DS_SALT_OS, now = Date.now(), rand = Math.random) {
   const t = Math.floor(now / 1000);
   const letters = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -122,6 +131,6 @@ function hoyoError(where, j, game) {
 
 module.exports = {
   RECORD_GAMES, HSR_RECORD, ZZZ_RECORD, GI_RECORD, DS_SALT_OS, SK, SK_PLATFORM, SK_VNAME,
-  fmtTime, fmtSecs, fmtPercent, stat, compact, STARS, byRarityLevel, badgeOf, activeSets,
+  fmtTime, fmtSecs, fmtPercent, stat, compact, STARS, byRarityLevel, badgeOf, activeSets, partialOf,
   hoyoDs, hoyoHeaders, hoyoError,
 };

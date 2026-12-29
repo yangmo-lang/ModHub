@@ -33,8 +33,9 @@ test('renameMod：停用中保留前綴，撞名時拒絕，只改大小寫可�
 
 test('writeModCover：寫成 _cover 並成為預覽圖，原本的 preview 不動', () => {
   const root = tmp();
-  const mod = path.join(root, 'SkinA');
-  fs.mkdirSync(mod);
+  const mod = path.join(root, 'Kafka', 'SkinA');
+  fs.mkdirSync(mod, { recursive: true });
+  fs.writeFileSync(path.join(root, 'Kafka', '_cover.png'), 'x');
   fs.writeFileSync(path.join(mod, 'mod.ini'), '[TextureOverrideA]\n');
   fs.writeFileSync(path.join(mod, 'preview.png'), 'old');
   fs.writeFileSync(path.join(mod, '_cover.webp'), 'older');

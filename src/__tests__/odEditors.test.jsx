@@ -1,0 +1,123 @@
+// 一條龍任務清單與副本計畫：OneDragon 那邊改過的不能被畫面上的舊資料蓋掉
+import React from 'react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react';
+
+let file; // 假的 OneDragon 設定檔
+let result;
+let n = 0;
+const copy = (x) => structuredClone(x);
+const cfg = () => ({ plan_list: copy(file.plans), compendium: [
+  { category: '实战模拟室', types: [{ name: '基础材料', drop: '', missions: ['调查专项', '镀剂专项'], drops: {} }, { name: '代理人方案培养', drop: '', missions: ['代理人方案培养'], drops: {} }] },
+  { category: '合成电池', types: [] },
+], labels: { 代理人方案培养: '特訓目標', 合成电池: '合成電池' }, choices: { card_num: [['默认数量', '預設數量']], level: [], notorious_hunt_buff_num: [] }, teams: [], autoBattle: [] });
+window.modhub = {
+  onDailyResult: (cb) => { result = cb; return () => {}; },
+  odTasks: vi.fn(async () => ({ found: true, exists: true, idx: 1, instances: [{ idx: 1, name: '01' }], tasks: copy(file.tasks) })),
+  odSetTasks: vi.fn(async (_i, list) => { file.tasks = list.map((t) => ({ ...file.tasks.find((x) => x.id === t.id), ...t })); return { tasks: copy(file.tasks) }; }),
+  odAppConfig: vi.fn(async () => cfg()),
+  odSetAppConfig: vi.fn(async (_i, _a, { plan_list }) => {
+    file.plans = plan_list.map((p) => { const old = file.plans.find((x) => x.plan_id === p.plan_id); return { ...old, ...p, plan_id: p.plan_id || `new${n++}`, run_times: p.run_times ?? old?.run_times ?? 0 }; });
+    return cfg();
+  }),
+};
+const { default: OneDragonTasks } = await import('../OneDragonTasks.jsx');
+const { ChargePlanEditor } = await import('../AutoDaily.jsx');
+const api = window.modhub;
+const plan = (id, run_times = 0) => ({ plan_id: id, category_name: '实战模拟室', mission_type_name: '基础材料', mission_name: '调查专项', plan_times: 5, run_times, card_num: '默认数量', predefined_team_idx: -1, auto_battle_config: '全配队通用' });
+const sent = () => api.odSetAppConfig.mock.calls.at(-1)[2].plan_list;
+
+beforeEach(() => {
+  file = { tasks: [{ id: 'email', name: '郵件', enabled: true }, { id: 'coffee', name: '咖啡店', enabled: false }], plans: [plan('a')] };
+  vi.clearAllMocks();
+});
+afterEach(() => cleanup());
+
+describe('一條龍任務清單', () => {
+  it('切回視窗、一條龍跑完會重讀；別的工具跑完不會', async () => {
+    render(<OneDragonTasks />);
+    await screen.findByLabelText('郵件');
+    file.tasks[1].enabled = true;
+    fireEvent.focus(window);
+    await waitFor(() => expect(screen.getByLabelText('咖啡店').checked).toBe(true));
+    file.tasks[0].enabled = false;
+    act(() => result({ tool: 'me' }));
+    expect(api.odTasks).toHaveBeenCalledTimes(2);
+    act(() => result({ tool: 'od' }));
+    await waitFor(() => expect(screen.getByLabelText('郵件').checked).toBe(false));
+  });
+
+  it('畫面是舊的也只改按到的那一項', async () => {
+    render(<OneDragonTasks />);
+    const email = await screen.findByLabelText('郵件');
+    file.tasks = [{ id: 'coffee', name: '咖啡店', enabled: true }, { id: 'email', name: '郵件', enabled: true }];
+    fireEvent.click(email);
+    await waitFor(() => expect(api.odSetTasks).toHaveBeenCalledWith(1, [{ id: 'coffee', enabled: true }, { id: 'email', enabled: false }]));
+  });
+});
+
+describe('副本計畫', () => {
+  const times = () => screen.getByLabelText('次數', { selector: '.od-plan:not(.add) input' });
+  const open = async () => { render(<ChargePlanEditor idx={1} />); await waitFor(() => times()); };
+
+  it('次數沒改、清空：不存；改了才存，而且不動 OneDragon 記的已完成次數和新增的計畫', async () => {
+    await open();
+    file.plans = [plan('a', 4), plan('b', 1)];
+    fireEvent.blur(times());
+    fireEvent.change(times(), { target: { value: '' } });
+    fireEvent.blur(times());
+    expect(times().value).toBe('5');
+    expect(api.odSetAppConfig).not.toHaveBeenCalled();
+    fireEvent.change(times(), { target: { value: '8' } });
+    fireEvent.blur(times());
+    await waitFor(() => expect(api.odSetAppConfig).toHaveBeenCalledTimes(1));
+    expect(sent().map((p) => [p.plan_id, p.plan_times, p.run_times])).toEqual([['a', 8, undefined], ['b', 5, undefined]]);
+    expect(file.plans.map((p) => p.run_times)).toEqual([4, 1]);
+  });
+
+  it('自己改已完成次數才會送', async () => {
+    await open();
+    fireEvent.click(screen.getByTitle(/編隊、自動戰鬥/));
+    const done = screen.getByLabelText(/已完成/);
+    fireEvent.change(done, { target: { value: '2' } });
+    fireEvent.blur(done);
+    await waitFor(() => expect(sent()[0].run_times).toBe(2));
+  });
+
+  it('打字打到一半切回視窗：不蓋掉，離開欄位後才重讀', async () => {
+    await open();
+    times().focus();
+    fireEvent.change(times(), { target: { value: '7' } });
+    file.plans = [plan('a', 3)];
+    fireEvent.focus(window);
+    expect(api.odAppConfig).toHaveBeenCalledTimes(1);
+    expect(times().value).toBe('7');
+    fireEvent.change(times(), { target: { value: '5' } });
+    act(() => times().blur());
+    await waitFor(() => expect(api.odAppConfig).toHaveBeenCalledTimes(2));
+    expect(api.odSetAppConfig).not.toHaveBeenCalled();
+  });
+
+  it('存不進去：說明原因並還原欄位', async () => {
+    await open();
+    api.odSetAppConfig.mockRejectedValueOnce(new Error('OneDragon 正在執行'));
+    fireEvent.change(times(), { target: { value: '9' } });
+    fireEvent.blur(times());
+    expect(await screen.findByText(/OneDragon 正在執行/)).toBeTruthy();
+    await waitFor(() => expect(times().value).toBe('5'));
+  });
+
+  it('可以新增合成電池與特訓目標', async () => {
+    await open();
+    const pick = (v) => fireEvent.change(screen.getByDisplayValue('選分類…'), { target: { value: v } });
+    pick('合成电池');
+    fireEvent.click(screen.getByText('新增'));
+    await waitFor(() => expect(sent().at(-1)).toMatchObject({ category_name: '合成电池', mission_type_name: '', mission_name: null, plan_times: 1 }));
+    await waitFor(() => expect(screen.getByDisplayValue('合成電池').disabled).toBe(false));
+    fireEvent.change(screen.getByDisplayValue('合成電池'), { target: { value: '实战模拟室' } });
+    fireEvent.change(screen.getByDisplayValue('選類型…'), { target: { value: '代理人方案培养' } });
+    await waitFor(() => expect(screen.getByText('新增').disabled).toBe(false));
+    fireEvent.click(screen.getByText('新增'));
+    await waitFor(() => expect(sent().at(-1)).toMatchObject({ mission_type_name: '代理人方案培养', mission_name: '代理人方案培养' }));
+  });
+});

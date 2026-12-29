@@ -714,7 +714,6 @@ function register(ipcMain, ctx) {
     }
     // 「全部安裝更新」：有可執行檔的要逐一看過
     if (opts.updateOnly && j.analysis.executables.length) throw new Error('含有可執行檔，請按「安裝…」確認');
-    if (old) Object.assign(j, { replacePath: old.path, replaceLoader: old.loader === 'eff' ? 'eff' : null });
     // 一包多個版本時只裝選的那一個
     let analysis = j.analysis;
     if (opts.variant) {
@@ -722,36 +721,36 @@ function register(ipcMain, ctx) {
       analysis = installer.analyze(path.join(analysis.root, opts.variant));
     }
     if (j.meta) j.meta = { ...j.meta, variant: opts.variant || undefined };
-    if (loader === 'eff') return installEff(j, opts, analysis, old?.path || null);
+    // 這次取代的是哪一個，裝好才記到工作上：失敗（遊戲開著）時先記了，再按一次會對到工作原本記的那一個，換掉別的 MOD
+    const replaced = old ? { replacePath: old.path, replaceLoader: old.loader === 'eff' ? 'eff' : null } : null;
+    if (loader === 'eff') return installEff(j, opts, analysis, old?.path || null, replaced);
     const root = ctx.modsDirFor(j.gameId);
     if (!fs.existsSync(root)) throw new Error(`找不到 Mods 資料夾：${root}。請先用 XXMI Launcher 啟動一次這個遊戲（它會建立資料夾），或到「設定」確認 XXMI 的位置`);
     update(j, { status: 'installing', error: undefined }); // 上次安裝失敗的訊息不要留到「已安裝」
     try {
       let categoryDir;
+      let { folderName } = opts;
+      const scanOpts = { ...(ctx.scanOptions?.(j.gameId) || {}), matchCharacter: ctx.matcherFor(j.gameId).matchCharacter };
       if (old) {
         categoryDir = path.dirname(old.path); // 更新裝回原本的位置，不另外建角色資料夾
       } else if (opts.charId) {
-        const { c, byId, matchCharacter } = ctx.matcherFor(j.gameId);
+        const { c, byId } = ctx.matcherFor(j.gameId);
         const ch = c && byId.get(String(opts.charId));
         if (!ch) throw new Error('找不到角色資料');
-        const existing = fs.readdirSync(root, { withFileTypes: true }).find((d) => d.isDirectory() && matchCharacter(d.name)?.id === ch.id);
-        categoryDir = existing ? path.join(root, existing.name) : scanner.createCategory(root, ch.name, ch.avatar);
+        const name = scanner.characterFolder(root, ch, scanOpts);
+        categoryDir = fs.existsSync(path.join(root, name)) ? path.join(root, name) : scanner.createCategory(root, name, ch.avatar);
       } else if (opts.categoryName) {
+        scanner.assertCategory(root, opts.categoryName, scanOpts);
         categoryDir = scanner.createCategory(root, opts.categoryName, null);
       } else {
         categoryDir = root; // 不分類
-      }
-      if (opts.disableOthers && categoryDir !== root) {
-        for (const e of fs.readdirSync(categoryDir, { withFileTypes: true })) {
-          const full = path.join(categoryDir, e.name);
-          if (e.isDirectory() && !scanner.isDisabledName(e.name) && full !== old?.path) scanner.setModEnabled(root, full, false);
-        }
+        folderName = scanner.looseName(analysis.root, installer.sanitizeEntryPath(folderName || analysis.rootName).split(path.sep).pop(), scanOpts);
       }
       const target = installer.install({
         modsRoot: root,
         categoryDir,
         analysis,
-        folderName: opts.folderName,
+        folderName,
         excludeExecutables: opts.excludeExecutables !== false,
         replacePath: old?.path || null,
         backupDir: path.join(dirs().backups, j.gameId),
@@ -759,14 +758,16 @@ function register(ipcMain, ctx) {
         meta: j.meta,
         backupNote: { gameId: j.gameId },
       });
+      // 裝好了才停用其他的：先停用的話，安裝失敗時整個分類會變成全部停用
+      const note = opts.disableOthers && !scanner.isLoose(root, target) ? await disableOthers(j.gameId, target) : undefined;
       backups.autoPrune(dirs().backups, ctx.getSettings().backupKeep, shell.trashItem).catch(() => {});
-      // 壓縮檔裡沒有圖片時，存一張線上預覽圖
-      if (!analysis.hasImage && j.thumb) {
+      // 壓縮檔裡沒有圖片時，存一張線上預覽圖（使用者自己換過的預覽圖已經帶過來，不要蓋掉）
+      if (!analysis.hasImage && j.thumb && !scanner.customCover(target)) {
         try { await saveThumb(j.thumb, target); } catch (e) { console.warn('下載預覽圖失敗：', e); }
       }
       cleanup(j);
       j._plan = undefined;
-      update(j, { status: 'done', installedPath: target });
+      update(j, { status: 'done', installedPath: target, note, ...replaced });
       return target;
     } catch (e) {
       j._plan = undefined;
@@ -776,8 +777,22 @@ function register(ipcMain, ctx) {
     }
   });
 
+  /** 停用同一個分類裡的其他 MOD（可以復原）；有沒停用到的就回傳說明，MOD 已經裝好，不算安裝失敗 */
+  async function disableOthers(gameId, target) {
+    try {
+      const dir = path.dirname(target);
+      const others = fs.readdirSync(dir, { withFileTypes: true })
+        .filter((e) => e.isDirectory() && !scanner.isDisabledName(e.name)).map((e) => path.join(dir, e.name)).filter((p) => !installed.samePath(p, target));
+      if (!others.length) return undefined;
+      const { errors } = await ctx.disableMods(gameId, others, `安裝「${path.basename(target).replace(/^DISABLED_?/i, '')}」時停用 ${others.length} 個 MOD`);
+      return errors.length ? `MOD 裝好了，但有 ${errors.length} 個其他的 MOD 沒有停用：${errors[0]}` : undefined;
+    } catch (e) {
+      return `MOD 裝好了，但其他的 MOD 沒有停用：${humanize(e)}`;
+    }
+  }
+
   /** 終末地的 EFF MOD：直接放到 <遊戲>/plugin/mods/<資料夾>（EFF 依內容判斷角色，不用分類資料夾） */
-  async function installEff(j, opts, analysis, replacePath) {
+  async function installEff(j, opts, analysis, replacePath, replaced) {
     if (j.gameId !== 'EFMI') throw new Error('只有終末地支援 EFF');
     const dir = ctx.effGameDir?.();
     const st = dir ? eff.status(dir) : null;
@@ -808,7 +823,7 @@ function register(ipcMain, ctx) {
       }
       cleanup(j);
       j._plan = undefined;
-      update(j, { status: 'done', installedPath: target, installedLoader: 'eff' });
+      update(j, { status: 'done', installedPath: target, installedLoader: 'eff', ...replaced });
       return target;
     } catch (e) {
       j._plan = undefined;

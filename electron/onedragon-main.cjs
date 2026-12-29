@@ -286,19 +286,19 @@ function register(ipcMain, ctx) {
   }));
 
   /** 定時：設定了跑完關機，但後面還有別的定時、或這次是補跑（使用者多半在用電腦）時，這次只關遊戲 */
-  function runScheduled() {
+  function runScheduled({ late = false } = {}) {
     const s = ctx.getSettings();
     const power = POWER[od.options(s).odAfter];
     if (!power) return run('schedule');
     const now = new Date();
     const next = chainMod.timersAfter(s, 'od', now.getHours() * 60 + now.getMinutes(), { live: true, now });
-    const why = chainMod.stayText(next, chainMod.isLate(s, 'od', now));
+    const why = chainMod.stayText(next, late || chainMod.isLate(s, 'od', now));
     if (!why) return run('schedule');
     ctx.notify?.({ title: `絕區零一條龍：這次跑完不${power}`, body: why, gameId: 'ZZMI' });
     return run('schedule', { after: 'close' });
   }
   // 定時（排隊、先記下不重試）見 automation.cjs startSchedule
-  const scheduler = auto.startSchedule({ ctx, id: 'od', options: od.options, run: runScheduled });
+  const scheduler = auto.startSchedule({ ctx, id: 'od', options: od.options, run: runScheduled, ownActive: () => (busy || retry.active() ? 'preparing' : watcher.active() ? 'watching' : '') });
 
   /** 工作排程用的命令列（找不到 OneDragon 時不建立） */
   function taskEntry() {

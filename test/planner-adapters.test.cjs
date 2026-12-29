@@ -98,3 +98,10 @@ test('終末地圖示：官方繁中和 wiki 用字不同、男女管理員同�
   assert.equal(efIconFor(icons, '沒有的東西', 'x'), null);
   assert.equal(efIconFor({ 洛西: 'new', 洛茜: 'a' }, '洛西', 'x'), 'new', 'wiki 之後改成官方用字也照樣對得到');
 });
+
+test('原神材料目錄帶秘境輪替，其他材料和其他遊戲不帶', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({ 1: { name: '「慈爱」的教导', rank: 2, icon: 'a', week: 0 }, 2: { name: '摩拉', rank: 1 } })));
+  const c = await nk.itemCatalog('GIMI', '7.3');
+  assert.equal(c[1].week, 0);
+  assert.equal('week' in c[2], false);
+});

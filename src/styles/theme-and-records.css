@@ -162,7 +162,7 @@
 .rec-char { position: relative; }
 .rec-char-acts { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
 .rec-char-text:has(> .rec-char-acts) > b, .rec-char-text:has(> .rec-char-acts) > .card-meta:nth-child(2) { max-width: calc(100% - 70px); }
-.rec-char-text > b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rec-char-text > b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .rec-plan { min-width: 56px; padding: 2px 8px; font-size: 11px; line-height: 1.4; white-space: nowrap; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; }
 .rec-plan.had { background: transparent; color: var(--muted); }
 .rec-plan:disabled { opacity: 0.45; cursor: default; }

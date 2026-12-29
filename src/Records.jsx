@@ -37,7 +37,7 @@ function CharCard({ c, plan, onRelics, onArt }) {
         </button>
       </div>
       <div className="rec-char-text">
-        <b>{c.name}</b>
+        <b title={c.name}>{c.name}</b>
         {(c.element || c.profession || c.stage) && <span className="card-meta" title={[ELEMENT[c.element] || c.element, c.profession, c.stage].filter(Boolean).join(' · ')}>{[ELEMENT[c.element] || c.element, c.profession, c.stage].filter(Boolean).join(' · ')}</span>}
         {c.weapon && (
           <span className={`rec-weapon ${String(c.badge || '').includes('+') ? 'sig' : ''}`} title={c.weapon.name}>

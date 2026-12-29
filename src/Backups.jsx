@@ -70,6 +70,7 @@ export default function BackupSettings({ keep: keepInit = 0, onSaved, openSignal
               {b.restorable
                 ? <button className="btn small" disabled={busy} title="放回 Mods；目前裝著同一個 MOD 時，會和目前的版本互換" onClick={() => run(async () => {
                   const r = await api.backupsRestore(b.id);
+                  if (r.asDisabled) return `已還原「${b.name}」，先保持停用：同一頁下載的另一個 MOD 還開著`;
                   return r.swapped ? `已還原「${b.name}」，原本的版本換進備份（遊戲內按 F10 重新載入）` : `已還原「${b.name}」到 ${r.path}`;
                 })}>還原</button>
                 : <button className="btn small" onClick={() => api.backupsOpen(b.id)} title="EFF 的備份請手動處理">開啟</button>}

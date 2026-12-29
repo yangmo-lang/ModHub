@@ -60,7 +60,17 @@ test('OneDragon：之後直接從 OneDragon 跑過，看新的那一天；跨凌
 test('OneDragon：指定多個帳號實例時名稱加上實例名稱', () => {
   const root = odRoot({ email: [1, at(5)] }, { idx: [1, 2] });
   assert.deepEqual(d.summarizeOd(root, { odInstance: '1,2' }).tasks.map((t) => t.name), ['帳號1：郵件', '帳號2：郵件']);
-  assert.deepEqual(d.summarizeOd(root).tasks.map((t) => t.name), ['郵件']);
+});
+
+test('OneDragon：沒指定帳號實例時和一條龍一樣看全部；第二個還沒跑就不算跑完', () => {
+  const root = odRoot({ email: [1, at(5)] }, { idx: [1, 2, 3] });
+  const cfg = (extra) => write(path.join(root, 'config', 'one_dragon.yml'), `${extra}instance_list:\n- {idx: 1, name: 甲, active: true, active_in_od: true}\n- {idx: 2, name: 乙, active: false, active_in_od: true}\n- {idx: 3, name: 丙, active: false, active_in_od: false}\n`);
+  cfg('');
+  fs.rmSync(path.join(root, 'config', '02', 'app_run_record'), { recursive: true });
+  const r = d.summarizeOd(root, { since: at(4, 59) });
+  assert.deepEqual([r.tasks.map((t) => `${t.name} ${t.status}`), r.finished], [['甲：郵件 ok', '乙：郵件 notrun'], false]);
+  cfg('instance_run: 仅运行当前\n');
+  assert.deepEqual([d.summarizeOd(root, { since: at(4, 59) }).tasks.length, d.summarizeOd(root, { since: at(4, 59) }).finished], [1, true]);
 });
 
 test('OneDragon：昨天成功、今天沒輪到的每日任務是「沒執行」，不能當成已完成', () => {

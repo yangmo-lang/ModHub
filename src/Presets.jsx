@@ -23,14 +23,14 @@ function KeyList({ title, keys, kind }) {
 
 /** 預設組合：把目前「哪些 MOD 啟用」存起來，之後一鍵切換 */
 export default function Presets({ gameId, gameName, enabledCount, mods = [], onClose, onApplied, showToast }) {
-  const dlg = useDialog({ onClose, label: `${gameName} 的組合` });
+  const dlg = useDialog({ onClose, label: `${gameName} 的組合`, dirty: () => Boolean(name.trim() || (renaming && renaming.name !== renaming.was) || (importing && importing.name !== importing.was)) });
   const [list, setList] = useState(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const [renaming, setRenaming] = useState(null); // { id, name }
+  const [renaming, setRenaming] = useState(null); // { id, name, was }
   const [confirm, setConfirm] = useState(null); // { preset, plan }
-  const [importing, setImporting] = useState(null); // { name, items }
+  const [importing, setImporting] = useState(null); // { name, was, items }
 
   const refresh = useCallback(() => api.presetList(gameId).then(setList).catch((e) => setErr(errText(e))), [gameId]);
   useEffect(() => { refresh(); }, [refresh]);
@@ -71,7 +71,7 @@ export default function Presets({ gameId, gameName, enabledCount, mods = [], onC
   });
   const pickImport = () => run(async () => {
     const r = await api.presetImportPick(gameId);
-    if (r) setImporting(r);
+    if (r) setImporting({ ...r, was: r.name });
   });
   const createImported = () => run(async () => {
     const p = await api.presetImportCreate(gameId, importing.name);
@@ -157,7 +157,7 @@ export default function Presets({ gameId, gameName, enabledCount, mods = [], onC
                       <div className="ps-actions">
                         <button className="btn small primary" onClick={() => preview(p)} disabled={busy}>套用…</button>
                         {!p.auto && <button className="link" onClick={() => overwrite(p)} disabled={busy} title="用目前的啟用狀態覆蓋這個組合">覆蓋</button>}
-                        {!p.auto && <button className="link" onClick={() => setRenaming({ id: p.id, name: p.name })} disabled={busy}>改名</button>}
+                        {!p.auto && <button className="link" onClick={() => setRenaming({ id: p.id, name: p.name, was: p.name })} disabled={busy}>改名</button>}
                         {!p.auto && <button className="link" onClick={() => share(p)} disabled={busy} title="匯出成檔案給別人；裡面記了每個 MOD 的線上來源">分享</button>}
                         <button className="link danger" onClick={() => remove(p)} disabled={busy}>刪除</button>
                       </div>

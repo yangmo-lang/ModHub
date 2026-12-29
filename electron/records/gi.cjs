@@ -1,7 +1,7 @@
 // 原神戰績（HoYoLAB）
 const { isSignature } = require('../signature.cjs');
 const { humanize } = require('../err-text.cjs');
-const { GI_RECORD, fmtTime, fmtSecs, stat, compact, STARS, byRarityLevel, badgeOf, activeSets, hoyoHeaders, hoyoError } = require('./shared.cjs');
+const { GI_RECORD, fmtTime, fmtSecs, stat, compact, STARS, byRarityLevel, badgeOf, activeSets, partialOf, hoyoHeaders, hoyoError } = require('./shared.cjs');
 
 const GI_ELEMENT = { Pyro: '火', Hydro: '水', Anemo: '風', Electro: '雷', Dendro: '草', Cryo: '冰', Geo: '岩', None: '' };
 const giMember = (a) => ({
@@ -126,17 +126,18 @@ async function fetchGi({ role, fetchJson, onProgress }) {
     if (j?.retcode !== 0) throw hoyoError(where, j, '原神');
     return j.data;
   };
-  const soft = async (...a) => { try { return await call(...a); } catch (e) { warnings.push(humanize(e)); return null; } };
+  const lost = []; // 沒讀到的挑戰「種類:now / last（本期、上期）」
+  const soft = async (p, where, opts, ...ids) => { try { return await call(p, where, opts); } catch (e) { warnings.push(humanize(e)); lost.push(...ids); return null; } };
   onProgress?.('讀取帳號概況');
   const index = await call('index', '戰績概況', { extra: { avatar_list_type: '1' } });
   onProgress?.('讀取角色');
   const chars = await soft('character/list', '角色清單', { method: 'POST' });
   onProgress?.('讀取深境螺旋');
-  const abyss = [await soft('spiralAbyss', '深境螺旋', { extra: { schedule_type: '1' } }), await soft('spiralAbyss', '深境螺旋（上期）', { extra: { schedule_type: '2' } })];
+  const abyss = [await soft('spiralAbyss', '深境螺旋', { extra: { schedule_type: '1' } }, 'abyss:now'), await soft('spiralAbyss', '深境螺旋（上期）', { extra: { schedule_type: '2' } }, 'abyss:last')];
   onProgress?.('讀取幻想真境劇詩');
-  const theater = await soft('role_combat', '幻想真境劇詩', { extra: { need_detail: 'true' } });
+  const theater = await soft('role_combat', '幻想真境劇詩', { extra: { need_detail: 'true' } }, 'theater:now', 'theater:last');
   onProgress?.('讀取幽境危戰');
-  const stygian = await soft('hard_challenge', '幽境危戰', { extra: { need_detail: 'true' } });
+  const stygian = await soft('hard_challenge', '幽境危戰', { extra: { need_detail: 'true' } }, 'stygian:now', 'stygian:last');
   // 角色清單沒有聖遺物，要另外查一次全部角色的詳情。只有配隊用得到：放在最後查，失敗也不算這次戰績沒讀到
   let relics;
   let setsError = '';
@@ -148,7 +149,8 @@ async function fetchGi({ role, fetchJson, onProgress }) {
       if (detail?.list) relics = new Map(detail.list.filter(Boolean).map((x) => [String(x.base?.id ?? x.id), x.relics]));
     } catch (e) { setsError = humanize(e); }
   }
-  return { ...normalizeGi({ role, index, chars, relics, abyss, theater, stygian }), warnings, ...(setsError && { setsError }) };
+  const out = normalizeGi({ role, index, chars, relics, abyss, theater, stygian });
+  return { ...out, warnings, ...partialOf(out, { roster: !chars?.list, lost }), ...(setsError && { setsError }) };
 }
 
 module.exports = { giAbyss, giTheater, giStygian, normalizeGi, fetchGi };

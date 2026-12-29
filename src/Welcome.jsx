@@ -112,10 +112,11 @@ export default function Welcome({ onDone, onClose, reload = () => window.locatio
               <button className="link wl-import" onClick={() => setImporting(true)}>換電腦？從舊電腦匯入設定與資料</button>
             )}
             <div className="row end">
-              <button className="btn ghost" onClick={onClose}>之後再說</button>
+              {root ? <button className="btn ghost" onClick={onClose}>之後再說</button>
+                : <button className="btn ghost" disabled={!det && !err} onClick={next}>先跳過</button>}
               <button className="btn" disabled={!det && !err} onClick={detect}>重新尋找</button>
-              <button className="btn" onClick={pick}>選擇資料夾…</button>
-              <button className="btn primary" disabled={!det && !err} onClick={next}>{root ? '下一步' : '先跳過'}</button>
+              <button className={`btn ${root ? '' : 'primary'}`} onClick={pick}>選擇資料夾…</button>
+              {root && <button className="btn primary" onClick={next}>下一步</button>}
             </div>
           </>
         ) : (

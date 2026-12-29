@@ -247,13 +247,15 @@ const chars = (poolKey, bannerName, n, start, topAt = []) => Array.from({ length
 }));
 const pities = (v, key) => Object.fromEntries(v.groups.find((g) => g.key === key).banners.map((b) => [b.name, b.entries.filter((e) => e.type === 'top').map((e) => e.pity).reverse()]));
 
+const REACH = [{ name: '武', start: at(5, 8), end: at(5, 9), total: 10, pad: 10, entries: [] }]; // 摘要一直到逐抽紀錄開始那天都有
+
 test('離愁軒：只算當期的抽數補上前一期的墊抽，已含的不重複加，也接到逐抽紀錄', () => {
   const history = hist({ [SPECIAL]: [
     { name: '一', start: at(1, 1), end: at(1, 9), total: 50, pad: 20, entries: [hTop('A', 30, at(1, 2))] },
     { name: '二', start: at(2, 1), end: at(2, 9), total: 10, pad: 10, entries: [] },
     { name: '三', start: at(3, 1), end: at(3, 9), total: 45, pad: 5, entries: [hTop('B', 25, at(3, 2)), hTop('C', 15, at(3, 3))] },
     { name: '四', start: at(4, 1), end: at(4, 9), total: 40, pad: 7, entries: [hTop('D', 38, at(4, 2))] }, // 38 + 7 = 40 + 5：已含
-  ] });
+  ], weapon: REACH });
   const records = chars(SPECIAL, '五', 40, at(5, 9), [30]);
   const v = build(records, {}, history);
   assert.deepEqual(pities(v, SPECIAL), { 一: [30], 二: [], 三: [55, 15], 四: [38], 五: [37] });
@@ -269,12 +271,13 @@ test('離愁軒：補上去會超過保底、或摘要比逐抽紀錄舊時不�
   const groups = { [SPECIAL]: [
     { name: '一', start: at(1, 1), end: at(1, 9), total: 60, pad: 60, entries: [] },
     { name: '二', start: at(2, 1), end: at(2, 9), total: 40, pad: 7, entries: [hTop('B', 33, at(2, 2))] },
-  ] };
+  ], weapon: REACH };
   const records = chars(SPECIAL, '五', 10, at(5, 9));
   assert.deepEqual(pities(build(records, {}, hist(groups)), SPECIAL).二, [33]);
   assert.equal(build(records, {}, hist(groups)).groups[0].pityNow, 17);
   assert.equal(build(records, {}, hist(groups, at(3, 1))).groups[0].pityNow, 10, '3 月讀的摘要，之後抽了什麼不知道');
   assert.equal(build(chars(SPECIAL, '五', 78, at(5, 9)), {}, hist(groups)).groups[0].pityNow, 78);
+  assert.equal(build(records, {}, hist({ [SPECIAL]: groups[SPECIAL] })).groups[0].pityNow, 10, '摘要沒接到逐抽紀錄的開頭：上傳得太早，中間可能漏了');
 });
 
 test('離愁軒：跨到逐抽紀錄期間的常駐池，算出之前的抽數與墊抽；總覽的已墊一致', async () => {

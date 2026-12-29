@@ -75,3 +75,17 @@ test('不知道伺服器的帳號用匯入檔的時區，知道的以伺服器�
   assert.equal(timezoneOf('SRMI', { region: 'prod_official_eur', timezone: 8 }), 1);
   assert.equal(timezoneOf('SRMI', {}), 8);
 });
+
+test('UIGF v2／v3（原神）匯入：角色活動祈願-2 併入同一組，沒寫時區就看 UID', () => {
+  const item = (id, extra) => ({ gacha_type: '301', uigf_gacha_type: '301', id, item_id: '', count: '1', time: '2024-01-02 10:00:00', name: '迪卢克', item_type: '角色', rank_type: '5', ...extra });
+  const j = { info: { uid: '800000001', lang: 'zh-cn', uigf_version: 'v3.0', region_time_zone: 8, export_app: 'other' }, list: [item('1'), item('2', { gacha_type: '400' }), item('3', { rank_type: '' })] };
+  assert.ok(isUIGF(j));
+  const [b] = fromUIGF('GIMI', j);
+  assert.deepEqual([b.uid, b.records.length, b.skipped], ['800000001', 2, 1]);
+  assert.deepEqual(b.records.map((r) => [r.pool, r.gachaType, r.name]), [['gi:301', '301', '迪盧克'], ['gi:301', '400', '迪盧克']]);
+  assert.equal(b.records[0].time, Date.parse('2024-01-02T10:00:00+08:00'));
+  const zone = (uid) => fromUIGF('GIMI', { info: { uid, uigf_version: 'v2.2' }, list: [item('1')] })[0].timezone;
+  assert.deepEqual(['600000001', '700000001', '800000001', '1800000001'].map(zone), [-5, 1, 8, 8]);
+  assert.throws(() => fromUIGF('SRMI', j), /原神的紀錄格式/);
+  assert.equal(isUIGF({ info: { uigf_version: 'v3.0' } }), false);
+});

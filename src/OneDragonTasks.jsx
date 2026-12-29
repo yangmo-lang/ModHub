@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import useOdReload from './useOdReload.js';
 import { api, errText, GearButton, MoveButtons } from './common.jsx';
 
 /**
@@ -11,38 +12,47 @@ export default function OneDragonTasks({ compact = false, detail = null }) {
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(null); // 展開設定的任務 id
 
-  const load = (idx) => api.odTasks(idx).then((d) => { setData(d); setErr(''); }).catch((e) => setErr(errText(e)));
+  const seq = useRef(0); // 較早送出的讀取比較晚回來時不能蓋掉新的
+  const saving = useRef(false);
+  const load = (idx) => {
+    const n = ++seq.current;
+    return api.odTasks(idx).then((d) => { if (n === seq.current) { setData(d); setErr(''); } }).catch((e) => { if (n === seq.current) setErr(errText(e)); });
+  };
   useEffect(() => { load(); }, []);
+  const root = useOdReload(() => load(data?.idx ?? undefined), saving);
 
   if (!data) return err ? <div className="error-text">{err}</div> : <div className="card-meta">讀取一條龍任務…</div>;
   if (!data.found) return <div className="card-meta">找不到 OneDragon，請在上方指定 OneDragon 資料夾。</div>;
   if (data.idx == null) return <div className="card-meta">{data.note || '還沒有帳號實例'}</div>;
 
-  const save = async (next) => {
+  /** 只把這次的改動套到檔案裡最新的清單：畫面上的可能是舊的，整份存回去會蓋掉在 OneDragon 裡改的 */
+  const change = async (fn) => {
     const prev = data.tasks;
-    setData({ ...data, tasks: next });
+    seq.current += 1;
+    saving.current = true;
+    setData({ ...data, tasks: fn(prev) });
     setBusy(true);
     try {
-      const r = await api.odSetTasks(data.idx, next.map((t) => ({ id: t.id, enabled: t.enabled })));
+      const fresh = (await api.odTasks(data.idx)).tasks;
+      const r = await api.odSetTasks(data.idx, fn(fresh).map((t) => ({ id: t.id, enabled: t.enabled })));
       setData((d) => ({ ...d, ...r }));
       setErr('');
     } catch (e) {
       setData((d) => ({ ...d, tasks: prev }));
       setErr(errText(e));
-    } finally { setBusy(false); }
+    } finally { saving.current = false; setBusy(false); }
   };
-  const toggle = (i) => save(data.tasks.map((t, k) => (k === i ? { ...t, enabled: !t.enabled } : t)));
-  const move = (i, d) => {
-    const j = i + d;
-    if (j < 0 || j >= data.tasks.length) return;
-    const next = [...data.tasks];
-    [next[i], next[j]] = [next[j], next[i]];
-    save(next);
-  };
+  const toggle = ({ id, enabled }) => change((list) => list.map((t) => (t.id === id ? { ...t, enabled: !enabled } : t)));
+  const move = (id, d) => change((list) => {
+    const i = list.findIndex((t) => t.id === id);
+    const next = [...list];
+    if (i >= 0 && next[i + d]) [next[i], next[i + d]] = [next[i + d], next[i]];
+    return next;
+  });
   const on = data.tasks.filter((t) => t.enabled).length;
 
   return (
-    <div className={`od-tasks ${compact ? 'compact' : ''}`}>
+    <div ref={root} className={`od-tasks ${compact ? 'compact' : ''}`}>
       <div className="od-tasks-head">
         <span>一條龍任務（{on}/{data.tasks.length}）</span>
         {data.instances.length > 1 && (
@@ -59,13 +69,13 @@ export default function OneDragonTasks({ compact = false, detail = null }) {
           <React.Fragment key={t.id}>
           <div className={`od-task ${t.enabled ? 'on' : ''} ${open === t.id ? 'open' : ''}`}>
             <label className="check" title={t.id}>
-              <input type="checkbox" checked={t.enabled} disabled={busy} onChange={() => toggle(i)} />
+              <input type="checkbox" checked={t.enabled} disabled={busy} onChange={() => toggle(t)} />
               {t.name}
             </label>
             {!compact && (
               <span className="od-move">
                 {hasDetail && <GearButton open={open === t.id} onClick={() => setOpen(open === t.id ? null : t.id)} />}
-                <MoveButtons index={i} count={data.tasks.length} disabled={busy} onMove={move} />
+                <MoveButtons index={i} count={data.tasks.length} disabled={busy} onMove={(_i, d) => move(t.id, d)} />
               </span>
             )}
           </div>

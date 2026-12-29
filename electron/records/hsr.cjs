@@ -4,7 +4,7 @@ const { humanize } = require('../err-text.cjs');
 const { toTw } = require('../characters.cjs');
 const { apiLang } = require('../i18n/main.cjs');
 const { relicSetId, TW_NAMES } = require('../relic-sets.cjs');
-const { HSR_RECORD, fmtTime, stat, compact, STARS, byRarityLevel, badgeOf, activeSets, hoyoHeaders, hoyoError } = require('./shared.cjs');
+const { HSR_RECORD, fmtTime, stat, compact, STARS, byRarityLevel, badgeOf, activeSets, partialOf, hoyoHeaders, hoyoError } = require('./shared.cjs');
 
 // HoYoLAB 星鐵的屬性回的是英文小寫
 const HSR_ELEMENT = { physical: '物理', fire: '火', ice: '冰', lightning: '雷', wind: '風', quantum: '量子', imaginary: '虛數' };
@@ -128,19 +128,20 @@ async function fetchHsr({ role, fetchJson, onProgress, signatures, relicSets }) 
     if (j?.retcode !== 0) throw hoyoError(where, j, '星鐵');
     return j.data;
   };
-  const soft = async (p, extra, where) => { try { return await get(p, extra, where); } catch (e) { warnings.push(humanize(e)); return null; } };
+  const lost = []; // 沒讀到的挑戰「種類:now / last（本期、上期）」
+  const soft = async (p, extra, where, ...ids) => { try { return await get(p, extra, where); } catch (e) { warnings.push(humanize(e)); lost.push(...ids); return null; } };
   onProgress?.('讀取帳號概況');
   const index = await get('index', {}, '戰績概況');
   onProgress?.('讀取角色');
   const avatars = await soft('avatar/info', { need_wiki: 'false' }, '角色清單');
   onProgress?.('讀取忘卻之庭');
-  const moc = [await soft('challenge', { schedule_type: '1', need_all: 'true' }, '忘卻之庭'), await soft('challenge', { schedule_type: '2', need_all: 'true' }, '忘卻之庭（上期）')];
+  const moc = [await soft('challenge', { schedule_type: '1', need_all: 'true' }, '忘卻之庭', 'moc:now'), await soft('challenge', { schedule_type: '2', need_all: 'true' }, '忘卻之庭（上期）', 'moc:last')];
   onProgress?.('讀取虛構敘事');
-  const pf = [await soft('challenge_story', { schedule_type: '1', need_all: 'true' }, '虛構敘事'), await soft('challenge_story', { schedule_type: '2', need_all: 'true' }, '虛構敘事（上期）')];
+  const pf = [await soft('challenge_story', { schedule_type: '1', need_all: 'true' }, '虛構敘事', 'pf:now'), await soft('challenge_story', { schedule_type: '2', need_all: 'true' }, '虛構敘事（上期）', 'pf:last')];
   onProgress?.('讀取末日幻影');
-  const as = [await soft('challenge_boss', { schedule_type: '1', need_all: 'true' }, '末日幻影'), await soft('challenge_boss', { schedule_type: '2', need_all: 'true' }, '末日幻影（上期）')];
+  const as = [await soft('challenge_boss', { schedule_type: '1', need_all: 'true' }, '末日幻影', 'as:now'), await soft('challenge_boss', { schedule_type: '2', need_all: 'true' }, '末日幻影（上期）', 'as:last')];
   onProgress?.('讀取異相仲裁');
-  const peak = await soft('challenge_peak', { schedule_type: '3' }, '異相仲裁');
+  const peak = await soft('challenge_peak', { schedule_type: '3' }, '異相仲裁', 'peak:now', 'peak:last');
   let sig = {};
   const fives = (avatars?.avatar_list || []).filter((a) => Number(a.rarity) >= 5 && a.equip).map((a) => a.id);
   if (signatures && fives.length) {
@@ -152,7 +153,8 @@ async function fetchHsr({ role, fetchJson, onProgress, signatures, relicSets }) 
     onProgress?.('讀取遺器套裝名稱');
     try { sets = await relicSets(avatars.avatar_list.flatMap((a) => (hsrWorn(a) || []).map((s) => s.name))); } catch { /* 名稱查不到就不列套裝 */ }
   }
-  return { ...normalizeHsr({ role, index, avatars, moc, pf, as, peak, sig, sets }), warnings, ...(relicSets && !sets && avatars?.avatar_list && { setsError: '連不上 nanoka，查不到遺器套裝名稱' }) };
+  const out = normalizeHsr({ role, index, avatars, moc, pf, as, peak, sig, sets });
+  return { ...out, warnings, ...partialOf(out, { roster: !avatars?.avatar_list, lost }), ...(relicSets && !sets && avatars?.avatar_list && { setsError: '連不上 nanoka，查不到遺器套裝名稱' }) };
 }
 
 module.exports = { hsrChallenge, hsrPeak, normalizeHsr, fetchHsr };

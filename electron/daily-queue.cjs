@@ -24,6 +24,8 @@ function listProcesses() {
 }
 
 const PLAYING_IDLE_S = 180; // 這麼久沒碰滑鼠鍵盤就當作沒在玩
+const SLEPT_MS = 10 * 60000; // 兩次檢查隔這麼久：電腦睡著過
+const LATE_MS = 30 * 60000; // 重開 ModHub 接著排時，離原本的時間超過這麼久就不算準時
 
 let holder = null; // 正在由 ModHub 準備（開遊戲、等視窗、交棒）的定時工具 id
 let handoffs = 0; // 已交棒的次數：查程序清單的期間有別的工具剛交棒，手上的清單就是舊的
@@ -82,8 +84,11 @@ function othersBusy(selfId, names) {
  *   restore(): 上次結束 ModHub 時還在排隊的話，回傳開始排隊的時間（ms），否則 0
  *   cancelled(): 排隊中使用者把定時關掉了；settle(): 這次定時處理完了（執行、放棄或取消）
  *   extraBusy?(): 另外算在忙的工具名稱
+ *   ownActive?(): 這個工具正由 ModHub 執行（手動、重跑）：'preparing' 還沒交棒、'watching' 監看中、'' 沒有
+ *   missed?(): 沒到定時的時候呼叫，看有沒有錯過的
+ *   run 會收到 { late }：排隊期間電腦睡過或 ModHub 關過，不能當成準時（跑完不關機）
  */
-function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, onLocked, restore, cancelled, settle, extraBusy, state = systemState, list = listProcesses, now = Date.now, intervalMs = INTERVAL_MS, maxWaitMs = MAX_WAIT_MS, autoStart = true }) {
+function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, onLocked, restore, cancelled, settle, extraBusy, ownActive, missed, state = systemState, list = listProcesses, now = Date.now, intervalMs = INTERVAL_MS, maxWaitMs = MAX_WAIT_MS, autoStart = true }) {
   // 排隊只記在記憶體的話，排隊中重開 ModHub（例如安裝更新）這次定時就無聲消失了
   let pendingSince = restore?.() || 0;
   let pending = pendingSince > 0;
@@ -91,13 +96,23 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, on
   let playingSince = null; // 開始等使用者玩完的時間（和等其他工具分開算）
   let othersAt = -Infinity; // 最後一次看到其他工具在跑的時間
   let ticking = false;
+  let tickAt = now();
+  let late = pending && tickAt - pendingSince > LATE_MS;
 
   async function tick() {
     if (ticking) return;
     ticking = true;
+    const slept = now() - tickAt >= SLEPT_MS;
+    tickAt = now();
     try {
       if (!pending) {
-        if (!due()) return;
+        if (!due()) { missed?.(); return; }
+        const own = ownActive?.();
+        if (own) {
+          // 手動的那次真的還在跑：今天就算那一次。還在準備、或還沒看到程序就下一輪再看，沒開成的話定時照跑
+          if (own === 'watching' && [...(await list() || [])].some(TOOLS.find((t) => t.id === id).match)) { claim(); settle?.(); }
+          return;
+        }
         // 先記下：之後失敗或 ModHub 重開都不會再觸發這次定時（避免一直跳 UAC）
         claim();
         pending = true;
@@ -105,14 +120,17 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, on
         notified = false;
         playingSince = null;
         othersAt = -Infinity;
-      }
+        late = false;
+      } else if (slept) late = true;
       if (cancelled?.()) {
         pending = false;
         settle?.();
         return;
       }
+      if (ownActive?.()) return; // 排隊時使用者自己按了執行：開好後 cancelled 就會成立
       const seen = handoffs;
       const names = await list();
+      if (now() - tickAt >= SLEPT_MS) return; // 查到一半電腦睡著了：清單是舊的，下一輪重看
       const others = [...new Set([...othersBusy(id, names), ...(extraBusy?.() || [])])];
       const sys = state();
       if (others.length) othersAt = now();
@@ -134,14 +152,23 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, on
       // tasklist 查詢期間可能有別的工具搶先開始準備
       // 依序執行中就算等太久也不開：它自己會一套接一套，硬插會互搶滑鼠
       if (held || (holder && holder !== id) || handoffs !== seen) return;
-      if (userPlaying(names, sys)) {
+      // 先看是不是等太久：不然睡醒後會先說「停下來 3 分鐘就開始」，之後又說不跑
+      if (late && waited >= maxWaitMs) {
+        pending = false;
+        settle?.();
+        onError?.(new Error('排隊等太久了（電腦睡著過，或 ModHub 關掉過），這次就不補跑了；需要的話請按一次執行'));
+        return;
+      }
+      const playing = userPlaying(names, sys);
+      // 說過「停止操作 3 分鐘後才開始」：關掉遊戲後還在用電腦也一樣要等
+      if (playing || (playingSince !== null && sys && !sys.locked && sys.idleSeconds < PLAYING_IDLE_S)) {
         // 其他工具剛跑完、遊戲還開著：那些操作是工具做的，不是使用者，安靜等到閒置就好
         if (now() - othersAt < (PLAYING_IDLE_S + 60) * 1000) return;
         playingSince ??= now();
         if (now() - playingSince >= maxWaitMs) {
           pending = false;
           settle?.();
-          onError?.(new Error('定時到了之後你一直在玩遊戲，為了不搶走操作，這次沒有執行；有空時請按一次執行'));
+          onError?.(new Error(`定時到了之後你一直在${playing ? '玩遊戲' : '用電腦'}，為了不搶走操作，這次沒有執行；有空時請按一次執行`));
         } else if (notified !== 'playing') {
           notified = 'playing';
           onWaiting?.({ tool: label(id), others: [], playing: true });
@@ -154,7 +181,7 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, on
       if (notified) onResume?.({ tool: label(id), waitedMs: waited });
       holder = id;
       try {
-        await run();
+        await run({ late });
       } catch (err) {
         onError?.(err);
       } finally {

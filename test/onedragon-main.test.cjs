@@ -122,6 +122,19 @@ test('定時跑完要關機：後面 3 小時內還有別的定時、或這次�
   assert.equal(alone.notices.length, 0);
 });
 
+test('定時：排隊時電腦睡過就不關機；手動的還在跑時會告訴排程', async (t) => {
+  const make = queue.createScheduler;
+  let p;
+  queue.createScheduler = (x) => { p = x; return { stop() {} }; };
+  t.after(() => { queue.createScheduler = make; });
+  const now = new Date();
+  const h = setup(t, { settings: { odAfter: 'shutdown', odScheduleTime: `${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}` } });
+  assert.equal(p.ownActive(), '');
+  assert.deepEqual((await p.run({ late: true })).args, ['-o', '-c']);
+  assert.match(h.notices.at(-1).body, /補跑/);
+  assert.equal(p.ownActive(), 'watching');
+});
+
 test('手動執行：別的工具在跑就擋下，說明原因', async (t) => {
   const h = setup(t, { ctx: { dailyOthers: async (id) => (id === 'od' ? ['MaaEnd'] : []) } });
   await assert.rejects(h.call('od:run'), /MaaEnd還在跑，同時執行會互搶滑鼠/);

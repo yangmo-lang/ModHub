@@ -6,6 +6,7 @@
 // 第一次改某個 ini 前，先把原檔複製成 <檔名>.modhub-orig（3DMigoto 只讀 .ini，不會載入它），可以一鍵還原。
 const fs = require('node:fs');
 const path = require('node:path');
+const { fsError } = require('./scanner.cjs');
 const { listInis, parseKeyBinds, distinctLabels, decodeIni } = require('./keybinds.cjs');
 
 const ORIG_EXT = '.modhub-orig';
@@ -121,6 +122,29 @@ function replaceLine(latin, index, fn) {
   return parts.join('');
 }
 
+/** 拿掉唯讀屬性（從光碟、壓縮檔複製來的 MOD 常有）；回傳還原用的函式 */
+function unlock(file) {
+  let mode;
+  try { mode = fs.statSync(file).mode; } catch { return () => {}; }
+  if (mode & 0o200) return () => {};
+  fs.chmodSync(file, mode | 0o200);
+  return () => { try { fs.chmodSync(file, mode); } catch { /* 盡力就好 */ } };
+}
+
+/** 改寫 ini：先寫好暫存檔再換上去，寫到一半失敗（磁碟滿、被占用）原本的 ini 也還完整 */
+function replaceIni(ini, data) {
+  const tmp = `${ini}.modhub-tmp`;
+  const relock = unlock(ini);
+  try {
+    fs.writeFileSync(tmp, data);
+    fs.renameSync(tmp, ini);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    relock();
+    throw fsError(e, ini);
+  }
+}
+
 /**
  * 設定一個選項的預設值
  * @returns { userIni: 是否也改了 d3dx_user.ini }
@@ -144,8 +168,15 @@ function setOption(modDir, importerDir, file, name, value) {
   });
   if (next === null) throw new Error('ini 內容跟讀取時不一樣，請重新開啟');
   const orig = ini + ORIG_EXT;
-  if (!fs.existsSync(orig)) fs.copyFileSync(ini, orig);
-  fs.writeFileSync(ini, Buffer.from(next, 'latin1'));
+  const first = !fs.existsSync(orig);
+  try {
+    if (first) { fs.copyFileSync(ini, orig); unlock(orig); }
+    replaceIni(ini, Buffer.from(next, 'latin1'));
+  } catch (e) {
+    // 沒有改成：這次才建的備份不要留著，不然會顯示成「改過」
+    if (first) { unlock(orig); fs.rmSync(orig, { force: true }); }
+    throw e;
+  }
 
   // d3dx_user.ini 有存這個變數時一起改，不然遊戲會用存起來的舊值
   const userIni = decl.persist ? syncUserIni(importerDir, ini, text, new Map([[decl.name.toLowerCase(), v]])) : false;
@@ -192,7 +223,8 @@ function resetOptions(modDir, importerDir) {
       if (e.isDirectory() && depth < 6) walk(full, depth + 1);
       else if (e.isFile() && e.name.endsWith(ORIG_EXT)) {
         const ini = full.slice(0, -ORIG_EXT.length);
-        fs.copyFileSync(full, ini);
+        replaceIni(ini, fs.readFileSync(full));
+        unlock(full);
         fs.rmSync(full, { force: true });
         n++;
         if (importerDir) {

@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import useOdReload from './useOdReload.js';
 import { api, errText, GearButton, MoveButtons } from './common.jsx';
 import useAutomationTool from './useAutomationTool.js';
 import OneDragonTasks from './OneDragonTasks.jsx';
@@ -140,10 +141,21 @@ export function OneDragonSettings({ onRun, onReopen = onRun, starting = false, o
 }
 
 
+/** 離開次數欄位：清空或沒改就還原、不存；存不進去也還原 */
+async function commitTimes(e, old, min, max, onChange) {
+  const el = e.target;
+  const typed = el.value.trim() === '' ? NaN : Math.round(Number(el.value));
+  const n = Math.max(min, Math.min(max, typed));
+  if (Number.isFinite(n) && typed !== old && n !== old && await onChange(n)) return;
+  el.value = old;
+}
+const BATTERY = '合成电池'; // 不是副本，沒有編隊和自動戰鬥
+
 /** 計畫細項：卡片數（實戰模擬室）、Buff / 等級（惡名狩獵）、預備編隊、自動戰鬥（遊戲內配隊時）、已完成次數 */
 function PlanDetail({ p, cfg, busy, onChange }) {
   const opt = (list) => list.map(([v, l]) => <option key={String(v)} value={String(v)}>{l}</option>);
   const isNh = p.category_name === '恶名狩猎';
+  const fights = p.category_name !== BATTERY;
   return (
     <div className="od-plan-detail">
       {p.category_name === '实战模拟室' && (
@@ -161,13 +173,15 @@ function PlanDetail({ p, cfg, busy, onChange }) {
           <select className="sel" value={String(p.notorious_hunt_buff_num)} disabled={busy} onChange={(e) => onChange({ notorious_hunt_buff_num: Number(e.target.value) })}>{opt(cfg.choices.notorious_hunt_buff_num)}</select>
         </label>
       )}
-      <label className="inline">預備編隊
-        <select className="sel" value={String(p.predefined_team_idx)} disabled={busy} onChange={(e) => onChange({ predefined_team_idx: Number(e.target.value) })}>
-          <option value="-1">遊戲內配隊</option>
-          {(cfg.teams || []).map((t) => <option key={t.value} value={String(t.value)}>{t.label}</option>)}
-        </select>
-      </label>
-      {p.predefined_team_idx === -1 && (
+      {fights && (
+        <label className="inline">預備編隊
+          <select className="sel" value={String(p.predefined_team_idx)} disabled={busy} onChange={(e) => onChange({ predefined_team_idx: Number(e.target.value) })}>
+            <option value="-1">遊戲內配隊</option>
+            {(cfg.teams || []).map((t) => <option key={t.value} value={String(t.value)}>{t.label}</option>)}
+          </select>
+        </label>
+      )}
+      {fights && p.predefined_team_idx === -1 && (
         <label className="inline">自動戰鬥
           <select className="sel" value={p.auto_battle_config} disabled={busy} onChange={(e) => onChange({ auto_battle_config: e.target.value })}>
             {!(cfg.autoBattle || []).includes(p.auto_battle_config) && <option value={p.auto_battle_config}>{cfg.labels[p.auto_battle_config] || p.auto_battle_config}</option>}
@@ -177,21 +191,31 @@ function PlanDetail({ p, cfg, busy, onChange }) {
       )}
       <label className="inline">已完成
         <input type="number" min="0" max={p.plan_times} className="od-times" defaultValue={p.run_times} disabled={busy} key={`${p.plan_id}-${p.run_times}`}
-          onBlur={(e) => { const n = Number(e.target.value); if (n !== p.run_times) onChange({ run_times: n }); }} /> / {p.plan_times}
+          onBlur={(e) => commitTimes(e, p.run_times, 0, p.plan_times, (run_times) => onChange({ run_times }))} /> / {p.plan_times}
       </label>
     </div>
   );
 }
 
+/** 在（可能更新過的）清單裡找同一個計畫；舊設定檔裡的計畫沒有編號，用位置找。已經不在了回傳 -1 */
+const findPlan = (list, p, i) => (p.plan_id ? list.findIndex((x) => x.plan_id === p.plan_id) : list[i]?.plan_id || list[i]?.mission_type_name !== p.mission_type_name ? -1 : i);
+
 /** 體力刷本 / 惡名狩獵：副本計畫（依序執行；每筆可設次數與細項） */
-function ChargePlanEditor({ idx, appId = 'charge_plan' }) {
+export function ChargePlanEditor({ idx, appId = 'charge_plan' }) {
   const [cfg, setCfg] = useState(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(null);
   const nh = appId === 'notorious_hunt';
   const [draft, setDraft] = useState({ category: nh ? '恶名狩猎' : '', type: '', mission: '', times: 1 });
-  useEffect(() => { api.odAppConfig(idx, appId).then(setCfg).catch((e) => setErr(errText(e))); }, [idx, appId]);
+  const seq = useRef(0); // 較早送出的讀取比較晚回來時不能蓋掉新的
+  const saving = useRef(false);
+  const load = () => {
+    const n = ++seq.current;
+    api.odAppConfig(idx, appId).then((c) => { if (n === seq.current) setCfg(c); }).catch((e) => { if (n === seq.current) setErr(errText(e)); });
+  };
+  useEffect(load, [idx, appId]);
+  const root = useOdReload(load, saving);
   if (err && !cfg) return <div className="error-text">{err}</div>;
   if (!cfg) return <div className="card-meta">讀取中…</div>;
   const L = (s) => (s ? cfg.labels[s] || s : '');
@@ -201,38 +225,61 @@ function ChargePlanEditor({ idx, appId = 'charge_plan' }) {
     const t = cfg.compendium.find((c) => c.category === p.category_name)?.types.find((x) => x.name === p.mission_type_name);
     return (p.mission_name && t?.drops?.[p.mission_name]) || t?.drop || '';
   };
-  const save = async (plan_list) => {
+  /**
+   * 只把這次的改動套到檔案裡最新的清單：畫面上的可能是舊的，整份存回去會蓋掉 OneDragon 記的次數和在那邊改的計畫。
+   * 沒改過的計畫不送已完成次數
+   */
+  const change = async (fn) => {
+    seq.current += 1;
+    saving.current = true;
     setBusy(true);
-    try { setCfg(await api.odSetAppConfig(idx, appId, { plan_list })); setErr(''); } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
+    try {
+      const fresh = await api.odAppConfig(idx, appId);
+      const next = fn(fresh.plan_list);
+      setCfg(next ? await api.odSetAppConfig(idx, appId, { plan_list: next.map((p) => (fresh.plan_list.includes(p) ? { ...p, run_times: undefined } : p)) }) : fresh);
+      setErr('');
+      return true;
+    } catch (e) { setErr(errText(e)); return false; } finally { saving.current = false; setBusy(false); }
   };
+  /** 改一個計畫；patch 沒有 run_times 就不送次數 */
+  const edit = (p, i, patch) => change((list) => {
+    const at = findPlan(list, p, i);
+    return at < 0 ? null : list.map((x, k) => (k === at ? { ...x, run_times: undefined, ...patch } : x));
+  });
+  const remove = (p, i) => change((list) => { const at = findPlan(list, p, i); return at < 0 ? null : list.filter((_, k) => k !== at); });
   const plans = cfg.plan_list;
   const cat = cfg.compendium.find((c) => c.category === draft.category);
   const type = cat?.types.find((t) => t.name === draft.type);
-  const canAdd = cat && type && (!type.missions.length || draft.mission);
-  const move = (i, d) => { const j = i + d; if (j < 0 || j >= plans.length) return; const n = [...plans]; [n[i], n[j]] = [n[j], n[i]]; save(n); };
+  const canAdd = cat && (!cat.types.length || (type && (!type.missions.length || draft.mission)));
+  const move = (i, d) => change((list) => {
+    const at = findPlan(list, plans[i], i);
+    if (at < 0 || !list[at + d]) return null;
+    const n = [...list];
+    [n[at], n[at + d]] = [n[at + d], n[at]];
+    return n;
+  });
   return (
-    <div className="od-detail">
+    <div ref={root} className="od-detail">
       <b>{nh ? '惡名狩獵計畫' : '副本計畫'}</b>
       {plans.length === 0 && <div className="card-meta">還沒有計畫：在下面選要刷的{nh ? '目標' : '副本'}後按「新增」。</div>}
       {plans.map((p, i) => (
         <React.Fragment key={p.plan_id || i}>
           <div className="od-plan">
             <span className="od-plan-name">
-              {[nh ? null : p.category_name, p.mission_type_name, p.mission_name].filter(Boolean).map(L).join(' / ')}
+              {[...new Set([nh ? null : p.category_name, p.mission_type_name, p.mission_name].filter(Boolean))].map(L).join(' / ')}
               {dropOf(p) && <small className="od-drop">掉落：{L(dropOf(p))}</small>}
             </span>
             <label className="inline">次數
-              <input type="number" min="1" max="999" className="od-times" value={p.plan_times} disabled={busy}
-                onChange={(e) => setCfg({ ...cfg, plan_list: plans.map((x, k) => (k === i ? { ...x, plan_times: e.target.value } : x)) })}
-                onBlur={() => save(plans)} />
+              <input type="number" min="1" max="999" className="od-times" defaultValue={p.plan_times} disabled={busy} key={`${p.plan_id}-${p.plan_times}`}
+                onBlur={(e) => commitTimes(e, p.plan_times, 1, 999, (plan_times) => edit(p, i, { plan_times }))} />
             </label>
             <span className="od-move">
               <GearButton open={open === p.plan_id} onClick={() => setOpen(open === p.plan_id ? null : p.plan_id)} title="編隊、自動戰鬥、卡片數等細項" />
               <MoveButtons index={i} count={plans.length} disabled={busy} onMove={move} />
-              <button type="button" className="icon-btn danger" disabled={busy} onClick={() => save(plans.filter((_, k) => k !== i))} title="刪除這個計畫" aria-label="刪除這個計畫">✕</button>
+              <button type="button" className="icon-btn danger" disabled={busy} onClick={() => remove(p, i)} title="刪除這個計畫" aria-label="刪除這個計畫">✕</button>
             </span>
           </div>
-          {open === p.plan_id && <PlanDetail p={p} cfg={cfg} busy={busy} onChange={(patch) => save(plans.map((x, k) => (k === i ? { ...x, ...patch } : x)))} />}
+          {open === p.plan_id && <PlanDetail p={p} cfg={cfg} busy={busy} onChange={(patch) => edit(p, i, patch)} />}
         </React.Fragment>
       ))}
       <div className="od-plan add">
@@ -242,8 +289,8 @@ function ChargePlanEditor({ idx, appId = 'charge_plan' }) {
             {cfg.compendium.map((c) => <option key={c.category} value={c.category}>{L(c.category)}</option>)}
           </select>
         )}
-        {cat && (
-          <select className="sel" value={draft.type} onChange={(e) => setDraft({ ...draft, type: e.target.value, mission: '' })}>
+        {cat?.types.length > 0 && (
+          <select className="sel" value={draft.type} onChange={(e) => { const only = cat.types.find((t) => t.name === e.target.value)?.missions; setDraft({ ...draft, type: e.target.value, mission: only?.length === 1 ? only[0] : '' }); }}>
             <option value="">選{cat.category === '实战模拟室' ? '類型' : '目標'}…</option>
             {cat.types.map((t) => <option key={t.name} value={t.name}>{withDrop(t.name, t.drop)}</option>)}
           </select>
@@ -256,8 +303,8 @@ function ChargePlanEditor({ idx, appId = 'charge_plan' }) {
         )}
         <label className="inline">次數 <input type="number" min="1" max="999" className="od-times" value={draft.times} onChange={(e) => setDraft({ ...draft, times: e.target.value })} /></label>
         <button className="btn small" disabled={!canAdd || busy} onClick={async () => {
-          await save([...plans, { category_name: draft.category, mission_type_name: draft.type, mission_name: type.missions.length ? draft.mission : null, plan_times: Number(draft.times) || 1 }]);
-          setDraft({ ...draft, mission: '', times: 1 });
+          const plan = { category_name: draft.category, mission_type_name: draft.type, mission_name: type?.missions.length ? draft.mission : null, plan_times: Number(draft.times) || 1 };
+          if (await change((list) => [...list, plan])) setDraft({ ...draft, mission: type?.missions.length === 1 ? draft.mission : '', times: 1 });
         }}>新增</button>
       </div>
       {err && <div className="error-text">{err}</div>}

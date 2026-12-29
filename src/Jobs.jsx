@@ -134,7 +134,7 @@ export function JobsPanel({ jobs, open, onClose, onInstall, onDismiss, onShowIns
 
 /** 安裝確認：選角色分類、資料夾名稱、安全選項 */
 export function InstallDialog({ job, characters, categories, place, onClose, onDone }) {
-  const dlg = useDialog({ onClose, label: '安裝 MOD' });
+  const dlg = useDialog({ onClose, label: '安裝 MOD', dirty: () => named && !replacing });
   const [cur, setCur] = useState(job); // 改解裡面的壓縮檔後，分析結果會換掉
   const a = cur.analysis;
   const [variant, setVariant] = useState(() => (a.variants.length > 1 && a.variants.includes(job.replaceVariant) ? job.replaceVariant : ''));
@@ -145,7 +145,8 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
   const [target, setTarget] = useState(place?.explicit ? place.target : job.suggest ? `char:${job.suggest.charId}` : place?.target || '');
   const defaultName = (x) => (x.rootName && !/^[0-9a-f-]{36}$/i.test(x.rootName) ? x.rootName : job.title);
   const [folderName, setFolderName] = useState(() => defaultName(a));
-  const pickVariant = (v) => { setVariant(v); setFolderName(v ? `${defaultName(a)}-${v}` : defaultName(a)); };
+  const [named, setNamed] = useState(false); // 自己改過資料夾名稱
+  const pickVariant = (v) => { setVariant(v); setNamed(false); setFolderName(v ? `${defaultName(a)}-${v}` : defaultName(a)); };
   const [excludeExec, setExcludeExec] = useState(true);
   // replacePath 只有確定是同一個 MOD（按「更新」、重新下載、檔案的新版）才有：這時預設取代，其他都預設另外裝一份
   const [replace, setReplace] = useState(Boolean(job.replacePath));
@@ -183,6 +184,7 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
       setCur(next);
       setVariant('');
       setFolderName(defaultName(next.analysis));
+      setNamed(false);
     } catch (e) {
       setErr(errText(e));
     } finally {
@@ -271,7 +273,7 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
         {toEff && <div className="card-meta">EFF 依 MOD 內容判斷角色，直接放在 plugin\mods\&lt;資料夾名稱&gt;。</div>}
         {!replacing && (
           <label>MOD 資料夾名稱
-            <input className="search" value={folderName} onChange={(e) => setFolderName(e.target.value)} />
+            <input className="search" value={folderName} onChange={(e) => { setFolderName(e.target.value); setNamed(true); }} />
           </label>
         )}
         {options.length > 0 && !replace && (

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import ModCard from '../ModCard.jsx';
 import EffBar from '../EffBar.jsx';
 import HealthDialog from './HealthDialog.jsx';
@@ -14,6 +14,7 @@ import ShotPicker from './ShotPicker.jsx';
 import UpdateFileDialog from './UpdateFileDialog.jsx';
 import LinkDialog from './LinkDialog.jsx';
 import { useDialog } from '../lib/useDialog.js';
+import { t } from '../i18n/index.js';
 
 const DENSITY_KEY = 'modhub.cardDensity';
 // 卡片密度：大卡片（預設）、小卡片、清單；縮圖寬度跟著換
@@ -82,16 +83,18 @@ function ConflictsDialog({ pairs, pending, busy, catLabel = (x) => x, onDisable,
 
 /**
  * 本機 MOD 右側：工具列、EFF 列、多選操作列、MOD 卡片
+ * App 用 scanId 當 key：換遊戲就重新掛載。memo（Map）記著每個遊戲的多選與捲到哪裡，切分頁、換遊戲回來照舊
  */
 export default function LocalView({
   gameId, scanId, isEff, data, busy, visibleMods, query, setQuery, filter, setFilter,
   rescan, setShowPresets, onShowSettings, showToast, act, setPicker, setKeysFor, setCategory,
   toggle, trash, moveMod, insights, settings = {}, gameName = '', onSaveSettings, onOpenOnline, onShowWelcome, findOnline = null, category = '',
-  facetActive = false, onClearFacet, fixRequest = null, onFixHandled,
+  facetActive = false, onClearFacet, fixRequest = null, onFixHandled, memo = null,
 }) {
   const searchRef = useRef(null);
-  const [selected, setSelected] = useState(() => new Set());
-  const [anchor, setAnchor] = useState(null);
+  const [kept] = useState(() => memo?.get(scanId));
+  const [selected, setSelected] = useState(() => kept?.selected || new Set());
+  const [anchor, setAnchor] = useState(kept?.anchor ?? null);
   const [showConflicts, setShowConflicts] = useState(false);
   const [showHealth, setShowHealth] = useState(false);
   const [tagging, setTagging] = useState(null); // [mod]
@@ -126,9 +129,42 @@ export default function LocalView({
   const clearAll = () => { setQuery(''); setFilter('all'); setCategory(ALL); onClearFacet?.(); };
   const thumbWidth = (DENSITIES.find((x) => x[0] === density) || DENSITIES[0])[3];
 
+  const gridRef = useRef(null);
   // 分批畫卡片：清單換了（篩選、切分類）就從頭開始
   const [limit, setLimit] = useState(PAGE);
-  useEffect(() => { setLimit(PAGE); }, [visibleMods.length, scanId, filter]);
+  // 剛換遊戲時 data 還是上一款的，或是空的：等這一款的到了才算
+  const mine = data.scanId ? data.scanId === scanId : data.mods.length > 0;
+  // 看的還是同一份清單才捲回去
+  const listKey = JSON.stringify([category, query, filter, density, facetActive]);
+  const back = useRef(kept?.listKey === listKey ? kept.at : null); // { id, top }：上次最上面那張卡片
+  useEffect(() => {
+    const at = back.current && mine ? visibleMods.findIndex((m) => m.id === followId(back.current.id, visibleMods)) : -1;
+    setLimit(Math.max(PAGE, at + PAGE));
+  }, [visibleMods.length, scanId, filter, mine]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    if (!back.current || !mine || !gridRef.current) return;
+    const i = visibleMods.findIndex((m) => m.id === followId(back.current.id, visibleMods));
+    if (i >= limit) return; // 那張還沒畫出來，等下一輪
+    const { top } = back.current;
+    back.current = null;
+    const align = () => {
+      const card = gridRef.current?.children[i];
+      if (card) gridRef.current.scrollTop += card.getBoundingClientRect().top - gridRef.current.getBoundingClientRect().top - top;
+    };
+    align();
+    requestAnimationFrame(() => { align(); requestAnimationFrame(align); }); // 卡片畫出來後高度會變，再對一次
+  }, [visibleMods, limit, mine]);
+  const latest = useRef(null);
+  latest.current = { selected, anchor, listKey, visibleMods, mine };
+  useLayoutEffect(() => () => {
+    if (!memo) return;
+    const { visibleMods: list, mine: ready, ...rest } = latest.current;
+    if (!ready) return; // 還沒載入就切走：上次記的留著
+    const box = gridRef.current?.getBoundingClientRect();
+    const i = box && gridRef.current.scrollTop > 0 ? [...gridRef.current.children].findIndex((el) => el.getBoundingClientRect().bottom > box.top) : -1;
+    const at = list[i] ? { id: list[i].id, top: gridRef.current.children[i].getBoundingClientRect().top - box.top } : null;
+    memo.set(scanId, { ...rest, at });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const sentinel = useRef(null);
   useEffect(() => {
     const el = sentinel.current;
@@ -141,16 +177,16 @@ export default function LocalView({
   const { updates, updateCount, checking, checkUpdates, conflicts, conflictPairs, conflictsPending, libraries = [], updatesCheckedAt } = insights;
   const majorConflicts = conflictPairs.filter((p) => p.major !== false).length;
 
-  // 切遊戲 / 載入方式時清空；重新掃描後拿掉已不存在的
-  useEffect(() => { setSelected(new Set()); setAnchor(null); }, [scanId]);
+  // 重新掃描後拿掉已不存在的；剛換遊戲、清單還沒到時先不動
   useEffect(() => {
+    if (!mine) return;
     setSelected((s) => pruneSelection(s, data.mods));
     setAnchor((a) => followId(a, data.mods));
     setFocusId((f) => followId(f, data.mods)); // 用空白鍵啟用 / 停用後，鍵盤焦點留在同一張卡片
-  }, [data.mods]);
+  }, [data.mods, mine]);
 
-  const selecting = selected.size > 0;
   const selectedMods = useMemo(() => data.mods.filter((m) => selected.has(m.id)), [data.mods, selected]);
+  const selecting = selectedMods.length > 0;
   const hiddenCount = useMemo(() => {
     const shownIds = new Set(visibleMods.map((m) => m.id));
     return selectedMods.filter((m) => !shownIds.has(m.id)).length;
@@ -173,7 +209,6 @@ export default function LocalView({
 
   // 鍵盤操作：方向鍵移動焦點（Shift + 方向鍵一路選取）、空白鍵切換啟用、Enter 開資料夾、Delete 刪除、F2 改名
   const [renameReq, setRenameReq] = useState({ id: null, n: 0 });
-  const gridRef = useRef(null);
   const kbRef = useRef(null);
   kbRef.current = { focusId, visibleMods, selected, anchor, busy, toggle, trash, trashSelected, rescan };
   useEffect(() => {
@@ -328,7 +363,7 @@ export default function LocalView({
   });
   const setPreview = (m, src) => act(async () => {
     const f = await api.setModPreview(scanId, m.path, src);
-    if (f) showToast(`已更換「${m.name}」的預覽圖（舊的 _cover 圖片在資源回收筒）`);
+    if (f) showToast(`已更換「${m.name}」的預覽圖（舊的預覽圖在資源回收筒）`);
   });
 
   // 選取一張卡片時按 Ctrl+V：剪貼簿裡的圖片當預覽圖
@@ -373,7 +408,7 @@ export default function LocalView({
         </div>
         {!data.missing && data.modsDir && (
           <button className="btn" onClick={checkUpdates} disabled={!!checking}
-            title={`查 GameBanana / Nexus 上有沒有新版（只限從 ModHub 下載安裝的 MOD）${updatesCheckedAt ? `\n上次檢查：${ago(updatesCheckedAt)}` : ''}`}>
+            title={[t('查 GameBanana / Nexus 上有沒有新版（只限從 ModHub 下載安裝的 MOD）'), updatesCheckedAt && t(`上次檢查：${ago(updatesCheckedAt)}`)].filter(Boolean).join('\n')}>
             {checking ? `檢查中… ${checking.total ? `${checking.done}/${checking.total}` : ''}` : '⇩ 檢查更新'}
           </button>
         )}
@@ -423,7 +458,7 @@ export default function LocalView({
       )}
 
       {selecting && (
-        <BulkBar count={selected.size} hidden={hiddenCount} total={visibleMods.length} busy={busy} isEff={isEff} updatable={updatable.length}
+        <BulkBar count={selectedMods.length} hidden={hiddenCount} total={visibleMods.length} busy={busy} isEff={isEff} updatable={updatable.length}
           onAll={() => setSelected(new Set(visibleMods.map((m) => m.id)))}
           onClear={() => setSelected(new Set())}
           onEnable={() => bulk(() => api.setEnabledMany(scanId, paths(), true), '啟用')}
@@ -500,6 +535,9 @@ export default function LocalView({
           ))}
           {shown.length < visibleMods.length && (
             <div ref={sentinel} className="grid-more">還有 {visibleMods.length - shown.length} 個，捲動載入…</div>
+          )}
+          {data.links?.length > 0 && category === ALL && shown.length === visibleMods.length && (
+            <div className="grid-more" title={data.links.join('\n')}>另有 {data.links.length} 個連結資料夾，ModHub 不管理</div>
           )}
         </div>
       )}

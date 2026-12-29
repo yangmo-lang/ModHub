@@ -20,6 +20,8 @@ test('路徑清理', () => {
   assert.equal(inst.sanitizeEntryPath('C:\\Windows\\x.dll'), path.join('Windows', 'x.dll'));
   assert.equal(inst.sanitizeEntryPath('/abs/a:b.ini'), path.join('abs', 'a_b.ini'));
   assert.equal(inst.sanitizeEntryPath('Mod/./sub/../a.ini'), path.join('Mod', 'sub', 'a.ini'));
+  assert.equal(inst.sanitizeEntryPath('Skin v2./Body... /tex.v1..dds'), path.join('Skin v2', 'Body', 'tex.v1..dds'), '每一層結尾的句點與空白');
+  assert.equal(inst.sanitizeEntryPath('.../. ./.modhub.json'), path.join('_', '_', '.modhub.json'));
 });
 
 test('解壓：惡意路徑不會跑出暫存區、找到 MOD 根目錄、標出可執行檔', async () => {

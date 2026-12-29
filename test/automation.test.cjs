@@ -106,6 +106,68 @@ test('startSchedule：dailyCatchUp 開著時錯過時間也會觸發', () => {
   assert.equal(params.due(), true);
 });
 
+/** 假時間的 startSchedule：go(日, 時, 分) 走到那時候並檢查一次 */
+function clocked(t, settings) {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 24, 20, 0) });
+  const h = { s: { odScheduleEnabled: true, odScheduleTime: '04:30', ...settings }, notices: [], runs: 0 };
+  let p;
+  const ctx = fakeCtx({ getSettings: () => h.s, saveSettings: (x) => { h.s = { ...h.s, ...x }; }, notify: (n) => h.notices.push(n.body) });
+  auto.startSchedule({ ctx, id: 'od', options: (s) => s, run: async () => {}, createScheduler: (x) => { p = x; return { stop() {} }; } });
+  h.go = (d, hh, m) => {
+    t.mock.timers.setTime(new Date(2026, 11, d, hh, m).getTime());
+    if (p.due()) { p.claim(); p.settle(); h.runs += 1; } else p.missed();
+  };
+  return h;
+}
+
+test('錯過的定時：電腦睡過頭說一次；準時跑的、之後手動跑過的、開著補跑的都不說', (t) => {
+  const h = clocked(t);
+  h.go(24, 20, 1); // 剛更新到這一版：從現在開始算
+  assert.deepEqual(h.notices, []);
+  h.go(25, 9, 0);
+  h.go(25, 9, 1);
+  assert.equal(h.notices.length, 1);
+  assert.match(h.notices[0], /^今天 04:30 的定時錯過了/);
+  h.go(26, 4, 31);
+  h.go(26, 9, 0);
+  assert.deepEqual([h.runs, h.notices.length], [1, 1], '準時跑了');
+  h.go(28, 1, 0);
+  assert.match(h.notices[1], /^昨天 04:30/);
+  h.s.odLastRunAt = new Date(2026, 11, 28, 8, 0).getTime();
+  h.go(28, 9, 0);
+  assert.equal(h.notices.length, 2, '已經自己按過執行');
+  h.s.dailyCatchUp = true;
+  h.go(29, 9, 0);
+  assert.deepEqual([h.runs, h.notices.length], [2, 2], '補跑了');
+});
+
+test('錯過的定時：剛打開、剛改時間、關著的都不說', (t) => {
+  const h = clocked(t, { odScheduleEnabled: false });
+  h.go(25, 9, 0);
+  h.s.odScheduleEnabled = true;
+  h.go(25, 9, 1);
+  h.s.odScheduleTime = '08:00';
+  h.go(25, 9, 2);
+  h.go(25, 9, 3);
+  assert.deepEqual(h.notices, []);
+  h.go(26, 9, 0);
+  assert.equal(h.notices.length, 1);
+});
+
+test('深夜的定時：過了午夜 30 分鐘內照跑，只跑一次，當天深夜那次不受影響', (t) => {
+  const h = clocked(t, { odScheduleTime: '23:50' });
+  h.go(25, 0, 5);
+  h.go(25, 0, 6);
+  assert.deepEqual([h.runs, h.s.odLastScheduleKey], [1, '2026-12-24 23:50']);
+  h.go(25, 23, 50);
+  h.go(26, 0, 5);
+  assert.deepEqual([h.runs, h.s.odLastScheduleKey], [2, '2026-12-25 23:50']);
+  h.s.dailyCatchUp = true;
+  h.s.odLastScheduleKey = '';
+  h.go(27, 0, 40);
+  assert.equal(h.runs, 2, '開著補跑也不會在隔天補昨天的');
+});
+
 test('processRunning 可以用函式比對', async () => {
   const fake = (_c, _a, _o, cb) => cb(null, '"OneDragon-Launcher.exe","1","Console","1","1 K"\r\n');
   assert.equal(await auto.processRunning((n) => n.startsWith('onedragon'), fake), true);
@@ -177,4 +239,15 @@ test('skipToday：匯入設定後，今天已過的定時不會馬上啟動，�
   assert.equal(due(s, now), true);
   assert.equal(due({ ...s, ...patch }, now), false);
   assert.equal(due({ ...s, ...patch }, new Date(2026, 11, 25, 4, 31)), true);
+});
+
+test('換日前開始的手動還在跑：不算今天的，定時等它結束', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 25, 4, 30) });
+  let settings = { odScheduleEnabled: true, odScheduleTime: '04:30', odLastRunAt: new Date(2026, 11, 25, 3, 50).getTime() };
+  let p;
+  const ctx = fakeCtx({ getSettings: () => settings });
+  auto.startSchedule({ ctx, id: 'od', options: (s) => s, run: async () => {}, ownActive: () => 'watching', createScheduler: (x) => { p = x; return { stop() {} }; } });
+  assert.equal(p.ownActive(), 'preparing');
+  settings = { ...settings, odLastRunAt: new Date(2026, 11, 25, 4, 10).getTime() };
+  assert.equal(p.ownActive(), 'watching');
 });

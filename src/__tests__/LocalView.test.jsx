@@ -41,6 +41,20 @@ function renderView(extra = {}) {
   return { props, ...render(<LocalView {...props} />) };
 }
 
+describe('LocalView 連結資料夾', () => {
+  it('有連結資料夾時只在「全部」的最下面多一行', () => {
+    const data = { gameId: 'SRMI', mods, categories: [], modsDir: 'M', links: ['Top', '流萤\\Linked'] };
+    renderView({ data, category: '__all__' });
+    expect(screen.getByText('另有 2 個連結資料夾，ModHub 不管理').title).toContain('Top');
+    cleanup();
+    renderView({ data, category: '流萤' });
+    expect(screen.queryByText(/連結資料夾/)).toBeNull();
+    cleanup();
+    renderView({ category: '__all__' });
+    expect(screen.queryByText(/連結資料夾/)).toBeNull();
+  });
+});
+
 describe('LocalView 多選', () => {
   it('Shift 選一段後批次停用', async () => {
     const { props } = renderView();

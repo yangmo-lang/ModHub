@@ -185,6 +185,20 @@ test('從頁面下載同一頁的別的檔案（另一個造型、前置 MOD）�
   assert.equal(bodyOf(path.join(userData, 'backups', 'EFMI', saved)), '赛希/Xaihi Snowflower Bikini EFMITTL', '被取代的在備份裡');
 });
 
+test('選了別的造型來取代，第一次因為遊戲開著而失敗：再按一次換的還是選的那個，不是工作預設的', async (t) => {
+  const a = put('挽昼/紅', { modId: '5', fileId: '1', fileName: 'red.zip' });
+  const b = put('挽昼/藍', { modId: '5', fileId: '2', fileName: 'blue.zip' });
+  pages[5] = { name: '婚紗', at: T, files: [file(1, 'red.zip'), file(2, 'blue.zip')] };
+  const j = await ready((await call('online:download', 'EFMI', 'gamebanana', '5', '1')).id);
+  assert.equal(j.replacePath, a);
+  const real = fs.renameSync;
+  const m = t.mock.method(fs, 'renameSync', (x, y) => { if (x === b) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); return real(x, y); });
+  await assert.rejects(async () => call('jobs:install', j.id, { replace: true, replacePath: b }), /正被其他程式使用/);
+  m.mock.restore();
+  assert.equal(await call('jobs:install', j.id, { replace: true, replacePath: b }), b);
+  assert.deepEqual([bodyOf(a), bodyOf(b)], ['挽昼/紅', '新檔案']);
+});
+
 test('下載後把舊的停用、改名或搬走：仍找得回同一個，不會換掉同一頁的另一個', async () => {
   const a = put('挽昼/婚紗', { modId: '5', fileId: '1', fileName: 'lind_v1.zip' });
   const b = put('挽昼/婚紗 (2)', { modId: '5', fileId: '2', fileName: 'drac_v1.zip' });

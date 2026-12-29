@@ -7,16 +7,17 @@ import { useDialog } from '../lib/useDialog.js';
  * - 多個 MOD：加上標籤到全部、從全部移除某個標籤（備註不動）
  */
 export default function TagDialog({ mods, allTags = [], onSave, onClose }) {
-  const dlg = useDialog({ onClose, label: '編輯標籤' });
+  const dlg = useDialog({ onClose, label: '編輯標籤', dirty: () => Boolean(input.trim() || removed.length || note !== first.note || tags.join('\n') !== first.tags.join('\n')) });
   const single = mods.length === 1;
   const union = useMemo(() => {
     const m = new Map();
     for (const x of mods) for (const t of x.tags || []) m.set(t, (m.get(t) || 0) + 1);
     return [...m.entries()];
   }, [mods]);
-  const [tags, setTags] = useState(single ? mods[0].tags || [] : []); // 單一：完整清單；多個：要加的
+  const first = { tags: single ? mods[0].tags || [] : [], note: single ? mods[0].note || '' : '' };
+  const [tags, setTags] = useState(first.tags); // 單一：完整清單；多個：要加的
   const [removed, setRemoved] = useState([]); // 多個：要移除的
-  const [note, setNote] = useState(single ? mods[0].note || '' : '');
+  const [note, setNote] = useState(first.note);
   const [input, setInput] = useState('');
 
 

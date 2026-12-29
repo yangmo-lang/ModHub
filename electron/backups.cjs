@@ -6,7 +6,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { moveDir, uniqueTarget, isInside } = require('./installer.cjs');
-const { fsError } = require('./scanner.cjs');
+const { fsError, isLoose, demoteCover } = require('./scanner.cjs');
+const { writeJsonQuiet } = require('./json-store.cjs');
 
 const MOD_RE = /^(.*)-(\d{13})$/; // <資料夾名>-<Date.now()>
 const FRAMEWORK_RE = /^\d{4}-\d{2}-\d{2}T[\d-]+Z?(-v.+)?$/; // EFF 框架：ISO 時間（: 與 . 換成 -）
@@ -35,6 +36,10 @@ async function dirSizeAsync(dir, depth = 0) {
   }
   return n;
 }
+
+const baseKey = (p) => path.basename(p).replace(/^DISABLED_?/i, '').toLowerCase();
+/** 位置的識別鍵：啟用、停用算同一個 */
+const placeKey = (rel) => path.join(path.dirname(rel).toLowerCase(), baseKey(rel));
 
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 
@@ -112,13 +117,13 @@ async function remove(root, ids, trash) {
   return n;
 }
 
-/** 每個 MOD（同遊戲、同資料夾名或同線上來源）只留最近 keep 份；回傳要刪的 id */
+/** 每個 MOD 只留最近 keep 份；回傳要刪的 id。同一個網頁常裝好幾個造型：來源相同還要位置相同才算同一個，寧可多留 */
 function planPrune(entries, keep) {
   if (!(keep > 0)) return [];
   const groups = new Map();
   for (const e of entries) {
     if (e.kind !== 'mod') continue;
-    const key = `${e.gameId}:${e.source && e.modId ? `${e.source}:${e.modId}` : e.folder.replace(/^DISABLED_?/i, '').toLowerCase()}`;
+    const key = `${e.gameId}:${e.source && e.modId ? `${e.source}:${e.modId}` : ''}:${e.originalRel ? placeKey(e.originalRel) : baseKey(e.folder)}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(e);
   }
@@ -143,16 +148,34 @@ async function autoPrune(root, keep, trash) {
   return prune(root, k, trash);
 }
 
+/** MOD 在 ModHub 裡改名或搬移後，它的舊版備份也記成新位置：之後還原、清理才認得是同一個 */
+function followMove(root, gameId, modsRoot, from, to) {
+  const [a, b] = [path.relative(modsRoot, from), path.relative(modsRoot, to)];
+  if (placeKey(a) === placeKey(b)) return;
+  const dir = path.join(root, gameId);
+  let names;
+  try { names = fs.readdirSync(dir).filter((n) => /-\d{13}\.json$/.test(n)); } catch { return; }
+  const now = readJson(path.join(to, '.modhub.json'));
+  for (const n of names) {
+    const file = path.join(dir, n);
+    const note = readJson(file);
+    if (!note?.originalRel || placeKey(note.originalRel) !== placeKey(a)) continue;
+    const old = readJson(path.join(file.slice(0, -5), '.modhub.json'));
+    if (old?.modId && now?.modId && (old.source !== now.source || String(old.modId) !== String(now.modId))) continue; // 同一個位置以前放的是別的 MOD
+    writeJsonQuiet(file, { ...note, originalRel: b }, { space: 2 });
+  }
+}
+
 /**
  * 這份備份對應目前 Mods 裡的哪一個：同一個網頁可能裝了好幾個造型，先找原本位置的那個；
- * 位置變了的話，只有一個同來源時才算，不然會把不相干的造型換走
+ * 位置變了的話，只有一個同來源、而且資料夾名稱相同才算。不確定就當成沒有，還原成另外一份，不要把別的造型換走
  */
 function currentOf(entry, mods, modsRoot) {
   // 沒有來源紀錄的（自己放進去、後來被取代的舊版）只能看位置
   const same = entry.source && entry.modId ? mods.filter((m) => m.origin && m.origin.source === entry.source && String(m.origin.modId) === String(entry.modId)) : null;
-  const key = (rel) => path.join(path.dirname(rel), path.basename(rel).replace(/^DISABLED_?/i, '')).toLowerCase();
-  const at = entry.originalRel && (same || mods).find((m) => key(path.relative(modsRoot, m.path)) === key(entry.originalRel));
-  return at || (same?.length === 1 ? same[0] : null);
+  const at = entry.originalRel && (same || mods).find((m) => placeKey(path.relative(modsRoot, m.path)) === placeKey(entry.originalRel));
+  if (at) return at;
+  return same?.length === 1 && baseKey(same[0].path) === baseKey(entry.originalRel || entry.folder || '') ? same[0] : null;
 }
 
 /**
@@ -176,16 +199,15 @@ function restore(root, id, o) {
   let bak = ''; // 目前這份換進備份的位置
   if (o.current?.path && fs.existsSync(o.current.path)) {
     if (!isInside(modsRoot, o.current.path)) throw new Error('目前的 MOD 不在 Mods 資料夾內');
-    // 目前這份換進備份；放回它原本的位置，並沿用它的啟用狀態
+    // 目前這份換進備份；放回它的位置，沿用它的名稱與啟用狀態：標籤、備註、預設組合是用路徑認的，改過名也要對得上
     categoryDir = path.dirname(o.current.path);
     const curName = path.basename(o.current.path);
-    const wasDisabled = /^disabled_?/i.test(curName);
     bak = path.join(path.dirname(full), `${curName}-${Date.now()}`);
     try { moveDir(o.current.path, bak); } catch (e) { throw fsError(e, o.current.path); }
     try { fs.writeFileSync(`${bak}.json`, JSON.stringify({ gameId: entry.gameId, originalRel: path.relative(modsRoot, o.current.path), backedUpAt: new Date().toISOString() }, null, 2), 'utf8'); } catch {}
-    const clean = entry.folder.replace(/^DISABLED_?/i, '');
-    destName = wasDisabled ? `DISABLED_${clean}` : clean;
+    destName = curName;
   }
+  if (o.asDisabled && !/^disabled_?/i.test(destName)) destName = `DISABLED_${destName}`;
   let dest = path.join(categoryDir, destName);
   const disabled = /^disabled_?/i.test(destName);
   const clean = destName.replace(/^DISABLED_?/i, '');
@@ -205,7 +227,8 @@ function restore(root, id, o) {
     throw fsError(e, full);
   }
   fs.rmSync(`${full}.json`, { force: true });
+  if (isLoose(modsRoot, dest)) demoteCover(dest); // 分類不在了、放到最外層時，_cover 會讓它被當成分類
   return dest;
 }
 
-module.exports = { currentOf, list, listAsync, remove, planPrune, prune, autoPrune, restore, dirSize, dirSizeAsync };
+module.exports = { followMove, currentOf, list, listAsync, remove, planPrune, prune, autoPrune, restore, dirSize, dirSizeAsync };

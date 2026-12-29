@@ -11,18 +11,27 @@ const SERIES = [
   ['諍言', '巧思', '篤行'], // 須彌
   ['公平', '正義', '秩序'], // 楓丹
   ['角逐', '焚燔', '紛爭'], // 納塔
+  ['月光', '樂園', '浪跡'], // 挪德卡萊
+  ['慈愛', '堅忍', '榮光'], // 至冬
 ];
-const SIMPLE = { 抗爭: '抗争', 詩文: '诗文', 繁榮: '繁荣', 勤勞: '勤劳', 黃金: '黄金', 風雅: '风雅', 諍言: '诤言', 篤行: '笃行', 正義: '正义', 紛爭: '纷争' };
+const SIMPLE = { 抗爭: '抗争', 詩文: '诗文', 繁榮: '繁荣', 勤勞: '勤劳', 黃金: '黄金', 風雅: '风雅', 諍言: '诤言', 篤行: '笃行', 正義: '正义', 紛爭: '纷争', 樂園: '乐园', 浪跡: '浪迹', 慈愛: '慈爱', 堅忍: '坚忍', 榮光: '荣光' };
 export const DAY_NAMES = ['日', '一', '二', '三', '四', '五', '六'];
 const SLOT_DAYS = [[1, 4], [2, 5], [3, 6]];
 
 const BOOK_RE = /[「"“]([^」"”]+)[」"”]的(教導|指引|哲學|教导|哲学)/;
 
-/** 天賦書材料 → { series, days: [週幾] }；不是天賦書回 null */
-export function bookDays(name) {
+/**
+ * 天賦書材料 → { series, days: [週幾] }；不是天賦書回 null
+ * @param week nanoka 給的輪替（0 週一四、1 週二五、2 週三六）；沒有就查上面的表
+ */
+export function bookDays(name, week) {
   const m = BOOK_RE.exec(String(name || ''));
   if (!m) return null;
   const word = m[1];
+  if (SLOT_DAYS[week]) {
+    const known = SERIES.flat().find((s) => s === word || SIMPLE[s] === word);
+    return { series: known || word, days: [...SLOT_DAYS[week], 0] };
+  }
   for (const row of SERIES) {
     for (let i = 0; i < 3; i++) {
       if (row[i] === word || SIMPLE[row[i]] === word) return { series: row[i], days: [...SLOT_DAYS[i], 0] };

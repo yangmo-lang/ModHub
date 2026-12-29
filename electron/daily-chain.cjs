@@ -60,17 +60,17 @@ const nextOf = (settings, now) => od.nextRun(now, { odScheduleEnabled: Boolean(s
  */
 function holdPast(before, after, now = new Date()) {
   const patch = {};
-  const minutes = now.getHours() * 60 + now.getMinutes();
-  const passed = (time) => { const t = od.parseTime(time); return Boolean(t) && t.h * 60 + t.m <= minutes; };
+  // 今天已經過的，或剛過午夜、昨天深夜的那一次
+  const passed = (time) => od.occurrence(now, time, od.CATCH_UP_MIN)?.key;
   const time = timeOf(after);
   const catchUp = Boolean(after.dailyCatchUp) && !before.dailyCatchUp;
-  if (after.chainScheduleEnabled && (catchUp || !before.chainScheduleEnabled || timeOf(before) !== time) && passed(time)) patch.chainLastScheduleKey = od.scheduleKey(now, time);
+  if (after.chainScheduleEnabled && (catchUp || !before.chainScheduleEnabled || timeOf(before) !== time) && passed(time)) patch.chainLastScheduleKey = passed(time);
   const opts = toolOptions(after);
   const was = toolOptions(before);
   for (const id of ORDER) {
     const own = opts[id][`${id}ScheduleTime`];
     const changed = catchUp || takes(before, id) || !before[`${id}ScheduleEnabled`] || was[id][`${id}ScheduleTime`] !== own;
-    if (changed && !takes(after, id) && after[`${id}ScheduleEnabled`] && passed(own)) patch[`${id}LastScheduleKey`] = od.scheduleKey(now, own);
+    if (changed && !takes(after, id) && after[`${id}ScheduleEnabled`] && passed(own)) patch[`${id}LastScheduleKey`] = passed(own);
   }
   return patch;
 }
@@ -301,11 +301,11 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
   }
 
   /** @param missing 定時挑不進來的工具 [{ id, message }]：結束時的通知要講明 */
-  async function start(ids, missing = [], { patient = false, scheduled = false } = {}) {
+  async function start(ids, missing = [], { patient = false, scheduled = false, late = false } = {}) {
     if (state.running || starting) throw new Error('已經在依序執行自動每日');
     const p = plan(ids);
     if (!p.order.length) throw new Error('沒有可以執行的自動每日');
-    if (scheduled) { p.scheduled = true; p.late = isLate(getSettings(), 'chain', new Date(now())); }
+    if (scheduled) { p.scheduled = true; p.late = late || isLate(getSettings(), 'chain', new Date(now())); }
     starting = true;
     try {
       let busy = await busyTools();
@@ -333,8 +333,8 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
   /** 今天成功的那次是不是就是每日要跑的內容（有的只是跑了其中一項）；分不出來就照跑，工具自己會跳過做完的 */
   const covers = (id, result) => { try { return tools[id].covers ? Boolean(tools[id].covers(result)) : true; } catch { return false; } };
 
-  /** 定時到了：今天已經全部成功的跳過，找不到的跳過並講明；全部都成功就安靜結束 */
-  async function startScheduled() {
+  /** 定時到了：今天已經全部成功的跳過，找不到的跳過並講明；全部都成功就安靜結束。late：排隊時電腦睡過，不算準時 */
+  async function startScheduled({ late = false } = {}) {
     const ids = participating();
     if (!ids.length) throw new Error('沒有勾選任何一套自動每日');
     const todo = [];
@@ -345,7 +345,7 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
       try { result = tools[id].result?.(); } catch { /* 讀不到紀錄就當還沒跑 */ }
       if (!succeededToday(result, now()) || !covers(id, result)) todo.push(id);
     }
-    if (todo.length) await start(todo, missing, { patient: true, scheduled: true });
+    if (todo.length) await start(todo, missing, { patient: true, scheduled: true, late });
     else if (missing.length) throw new Error(`${missing.map((m) => SHORT[m.id]).join('、')}沒有執行：${missing[0].message}`);
   }
 
@@ -414,4 +414,4 @@ function register(ipcMain, chain) {
   ipcMain.handle('daily:chainConfig', () => chain.config());
 }
 
-module.exports = { SHORT, createChain, register, ORDER, WAIT_BUSY_MS, SETTLE_MS, DEFAULTS, orderOf, skipOf, takes, timeOf, scheduleSettings, holdPast, isLate, timersAfter, stayText, succeededToday };
+module.exports = { SHORT, createChain, register, ORDER, WAIT_BUSY_MS, SETTLE_MS, DEFAULTS, orderOf, skipOf, takes, timeOf, scheduleSettings, holdPast, isLate, timersAfter, stayText, succeededToday, gameDay };

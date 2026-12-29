@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { UA, retryFetch } = require('../net.cjs');
+const { humanize } = require('../err-text.cjs');
 const { toTw } = require('../characters.cjs');
 
 const POOLS = [
@@ -131,6 +132,7 @@ async function callOnce(auth, pool, endId, size) {
         : `星鐵 API 錯誤${detail}`);
     e.expired = expired && !rateLimited;
     e.rateLimited = rateLimited;
+    e.api = true; // 官方有回應，不是連線問題
     throw e;
   }
   return j.data || {};
@@ -176,31 +178,40 @@ function norm(x, pool, region) {
   };
 }
 
-async function fetchRecords(auth, known = new Set(), onProgress) {
+/** @param opts.knownPools Set<池 key>：本機已經有紀錄的池 */
+async function fetchRecords(auth, known = new Set(), onProgress, { knownPools } = {}) {
   const out = [];
+  const warnings = [];
   let uid = '';
   for (const pool of POOLS) {
+    const got = [];
+    let failed = false;
     let endId = 0;
     for (let guard = 0; guard < 1000; guard++) {
-      onProgress?.({ stage: pool.label, count: out.length });
+      onProgress?.({ stage: pool.label, count: out.length + got.length });
       let data;
       try {
         data = await call(auth, pool, endId);
       } catch (e) {
         // 聯動池在舊帳號 / 國服可能不存在：只有聯動池失敗時略過（過期、限速照樣回報）
-        if (pool.ld && !e.expired && !e.rateLimited) break;
-        throw e;
+        if (!pool.ld || e.expired || e.rateLimited) throw e;
+        failed = true;
+        // 官方一開始就不認得、本機也沒有這一池的紀錄：多半是這個帳號沒有這一池，不用提醒
+        if (!e.api || got.length || knownPools?.has(pool.key)) warnings.push(`${pool.label}讀取失敗，這次沒有更新這一池，其他卡池已更新（${humanize(e)}）`);
+        break;
       }
       const list = data.list || [];
       if (!list.length) break;
       const fresh = list.filter((x) => !known.has(String(x.id)));
-      out.push(...fresh.map((x) => norm(x, pool, auth.region)));
+      got.push(...fresh.map((x) => norm(x, pool, auth.region)));
       uid = uid || String(list[0].uid || '');
       if (fresh.length < list.length) break;
       endId = list[list.length - 1].id;
     }
+    // 抓到一半的不留：下次遇到已有的紀錄就會停，更早的那幾頁會永遠漏掉
+    if (!failed) out.push(...got);
   }
-  return { records: out, uid, region: auth.region };
+  return { records: out, uid, region: auth.region, ...(warnings.length ? { warning: warnings.join('；') } : {}) };
 }
 
 /** 用每個池 1 筆的請求找出 uid（沒有任何紀錄就回傳空字串） */

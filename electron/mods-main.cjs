@@ -43,6 +43,7 @@ function coreOf(importerDir) {
   coreCache.set(importerDir, { at: Date.now(), names });
   return names;
 }
+const healthCaches = new Map(); // 遊戲 → Map(ini 路徑 → 開遊戲前檢查解析過的內容（同樣依大小 + 時間失效）)
 const hashCache = new Map(); // ini 路徑 → TextureOverride hash（衝突偵測用，同樣依大小 + 修改時間失效）
 const { toCn } = chars;
 
@@ -238,8 +239,11 @@ function register(rawIpc, ctx) {
     if (!newPath || newPath === oldPath) return 0;
     const from = presets.modKey(root, oldPath);
     const to = presets.modKey(root, newPath);
-    try { tagStore().renameKey(gameId, from, to); } catch (e) { console.warn('改名後搬移標籤失敗：', e); }
+    const base = path.basename(newPath).replace(/^DISABLED_?/i, '');
+    const twin = [base, `DISABLED_${base}`].map((n) => path.join(path.dirname(newPath), n)).filter((p) => fs.existsSync(p)).length > 1;
+    try { tagStore().renameKey(gameId, from, to, { merge: twin }); } catch (e) { console.warn('改名後搬移標籤失敗：', e); }
     try { usageStore().renameKey(gameId, from, to); } catch (e) { console.warn('改名後搬移停用紀錄失敗：', e); }
+    backups.followMove(backupRoot(), gameId, root, oldPath, newPath);
     try { return presetStore().renameKey(gameId, from, to); } catch { return 0; }
   }
   const tagStore = () => modTags.createStore(path.join(app.getPath('userData'), 'mod-tags.json'));
@@ -262,14 +266,13 @@ function register(rawIpc, ctx) {
     dirCache.forget();
     // target: { charId } 移到角色資料夾；或 { categoryName } 移到既有分類
     if (target.charId) {
-      const { c, byId, matchCharacter } = matcherFor(gameId);
+      const { c, byId } = matcherFor(gameId);
       const ch = c && byId.get(String(target.charId));
       if (!ch) throw new Error('找不到角色資料，請先同步圖鑑');
       // 若已有對應這個角色的資料夾（例如英文名），就用那個
-      const existing = fs.readdirSync(root, { withFileTypes: true })
-        .find((d) => d.isDirectory() && matchCharacter(d.name)?.id === ch.id && path.join(root, d.name) !== modPath);
-      return scanner.moveModToCategory(root, modPath, existing ? existing.name : ch.name, ch.avatar);
+      return scanner.moveModToCategory(root, modPath, scanner.characterFolder(root, ch, scanOptions(gameId, LIGHT), modPath), ch.avatar);
     }
+    scanner.assertCategory(root, target.categoryName, scanOptions(gameId, LIGHT), modPath);
     return scanner.moveModToCategory(root, modPath, target.categoryName, null);
   }
 
@@ -277,7 +280,7 @@ function register(rawIpc, ctx) {
     const root = config.modsDirFor(S(), gameById(gameId).id);
     const c = getChars(gameId)?.data.characters.find((x) => x.id === charId);
     if (!c) throw new Error('找不到角色資料，請先同步圖鑑');
-    return scanner.createCategory(root, c.name, c.avatar);
+    return scanner.createCategory(root, scanner.characterFolder(root, c, scanOptions(gameId, LIGHT)), c.avatar);
   });
 
   ipcMain.handle('chars:fillCovers', (_e, gameId) => {
@@ -505,6 +508,9 @@ ${modPath}`,
       return { path: target, presets: 0 };
     }
     const root = config.modsDirFor(S(), gameById(gameId).id);
+    if (scanner.isLoose(root, modPath) && scanner.isCategoryAt(modPath, scanOptions(gameId, LIGHT), { name: scanner.sanitizeFolderName(newName) })) {
+      throw new Error(`「${String(newName).trim()}」是角色或分類的名稱，未分類的 MOD 叫這個名字會被當成分類資料夾。請換一個名稱，或先把它移到角色分類裡`);
+    }
     const target = scanner.renameMod(root, modPath, newName);
     undo.record(gameId, `改名「${nameOf(modPath)}」`, [{ from: modPath, to: target }]);
     return { path: target, presets: followPresets(gameId, root, modPath, target) };
@@ -539,8 +545,9 @@ ${modPath}`,
       buf = fs.readFileSync(file);
     }
     if (buf.length > 30 * 1024 * 1024) throw new Error('圖片太大（上限 30 MB）');
-    // 舊的 _cover.* 移到資源回收筒，再寫新的
-    for (const old of scanner.modCoverFiles(modPath)) await shell.trashItem(old).catch(() => fs.rmSync(old, { force: true }));
+    // 舊的預覽圖移到資源回收筒，再寫新的；這個磁碟沒有回收筒的話就改名留著
+    const loose = gameId !== eff.EFF_ID && scanner.isLoose(root, modPath);
+    for (const old of scanner.modCoverFiles(modPath, loose)) await shell.trashItem(old).catch(() => fs.renameSync(old, `${old}.modhub-old-${Date.now()}`));
     return scanner.writeModCover(gameId === eff.EFF_ID ? path.dirname(root) : root, modPath, buf, ext);
   });
 
@@ -579,6 +586,15 @@ ${modPath}`,
     undo.record(gameId, opts.label || `${enabled ? '啟用' : '停用'} ${steps.length} 個 MOD`, steps, opts.group);
     return r;
   });
+  /** 安裝 MOD 時停用同分類的其他 MOD（electron/online.cjs）：記停用時間、做成一筆復原 */
+  const disableMods = async (gameId, paths, label) => {
+    const steps = [];
+    const usage = usageBatch(gameId);
+    const r = await eachMod(paths, (p) => steps.push(enableStep(gameId, p, false, null, usage)));
+    usage.save();
+    undo.record(gameId, label, steps);
+    return r;
+  };
   ipcMain.handle('mods:moveMany', async (_e, gameId, paths, target, opts = {}) => {
     const steps = [];
     const r = await eachMod(paths, (p) => steps.push({ from: p, to: moveOne(gameId, p, target) }));
@@ -595,6 +611,7 @@ ${modPath}`,
       watcherOf(gameId).own([from, to], e.sender?.id);
       const root = config.modsDirFor(S(), gameById(gameId).id);
       followPresets(gameId, root, from, to);
+      if (scanner.isLoose(root, to) && !scanner.isLoose(root, from)) scanner.demoteCover(to); // 在分類裡換過預覽圖，搬回最外層會被當成分類
       const on = !scanner.isDisabledName(path.basename(to));
       // 停用時間也要跟著改，不然復原後再停用會被當成很久以前就停用了
       if (on === scanner.isDisabledName(path.basename(from))) usage.mark(presets.modKey(root, to), on, step.offAt || Date.now());
@@ -708,7 +725,8 @@ ${modPath}`,
     if (!fs.existsSync(root)) return { conflicts: [], issues: [], updates: [], total: 0 };
     const mods = scanner.scanMods(root, scanOptions(id, LIGHT)).mods;
     const updates = modUpdates.currentResult(app.getPath('userData'), id, mods).results;
-    return prelaunch.check(mods, { hashesOf: (p) => conflicts.modHashes(p, hashCache), updates, importerDir: path.join(S().xxmiRoot, id) });
+    if (!healthCaches.has(id)) healthCaches.set(id, new Map());
+    return prelaunch.check(mods, { hashesOf: (p) => conflicts.modHashes(p, hashCache), updates, importerDir: path.join(S().xxmiRoot, id), cache: healthCaches.get(id) });
   });
 
   // ---------- 健康檢查與占用空間 ----------
@@ -806,11 +824,12 @@ ${modPath}`,
     const gameId = gameById(entry.gameId).id;
     const modsRoot = config.modsDirFor(S(), gameId);
     // 目前裝著同一個線上 MOD → 互換（等於退回上一版）
-    const current = fs.existsSync(modsRoot)
-      ? backups.currentOf(entry, scanner.scanMods(modsRoot, scanOptions(gameId, LIGHT)).mods, modsRoot)
-      : null;
-    const dest = backups.restore(backupRoot(), id, { modsRoot, current });
-    return { path: dest, gameId, swapped: Boolean(current) };
+    const mods = fs.existsSync(modsRoot) ? scanner.scanMods(modsRoot, scanOptions(gameId, LIGHT)).mods : [];
+    const current = backups.currentOf(entry, mods, modsRoot);
+    // 分不出是不是同一個，而且同一頁的 MOD 還開著：另外放、先停用，免得兩份在遊戲裡打架
+    const asDisabled = !current && Boolean(entry.source && entry.modId) && mods.some((m) => m.enabled && m.origin?.source === entry.source && String(m.origin.modId) === String(entry.modId));
+    const dest = backups.restore(backupRoot(), id, { modsRoot, current, asDisabled });
+    return { path: dest, gameId, swapped: Boolean(current), asDisabled };
   });
 
   // ---------- 首頁總覽 ----------
@@ -868,7 +887,7 @@ ${modPath}`,
 
 
   // 系統匣、啟動遊戲時用：沒有「做這件事的視窗」，所有視窗都要更新
-  return { scanOptions, recentScan, applyPreset: (gameId, id) => applyPreset(gameId, id), presetMenu, randomize: (gameId, opts) => randomize(gameId, opts) };
+  return { scanOptions, recentScan, disableMods, applyPreset: (gameId, id) => applyPreset(gameId, id), presetMenu, randomize: (gameId, opts) => randomize(gameId, opts) };
 }
 
 module.exports = { register };

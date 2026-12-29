@@ -38,6 +38,13 @@ function readInstances(root) {
     .map((i) => ({ idx: Number(i.idx), name: String(i.name ?? String(i.idx).padStart(2, '0')), active: Boolean(i.active), inOneDragon: i.active_in_od !== false }));
 }
 
+/** 沒有指定帳號實例時，一條龍會跑哪幾個（預設全部有勾「一條龍中運行」的；設成「僅運行當前」就只有目前的） */
+function defaultInstances(root) {
+  const list = readInstances(root);
+  const all = readYaml(path.join(configDir(root), 'one_dragon.yml'))?.instance_run === '仅运行当前' ? [] : list.filter((i) => i.inOneDragon);
+  return all.length ? all.map((i) => i.idx) : [pickInstance(list, '') ?? 1];
+}
+
 /**
  * 從安裝目錄讀任務資訊：{ names: { id: 名稱 }, defaults: [一條龍預設任務 id] }
  * 只用正規表示式讀 *_const.py 裡的常數字串，不執行任何程式
@@ -138,4 +145,4 @@ function pickInstance(instances, preferred) {
   return (instances.find((i) => i.idx === want) || instances.find((i) => i.active) || instances[0])?.idx ?? null;
 }
 
-module.exports = { KNOWN_APPS, HIDDEN, groupFile, legacyFile, readInstances, readAppCatalog, readTasks, writeTasks, pickInstance };
+module.exports = { KNOWN_APPS, HIDDEN, groupFile, legacyFile, readInstances, defaultInstances, readAppCatalog, readTasks, writeTasks, pickInstance };

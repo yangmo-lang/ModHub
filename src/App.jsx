@@ -103,6 +103,7 @@ export default function App() {
   const plannerFocus = useRef(null); // 圖鑑「去調整」要選的養成目標
   const [showRedeem, setShowRedeem] = useState(false); // Ctrl+K「兌換碼」
   const onlineMemo = useRef(null); // 線上下載上次的搜尋條件（切分頁會卸載那一頁）
+  const localMemo = useRef(new Map()); // 同上：本機 MOD 每個遊戲的多選與捲動位置
   const [jobs, setJobs] = useState([]);
   const [jobsOpen, setJobsOpen] = useJobsOpen(jobs);
   const [installing, setInstalling] = useState(null); // job
@@ -797,6 +798,7 @@ export default function App() {
           <Online gameId={gameId} characters={data.allCharacters || []} showAdult={showAdult} setShowAdult={setShowAdult} showToast={showToast} seed={onlineSeed} memo={onlineMemo} onShowInstalled={showInstalled} onOpenSettings={(s) => setShowSettings(s)} />
         ) : (
           <LocalView
+            key={scanId} memo={localMemo.current}
             gameId={gameId} scanId={scanId} isEff={isEff} data={data} busy={busy} visibleMods={shownMods}
             query={query} setQuery={setQuery} filter={filter} setFilter={setFilter}
             rescan={rescan} setShowPresets={setShowPresets} onShowSettings={() => setShowSettings(true)} showToast={showToast}

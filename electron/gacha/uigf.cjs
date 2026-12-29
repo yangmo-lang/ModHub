@@ -1,6 +1,6 @@
 // UIGF 標準格式（https://uigf.org）：星鐵 hkrpg、絕區零 nap、原神 hk4e
 //   匯出：UIGF v4.0
-//   匯入：UIGF v4.x，以及舊的 SRGF v1（星鐵）
+//   匯入：UIGF v4.x，以及舊的 SRGF v1（星鐵）、UIGF v2／v3（原神）
 // 終末地不在 UIGF 範圍內，仍用 ModHub 自己的 JSON。
 const { toTw } = require('../characters.cjs');
 const hsr = require('./hsr.cjs');
@@ -65,10 +65,13 @@ function toUIGF(gameId, list, appVersion = '') {
   };
 }
 
-const isUIGF = (j) => Boolean(j && typeof j === 'object' && j.info && (j.info.srgf_version || /^v4/i.test(String(j.info.version || ''))));
+const isOldUigf = (j) => /^v?[23]\b/i.test(String(j?.info?.uigf_version || '')) && Array.isArray(j.list);
+const isUIGF = (j) => Boolean(j && typeof j === 'object' && j.info && (j.info.srgf_version || isOldUigf(j) || /^v4/i.test(String(j.info.version || ''))));
+/** UIGF v2 沒寫時區：原神 9 位數 UID 的第一碼是伺服器（6 美服、7 歐服） */
+const giZone = (uid) => (/^[67]\d{8}$/.test(String(uid)) ? { 6: -5, 7: 1 }[String(uid)[0]] : 8);
 
 /**
- * 解析 UIGF v4 / SRGF v1 → [{ uid, timezone, records, skipped }]
+ * 解析 UIGF v2～v4 / SRGF v1 → [{ uid, timezone, records, skipped }]
  * records 是 ModHub 內部格式（與從遊戲更新的一樣）
  */
 function fromUIGF(gameId, j) {
@@ -78,6 +81,9 @@ function fromUIGF(gameId, j) {
   if (j?.info?.srgf_version) {
     if (gameId !== 'SRMI') throw new Error('SRGF 是星鐵的紀錄格式');
     blocks = [{ uid: j.info.uid, timezone: j.info.region_time_zone, list: j.list }];
+  } else if (isOldUigf(j)) {
+    if (gameId !== 'GIMI') throw new Error('UIGF v2／v3 是原神的紀錄格式');
+    blocks = [{ uid: j.info.uid, timezone: j.info.region_time_zone ?? giZone(j.info.uid), list: j.list }];
   } else {
     blocks = Array.isArray(j?.[g.key]) ? j[g.key] : [];
   }

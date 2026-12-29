@@ -179,6 +179,57 @@ function isCategoryFolder(dir, entries, knownCategories, character) {
   return hasCover;
 }
 
+const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+/** 直接放在 Mods 底下（未分類）：這一層的資料夾是 MOD 還是分類，要看名稱、ini 和 _cover 圖才知道 */
+const isLoose = (modsRoot, modPath) => samePath(path.dirname(path.resolve(modPath)), modsRoot);
+const isCoverFile = (e) => e.isFile() && path.parse(e.name).name.toLowerCase() === '_cover';
+
+/**
+ * 放在 Mods 第一層時，掃描會不會把這個資料夾當成分類
+ * @param opts 掃描選項 { knownCategories, matchCharacter }
+ * @param o { name：改成這個名稱的話, ignoreCover：不看 _cover 圖 }
+ */
+function isCategoryAt(dir, opts = {}, { name = path.basename(dir), ignoreCover = false } = {}) {
+  const entries = safeReaddir(dir).filter((e) => !ignoreCover || !isCoverFile(e));
+  return isCategoryFolder(path.join(path.dirname(dir), name), entries, opts?.knownCategories, opts?.matchCharacter?.(name) || null);
+}
+
+/**
+ * 這個角色的 MOD 要放進哪個資料夾：已經有分類就用它，沒有就用角色名（呼叫端建立）
+ * 使用者可能有個散裝 MOD 剛好叫這個名字：絕對不能放進別人的 MOD 裡，改用另一個認得出是同一個角色的名稱
+ * @param moving 正要移進去的 MOD：它自己占著的名稱不算
+ */
+function characterFolder(modsRoot, ch, opts = {}, moving = null) {
+  const at = (n) => path.join(modsRoot, n);
+  const mine = (n) => moving && samePath(at(n), moving);
+  const who = (n) => opts?.matchCharacter?.(n)?.id;
+  const hits = fs.readdirSync(modsRoot, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && !mine(d.name) && who(d.name) === ch.id && isCategoryAt(at(d.name), opts)).map((d) => d.name);
+  if (hits.length) return hits.find((n) => !isDisabledName(n)) || hits[0];
+  const free = (n) => [n, `DISABLED_${n}`].every((x) => mine(x) || !fs.existsSync(at(x)));
+  const usable = (n) => free(n) || (!mine(n) && fs.existsSync(at(n)) && isCategoryAt(at(n), opts) && [undefined, ch.id].includes(who(n)));
+  if (usable(ch.name)) return ch.name;
+  const other = [ch.nameTw, ch.en, `「${ch.name}」`].map((n) => String(n || '').replace(BAD_CHARS, '').replace(/[. ]+$/, '').trim())
+    .find((n) => n && who(n) === ch.id && usable(n));
+  if (!other) throw new Error(`「${ch.name}」現在是一個 MOD 的資料夾，不能當成角色分類。請先把那個 MOD 改名，再試一次`);
+  return other;
+}
+
+/** 選了既有分類，但那個名稱其實是一個 MOD（清單是舊的）：停下來，不要放進別人的 MOD 裡 */
+function assertCategory(modsRoot, name, opts, moving = null) {
+  const dir = path.join(modsRoot, String(name || ''));
+  if (!fs.existsSync(dir) || (moving && samePath(dir, moving)) || isCategoryAt(dir, opts)) return;
+  throw new Error(`「${name}」是一個 MOD 的資料夾，不能把別的 MOD 放進去。請按「重新掃描」再選一次`);
+}
+
+/** 未分類的 MOD 要裝成什麼名稱：剛好是角色或分類名稱時會被當成分類，後面補上 MOD */
+function looseName(dir, name, opts) {
+  const isCat = (n) => isCategoryAt(dir, opts, { name: n, ignoreCover: true });
+  if (!isCat(name)) return name;
+  if (isCat(`${name} MOD`)) throw new Error(`「${name}」會被當成分類資料夾，請換一個資料夾名稱`);
+  return `${name} MOD`;
+}
+
 function charInfo(c) {
   return c ? { id: c.id, name: c.name, nameTw: c.nameTw || c.name, en: c.en, avatar: c.avatar || null, meta: c.meta || {} } : null;
 }
@@ -194,10 +245,17 @@ function scanMods(modsDir, opts = {}) {
 function scanAll(modsDir, { knownCategories, matchCharacter, guessCharacter, characters, light = false }) {
   const categories = [];
   const mods = [];
+  const links = []; // 連到別處的資料夾（junction）：不管理，只告訴使用者有這些
+  const addLinks = (list, dir, rel) => {
+    if (light) return;
+    for (const l of list) if (l.isSymbolicLink()) try { if (fs.statSync(path.join(dir, l.name)).isDirectory()) links.push(path.join(rel, l.name)); } catch { /* 連結已失效 */ }
+  };
   const UNCATEGORIZED = '未分類';
   const matchedIds = new Set();
 
-  for (const e of safeReaddir(modsDir).sort(byModName)) {
+  const top = safeReaddir(modsDir).sort(byModName);
+  addLinks(top, modsDir, '');
+  for (const e of top) {
     if (!e.isDirectory()) continue;
     const full = path.join(modsDir, e.name);
     const entries = safeReaddir(full);
@@ -207,6 +265,7 @@ function scanAll(modsDir, { knownCategories, matchCharacter, guessCharacter, cha
         .filter((c) => c.isDirectory())
         .sort(byModName)
         .map((c) => makeMod(path.join(full, c.name), e.name, light));
+      addLinks(entries, full, e.name);
       if (character) matchedIds.add(character.id);
       const cover = findCover(full, entries);
       categories.push({
@@ -248,7 +307,7 @@ function scanAll(modsDir, { knownCategories, matchCharacter, guessCharacter, cha
     });
   }
   categories.sort((a, b) => (a.virtual ? 1 : 0) - (b.virtual ? 1 : 0) || a.name.localeCompare(b.name, 'zh-Hant'));
-  return { categories, mods, missingCharacters };
+  return { categories, mods, missingCharacters, ...(links.length && { links }) };
 }
 
 /** 為角色建立分類資料夾，並放入頭像當 _cover */
@@ -285,8 +344,11 @@ function moveModToCategory(modsRoot, modPath, categoryName, avatar) {
   }
   const catDir = createCategory(modsRoot, categoryName, avatar);
   if (path.resolve(path.dirname(modPath)) === path.resolve(catDir)) return modPath;
-  const target = path.join(catDir, path.basename(modPath));
-  if (fs.existsSync(target)) throw new Error(`「${categoryName}」裡已有同名資料夾：${path.basename(modPath)}`);
+  const base = path.basename(modPath);
+  const target = path.join(catDir, base);
+  // 啟用版或停用版任一個在都不行：兩個並存會共用標籤與備註（後來的蓋掉原本的），而且都切換不了
+  const clash = [base, cleanName(base), `DISABLED_${cleanName(base)}`].find((n) => fs.existsSync(path.join(catDir, n)));
+  if (clash) throw new Error(`「${categoryName}」裡已有同名資料夾：${clash}`);
   renameDir(modPath, target);
   return target;
 }
@@ -328,7 +390,7 @@ const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
 
 /** 使用者輸入的 MOD 名稱 → 安全的資料夾名稱（不合法就丟錯） */
 function sanitizeFolderName(name) {
-  const n = String(name || '').replace(BAD_CHARS, '').replace(/[. ]+$/, '').trim().slice(0, 120);
+  const n = String(name || '').replace(BAD_CHARS, '').replace(/[. ]+$/, '').trim().slice(0, 120).replace(/[. ]+$/, '');
   if (!n || n === '.' || n === '..') throw new Error('請輸入名稱（不能只有符號）');
   if (RESERVED.test(n)) throw new Error(`「${n}」是 Windows 保留的名稱`);
   if (DISABLED_RE.test(n)) throw new Error('名稱不能以 DISABLED 開頭（那是停用 MOD 用的前綴）');
@@ -361,24 +423,56 @@ function renameMod(modsRoot, modPath, newName) {
   return target;
 }
 
-/** MOD 資料夾第一層的 _cover.*（自訂預覽圖會取代它們） */
-function modCoverFiles(modPath) {
+/** MOD 資料夾第一層的 _cover.*（自訂預覽圖會取代它們）；loose：未分類的 MOD，preview.* 也算 */
+function modCoverFiles(modPath, loose = false) {
   return safeReaddir(modPath)
-    .filter((e) => e.isFile() && path.parse(e.name).name.toLowerCase() === '_cover' && IMAGE_EXT.has(path.extname(e.name).toLowerCase()))
+    .filter((e) => e.isFile() && (loose ? /^(?:_cover|preview)$/i : /^_cover$/i).test(path.parse(e.name).name) && IMAGE_EXT.has(path.extname(e.name).toLowerCase()))
     .map((e) => path.join(modPath, e.name));
 }
 
+// 記著哪一張 preview.* 是使用者自己換的，更新 MOD 時才知道要帶到新版
+const COVER_MARK = '.modhub-cover';
+
 /**
  * 自訂預覽圖：寫成 MOD 資料夾第一層的 _cover.<副檔名>（findCover 最優先），原本的 preview 等圖片不動
- * 舊的 _cover.* 要先由呼叫端移到資源回收筒（modCoverFiles）
+ * 未分類的 MOD 寫成 preview.<副檔名>：第一層有 _cover 的資料夾會被當成分類，裡面的零件變成一個一個的 MOD
+ * 舊的要先由呼叫端移到資源回收筒（modCoverFiles）
  */
 function writeModCover(modsRoot, modPath, buf, ext) {
   assertInside(modsRoot, modPath);
   const e = String(ext || '').toLowerCase();
   if (!IMAGE_EXT.has(e)) throw new Error('只支援 PNG / JPG / WebP / GIF 圖片');
-  const file = path.join(modPath, `_cover${e === '.jpeg' ? '.jpg' : e}`);
-  try { fs.writeFileSync(file, buf); } catch (err) { throw fsError(err, file); }
+  const loose = isLoose(modsRoot, modPath);
+  const file = path.join(modPath, `${loose ? 'preview' : '_cover'}${e === '.jpeg' ? '.jpg' : e}`);
+  try {
+    fs.writeFileSync(file, buf);
+    if (loose) fs.writeFileSync(path.join(modPath, COVER_MARK), path.basename(file));
+  } catch (err) { throw fsError(err, file); }
   return file;
+}
+
+/** 使用者自己換的預覽圖檔名（第一層）；沒有回 '' */
+function customCover(modPath) {
+  const images = fs.readdirSync(modPath, { withFileTypes: true }).filter((e) => e.isFile() && IMAGE_EXT.has(path.extname(e.name).toLowerCase())).map((e) => e.name);
+  const cover = images.find((n) => /^_cover$/i.test(path.parse(n).name));
+  if (cover) return cover;
+  let mark = '';
+  try { mark = fs.readFileSync(path.join(modPath, COVER_MARK), 'utf8').trim(); } catch { /* 沒換過 */ }
+  return images.includes(mark) ? mark : '';
+}
+
+/** 未分類的 MOD 裡有 _cover.*（壓縮檔附的、從分類搬出來的）：改名，不然整個 MOD 會被當成分類。只改名，不刪也不蓋掉別的圖 */
+function demoteCover(modPath) {
+  try {
+    const files = fs.readdirSync(modPath, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name);
+    const used = new Set(files.map((n) => path.parse(n).name.toLowerCase()));
+    for (const n of files.filter((f) => path.parse(f).name.toLowerCase() === '_cover')) {
+      let name = ['preview', 'cover'].find((x) => !used.has(x));
+      for (let i = 2; !name; i++) if (!used.has(`cover-${i}`)) name = `cover-${i}`;
+      used.add(name);
+      fs.renameSync(path.join(modPath, n), path.join(modPath, `${name}${path.extname(n)}`));
+    }
+  } catch (e) { console.warn('改預覽圖名稱失敗：', e); }
 }
 
 /** 同分類只保留指定 MOD 啟用（一角一皮） */
@@ -399,6 +493,14 @@ function enableOnly(modsRoot, modPath) {
 }
 
 module.exports = {
+  isLoose,
+  isCategoryAt,
+  characterFolder,
+  assertCategory,
+  looseName,
+  customCover,
+  demoteCover,
+  COVER_MARK,
   readOrigin,
   fsError,
   renameDir,

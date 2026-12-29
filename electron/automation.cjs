@@ -185,9 +185,8 @@ function scheduleOf(o, prefix) {
  * @returns 要併進設定的欄位
  */
 function skipToday(settings, now = new Date()) {
-  const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const time = { od: od.options(settings).odScheduleTime, me: require('./maaend.cjs').options(settings).meScheduleTime, m7a: require('./m7a.cjs').options(settings).m7aScheduleTime, chain: chain.timeOf(settings) };
-  return Object.fromEntries(Object.entries(time).filter(([id, t]) => settings[`${id}ScheduleEnabled`] && t && t <= hm).map(([id, t]) => [`${id}LastScheduleKey`, od.scheduleKey(now, t)]));
+  return Object.fromEntries(Object.entries(time).map(([id, t]) => [`${id}LastScheduleKey`, settings[`${id}ScheduleEnabled`] && od.occurrence(now, t, od.CATCH_UP_MIN)?.key]).filter(([, key]) => key));
 }
 
 const SCHEDULE_NAME = { od: '絕區零一條龍', me: '終末地 MaaEnd', m7a: '三月七小助手', chain: '依序執行自動每日' };
@@ -197,19 +196,46 @@ const SCHEDULE_NAME = { od: '絕區零一條龍', me: '終末地 MaaEnd', m7a: '
  * 定時有自己的紀錄（日期 + 時間），手動執行不影響；觸發時先記下，失敗也不重試（避免一直跳 UAC）。
  * 其他自動每日工具還在跑時先排隊（daily-queue.cjs）
  * 依序定時（id 'chain'）也用這套；它開著時，有參加的工具自己的定時暫停（設定不動）
- * @param p { ctx, id: 'od' | 'me' | 'm7a' | 'chain', options(settings) → o, run() → Promise, createScheduler?, queueOpts?（多給 createScheduler 的選項） }
+ * @param p { ctx, id: 'od' | 'me' | 'm7a' | 'chain', options(settings) → o, run({ late }) → Promise, ownActive?（見 createScheduler）, createScheduler?, queueOpts?（多給 createScheduler 的選項） }
  */
-function startSchedule({ ctx, id, options, run, createScheduler = queue.createScheduler, queueOpts }) {
+function startSchedule({ ctx, id, options, run, ownActive, createScheduler = queue.createScheduler, queueOpts }) {
   const taken = () => chain.takes(ctx.getSettings(), id);
   const sched = () => scheduleOf(options(ctx.getSettings()), id);
   const pendingAt = () => Number(ctx.getSettings()[`${id}PendingAt`]) || 0;
   /** 排隊期間已經手動執行過：不用再跑一次 */
   const ranSince = (at) => (Number(ctx.getSettings()[`${id}LastRunAt`]) || 0) > at;
+  const fail = (message, reason) => {
+    ctx.emit(`${id}:error`, { message, reason }); // 視窗開著時看這個，系統通知只在看不到視窗時跳
+    ctx.notify?.({ title: `${SCHEDULE_NAME[id]}：定時沒有執行`, body: message, level: 'error' });
+  };
+  /** 電腦睡著或 ModHub 沒開而錯過的定時：說一次。從定時打開、改時間之後才開始算（Since），說過就往後移 */
+  function missed() {
+    const s = ctx.getSettings();
+    const { odScheduleEnabled: on, odScheduleTime: time } = sched();
+    const key = `${id}ScheduleSince`;
+    if (!on || taken() || s.dailyCatchUp) { if (s[key]) ctx.saveSettings({ [key]: null }); return; }
+    if (s[key]?.time !== time) { ctx.saveSettings({ [key]: { time, at: Date.now() } }); return; }
+    const m = od.missedRun(new Date(), sched(), s[key].at);
+    if (!m) return;
+    ctx.saveSettings({ [key]: { time, at: Date.now() } });
+    if (!ranSince(m.at)) fail(`${m.yesterday ? '昨天' : '今天'} ${time} 的定時錯過了（電腦在睡眠、關機，或 ModHub 沒有開著）；要跑的話請按一次執行，也可以到「設定」打開當天補跑`, 'missed');
+  }
   return createScheduler({
     ...queueOpts,
     id,
+    // 換日（凌晨 4 點）前開始的手動不算今天的：等它結束，定時照跑
+    ownActive: ownActive && (() => {
+      const own = ownActive();
+      const at = Number(ctx.getSettings()[`${id}LastRunAt`]) || 0;
+      return own === 'watching' && at && chain.gameDay(at) !== chain.gameDay(Date.now()) ? 'preparing' : own;
+    }),
+    missed,
     due: () => !taken() && od.dueNow(new Date(), sched(), od.windowFor(ctx.getSettings())),
-    claim: () => ctx.saveSettings({ [`${id}LastScheduleKey`]: od.scheduleKey(new Date(), sched().odScheduleTime), [`${id}PendingAt`]: Date.now() }),
+    claim: () => {
+      const now = new Date();
+      const time = sched().odScheduleTime;
+      ctx.saveSettings({ [`${id}LastScheduleKey`]: od.occurrence(now, time, od.windowFor(ctx.getSettings()))?.key || od.scheduleKey(now, time), [`${id}PendingAt`]: Date.now() });
+    },
     run,
     // 排隊中重開 ModHub 接著排（太久以前的不補，避免隔天突然啟動遊戲）
     restore: () => {
@@ -219,20 +245,13 @@ function startSchedule({ ctx, id, options, run, createScheduler = queue.createSc
       if (Date.now() - at < queue.MAX_WAIT_MS) return at;
       ctx.saveSettings({ [`${id}PendingAt`]: 0 });
       // 剛啟動時系統匣還沒好，等一下再通知
-      setTimeout(() => {
-        const message = '排隊等待時 ModHub 被關掉，現在已經隔太久，這次就不補跑了；需要的話請按一次執行';
-        ctx.emit(`${id}:error`, { message, reason: 'schedule' }); // 視窗開著時看這個，系統通知只在看不到視窗時跳
-        ctx.notify?.({ title: `${SCHEDULE_NAME[id]}：定時沒有執行`, body: message, level: 'error' });
-      }, 5000).unref?.();
+      setTimeout(() => fail('排隊等待時 ModHub 被關掉，現在已經隔太久，這次就不補跑了；需要的話請按一次執行', 'schedule'), 5000).unref?.();
       return 0;
     },
     cancelled: () => taken() || !sched().odScheduleEnabled || (pendingAt() > 0 && ranSince(pendingAt())),
     settle: () => ctx.saveSettings({ [`${id}PendingAt`]: 0 }),
     // 啟動失敗、等太久放棄都會走到這裡；視窗縮在系統匣時看不到介面上的提示，所以同時發系統通知
-    onError: (err) => {
-      ctx.emit(`${id}:error`, { message: err.message, reason: 'schedule' });
-      ctx.notify?.({ title: `${SCHEDULE_NAME[id]}：定時沒有執行`, body: String(err?.message || err), level: 'error' });
-    },
+    onError: (err) => fail(String(err?.message || err), 'schedule'),
     onWaiting: (p) => {
       ctx.emit('daily:waiting', p);
       if (p.playing) ctx.notify?.({ title: `${p.tool}：定時到了，先不打擾你`, body: '偵測到你正在玩遊戲，停止操作 3 分鐘後才開始' });

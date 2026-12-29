@@ -96,6 +96,16 @@ export default function VideoWindow() {
   // 第一次叫出：有東西在播就不打斷（只顯示小按鈕讓使用者自己換）
   useEffect(() => { if (shownGame && !src && !asleep.current && st.sites.length) openGame(shownGame); }, [shownGame, st.sites, src]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 點選單以外的地方、焦點移到影片網頁：收起選單
+  useEffect(() => {
+    if (!menu) return undefined;
+    const shut = () => setMenu(false);
+    const away = (e) => { if (!e.target.closest?.('.vw-menu, .vw-more')) shut(); };
+    document.addEventListener('pointerdown', away);
+    window.addEventListener('blur', shut);
+    return () => { document.removeEventListener('pointerdown', away); window.removeEventListener('blur', shut); };
+  }, [menu]);
+
   const mounted = Boolean(src);
   useEffect(() => {
     const wv = web.current;
@@ -257,7 +267,7 @@ export default function VideoWindow() {
             <button className="vw-btn" onClick={() => control('play')} title={tip('播放／暫停', 'play')} aria-label="播放／暫停"><Icon name="play" /></button>
             {seekForward('vw-mid')}
             {onlyBtn('vw-wide')}
-            <button className={`vw-btn ${menu ? 'active' : ''}`} aria-expanded={menu} onClick={toggleMenu} title="更多" aria-label="更多">⋯</button>
+            <button className={`vw-btn vw-more ${menu ? 'active' : ''}`} aria-expanded={menu} onClick={toggleMenu} title="更多" aria-label="更多">⋯</button>
             <button className="vw-btn" onClick={() => api.videoHide()} title={tip('隱藏', 'toggle')} aria-label="隱藏">—</button>
             <button className="vw-btn vw-close" onClick={close} title="關閉" aria-label="關閉">✕</button>
           </header>

@@ -163,6 +163,9 @@ const dayStart = (t) => new Date(new Date(t).toDateString()).getTime();
  */
 function historyLinks(history, records) {
   const out = {};
+  // 讀取時間不等於上傳到離愁軒的時間：摘要沒有接到逐抽紀錄的開頭，中間就可能漏了抽數，不接
+  const reach = Math.max(...Object.values(history?.groups || {}).flat().map((b) => b.end || 0), 0);
+  if (!(reach >= dayStart(records.reduce((t, r) => Math.min(t, r.time), Infinity)))) return out;
   for (const [gkey, banners] of Object.entries(history?.groups || {})) {
     if (gkey === 'weapon') continue; // 武器每池各自保底，不會帶到下一期
     const recs = records.filter((r) => r.pool === gkey && !r.gift && !r.free);
@@ -840,7 +843,9 @@ function buildGi(records, icons = {}, { bhPools } = {}) {
   const roster = new Set(GI_STANDARD_5.map(normUp));
   const rosterStd = (name) => roster.has(normUp(name));
   const phaseOf = (t) => {
-    const p = (bhPools || []).find((x) => x.start && isUpPool(x) && t >= x.start - DAY_MS && t <= (x.end || x.start + 21 * DAY_MS) + DAY_MS);
+    // 先找剛好在期間內的；兩期相接時放寬一天會兩期都符合，最後一天抽的就算到下一期
+    const within = (slack) => (bhPools || []).find((x) => x.start && isUpPool(x) && t >= x.start - slack && t <= (x.end || x.start + 21 * DAY_MS) + slack);
+    const p = within(0) || within(DAY_MS);
     if (p) return `${p.version || ''}-${p.phase || ''}-${p.start}`;
     const d = new Date(t + 8 * 3600000);
     return `m-${d.getUTCFullYear()}-${d.getUTCMonth() + 1}`;

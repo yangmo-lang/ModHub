@@ -42,6 +42,26 @@ test('parseConstants 與 modOptions：只列有按鍵切換的變數、讀 d3dx_
   assert.strictEqual(opts[1].current, '1');
 });
 
+test('唯讀的 ini：改得動也還原得了；改不成時不留下 .modhub-orig，原檔完整', (t) => {
+  const { imp, mod } = setup();
+  const ini = path.join(mod, 'mod.ini');
+  fs.chmodSync(ini, 0o444);
+  o.setOption(mod, imp, 'mod.ini', '$plain', '0');
+  assert.ok(fs.readFileSync(ini, 'utf8').includes('$plain = 0'));
+  fs.chmodSync(ini, 0o444);
+  fs.chmodSync(ini + o.ORIG_EXT, 0o444); // 舊版留下來的備份是唯讀的
+  assert.strictEqual(o.resetOptions(mod), 1);
+  assert.strictEqual(fs.readFileSync(ini, 'utf8'), INI);
+  fs.chmodSync(ini, 0o444);
+  const m = t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); });
+  assert.throws(() => o.setOption(mod, imp, 'mod.ini', '$plain', '0'), /正被其他程式使用/);
+  m.mock.restore();
+  assert.deepStrictEqual(fs.readdirSync(mod), ['mod.ini']);
+  assert.strictEqual(fs.readFileSync(ini, 'utf8'), INI);
+  assert.ok(!(fs.statSync(ini).mode & 0o200), '唯讀屬性也放回去');
+  fs.chmodSync(ini, 0o666);
+});
+
 test('setOption：只改數字、保留註解與換行，連 d3dx_user.ini 一起改；resetOptions 還原', () => {
   const { imp, mod } = setup();
   const uf = path.join(imp, 'd3dx_user.ini');

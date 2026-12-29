@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import useOdReload from './useOdReload.js';
 import { api, errText, MoveButtons } from './common.jsx';
 
 /** 一條龍任務的細項設定：依主程序 onedragon-settings 的定義表產生表單，改了就直接寫回 OneDragon */
@@ -6,18 +7,27 @@ export default function OneDragonSettingsForm({ idx, appId }) {
   const [cfg, setCfg] = useState(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setCfg(null); api.odSettings(idx, appId).then(setCfg).catch((e) => setErr(errText(e))); }, [idx, appId]);
+  const seq = useRef(0); // 較早送出的讀取比較晚回來時不能蓋掉新的
+  const saving = useRef(false);
+  const load = () => {
+    const n = ++seq.current;
+    api.odSettings(idx, appId).then((c) => { if (n === seq.current) setCfg(c); }).catch((e) => { if (n === seq.current) setErr(errText(e)); });
+  };
+  useEffect(() => { setCfg(null); load(); }, [idx, appId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const root = useOdReload(load, saving);
   if (err && !cfg) return <div className="error-text">{err}</div>;
   if (!cfg) return <div className="card-meta">讀取中…</div>;
   const save = async (patch) => {
+    seq.current += 1;
+    saving.current = true;
     setBusy(true);
-    try { setCfg(await api.odSetSettings(idx, appId, patch)); setErr(''); return true; } catch (e) { setErr(errText(e)); return false; } finally { setBusy(false); }
+    try { setCfg(await api.odSetSettings(idx, appId, patch)); setErr(''); return true; } catch (e) { setErr(errText(e)); return false; } finally { saving.current = false; setBusy(false); }
   };
-  if (appId === 'redemption_code') return <RedemptionCodes cfg={cfg} save={save} busy={busy} err={err} />;
+  if (appId === 'redemption_code') return <RedemptionCodes root={root} cfg={cfg} save={save} busy={busy} err={err} />;
   const v = cfg.values;
   const visible = (f) => !f.showIf || v[f.showIf.key] === f.showIf.eq;
   return (
-    <div className="od-detail od-form">
+    <div ref={root} className="od-detail od-form">
       {cfg.fields.filter(visible).map((f) => (
         <Field key={f.key} f={f} value={v[f.key]} cfg={cfg} busy={busy} onChange={(val) => { setCfg({ ...cfg, values: { ...v, [f.key]: val } }); save({ [f.key]: val }); }} />
       ))}
@@ -139,7 +149,7 @@ function ShiyuTeams({ f, value, cfg, busy, onChange }) {
 }
 
 /** 兌換碼：OneDragon 內建的（唯讀）與自己加的（config\redemption_codes.yml，所有帳號實例共用） */
-function RedemptionCodes({ cfg, save, busy, err }) {
+function RedemptionCodes({ root, cfg, save, busy, err }) {
   const [code, setCode] = useState('');
   const [date, setDate] = useState('');
   const fmt = (d) => (String(d).length === 8 ? `${String(d).slice(0, 4)}-${String(d).slice(4, 6)}-${String(d).slice(6)}` : String(d));
@@ -150,7 +160,7 @@ function RedemptionCodes({ cfg, save, busy, err }) {
     save({ user: { ...cfg.user, [code.trim().toUpperCase()]: d } }).then((ok) => { if (ok) { setCode(''); setDate(''); } }); // 沒存成就留著，不用重打
   };
   return (
-    <div className="od-detail od-form">
+    <div ref={root} className="od-detail od-form">
       <span className="card-meta">所有帳號實例共用；已過期的兌換碼 OneDragon 會跳過。</span>
       <b>自己加的兌換碼</b>
       {Object.keys(cfg.user).length === 0 && <span className="card-meta">還沒有。</span>}

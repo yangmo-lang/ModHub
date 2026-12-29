@@ -47,12 +47,14 @@ function createStore(file) {
       writeAll(all);
       return n;
     },
-    renameKey(gameId, oldKey, newKey) {
+    /** merge：新位置真的還有另一個同名的 MOD；不然那裡的是已經刪掉的 MOD 留下來的，直接換掉 */
+    renameKey(gameId, oldKey, newKey, { merge = false } = {}) {
       if (!oldKey || !newKey || oldKey === newKey) return false;
       const all = readAll();
       const g = all[gameId];
       if (!g || !g[oldKey]) return false;
-      g[newKey] = g[oldKey];
+      const [a, b] = [merge ? g[newKey] : null, g[oldKey]];
+      g[newKey] = a ? { tags: cleanTags([...(a.tags || []), ...(b.tags || [])]), note: [...new Set([a.note, b.note])].filter(Boolean).join('\n') } : b;
       delete g[oldKey];
       writeAll(all);
       return true;

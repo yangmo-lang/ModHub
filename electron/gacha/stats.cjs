@@ -22,8 +22,10 @@ function compareRecord(a, b) {
 }
 
 function compareId(a, b) {
-  const x = String(a);
-  const y = String(b);
+  let x = String(a);
+  let y = String(b);
+  // 終末地的 id 有前綴（c:99、c:100）：同一種的比後面的數字
+  if (/^[cw]:/.test(x) && x.slice(0, 2) === y.slice(0, 2)) { x = x.slice(2); y = y.slice(2); }
   if (/^\d+$/.test(x) && /^\d+$/.test(y)) {
     if (x.length !== y.length) return x.length - y.length;
   }

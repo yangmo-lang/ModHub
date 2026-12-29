@@ -34,12 +34,12 @@ export default function useDailyToasts(toast, openDaily) {
     // 視窗看不到時不跳：重要的會走系統通知，打開後由上面補看，不然同一件事會出現兩則
     const showToast = (...a) => { if (!document.hidden) toast(...a); };
     const offS = api.onOdStarted(({ reason }) => showToast(reason === 'schedule' ? '已依排程啟動 OneDragon 一條龍' : '已啟動 OneDragon 一條龍'));
-    const offE = api.onOdError(({ message, reason }) => showToast(reason === 'early' ? `一條龍${message}` : `${reason === 'schedule' ? '一條龍定時執行' : '一條龍'}失敗：${message}`, 'error', see('ZZMI')));
+    const offE = api.onOdError(({ message, reason }) => showToast(reason === 'early' ? `一條龍${message}` : reason === 'missed' ? `一條龍：${message}` : `${reason === 'schedule' ? '一條龍定時執行' : '一條龍'}失敗：${message}`, 'error', see('ZZMI')));
     const offGP = api.onOdGamePathFilled(({ instances, path, region }) => showToast(`已幫 OneDragon 填入${[path && '遊戲路徑', region && '遊戲區服'].filter(Boolean).join('與') || '設定'}（實例 ${instances.join('、')}）`));
     const offMS = api.onMeStarted(({ reason, instance }) => showToast(`${reason === 'schedule' ? '已依排程啟動' : '已啟動'} MaaEnd（${instance}）`));
-    const offME = api.onMeError(({ message, reason }) => showToast(`${reason === 'schedule' ? 'MaaEnd 定時執行' : 'MaaEnd'}失敗：${message}`, 'error', see('EFMI')));
+    const offME = api.onMeError(({ message, reason }) => showToast(reason === 'missed' ? `MaaEnd：${message}` : `${reason === 'schedule' ? 'MaaEnd 定時執行' : 'MaaEnd'}失敗：${message}`, 'error', see('EFMI')));
     const offM7S = api.onM7aStarted(({ reason, task }) => showToast(`${reason === 'schedule' ? '已依排程啟動' : '已啟動'}三月七小助手（${task}）`));
-    const offM7E = api.onM7aError(({ message, reason }) => showToast(`${reason === 'schedule' ? '三月七小助手定時執行' : '三月七小助手'}失敗：${message}`, 'error', see('SRMI')));
+    const offM7E = api.onM7aError(({ message, reason }) => showToast(reason === 'missed' ? `三月七小助手：${message}` : `${reason === 'schedule' ? '三月七小助手定時執行' : '三月七小助手'}失敗：${message}`, 'error', see('SRMI')));
     const offCE = api.onDailyChainError?.(({ message }) => showToast(`依序執行定時沒有執行：${message}`, 'error'));
     // 定時排隊：其他自動每日工具還在跑時先等（electron/daily-queue.cjs）
     const offDW = api.onDailyWaiting(({ tool, others, playing }) => showToast(playing

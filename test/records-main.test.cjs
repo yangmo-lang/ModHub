@@ -153,3 +153,70 @@ test('終末地兩服都登入：查指定的那一服；那一服連不上不�
     delete fakeLogin.status;
   } finally { [records.skSession, records.fetchEndfield, fakeLogin.hgAccountToken] = orig; }
 });
+
+// ---------- 部分讀取失敗：拿上次的補，不要用不完整的蓋掉 ----------
+
+const HSR_ROLE = { uid: '1', name: 'A', server: 'asia', region: 'prod_official_asia' };
+const hsrChar = (id, more) => ({ id, name: `c${id}`, rarity: 5, level: 70, rank: 1, icon: 'i', equip: { id: 9, name: '光錐', level: 80, rank: 1, rarity: 5 }, ...more });
+/** 假的星鐵戰績；state.list 是 null 就要求驗證，state.fail 是要失敗的「接口:期別」 */
+const hsrApi = (state) => async (url) => {
+  const u = new URL(url);
+  const p = u.pathname.split('/api/')[1];
+  if (p === 'index') return { retcode: 0, data: { stats: {}, avatar_list: state.short } };
+  if (p === 'avatar/info') return state.list ? { retcode: 0, data: { avatar_list: state.list } } : { retcode: 1034, message: '' };
+  if (p === 'challenge_peak') return { retcode: 0, data: {} };
+  const n = Number(u.searchParams.get('schedule_type')) - 1;
+  if (state.fail?.includes(`${p}:${n}`)) return { retcode: -1, message: 'busy' };
+  const day = state.days[n];
+  return { retcode: 0, data: { has_data: true, star_num: 36, groups: [{ name_mi18n: '', begin_time: { year: 2026, month: 12, day }, end_time: { year: 2026, month: 12, day: day + 1 } }].flatMap((g) => [g, g]), all_floor_detail: [{ name: 'f', star_num: 3 }] } };
+};
+const withHsr = (state) => {
+  const s = setup();
+  fakeLogin.roles = [HSR_ROLE];
+  fakeLogin.hoyoFetchJson = hsrApi(state);
+  return s;
+};
+
+test('角色清單要求驗證：概況附的前幾位只更新等級和命座，其他角色和武器都留著；完整清單變少時照新的', async (t) => {
+  t.after(() => { fakeLogin.hoyoFetchJson = async () => ({}); });
+  const state = { days: [20, 6], list: [hsrChar(1), hsrChar(2), hsrChar(3)], short: [] };
+  const { dir, call } = withHsr(state);
+  t.mock.method(records, 'fetchHsr', ((orig) => (a) => orig({ ...a, signatures: undefined, relicSets: undefined }))(records.fetchHsr));
+  await call('records:refresh', 'SRMI');
+  state.list = null;
+  state.short = [hsrChar(2, { level: 80, rank: 2, equip: undefined }), hsrChar(4, { level: 60, equip: undefined })];
+  const r = await call('records:refresh', 'SRMI');
+  assert.deepStrictEqual(r.characters.map((c) => [c.id, c.level, c.rank, c.weapon?.name]), [['2', 80, '2 魂', '光錐'], ['1', 70, '1 魂', '光錐'], ['3', 70, '1 魂', '光錐'], ['4', 60, '1 魂', undefined]]);
+  assert.ok(r.warnings.some((w) => /角色清單沿用上次查到的資料/.test(w)));
+  const saved = JSON.parse(fs.readFileSync(path.join(dir, 'records.json'), 'utf8')).SRMI;
+  assert.strictEqual(saved.characters.length, 4);
+  assert.strictEqual(saved.partial, undefined);
+  state.list = [hsrChar(1)];
+  assert.strictEqual((await call('records:refresh', 'SRMI')).characters.length, 1);
+});
+
+test('某一種挑戰沒讀到：那一種用上次的；換過期時上次的本期變上期，沿用的不算進歷史', async (t) => {
+  t.after(() => { fakeLogin.hoyoFetchJson = async () => ({}); });
+  const state = { days: [6, 1], list: [hsrChar(1, { rarity: 4 })], short: [] };
+  const { dir, call } = withHsr(state);
+  t.mock.method(records, 'fetchHsr', ((orig) => (a) => orig({ ...a, signatures: undefined, relicSets: undefined }))(records.fetchHsr));
+  await call('records:refresh', 'SRMI');
+  const hist = () => JSON.parse(fs.readFileSync(path.join(dir, 'records-history.json'), 'utf8')).SRMI[1];
+  const before = hist();
+  state.fail = ['challenge_story:0', 'challenge_story:1'];
+  const list = (r) => r.challenges.map((c) => `${c.key}:${c.period}:${c.begin.slice(8, 10)}`);
+  const a = await call('records:refresh', 'SRMI');
+  assert.deepStrictEqual(list(a), ['moc:本期:06', 'moc:上期:01', 'pf:本期:06', 'pf:上期:01', 'as:本期:06', 'as:上期:01']);
+  assert.ok(a.warnings.some((w) => /挑戰紀錄沿用上次查到的資料/.test(w)));
+  assert.strictEqual(hist()['pf|2026/12/06'].savedAt, before['pf|2026/12/06'].savedAt);
+  state.days = [20, 6];
+  state.fail = ['challenge_story:1', 'challenge_boss:0'];
+  assert.deepStrictEqual(list(await call('records:refresh', 'SRMI')), ['moc:本期:20', 'moc:上期:06', 'pf:本期:20', 'pf:上期:06', 'as:上期:06']);
+});
+
+test('絕區零：清單讀得到、詳情讀不到的代理人，音擎和套裝留著上次的', () => {
+  const prev = { role: { uid: '1' }, characters: [{ id: '1', name: 'a', rarity: 'S', level: 50, rank: '影畫 0', badge: '0+1', weapon: { name: '音擎' }, sets: [{ n: 4 }] }, { id: '2', name: 'b', rarity: 'A', level: 60, rank: '影畫 0', weapon: { name: '舊' } }] };
+  const next = { role: { uid: '1' }, warnings: ['x'], partial: { roster: false, unread: ['1'], lost: [] }, characters: [{ id: '1', name: 'a', rarity: 'S', level: 60, rank: '影畫 1', badge: '1', weapon: null }, { id: '2', name: 'b', rarity: 'A', level: 60, rank: '影畫 0', weapon: null }] };
+  recordsMain.keepPrevious(prev, next);
+  assert.deepStrictEqual(next.characters.map((c) => [c.id, c.level, c.badge, c.weapon?.name]), [['1', 60, '1+1', '音擎'], ['2', 60, undefined, undefined]]);
+});
