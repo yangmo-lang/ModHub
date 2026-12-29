@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createVideoWindow, guestControl, pageZoom, fitBounds, resizeAtCorner, DEFAULT_HOTKEYS, TOOLBAR_HEIGHT } = require('../electron/video-window.cjs');
+const { createVideoWindow, guestControl, slowFrames, pageZoom, fitBounds, resizeAtCorner, DEFAULT_HOTKEYS, TOOLBAR_HEIGHT } = require('../electron/video-window.cjs');
 
 const AREA = { x: 0, y: 0, width: 1920, height: 1040 };
 
@@ -79,7 +79,8 @@ function setup(t, { taken = [], saved, overlayKey = 'Alt+N' } = {}) {
   env.tick = () => { for (const h of env.timers) h.f(); };
   env.attach = () => {
     const ran = [];
-    const guest = emitter({ muted: false, setAudioMuted(v) { this.muted = v; }, zoom: 1, url: 'https://www.bilibili.com/', getURL() { return this.url; }, getZoomFactor() { return this.zoom; }, setZoomFactor(z) { this.zoom = z; }, isDestroyed: () => false, executeJavaScript: async (code, gesture) => { ran.push([code, gesture]); return { ok: true, message: '' }; } });
+    const css = new Map();
+    const guest = emitter({ css, insertCSS: async (c) => { const k = `k${css.size + ran.length + Math.random()}`; css.set(k, c); return k; }, removeInsertedCSS: async (k) => { css.delete(k); }, muted: false, setAudioMuted(v) { this.muted = v; }, zoom: 1, url: 'https://www.bilibili.com/', getURL() { return this.url; }, getZoomFactor() { return this.zoom; }, setZoomFactor(z) { this.zoom = z; }, isDestroyed: () => false, executeJavaScript: async (code, gesture) => { ran.push([code, gesture]); return { ok: true, message: '' }; } });
     env.wins.at(-1).webContents.fire('did-attach-webview', {}, guest);
     return { guest, ran };
   };
@@ -248,6 +249,55 @@ test('透明度限制在 0.3–1、大小含工具列、記住設定', async (t)
   const disk = JSON.parse(fs.readFileSync(path.join(e.dir, 'video-window.json'), 'utf8'));
   assert.equal(disk.opacity, 0.3);
   assert.equal(disk.bounds.width, 426);
+});
+
+test('省效能：B 站預設藏彈幕、可以打開並記住；YouTube 藏光暈；網頁的畫面迴圈降到每秒 30 次', async (t) => {
+  const e = setup(t);
+  await e.video.open({ gameId: 'SRMI' });
+  const { guest, ran } = e.attach();
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+  guest.fire('dom-ready');
+  await tick();
+  assert.match([...guest.css.values()].join(), /dm-wrap/);
+  assert.ok(ran.some(([code]) => /__modhubFrames/.test(code)));
+  e.video.set({ danmaku: true });
+  e.video.set({ danmaku: false });
+  e.video.set({ danmaku: true });
+  await tick();
+  assert.equal(guest.css.size, 0);
+  assert.equal(e.video.state().danmaku, true);
+  assert.equal(e.video.state().visible, true);
+  // 上一頁的操作卡住不影響下一頁
+  const insert = guest.insertCSS;
+  guest.insertCSS = () => new Promise(() => {});
+  e.video.set({ danmaku: false });
+  await tick();
+  guest.insertCSS = insert;
+  guest.fire('dom-ready');
+  await tick();
+  assert.match([...guest.css.values()].join(), /dm-wrap/);
+  guest.css.clear();
+  guest.url = 'https://www.youtube.com/watch?v=a';
+  guest.fire('dom-ready');
+  await tick();
+  assert.match([...guest.css.values()].join(), /cinematics/);
+  assert.doesNotMatch([...guest.css.values()].join(), /ad-|ads/, '不動廣告');
+});
+
+test('畫面迴圈：同一輪的一起做、可以取消、間隔至少 33 毫秒', async () => {
+  let rafs = 0;
+  const window = { requestAnimationFrame: (f) => { rafs += 1; setTimeout(() => f(1), 1); return rafs; }, cancelAnimationFrame() {} };
+  new Function('window', 'performance', `(${slowFrames})()`)(window, performance);
+  let n = 0;
+  const loop = () => { n += 1; window.requestAnimationFrame(loop); };
+  loop();
+  let other = 0;
+  window.requestAnimationFrame(() => { other += 1; });
+  window.cancelAnimationFrame(window.requestAnimationFrame(() => { other += 100; }));
+  await new Promise((r) => setTimeout(r, 300));
+  window.requestAnimationFrame = () => 0;
+  assert.equal(other, 1);
+  assert.ok(n >= 3 && n <= 11, `跑了 ${n} 次`);
 });
 
 test('網頁依視窗寬度縮小：B 站的桌面版面放得進小視窗', async (t) => {

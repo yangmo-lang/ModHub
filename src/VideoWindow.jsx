@@ -13,6 +13,7 @@ const READ_TIME = `(() => {
   const v = [...document.querySelectorAll('video')].filter((x) => x.clientWidth > 0).sort((a, b) => b.clientWidth - a.clientWidth)[0];
   return v ? [location.href, v.currentTime, v.duration] : null;
 })()`;
+const SLEEP_MS = 10 * 60 * 1000;
 const INITIAL = { opacity: 1, locked: false, only: false, playing: false, hotkeys: {}, hotkeyErrors: {}, sites: [] };
 
 const ICON = {
@@ -47,9 +48,12 @@ export default function VideoWindow() {
   const web = useRef(null);
   const ready = useRef(false);
   const pending = useRef('');
+  const asleep = useRef(''); // 收起太久、網頁已經放掉：叫回來時要開的網址
   const current = useRef(''); // webview 目前的網址
   const gameRef = useRef(null);
   gameRef.current = game;
+  const shown = useRef(true);
+  shown.current = st.visible !== false;
 
   useEffect(() => {
     const apply = (s) => s && setSt((old) => ({ ...old, ...s }));
@@ -70,6 +74,7 @@ export default function VideoWindow() {
     setFailed(null);
     setMsg('');
     current.current = url;
+    asleep.current = '';
     if (!src) setSrc(url);
     else if (ready.current) web.current?.loadURL(url)?.catch?.(() => {}); // 失敗走 did-fail-load
     else pending.current = url;
@@ -89,7 +94,7 @@ export default function VideoWindow() {
   };
 
   // 第一次叫出：有東西在播就不打斷（只顯示小按鈕讓使用者自己換）
-  useEffect(() => { if (shownGame && !src && st.sites.length) openGame(shownGame); }, [shownGame, st.sites, src]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (shownGame && !src && !asleep.current && st.sites.length) openGame(shownGame); }, [shownGame, st.sites, src]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const mounted = Boolean(src);
   useEffect(() => {
@@ -163,6 +168,24 @@ export default function VideoWindow() {
     const t = setInterval(keepTime, 15000);
     return () => { clearInterval(t); keepTime(); }; // 暫停、收起時也記一次
   }, [st.playing]);
+  // 收起太久就放掉網頁（約 400 MB），叫回來時從原本的地方接著播
+  useEffect(() => {
+    if (st.visible !== false) {
+      if (asleep.current) go(asleep.current);
+      return undefined;
+    }
+    if (!src) return undefined;
+    const t = setTimeout(async () => {
+      await keepTime();
+      if (shown.current) return; // 剛好又叫出來了
+      const known = readVideoMemory()[gameRef.current]?.url;
+      asleep.current = known && sameVideo(known, current.current) ? known : current.current;
+      ready.current = false;
+      pending.current = '';
+      setSrc('');
+    }, SLEEP_MS);
+    return () => clearTimeout(t);
+  }, [st.visible, src]); // eslint-disable-line react-hooks/exhaustive-deps
   const close = async () => {
     await Promise.race([keepTime(), new Promise((r) => { setTimeout(r, 300); })]); // 網頁卡住也要關得掉
     api.videoClose();
@@ -248,6 +271,11 @@ export default function VideoWindow() {
               <input type="range" min="30" max="100" step="5" value={Math.round(st.opacity * 100)} onChange={(e) => opacity(Number(e.target.value))} />
               <span className="vw-num">{Math.round(st.opacity * 100)}%</span>
             </label>
+            {siteId === 'bilibili' && (
+              <label className="vw-row" title="彈幕會一直重畫，很吃效能；也比較擋畫面">
+                <input type="checkbox" checked={Boolean(st.danmaku)} onChange={(e) => api.videoSet({ danmaku: e.target.checked })} />顯示彈幕（較吃效能）
+              </label>
+            )}
             <div className="vw-row">大小
               <div className="seg">{SIZES.map(([id, label]) => <button key={id} onClick={() => api.videoSize(id)}>{label}</button>)}</div>
             </div>

@@ -154,6 +154,26 @@ describe('攻略影片視窗', () => {
     expect(api.videoClose).toHaveBeenCalled();
   });
 
+  it('收起 10 分鐘後放掉網頁，叫回來從原本的影片接著播；彈幕開關只在 B 站出現', async () => {
+    const { container } = await open();
+    const url = 'https://www.bilibili.com/video/BV1xx411c7mD/';
+    const wv = container.querySelector('webview');
+    wv.executeJavaScript = vi.fn(async () => [url, 90, 600]);
+    await act(async () => { fireEvent.click(screen.getByLabelText('更多')); });
+    expect(screen.queryByText(/顯示彈幕/)).toBeNull();
+    await act(async () => { wv.dispatchEvent(Object.assign(new Event('did-navigate'), { url })); });
+    await act(async () => { fireEvent.click(screen.getByRole('checkbox')); });
+    expect(api.videoSet).toHaveBeenCalledWith({ danmaku: true });
+    vi.useFakeTimers();
+    await push({ visible: false });
+    await act(async () => { await vi.advanceTimersByTimeAsync(9 * 60000); });
+    expect(container.querySelector('webview')).toBe(wv);
+    await act(async () => { await vi.advanceTimersByTimeAsync(61000); });
+    expect(container.querySelector('webview')).toBeNull();
+    await push({ visible: true });
+    expect(container.querySelector('webview').getAttribute('src')).toBe(`${url}?t=90`);
+  });
+
   it('鎖定：沒有工具列，提示 3 秒後消失', async () => {
     const { container } = await open();
     vi.useFakeTimers();

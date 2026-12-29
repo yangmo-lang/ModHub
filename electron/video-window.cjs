@@ -31,6 +31,47 @@ function pageZoom(url, width) {
   return need ? Math.min(1, Math.max(0.5, Math.round((width / need) * 100) / 100)) : 1;
 }
 
+// 省效能：只動看不見或跟影片無關的東西，廣告照舊
+const siteIn = (url) => { try { const h = new URL(url).hostname; return /(^|\.)youtube\.com$/.test(h) ? 'youtube' : /(^|\.)bilibili\.com$/.test(h) ? 'bilibili' : ''; } catch { return ''; } };
+const PAGE_CSS = {
+  // 影片後面的光暈（一直在重畫）、已經收起來的控制列（透明但還疊在影片上，影片就不能直接交給顯示卡）
+  youtube: '#cinematics-container, #cinematics, .ytp-fullscreen.ytp-autohide .ytp-chrome-bottom, .ytp-fullscreen.ytp-autohide .ytp-chrome-top, .ytp-fullscreen.ytp-autohide .ytp-gradient-bottom, .ytp-fullscreen.ytp-autohide .ytp-gradient-top { display: none !important; }',
+};
+// 彈幕跟著螢幕更新率（165Hz 就是每秒 165 次）移動，是 B 站最吃效能的部分
+const NO_DANMAKU_CSS = '.bpx-player-row-dm-wrap { display: none !important; }';
+
+/**
+ * 在 B 站網頁裡執行：它的播放器每次螢幕更新都跑一輪，影片本身只有 30 或 60 幀；改成每秒最多 30 輪。
+ * 影片由瀏覽器自己播，不受影響
+ */
+function slowFrames() {
+  if (window.__modhubFrames) return;
+  window.__modhubFrames = true;
+  const GAP = 33;
+  const raf = window.requestAnimationFrame.bind(window);
+  const caf = window.cancelAnimationFrame.bind(window);
+  const jobs = new Map();
+  let last = 0;
+  let seq = 1e9; // 和瀏覽器自己的編號分開
+  let timer = 0;
+  const flush = () => {
+    timer = 0;
+    raf((t) => {
+      last = performance.now();
+      const now = [...jobs.values()];
+      jobs.clear();
+      for (const f of now) { try { f(t); } catch (e) { setTimeout(() => { throw e; }); } }
+    });
+  };
+  window.requestAnimationFrame = (f) => {
+    seq += 1;
+    jobs.set(seq, f);
+    if (!timer) timer = setTimeout(flush, Math.max(0, GAP - (performance.now() - last)));
+    return seq;
+  };
+  window.cancelAnimationFrame = (id) => { if (!jobs.delete(id)) caf(id); };
+}
+
 const clampOpacity = (v) => (Number.isFinite(v) ? Math.min(1, Math.max(0.3, v)) : 1);
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
 /** 整個放進工作區 */
@@ -147,7 +188,7 @@ function createVideoWindow(ctx) {
       if (k === '') hotkeys[n] = '';
       else if (typeof k === 'string') { try { hotkeys[n] = normalizeHotkey(k); } catch { /* 存檔被改壞：用預設 */ } }
     }
-    saved = { bounds: d.bounds || null, opacity: clampOpacity(d.opacity), hotkeys };
+    saved = { bounds: d.bounds || null, opacity: clampOpacity(d.opacity), danmaku: d.danmaku === true, hotkeys };
     return saved;
   }
 
@@ -166,7 +207,7 @@ function createVideoWindow(ctx) {
 
   function state() {
     const p = prefs();
-    return { opacity: p.opacity, locked, only, playing, hotkeys: { ...p.hotkeys }, hotkeyErrors: { ...errors }, sites: VIDEO_SITES };
+    return { visible: visible(), opacity: p.opacity, danmaku: p.danmaku, locked, only, playing, hotkeys: { ...p.hotkeys }, hotkeyErrors: { ...errors }, sites: VIDEO_SITES };
   }
 
   // ---------- 快捷鍵 ----------
@@ -279,6 +320,26 @@ function createVideoWindow(ctx) {
     if (Math.abs(guest.getZoomFactor() - z) > 0.005) guest.setZoomFactor(z);
   }
 
+  // 目前這一頁：藏彈幕用的樣式編號，和排隊（連按開關時編號才不會弄丟）。每頁各一份，上一頁卡住也不影響
+  let page = { css: null, queue: Promise.resolve() };
+  const tuneDanmaku = () => { const cur = page; cur.queue = cur.queue.then(() => applyDanmaku(cur)); };
+  async function applyDanmaku(cur) {
+    const g = guest;
+    if (cur !== page || !g || g.isDestroyed()) return;
+    try {
+      if (cur.css) { const key = cur.css; cur.css = null; await g.removeInsertedCSS(key); }
+      if (!prefs().danmaku && siteIn(g.getURL()) === 'bilibili') cur.css = await g.insertCSS(NO_DANMAKU_CSS);
+    } catch { /* 剛好在換頁：下一頁載入時會再來一次 */ }
+  }
+  /** 每一頁載入時套用省效能的調整 */
+  function tunePage(g) {
+    const site = siteIn(g.getURL());
+    if (PAGE_CSS[site]) g.insertCSS(PAGE_CSS[site]).catch(() => {});
+    if (site === 'bilibili') g.executeJavaScript(`(${slowFrames})()`).catch(() => {});
+    page = { css: null, queue: Promise.resolve() };
+    tuneDanmaku();
+  }
+
   /** 收起時連網頁一起靜音：還在載入的網頁要等載完才暫停得了 */
   const mute = (on) => { if (guest && !guest.isDestroyed()) guest.setAudioMuted(on); };
 
@@ -303,7 +364,7 @@ function createVideoWindow(ctx) {
     g.on('before-mouse-event', (ev, mouse) => { if (g === guest && pressed(ev, mouse)) setQuiet(only); });
     g.on('leave-html-full-screen', () => set({ only: false }));
     g.on('did-navigate', () => { set({ only: false, playing: false }); if (g === guest) fitPage(); });
-    g.on('dom-ready', () => { if (g === guest) fitPage(); });
+    g.on('dom-ready', () => { if (g === guest) { fitPage(); tunePage(g); } });
     g.on('destroyed', () => { if (g === guest) { set({ only: false, playing: false }); guest = null; } });
   }
 
@@ -447,7 +508,13 @@ function createVideoWindow(ctx) {
     return locked;
   }
 
-  function set({ opacity } = {}) {
+  function set({ opacity, danmaku } = {}) {
+    if (typeof danmaku === 'boolean' && danmaku !== prefs().danmaku) {
+      prefs().danmaku = danmaku;
+      tuneDanmaku();
+      saveLater();
+      changed();
+    }
     if (Number.isFinite(opacity)) {
       prefs().opacity = clampOpacity(opacity);
       if (alive()) win.setOpacity(prefs().opacity);
@@ -512,4 +579,4 @@ function createVideoWindow(ctx) {
   return { open, note, type: () => setQuiet(false), hide, close: destroy, destroy, toggle, state, set, size, lock, control, setHotkey, resetHotkeys, suspend, get window() { return win; } };
 }
 
-module.exports = { createVideoWindow, guestControl, pageZoom, fitBounds, resizeAtCorner, DEFAULT_HOTKEYS, PRESETS, TOOLBAR_HEIGHT };
+module.exports = { createVideoWindow, guestControl, slowFrames, pageZoom, fitBounds, resizeAtCorner, DEFAULT_HOTKEYS, PRESETS, TOOLBAR_HEIGHT };
