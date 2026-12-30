@@ -95,7 +95,7 @@ function createTables({ userData, fetchJson, now = Date.now }) {
     }
   }
 
-  return { load };
+  return { load, clearMemory: () => memory.clear() };
 }
 
 module.exports = { createTables, GAMES, VERSION };

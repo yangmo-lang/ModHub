@@ -195,6 +195,7 @@ const sessionBusy = (ses) => require('electron').webContents.getAllWebContents()
 const trimCache = () => trimCaches({ session, userDataDir: app.getPath('userData'), isOnline: () => net.isOnline(), isBusy: sessionBusy })
   .then((n) => { if (n) logger.write('INFO', `圖片快取超過上限，已清理 ${Math.round(n / 1048576)} MB`); });
 
+let trimMainMemory = () => {};
 const releaser = releaseMod.createReleaser({
   // 只有打包前的測試可以縮短等待時間
   delayMs: (!app.isPackaged && Number(process.env.MODHUB_RELEASE_MS)) || releaseMod.DEFAULT_DELAY_MS,
@@ -211,6 +212,7 @@ const releaser = releaseMod.createReleaser({
     if (editing) { releaser.schedule(win); return; }
     logger.write('INFO', '主視窗在系統匣閒置，釋放畫面以節省記憶體');
     trimCache();
+    try { trimMainMemory(); } catch {}
     windowless = true;
     restoreView = true;
     releasedWins.add(win);
@@ -415,9 +417,11 @@ app.whenReady().then(() => {
     }
     const p = q.get('p');
     // 只給圖片：允許的資料夾裡也有 ini、設定檔等（例如使用者自己指定的截圖資料夾），不能被當成任意讀檔
-    if (!p || !IMAGE_FILE.test(p) || !isInsideAnyRoot(p) || !fs.existsSync(p)) {
+    if (!p || !IMAGE_FILE.test(p) || !isInsideAnyRoot(p)) {
       return new Response('not found', { status: 404 });
     }
+    const exists = await fs.promises.access(p).then(() => true, () => false);
+    if (!exists) return new Response('not found', { status: 404 });
     const t = q.get('w') ? await thumbs.getThumbAsync(thumbDir, p, q.get('w'), makeThumb).catch(() => null) : null;
     return net.fetch(pathToFileURL(t || p).toString());
   });
@@ -605,6 +609,12 @@ app.whenReady().then(() => {
     getCodex: (gameId) => codex.getCodex(app.getPath('userData'), gameId, { loadWiki: () => skland.loadWiki(), DETAIL: skland.DETAIL }),
     ownUid: (gameId) => recordsMain.ownUid(app.getPath('userData'), gameId),
   });
+  trimMainMemory = () => {
+    charCache.clear();
+    plannerApi?.trimMemory?.();
+    showcase?.trimMemory?.();
+    modsApi?.trimMemory?.();
+  };
 
   // ---- 戰績（角色狀況與深淵類挑戰） ----
   ({ bannerPng } = recordsMain.register(ipcMain, {
@@ -886,6 +896,7 @@ app.whenReady().then(() => {
     onLaunch: (gameId, opts) => launchXxmi(gameId, { gui: Boolean(opts?.gui) }),
     getPresets: () => modsApi.presetMenu(),
     onApplyPreset: (gameId, id) => modsApi.applyPreset(gameId, id),
+    onRandomize: (gameId) => modsApi.randomize(gameId),
     onOverlay: () => overlay?.show(),
     canQuit: confirmQuit,
     onQuit: () => app.quit(), // quitting 在 before-quit 確認過才設

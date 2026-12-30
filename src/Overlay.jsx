@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import { api, errText, img } from './common.jsx';
 import KeysDialog, { KeyCards } from './KeysDialog.jsx';
 import { useAppearance } from './theme.js';
-import { UNCAT, soloPlan, skippedNote, presetDiff } from './lib/localMods.js';
+import { UNCAT, matchesQuery, soloPlan, skippedNote, presetDiff } from './lib/localMods.js';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 
@@ -92,11 +92,14 @@ export default function Overlay() {
       setTimeout(() => searchRef.current?.focus(), 50);
     });
     const offChanged = api.onModsChanged(({ gameId: g }) => { if (g === gameRef.current) load(g); });
-    // Esc：先關按鍵視窗或按鍵頁，再按一次才收起面板
+    // Esc：先關按鍵視窗或按鍵頁，其次清空搜尋框，再按一次才收起面板
     const onKey = (e) => {
       // 注音選字中的 Esc 是取消組字，不能把面板收掉
       if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return; // 剛剛那一下已經關掉視窗了
-      if (keysRef.current) setKeysFor(null); else if (keysViewRef.current) setKeysView(false); else api.overlayHide();
+      if (keysRef.current) setKeysFor(null);
+      else if (keysViewRef.current) setKeysView(false);
+      else if (searchRef.current?.value) { setQuery(''); setSel(-1); searchRef.current?.focus(); }
+      else api.overlayHide();
     };
     window.addEventListener('keydown', onKey);
     window.__ovReady = true; // 主程序第一次叫出面板時等這個旗標，太早送的 overlay:show 會收不到
@@ -195,7 +198,7 @@ export default function Overlay() {
     const catInfo = new Map((data.categories || []).map((c) => [c.name, c]));
     for (const m of data.mods) {
       if (onlyOn && !m.enabled) continue;
-      if (q && !`${m.name} ${m.category} ${m.categoryTw} ${m.searchText || ''}`.toLowerCase().includes(q)) continue;
+      if (q && !matchesQuery(`${m.name} ${m.category} ${m.categoryTw} ${(m.tags || []).map((t) => `#${t}`).join(' ')} ${m.searchText || ''}`, q)) continue;
       if (!byCat.has(m.category)) byCat.set(m.category, { key: m.category, name: m.categoryTw || m.category, cover: catInfo.get(m.category)?.cover || null, mods: [] });
       byCat.get(m.category).mods.push(m);
     }
@@ -214,7 +217,7 @@ export default function Overlay() {
     const byCat = new Map();
     for (const m of data.mods) {
       if (!m.enabled || !(m.keyCount > 0)) continue;
-      if (q && !`${m.name} ${m.category} ${m.categoryTw}`.toLowerCase().includes(q)) continue;
+      if (q && !matchesQuery(`${m.name} ${m.category} ${m.categoryTw} ${m.searchText || ''}`, q)) continue;
       if (!byCat.has(m.category)) byCat.set(m.category, { key: m.category, name: m.categoryTw || m.category, mods: [] });
       byCat.get(m.category).mods.push(m);
     }
@@ -322,7 +325,10 @@ export default function Overlay() {
         <footer className="ov-foot">地圖模式點回遊戲不會收起 · 按 {hotkey ? <kbd>{hotkey}</kbd> : null}{hotkey ? ' 或 ' : ''}右上角 ✕ 收起</footer>
       </> : <>
       <div className="ov-tools">
-        <input ref={searchRef} className="search" placeholder="搜尋角色或 MOD…" value={query} onChange={(e) => { setQuery(e.target.value); setSel(-1); }} />
+        <div className="search-wrap">
+          <input ref={searchRef} className="search" placeholder="搜尋角色或 MOD…" value={query} onChange={(e) => { setQuery(e.target.value); setSel(-1); }} />
+          {query && <button type="button" className="search-clear" onClick={() => { setQuery(''); setSel(-1); searchRef.current?.focus(); }} title="清除搜尋（Esc）" aria-label="清除搜尋">✕</button>}
+        </div>
         <label className="check"><input type="checkbox" checked={onlyOn} onChange={(e) => { setOnlyOn(e.target.checked); setSel(-1); }} />只看啟用</label>
         <div className="ov-view">
           <button className={view === 'grid' ? 'active' : ''} onClick={() => setView('grid')} title="圖片">▦</button>

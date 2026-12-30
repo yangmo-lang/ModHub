@@ -18,7 +18,7 @@ import { CHAIN_SETTINGS_EVENT } from './lib/gotoChain.js';
 import { SETTINGS_SECTIONS } from './lib/settingsSections.js';
 import { setRecordsTab } from './lib/recordsTab.js';
 import { openCodexSection } from './lib/codexSection.js';
-import { ALL, UNCAT, EMPTY_FACET, loadSidebarPrefs, saveSidebarPrefs, facetIsActive, facetOptionsOf, splitCategories, missingCharsOf, filterMods, skippedNote } from './lib/localMods.js';
+import { ALL, UNCAT, EMPTY_FACET, loadSidebarPrefs, saveSidebarPrefs, loadModSort, saveModSort, sortMods, facetIsActive, facetOptionsOf, splitCategories, missingCharsOf, filterMods, skippedNote } from './lib/localMods.js';
 
 // 分頁：切到才載入
 const Online = lazyRetry(() => import('./Online.jsx'));
@@ -89,6 +89,8 @@ export default function App() {
   const [launching, setLaunching] = useState(null); // 正在啟動的遊戲 id
   const [syncing, setSyncing] = useState(null);
   const [sort, setSort] = useState(() => loadSidebarPrefs().sort);
+  const [modSort, setModSort] = useState(loadModSort);
+  useEffect(() => { saveModSort(modSort); }, [modSort]);
   const [facet, setFacet] = useState(() => ({ ...EMPTY_FACET, hasMods: loadSidebarPrefs().hasMods }));
   useEffect(() => { saveSidebarPrefs({ sort, hasMods: facet.hasMods }); }, [sort, facet.hasMods]);
   const [keysFor, setKeysFor] = useState(null); // 顯示按鍵設定的 MOD
@@ -325,8 +327,8 @@ export default function App() {
   const missingChars = useMemo(() => missingCharsOf(data.missingCharacters || [], { q, sort, facet }), [data.missingCharacters, q, sort, facet]);
   const visibleCatNames = useMemo(() => new Set([...charCats, ...otherCats].map((c) => c.name)), [charCats, otherCats]);
   const visibleMods = useMemo(
-    () => filterMods(data.mods, { category, filter, q, facet, visibleCatNames, updates: insights.updates, conflicts: insights.conflicts }),
-    [data.mods, category, filter, q, facet, visibleCatNames, insights.updates, insights.conflicts],
+    () => sortMods(filterMods(data.mods, { category, filter, q, facet, visibleCatNames, updates: insights.updates, conflicts: insights.conflicts }), modSort),
+    [data.mods, category, filter, q, facet, visibleCatNames, insights.updates, insights.conflicts, modSort],
   );
 
   // 側欄「全部」的數字：不看目前選了哪個分類
@@ -525,13 +527,13 @@ export default function App() {
   // 「先處理」要 LocalView 打開哪個視窗：{ n, gameId, open }，處理過就清掉，切分頁回來才不會又跳出來
   const [fixRequest, setFixRequest] = useState(null);
   const fixSeq = useRef(0);
-  // target：檢查視窗接著按的，要開檢查過的那一款，不是現在畫面上的
-  const launchGame = async (gui, { skipCheck = false, randomDone = false, target = gameId } = {}) => {
+  // target：檢查視窗或總覽接著按的，要開指定的那一款
+  const launchGame = async (gui, { skipCheck = false, randomDone = false, target = gameId, fromOverview = false } = {}) => {
     const tg = state?.games.find((g) => g.id === target);
     let outfit = null; // 這次啟動前換的裝，取消時要改回來
     // 檢查要一下子：途中切到別款就取消，不要跳出別款的視窗，也不要開使用者已經離開的遊戲
     const cancelled = async () => {
-      if (gameRef.current === target) return false;
+      if (fromOverview || gameRef.current === target) return false;
       const note = await cancelNote(api, target, outfit);
       setLaunching(null);
       showToast(note.text, note.kind);
@@ -750,7 +752,7 @@ export default function App() {
       )}
 
       <main className="main">
-        {isHome ? <PageBoundary label="首頁總覽" resetKey="home"><Overview memo={overviewMemo} onOpen={openFromOverview} showToast={showToast} /></PageBoundary> : (
+        {isHome ? <PageBoundary label="首頁總覽" resetKey="home"><Overview memo={overviewMemo} onOpen={openFromOverview} showToast={showToast} xxmiOk={xxmiOk} launching={launching} onLaunch={(gid) => launchGame(false, { target: gid, fromOverview: true })} /></PageBoundary> : (
         <>
         <div className="viewtabs">
           <button className={view === 'local' ? 'active' : ''} onClick={() => setView('local')}>本機 MOD{insights.updateCount ? <span className="tab-badge" title="可以更新的 MOD">{insights.updateCount}</span> : null}</button>
@@ -819,8 +821,8 @@ export default function App() {
           <LocalView
             key={scanId} memo={localMemo.current}
             gameId={gameId} scanId={scanId} isEff={isEff} data={data} busy={busy} visibleMods={shownMods}
-            query={query} setQuery={setQuery} filter={filter} setFilter={setFilter}
-            rescan={rescan} setShowPresets={setShowPresets} onShowSettings={() => setShowSettings(true)} showToast={showToast}
+            query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} modSort={modSort} setModSort={setModSort}
+            rescan={rescan} setShowPresets={setShowPresets} onShowSettings={(s) => setShowSettings(s || true)} showToast={showToast}
             act={act} setPicker={setPicker} setKeysFor={setKeysFor} setCategory={setCategory}
             toggle={toggle} trash={trash} moveMod={moveMod} insights={insights}
             settings={state?.settings || {}} gameName={game?.short || ''}
@@ -850,10 +852,16 @@ export default function App() {
           categories={installing.gameId === data.gameId ? data.categories : []}
           onClose={() => { rememberLater(installing.id); setInstalling(null); }}
           onDone={(p, fixes) => {
-            setInstalling(null);
+            const doneId = installing.id;
+            const doneGame = installing.gameId;
             showToast(`已安裝到 ${p}（遊戲內按 F10 重新載入）`);
-            tellFixes(installing.gameId, fixes, showToast);
-            if (installing.gameId === gameId) rescan();
+            tellFixes(doneGame, fixes, showToast);
+            if (doneGame === gameId) rescan();
+            // 連續安裝接力：還有其他待安裝（未按稍後）的工作時自動接開下一個
+            const later = laterIds();
+            const next = jobsRef.current.find((x) => x.id !== doneId && x.status === 'ready' && !later.includes(x.id));
+            if (next) openInstall(next);
+            else setInstalling(null);
           }}
         />
       )}

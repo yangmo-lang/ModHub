@@ -101,7 +101,7 @@ function storedMods(store, gameId) {
  * 收藏多時一個一個等太久，但同時太多會被網站擋（429），所以最多同時 3 個
  */
 async function refreshMods(store, gameId, fetchInfo, { concurrency = 3 } = {}) {
-  const queue = storedMods(store, gameId).filter((m) => m.source === 'gamebanana'); // Nexus 要金鑰，列表時再更新
+  const queue = storedMods(store, gameId).filter((m) => m.source === 'gamebanana' || m.source === 'nexus');
   const worker = async () => {
     for (let m = queue.shift(); m; m = queue.shift()) {
       // setModInfo 寫入前會重新讀檔：查詢期間取消的收藏不會被寫回來

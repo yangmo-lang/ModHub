@@ -1,6 +1,18 @@
 import { locale, t } from './i18n/index.js';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import { api, img } from './common.jsx';
+
+// 模組級日期格式化器快取，避免每張 MOD 卡片每次 render 重建 Intl.DateTimeFormat
+let cachedFmtLoc = '';
+let cachedFmt = null;
+function fmtDate(ms) {
+  const loc = locale();
+  if (loc !== cachedFmtLoc) {
+    cachedFmtLoc = loc;
+    cachedFmt = new Intl.DateTimeFormat(loc);
+  }
+  return cachedFmt.format(ms);
+}
 
 // 卡片按鈕用的線條圖示（24×24，跟著文字顏色）
 const ICONS = {
@@ -36,7 +48,7 @@ export function Icon({ name, size = 17 }) {
  * - conflicts：和這個 MOD 改到同一個模型的其他啟用中 MOD
  * - onSolo：同分類還有其他啟用中的 MOD 時，可以「只啟用這個」
  */
-export default function ModCard({
+const ModCard = memo(function ModCard({
   m, busy, uncategorized, suggestedName, onToggle, onMoveSuggested, onPick, onOpen, onTrash, onKeys,
   selected = false, selecting = false, onSelect, onDragStart, onContextMenu, focused = false, renameRequest = 0, update, onUpdate, onSkipUpdate, onLink, conflicts, onSolo, onRename, onSetPreview, onTags, onTagClick, thumbWidth = 400,
 }) {
@@ -123,7 +135,7 @@ export default function ModCard({
           </button>
         )}
         {hasUpdate && (
-          <span className="chip update-chip" title={`${update.state === 'choose' ? '頁面上有新檔案，按更新後選要用哪一個' : `線上有新版${update.remoteVersion ? ` ${update.remoteVersion}` : ''}`}（${new Date(update.remoteUpdatedAt).toLocaleDateString(locale())} 更新）${update.newFile ? `\n新檔案：${update.newFile.name}` : ''}`}>
+          <span className="chip update-chip" title={`${update.state === 'choose' ? '頁面上有新檔案，按更新後選要用哪一個' : `線上有新版${update.remoteVersion ? ` ${update.remoteVersion}` : ''}`}（${fmtDate(update.remoteUpdatedAt)} 更新）${update.newFile ? `\n新檔案：${update.newFile.name}` : ''}`}>
             有更新{update.remoteVersion ? ` ${update.remoteVersion}` : ''}
             {onSkipUpdate && (
               <button className="chip-x" title="略過這一版：作者再更新時才會提醒" aria-label={`略過「${m.name}」這一版更新`}
@@ -153,7 +165,7 @@ export default function ModCard({
           </div>
         )}
         <div className="card-meta">
-          {m.loader === 'eff' ? `EFF${m.effFormat ? ` 格式 ${m.effFormat}` : ''}${m.effId ? ` · id ${m.effId}` : ''}` : `${m.iniCount} 個 ini`} · {new Date(m.mtime).toLocaleDateString(locale())}
+          {m.loader === 'eff' ? `EFF${m.effFormat ? ` 格式 ${m.effFormat}` : ''}${m.effId ? ` · id ${m.effId}` : ''}` : `${m.iniCount} 個 ini`} · {fmtDate(m.mtime)}
           {m.origin?.version ? ` · v${String(m.origin.version).replace(/^v/i, '')}` : ''}
           {m.origin?.unsure && ' · 不確定版本'}
           {m.origin?.url && <> · <button className="link" title={m.origin.url} onClick={(e) => { e.stopPropagation(); api.openExternal(m.origin.url); }}>線上頁面</button></>}
@@ -161,7 +173,7 @@ export default function ModCard({
             <> · <button className="link" onClick={(e) => { e.stopPropagation(); onLink(); }} title={m.origin?.linked ? '改連到別的頁面、改選檔案，或解除連結' : '貼上 GameBanana 或 Nexus 的網址，之後就能檢查更新'}>{m.origin?.linked ? '改連結' : '連結線上來源…'}</button></>
           )}
           {update?.pageUpdated && (
-            <span className="page-updated" title={`${new Date(update.remoteUpdatedAt).toLocaleDateString(locale())} 更新`}>
+            <span className="page-updated" title={`${fmtDate(update.remoteUpdatedAt)} 更新`}>
               {update.state === 'unsure' ? <>頁面有更新 <button className="link" disabled={busy} onClick={(e) => { e.stopPropagation(); onUpdate?.(); }}>選檔案…</button></> : '頁面有更新，你的檔案沒變'}
             </span>
           )}
@@ -201,4 +213,6 @@ export default function ModCard({
       </div>
     </article>
   );
-}
+});
+
+export default ModCard;

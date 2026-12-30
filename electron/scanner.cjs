@@ -126,16 +126,30 @@ function countIni(dir, depth = 0) {
   return n;
 }
 
+const originCache = new Map(); // filePath → { sig, value }
+const MAX_ORIGIN_CACHE = 4000;
+
 /** 線上來源（.modhub.json）；沒有回 null。linked：使用者自己連結的，unsure：不確定裝的是哪個檔案 */
 function readOrigin(dir) {
+  const file = path.join(dir, '.modhub.json');
   try {
-    const o = JSON.parse(fs.readFileSync(path.join(dir, '.modhub.json'), 'utf8'));
+    const st = dirCache.stat(file);
+    const sig = `${st.mtimeMs}:${st.size}`;
+    const hit = originCache.get(file);
+    if (hit && hit.sig === sig) return hit.value ? { ...hit.value } : null;
+    const o = JSON.parse(fs.readFileSync(file, 'utf8'));
     // fileId、fileName、md5：更新時用來判斷裝的那個檔案有沒有新版（electron/mod-updates.cjs compareFiles）
-    return {
+    const value = {
       source: o.source, modId: String(o.modId), fileId: o.fileId ? String(o.fileId) : null, fileName: o.fileName || '', name: o.name || '', version: o.version || '', url: o.url || '', updatedAt: o.updatedAt || 0, installedAt: o.installedAt,
       ...(o.md5 && { md5: String(o.md5) }), ...(o.linked && { linked: true }), ...(o.unsure && { unsure: true }),
     };
-  } catch { return null; }
+    if (originCache.size >= MAX_ORIGIN_CACHE) originCache.clear();
+    originCache.set(file, { sig, value });
+    return { ...value };
+  } catch {
+    originCache.delete(file);
+    return null;
+  }
 }
 
 // light：只要名稱 / 啟用 / 分類 / 來源（總覽、組合、衝突、隨機換裝等），
@@ -144,7 +158,8 @@ function makeMod(fullPath, category, light = false) {
   const name = path.basename(fullPath);
   let mtime = 0;
   try { mtime = dirCache.stat(fullPath).mtimeMs; } catch {}
-  const origin = readOrigin(fullPath);
+  const hasOrigin = safeReaddir(fullPath).some((e) => e.isFile() && e.name.toLowerCase() === '.modhub.json');
+  const origin = hasOrigin ? readOrigin(fullPath) : null;
   const preview = light ? null : findPreviewDeep(fullPath);
   return {
     id: fullPath,

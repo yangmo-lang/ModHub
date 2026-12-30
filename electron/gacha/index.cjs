@@ -37,13 +37,30 @@ function register(ipcMain, ctx) {
   const file = (gameId, accountId) => path.join(dir(gameId), `${String(accountId).replace(/[^\w.-]/g, '_')}.json`);
   // 官方只保留約 6 個月（終末地約 90 天），這份蓋掉就救不回來：壞檔先用 .bak 還原，讀不到就丟錯，不能當成沒有紀錄
   const readAccount = (f, opts) => readJson(f, null, { validate: (d) => isObject(d) && isObject(d.account) && Array.isArray(d.records), ...opts });
-  const load = (gameId, accountId) => {
-    const d = readAccount(file(gameId, accountId));
-    if (gameId === 'EFMI' && d) d.records.sort(stats.compareRecord); // 舊版存的同一次十連，順序可能是錯的
-    return d;
+  // 帳號檔案快取（依 mtimeMs:size 失效，避免 gacha:overview 重複同步讀檔與排序）
+  const accountCache = new Map();
+  const readCached = (gameId, f, opts) => {
+    try {
+      const st = fs.statSync(f);
+      const sig = `${st.mtimeMs}:${st.size}`;
+      const hit = accountCache.get(f);
+      if (hit && hit.sig === sig) return hit.data;
+      const d = readAccount(f, opts);
+      if (!d) return null;
+      if (gameId === 'EFMI') d.records.sort(stats.compareRecord); // 舊版存的同一次十連，順序可能是錯的
+      if (accountCache.size >= 64) accountCache.clear();
+      accountCache.set(f, { sig, data: d });
+      return d;
+    } catch {
+      accountCache.delete(f);
+      return readAccount(f, opts);
+    }
   };
+  const load = (gameId, accountId) => readCached(gameId, file(gameId, accountId));
   const save = (gameId, data) => {
-    writeJson(file(gameId, data.account.id), data, { backup: true });
+    const f = file(gameId, data.account.id);
+    accountCache.delete(f);
+    writeJson(f, data, { backup: true });
   };
   const rulesOf = (gameId, records) => (gameId === 'EFMI' ? ef.rulesFor(records) : HOYO[gameId].mod.rulesFor());
 
@@ -51,7 +68,7 @@ function register(ipcMain, ctx) {
     if (!fs.existsSync(dir(gameId))) return [];
     return fs.readdirSync(dir(gameId)).filter((f) => f.endsWith('.json')).map((f) => {
       try {
-        const d = readAccount(path.join(dir(gameId), f), { soft: true });
+        const d = readCached(gameId, path.join(dir(gameId), f), { soft: true });
         if (!d) return null;
         return { ...d.account, updatedAt: d.updatedAt, count: d.records.length };
       } catch { return null; }
@@ -74,25 +91,28 @@ function register(ipcMain, ctx) {
 
   const readBanners = (gameId) => { try { return JSON.parse(fs.readFileSync(path.join(dir(gameId), '_meta', 'bannerhistory.json'), 'utf8')).pools || []; } catch { return []; } };
   /** 紀錄更新之後有沒有開新卡池（只讀快取）；算不出來就不提醒，不能讓整頁讀不到 */
-  function gapOf(gameId, data) {
+  function gapOf(gameId, data, allRecords = null) {
     try {
       return poolGap({
         updatedAt: data.updatedAt,
         uid: data.account.uid,
         codex: readCodexCache(ctx.userData(), gameId),
         banners: readBanners(gameId),
-        record: readRecords(ctx.userData())[gameId],
+        record: (allRecords || readRecords(ctx.userData()))[gameId],
       });
     } catch { return null; }
   }
 
   ipcMain.handle('gacha:supported', () => Object.keys(SUPPORTED));
   // 首頁總覽：每個遊戲最近更新的那個帳號的統計（不含紀錄本身）
-  ipcMain.handle('gacha:overview', () => Object.fromEntries(Object.keys(SUPPORTED).map((gameId) => {
-    const acc = accounts(gameId)[0];
-    const d = acc ? load(gameId, acc.id) : null;
-    return [gameId, d ? { account: d.account, updatedAt: d.updatedAt, summary: summaryOf(gameId, d), gap: gapOf(gameId, d) } : null];
-  })));
+  ipcMain.handle('gacha:overview', () => {
+    const allRecords = readRecords(ctx.userData());
+    return Object.fromEntries(Object.keys(SUPPORTED).map((gameId) => {
+      const acc = accounts(gameId)[0];
+      const d = acc ? load(gameId, acc.id) : null;
+      return [gameId, d ? { account: d.account, updatedAt: d.updatedAt, summary: summaryOf(gameId, d), gap: gapOf(gameId, d, allRecords) } : null];
+    }));
+  });
   ipcMain.handle('gacha:accounts', (_e, gameId) => accounts(gameId));
   ipcMain.handle('gacha:get', (_e, gameId, accountId) => {
     const d = load(gameId, accountId);
@@ -283,19 +303,31 @@ function register(ipcMain, ctx) {
   }
 
   // ---- 圖像化總覽 ----
+  const iconMapCache = new Map(); // gameId → { sig, map }
+  const HAS_CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
   async function iconMap(gameId) {
-    const map = {};
     try {
+      const codexFile = path.join(ctx.userData(), 'codex', `${gameId}.json`);
+      let sig = '';
+      try { const st = fs.statSync(codexFile); sig = `${st.mtimeMs}:${st.size}`; } catch {}
+      const hit = sig ? iconMapCache.get(gameId) : null;
+      if (hit && hit.sig === sig) {
+        Promise.resolve(ctx.getCodex(gameId)).catch(() => {});
+        return { ...hit.map };
+      }
       // 有舊的圖鑑快取就先用：離線或網路很慢時，看舊紀錄不必等圖鑑下載（新的在背景更新，下次打開生效）
       const cached = readCodexCache(ctx.userData(), gameId);
       if (cached) Promise.resolve(ctx.getCodex(gameId)).catch(() => {});
       const c = cached || await ctx.getCodex(gameId);
+      const map = {};
       for (const s of c.sections) for (const it of s.items) {
         if (!it.icon) continue;
-        for (const n of [it.name, it.zh, it.en]) if (n) map[normalizeName(toTw(n))] = it.icon;
+        for (const n of [it.name, it.zh, it.en]) if (n) map[normalizeName(HAS_CJK.test(n) ? toTw(n) : n)] = it.icon;
       }
-    } catch {}
-    return map;
+      try { const st = fs.statSync(codexFile); sig = `${st.mtimeMs}:${st.size}`; } catch {}
+      if (sig) iconMapCache.set(gameId, { sig, map });
+      return { ...map };
+    } catch { return {}; }
   }
 
   const bannerFailedAt = new Map();
@@ -374,7 +406,6 @@ function register(ipcMain, ctx) {
       recordCount: d.records.length,
       recordRange: d.records.length ? [d.records[0].time, d.records[d.records.length - 1].time] : null,
       ...v,
-      icons,
     };
   });
 

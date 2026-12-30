@@ -17,6 +17,10 @@ export default function FarmDays({ gameId, materials, exp, farm = {}, onChange }
   const counted = res.rows.filter((r) => r.stamina > 0).length;
   const skipped = res.rows.filter((r) => !r.isExp).length - res.rows.filter((r) => !r.isExp && r.stamina > 0).length;
   const blank = noTable && !counted && res.rows.length > 0;
+  const eta = !blank && days != null && days > 0 ? (() => {
+    const d = new Date(Date.now() + Math.ceil(days) * 86400000);
+    return `${d.getMonth() + 1}/${d.getDate()}`;
+  })() : '';
   return (
     <div className="farm">
       <div className="farm-total">
@@ -28,7 +32,7 @@ export default function FarmDays({ gameId, materials, exp, farm = {}, onChange }
         <div>
           <small>大約</small>
           <b>{blank || days == null ? '—' : days < 1 && days > 0 ? '<1' : Math.ceil(days)}</b>
-          <small>天</small>
+          <small>天{eta ? `（預計 ${eta}）` : ''}</small>
         </div>
       </div>
       {noTable && res.rows.length > 0 && <div className="card-meta">這個遊戲沒有內建掉落資料：在要刷的材料選「自訂」填每次體力和掉落數，才會算天數。</div>}

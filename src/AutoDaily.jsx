@@ -249,7 +249,17 @@ export function ChargePlanEditor({ idx, appId = 'charge_plan' }) {
     return at < 0 ? null : list.map((x, k) => (k === at ? { ...x, run_times: undefined, ...patch } : x));
   });
   const remove = (p, i) => change((list) => { const at = findPlan(list, p, i); return at < 0 ? null : list.filter((_, k) => k !== at); });
+  const duplicate = (p, i) => change((list) => {
+    const at = findPlan(list, p, i);
+    if (at < 0) return null;
+    const copy = { ...list[at], plan_id: '', run_times: 0 };
+    const next = [...list];
+    next.splice(at + 1, 0, copy);
+    return next;
+  });
+  const resetDoneAll = () => change((list) => list.map((x) => ({ ...x, run_times: 0 })));
   const plans = cfg.plan_list;
+  const hasDone = plans.some((p) => (Number(p.run_times) || 0) > 0);
   const cat = cfg.compendium.find((c) => c.category === draft.category);
   const type = cat?.types.find((t) => t.name === draft.type);
   const canAdd = cat && (!cat.types.length || (type && (!type.missions.length || draft.mission)));
@@ -262,20 +272,32 @@ export function ChargePlanEditor({ idx, appId = 'charge_plan' }) {
   });
   return (
     <div ref={root} className="od-detail">
-      <b>{nh ? '惡名狩獵計畫' : '副本計畫'}</b>
+      <div className="row plan-head-row">
+        <b>{nh ? '惡名狩獵計畫' : '副本計畫'}</b>
+        {hasDone && <button type="button" className="link" disabled={busy} onClick={resetDoneAll} title="把所有計畫的已完成次數歸零">重設已完成次數</button>}
+      </div>
       {plans.length === 0 && <div className="card-meta">還沒有計畫：在下面選要刷的{nh ? '目標' : '副本'}後按「新增」。</div>}
-      {plans.map((p, i) => (
+      {plans.map((p, i) => {
+        const done = Number(p.run_times) || 0;
+        const goal = Number(p.plan_times) || 1;
+        return (
         <React.Fragment key={p.plan_id || i}>
           <div className="od-plan">
             <span className="od-plan-name">
               {[...new Set([nh ? null : p.category_name, p.mission_type_name, p.mission_name].filter(Boolean))].map(L).join(' / ')}
+              <span className={`plan-prog ${done >= goal ? 'done' : ''}`} title={`已完成 ${done} / ${goal} 次`}>{done}/{goal}</span>
               {dropOf(p) && <small className="od-drop">掉落：{L(dropOf(p))}</small>}
             </span>
-            <label className="inline">次數
-              <input type="number" min="1" max="999" className="od-times" defaultValue={p.plan_times} disabled={busy} key={`${p.plan_id}-${p.plan_times}`}
-                onBlur={(e) => commitTimes(e, p.plan_times, 1, 999, (plan_times) => edit(p, i, { plan_times }))} />
-            </label>
+            <span className="step-btns">
+              <button type="button" className="icon-btn" disabled={busy || goal <= 1} onClick={() => edit(p, i, { plan_times: Math.max(1, goal - 1) })} title="減少 1 次" aria-label="減少 1 次">−</button>
+              <label className="inline">次數
+                <input type="number" min="1" max="999" className="od-times" defaultValue={p.plan_times} disabled={busy} key={`${p.plan_id}-${p.plan_times}`}
+                  onBlur={(e) => commitTimes(e, p.plan_times, 1, 999, (plan_times) => edit(p, i, { plan_times }))} />
+              </label>
+              <button type="button" className="icon-btn" disabled={busy || goal >= 999} onClick={() => edit(p, i, { plan_times: Math.min(999, goal + 1) })} title="增加 1 次" aria-label="增加 1 次">＋</button>
+            </span>
             <span className="od-move">
+              <button type="button" className="icon-btn" disabled={busy} onClick={() => duplicate(p, i)} title="複製這個計畫" aria-label="複製這個計畫">⧉</button>
               <GearButton open={open === p.plan_id} onClick={() => setOpen(open === p.plan_id ? null : p.plan_id)} title="編隊、自動戰鬥、卡片數等細項" />
               <MoveButtons index={i} count={plans.length} disabled={busy} onMove={move} />
               <button type="button" className="icon-btn danger" disabled={busy} onClick={() => remove(p, i)} title="刪除這個計畫" aria-label="刪除這個計畫">✕</button>
@@ -283,7 +305,8 @@ export function ChargePlanEditor({ idx, appId = 'charge_plan' }) {
           </div>
           {open === p.plan_id && <PlanDetail p={p} cfg={cfg} busy={busy} onChange={(patch) => edit(p, i, patch)} />}
         </React.Fragment>
-      ))}
+        );
+      })}
       <div className="od-plan add">
         {!nh && (
           <select className="sel" value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value, type: '', mission: '' })}>

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { moveFocus } from '../lib/kbNav.js';
-import { ALL, EMPTY_FACET, sortChars, splitCategories, missingCharsOf, filterMods, nextSelection, pruneSelection, followId, soloPlan, facetOptionsOf, passFacet, loadSidebarPrefs, saveSidebarPrefs } from '../lib/localMods.js';
+import { ALL, EMPTY_FACET, sortChars, sortMods, matchesQuery, toggleTagToken, splitCategories, missingCharsOf, filterMods, nextSelection, pruneSelection, followId, soloPlan, facetOptionsOf, passFacet, loadSidebarPrefs, saveSidebarPrefs } from '../lib/localMods.js';
 
 const cat = (name, o = {}) => ({ name, displayName: o.displayName || name, total: o.total ?? 1, enabled: o.enabled ?? 0, character: o.character || null, virtual: o.virtual });
 const mod = (id, category, o = {}) => ({ id, path: id, name: o.name || id, category, categoryTw: category, enabled: o.enabled ?? true });
@@ -128,9 +128,27 @@ describe('啟用 / 停用後的選取與搜尋', () => {
     expect(followId(null, now)).toBeNull();
   });
 
-  it('搜尋會比對主程序給的英文名與繁簡寫法', () => {
-    const list = [{ id: 'a', name: '泳装', category: '流萤', searchText: '泳装 流萤 流螢 firefly 泳裝' }];
-    expect(filterMods(list, { q: 'firefly' })).toHaveLength(1);
-    expect(filterMods(list, { q: '泳裝' })).toHaveLength(1);
+  it('搜尋會比對主程序給的英文名與繁簡寫法，且支援多關鍵字與排除語法', () => {
+    const list = [
+      { id: 'a', name: '泳装', category: '流萤', tags: ['拍照'], searchText: '泳装 流萤 流螢 firefly 泳裝' },
+      { id: 'b', name: '舊版泳装', category: '流萤', tags: ['舊'], searchText: '舊版泳装 流萤 流螢 firefly' },
+    ];
+    expect(filterMods(list, { q: 'firefly' })).toHaveLength(2);
+    expect(filterMods(list, { q: 'firefly #拍照' })).toHaveLength(1);
+    expect(filterMods(list, { q: 'firefly -舊' }).map((m) => m.id)).toEqual(['a']);
+    expect(matchesQuery('firefly swimsuit', 'firefly swim -old')).toBe(true);
+    expect(matchesQuery('firefly old swimsuit', 'firefly -old')).toBe(false);
+    expect(toggleTagToken('流螢', '拍照')).toBe('流螢 #拍照');
+    expect(toggleTagToken('流螢 #拍照', '拍照')).toBe('流螢');
+  });
+
+  it('MOD 卡片排序：名稱、最近修改與已啟用優先', () => {
+    const list = [
+      { id: '1', name: 'B', enabled: false, mtime: 100 },
+      { id: '2', name: 'A', enabled: true, mtime: 50, origin: { installedAt: 300 } },
+      { id: '3', name: 'C', enabled: true, mtime: 200 },
+    ];
+    expect(sortMods(list, 'recent').map((m) => m.id)).toEqual(['2', '3', '1']);
+    expect(sortMods(list, 'enabled').map((m) => m.id)).toEqual(['2', '3', '1']);
   });
 });

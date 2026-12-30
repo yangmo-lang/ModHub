@@ -107,6 +107,10 @@
 /* ---------- 卡片密度、清單模式、分批顯示 ---------- */
 /* 畫面外的卡片不排版也不繪製（MOD 很多時捲動才順） */
 .grid .card { content-visibility: auto; contain-intrinsic-size: auto 290px; }
+.g-grid .g-cell { content-visibility: auto; contain-intrinsic-size: auto 62px; }
+.codex-grid .codex-card, .codex-grid .codex-card-wrap { content-visibility: auto; contain-intrinsic-size: auto 180px; }
+.rec-char { content-visibility: auto; contain-intrinsic-size: auto 96px; }
+.g-detail-back { position: sticky; top: 0; z-index: 4; padding: 4px 0 8px; background: var(--bg); }
 .grid.density-small { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
 .grid.density-small .card { contain-intrinsic-size: auto 230px; }
 .grid.density-small .card-body { padding: 8px; }
@@ -331,3 +335,39 @@
 
 /* 首頁終末地基質摘要 */
 .ov-essence { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ov-head-actions { gap: 8px; flex-wrap: wrap; }
+.ov-title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ov-title-row h3 { margin: 0; }
+
+/* MOD 排序、衝突縮圖、預設組合展開、備份篩選與大圖檢視 */
+.mod-sort { height: 32px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font-size: 13px; }
+.cf-mod { display: flex; align-items: center; gap: 8px; }
+.cf-thumb { width: 40px; height: 40px; border-radius: 6px; object-fit: cover; flex-shrink: 0; background: var(--panel-2); }
+.cf-info { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.ps-item.expanded { flex-direction: column; align-items: stretch; gap: 8px; }
+.ps-row-top { display: flex; align-items: center; gap: 10px; width: 100%; }
+.ps-keys { list-style: none; margin: 0; padding: 8px 10px; border-top: 1px dashed var(--line); display: flex; flex-wrap: wrap; gap: 6px; max-height: 150px; overflow: auto; }
+.ps-keys li { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--panel-2); }
+.ps-keys li.missing { color: var(--muted); text-decoration: line-through; }
+.bk-filter { gap: 8px; margin-bottom: 6px; }
+.bk-filter .search { flex: 1; min-width: 140px; }
+.lightbox { max-width: min(92vw, 960px); width: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.lightbox-head { display: flex; align-items: center; gap: 10px; }
+.lightbox-stage { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.lightbox-stage img { max-width: min(82vw, 860px); max-height: 76vh; object-fit: contain; border-radius: 8px; }
+.lightbox-nav { border: 1px solid var(--line); background: var(--panel-2); color: var(--text); width: 34px; height: 48px; border-radius: 8px; font-size: 22px; cursor: pointer; }
+.lightbox-nav:hover { background: var(--panel); }
+.install-cat-search { margin: 4px 0 6px; width: 100%; }
+.fav-search { max-width: 210px; height: 28px; font-size: 12px; }
+.plan-head-row { justify-content: space-between; align-items: center; gap: 8px; }
+.plan-prog { margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 11px; background: var(--panel-2); color: var(--muted); font-variant-numeric: tabular-nums; }
+.plan-prog.done { background: rgba(74, 222, 128, 0.16); color: var(--on); }
+.step-btns { display: inline-flex; align-items: center; gap: 4px; }
+.settings-footer { position: sticky; bottom: -18px; margin: 10px -20px -18px; padding: 12px 20px; background: var(--panel); border-top: 1px solid var(--line); z-index: 6; }
+.g-search-bar { justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.g-search-bar .g-avg { margin: 0; }
+.g-search-wrap { max-width: 260px; flex: 0 1 260px; }
+.g-search-res { margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.g-hit-btn { border: 1px solid var(--line); background: var(--panel-2); color: var(--text); text-align: left; cursor: pointer; }
+.g-hit-btn:hover { border-color: var(--accent); }
+.pl-bulk { padding: 0 12px; gap: 12px; font-size: 12px; }

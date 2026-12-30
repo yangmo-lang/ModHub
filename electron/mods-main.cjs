@@ -33,6 +33,7 @@ const installer = require('./installer.cjs');
 const epic = require('./epic.cjs');
 
 const LIGHT = { light: true };
+const MAX_INI_CACHE = 5000;
 const keyCache = new Map(); // ini 路徑 → 解析過的按鍵（依大小 + 修改時間失效）
 const libCache = new Map(); // ini 路徑 → namespace 與引用的函式庫（缺少前置 MOD 用，同樣依大小 + 修改時間失效）
 const coreCache = new Map(); // 匯入器資料夾 → { at, names }：內建函式庫只在 XXMI 更新時會變
@@ -45,6 +46,11 @@ function coreOf(importerDir) {
 }
 const healthCaches = new Map(); // 遊戲 → Map(ini 路徑 → 開遊戲前檢查解析過的內容（同樣依大小 + 時間失效）)
 const hashCache = new Map(); // ini 路徑 → TextureOverride hash（衝突偵測用，同樣依大小 + 修改時間失效）
+function capCaches() {
+  if (keyCache.size > MAX_INI_CACHE) keyCache.clear();
+  if (libCache.size > MAX_INI_CACHE) libCache.clear();
+  if (hashCache.size > MAX_INI_CACHE) hashCache.clear();
+}
 const { toCn } = chars;
 
 // 介面每次掃描完會接著要更新結果與衝突：說的是剛剛那份清單，不用把整個 Mods 再查兩遍
@@ -196,12 +202,14 @@ function register(rawIpc, ctx) {
       // ini 裡的 [Key…] 按鍵數（有快取）
       if (Date.now() > deadline && !warmed.has(m.path)) { cold.push(m.path); m.keyCount = 0; } else m.keyCount = keybinds.modKeyBinds(m.path, keyCache).length;
     }
+    capCaches();
+    if (warmed.size > MAX_INI_CACHE) warmed.clear();
     warmLater(gameId, cold);
     lastScan.set(gameId, { at: Date.now(), root: modsDir, mods: result.mods });
     return {
       modsDir,
       ...result,
-      allTags: tagStore().allTags(gameId),
+      allTags: tagStore().allTagsFrom(tagMap),
       allCharacters: c ? c.data.characters.map((x) => ({ id: x.id, name: x.name, nameTw: x.nameTw, en: x.en, avatar: x.avatar || null, meta: x.meta || {} })) : [],
       charDb: c ? { version: c.data.version, source: c.data.source, roleLabel: c.data.roleLabel, syncedAt: c.data.syncedAt, count: c.data.characters.length } : null,
       charDbSupported: Boolean(chars.SOURCES[gameId]),
@@ -464,11 +472,11 @@ function register(rawIpc, ctx) {
     changed();
     return r;
   }
-  // 系統匣選單用：每個遊戲的組合（沒有 Mods 資料夾的遊戲略過）
+  // 系統匣選單用：每個遊戲的組合（沒有 Mods 資料夾的遊戲略過；單次讀取 presets.json）
   function presetMenu() {
-    const all = presetStore();
+    const listOf = presetStore().listAll();
     return config.GAMES.filter((g) => fs.existsSync(config.modsDirFor(S(), g.id)))
-      .map((g) => ({ gameId: g.id, name: g.name, items: all.list(g.id).map(presetSummary) }));
+      .map((g) => ({ gameId: g.id, name: g.name, items: listOf(g.id).map(presetSummary) }));
   }
   const changed = () => { try { ctx.onPresetsChanged?.(); } catch (e) { console.warn('更新系統匣組合選單失敗：', e); } };
 
@@ -901,8 +909,16 @@ ${modPath}`,
   });
 
 
+  const trimMemory = () => {
+    healthCaches.clear();
+    lastScan.clear();
+    coreCache.clear();
+    capCaches();
+    if (warmed.size > MAX_INI_CACHE) warmed.clear();
+  };
+
   // 系統匣、啟動遊戲時用：沒有「做這件事的視窗」，所有視窗都要更新
-  return { scanOptions, recentScan, disableMods, applyPreset: (gameId, id) => applyPreset(gameId, id), presetMenu, randomize: (gameId, opts) => randomize(gameId, opts) };
+  return { scanOptions, recentScan, disableMods, applyPreset: (gameId, id) => applyPreset(gameId, id), presetMenu, randomize: (gameId, opts) => randomize(gameId, opts), trimMemory };
 }
 
 module.exports = { register };

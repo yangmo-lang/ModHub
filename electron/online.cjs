@@ -84,15 +84,22 @@ function register(ipcMain, ctx) {
     try { return JSON.parse(fs.readFileSync(path.join(dir, '.modhub.json'), 'utf8')) || null; } catch { return null; }
   };
   const emptyArchive = () => new Error('壓縮檔裡沒有任何檔案');
-  const emit = (j) => {
-    persist();
-    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('jobs:update', publicJob(j));
+  const emit = (j, { skipPersist = false } = {}) => {
+    if (!skipPersist) persist();
+    const payload = publicJob(j);
+    for (const w of BrowserWindow.getAllWindows()) {
+      if (w.isDestroyed()) continue;
+      // 遊戲內疊加介面與攻略影片視窗不需要下載進度推播
+      const u = w.webContents.getURL();
+      if (u.endsWith('#overlay') || u.endsWith('#video')) continue;
+      w.webContents.send('jobs:update', payload);
+    }
   };
   const settled = new Set(); // 通知過的「工作:狀態」
-  const update = (j, patch) => {
+  const update = (j, patch, opts) => {
     if (patch.status && patch.status !== j.status) j.updatedAt = Date.now(); // 14 天沒動的未完成項目用這個判斷
     Object.assign(j, patch);
-    emit(j);
+    emit(j, opts);
     // 又重試了一次：再失敗要能再通知
     if (j.status === 'downloading' || j.status === 'extracting') settled.delete(`${j.id}:error`);
     const key = `${j.id}:${j.status}`;
@@ -208,8 +215,10 @@ function register(ipcMain, ctx) {
   ipcMain.handle('favs:toggleAuthor', (_e, author) => favStore().toggleAuthor(author));
   // cachedOnly：只讀存檔，讓收藏頁先畫出來
   ipcMain.handle('favs:mods', async (_e, gameId, cachedOnly) => {
-    // 還沒存分級的舊收藏改抓完整資料（info 沒有分級欄位），補過一次就走輕量的查詢
-    const fetchInfo = (id, m) => (m.adult === undefined ? gb.details(id) : gb.info(id));
+    // GameBanana：還沒存分級的舊收藏改抓完整資料；Nexus：GraphQL details 不需要金鑰，也能檢查更新
+    const fetchInfo = (id, m) => (m.source === 'nexus'
+      ? nx.details(gameId, id)
+      : (m.adult === undefined ? gb.details(id) : gb.info(id)));
     const list = cachedOnly ? favs.storedMods(favStore(), gameId) : await favs.refreshMods(favStore(), gameId, fetchInfo);
     return annotate(gameId, list);
   });
@@ -272,7 +281,7 @@ function register(ipcMain, ctx) {
           signal: ac.signal,
           headers,
           keepPartial: true,
-          onProgress: (p) => update(j, { received: p.received, total: p.total || j.total, retrying: p.retrying || undefined }),
+          onProgress: (p) => update(j, { received: p.received, total: p.total || j.total, retrying: p.retrying || undefined }, { skipPersist: true }),
         });
         downloading = false;
         const md5 = j._opts?.md5; // 拿連結時可能換成網站上目前的值

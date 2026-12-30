@@ -135,6 +135,8 @@ export function JobsPanel({ jobs, open, onClose, onInstall, onDismiss, onShowIns
   );
 }
 
+const DISABLE_OTHERS_KEY = 'modhub.installDisableOthers';
+
 /** 安裝確認：選角色分類、資料夾名稱、安全選項 */
 export function InstallDialog({ job, characters, categories, place, onClose, onDone }) {
   const dlg = useDialog({ onClose, label: '安裝 MOD', dirty: () => named && !replacing });
@@ -165,7 +167,23 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
     }).catch(() => {}); // 讀不到就維持工作原本記的
     return () => { alive = false; };
   }, [job.id]);
-  const [disableOthers, setDisableOthers] = useState(false);
+  const [disableOthers, setDisableOthersState] = useState(() => {
+    try { return localStorage.getItem(DISABLE_OTHERS_KEY) === '1'; } catch { return false; }
+  });
+  const setDisableOthers = (v) => {
+    setDisableOthersState(v);
+    try { localStorage.setItem(DISABLE_OTHERS_KEY, v ? '1' : '0'); } catch {}
+  };
+  const [catQuery, setCatQuery] = useState('');
+  const catNeedle = catQuery.trim().toLowerCase();
+  const filteredChars = useMemo(() => {
+    if (!catNeedle) return sortedChars;
+    return sortedChars.filter((c) => `char:${c.id}` === target || `${c.nameTw || ''} ${c.name || ''} ${c.en || ''}`.toLowerCase().includes(catNeedle));
+  }, [sortedChars, catNeedle, target]);
+  const filteredCats = useMemo(() => {
+    if (!catNeedle) return otherCats;
+    return otherCats.filter((c) => `cat:${c.name}` === target || `${c.displayName || ''} ${c.name || ''}`.toLowerCase().includes(catNeedle));
+  }, [otherCats, catNeedle, target]);
   // 終末地的 EFF MOD：每次問要裝到 EFF 還是 XXMI（取代既有版本時預設沿用原本的位置）
   const askLoader = job.gameId === 'EFMI' && a.effMod;
   const [loader, setLoader] = useState(askLoader ? (job.replaceLoader === 'eff' ? 'eff' : '') : 'xxmi');
@@ -262,14 +280,18 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
           <div className="card-meta">會沿用原本的資料夾「{oldParts.slice(-2).join(' / ')}」：啟用狀態、分類、標籤、預設組合和自訂預覽圖都保留。直接改在舊版 ini 裡的設定不會帶過來（舊版在「設定 → 備份」）。</div>
         )}
         {!toEff && !replacing && <label>放到哪個分類
+          {sortedChars.length > 10 && (
+            <input className="search install-cat-search" placeholder="搜尋角色或分類…" aria-label="搜尋角色或分類"
+              value={catQuery} onChange={(e) => setCatQuery(e.target.value)} />
+          )}
           <select className="sel wide" value={target} onChange={(e) => setTarget(e.target.value)}>
             <option value="">不分類（直接放在 Mods）</option>
             <optgroup label="角色">
-              {sortedChars.map((c) => <option key={c.id} value={`char:${c.id}`}>{c.nameTw}{c.en ? `（${c.en}）` : ''}{job.suggest?.charId === c.id ? '　← 建議' : ''}</option>)}
+              {filteredChars.map((c) => <option key={c.id} value={`char:${c.id}`}>{c.nameTw}{c.en ? `（${c.en}）` : ''}{job.suggest?.charId === c.id ? '　← 建議' : ''}</option>)}
             </optgroup>
-            {otherCats.length > 0 && (
+            {filteredCats.length > 0 && (
               <optgroup label="其他分類">
-                {otherCats.map((c) => <option key={c.name} value={`cat:${c.name}`}>{c.displayName}</option>)}
+                {filteredCats.map((c) => <option key={c.name} value={`cat:${c.name}`}>{c.displayName}</option>)}
               </optgroup>
             )}
           </select>

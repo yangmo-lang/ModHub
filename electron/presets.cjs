@@ -81,6 +81,10 @@ function createStore(file) {
   return {
     /** 顯示用（組合清單、系統匣選單）：暫時讀不到就先不列 */
     list: (gameId) => pick(readJson(file, () => ({}), { validate: isObject, soft: true }), gameId),
+    listAll: () => {
+      const all = readJson(file, () => ({}), { validate: isObject, soft: true });
+      return (gameId) => pick(all, gameId);
+    },
     create(gameId, name, enabled) {
       const items = list(gameId);
       const title = cleanTitle(name);

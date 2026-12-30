@@ -33,6 +33,14 @@ export default function BlueprintImport({ showToast, modeSwitch, onConvert, onCo
     setList(addToList(showToast, codes));
     setText('');
   };
+  const addFromClip = async () => {
+    try {
+      const clip = await navigator.clipboard?.readText?.();
+      const codes = parseItems(clip || '');
+      if (!codes.length) { showToast('剪貼簿裡沒有找到藍圖碼（EF01 或 EFO01 開頭）', 'error'); return; }
+      setList(addToList(showToast, codes));
+    } catch { showToast('讀不到剪貼簿內容', 'error'); }
+  };
   const remove = (code) => setList(saveList(list.filter((x) => x.code !== code)));
   const isWrong = (code) => (state?.region === 'cn' ? !code.startsWith('EF01') : state?.region === 'global' && code.startsWith('EF01'));
   const wrongItems = list.filter((x) => isWrong(x.code));
@@ -58,6 +66,7 @@ export default function BlueprintImport({ showToast, modeSwitch, onConvert, onCo
         <textarea className="paste" rows={4} value={text} onChange={(e) => setText(e.target.value)} aria-label="藍圖碼或攻略文字" spellCheck={false} />
         <div className="row">
           <button className="btn" onClick={add} disabled={!text.trim()}>加入清單</button>
+          {navigator.clipboard?.readText && <button className="btn" onClick={addFromClip}>從剪貼簿加入</button>}
           {list.length > 0 && <button className="btn" onClick={() => setList(saveList([]))}>清空</button>}
           <button className="btn primary" onClick={start} disabled={!state?.ready || !list.length || wrong > 0 || starting || running}>
             {running ? 'MaaEnd 匯入中…' : `匯入到遊戲（${list.length}）`}

@@ -116,6 +116,7 @@ contextBridge.exposeInMainWorld('modhub', {
   m7aRun: () => ipcRenderer.invoke('m7a:run'),
   m7aOpenLauncher: () => ipcRenderer.invoke('m7a:openLauncher'),
   m7aOpenConfigDir: () => ipcRenderer.invoke('m7a:openConfigDir'),
+  m7aOpenLogs: () => ipcRenderer.invoke('m7a:openLogs'),
   m7aTasks: () => ipcRenderer.invoke('m7a:tasks'),
   m7aRunning: () => ipcRenderer.invoke('m7a:running'),
   m7aSetSettings: (patch) => ipcRenderer.invoke('m7a:setSettings', patch),

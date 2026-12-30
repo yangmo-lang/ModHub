@@ -437,7 +437,27 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
         {!entities && !entErr && <div className="card-meta pad">{progress ? `下載遊戲資料 ${progress.done}/${progress.total}（${progress.table || ''}）…` : `讀取${gameName}資料中…`}</div>}
         {loaded && !plan.entries.length && <div className="card-meta pad">還沒有目標。按上面的按鈕加入角色或{WEAPON_LABEL[gameId]}，預設會算到全滿。</div>}
         {plan.entries.length > 1 && (
-          <div className="card-meta pl-rule">背包依清單由上往下分配：排前面的先拿，不夠的算在後面。用 ▲▼ 或拖曳調整順序；取消勾選的目標不算進彙總，也不佔材料。</div>
+          <>
+            <div className="row pl-bulk">
+              {(() => {
+                const allOn = plan.entries.every((e) => !e.off);
+                const doneKeys = plan.entries.filter((e) => !e.off && sameSide(e.cur, e.tgt)).map((e) => e.key);
+                return (
+                  <>
+                    <button type="button" className="link" onClick={() => setPlan((p) => ({ ...p, entries: p.entries.map((e) => ({ ...e, off: allOn })) }))}>{allOn ? '全不選' : '全選'}</button>
+                    {doneKeys.length > 0 && (
+                      <button type="button" className="link" onClick={() => {
+                        const rm = new Set(doneKeys);
+                        setPlan((p) => ({ ...p, entries: p.entries.filter((e) => !rm.has(e.key)) }));
+                        showToast(`已清理 ${doneKeys.length} 個已達目標的項目`);
+                      }}>清理已達標（{doneKeys.length}）</button>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+            <div className="card-meta pl-rule">背包依清單由上往下分配：排前面的先拿，不夠的算在後面。用 ▲▼ 或拖曳調整順序；取消勾選的目標不算進彙總，也不佔材料。</div>
+          </>
         )}
         <div className="pl-list">
           {plan.entries.map((e, i) => {

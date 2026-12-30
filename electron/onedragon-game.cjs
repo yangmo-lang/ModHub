@@ -7,7 +7,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const yaml = require('js-yaml');
+const yaml = require('./yaml.cjs');
 
 const GAME_EXES = ['ZenlessZoneZero.exe'];
 

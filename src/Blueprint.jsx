@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import BlueprintConvert, { loadRoute } from './BlueprintConvert.jsx';
 import { convertQueue } from './lib/convertQueue.js';
 import BlueprintImport from './BlueprintImport.jsx';
-import { addToList } from './lib/importList.js';
+import { addToList, loadList, subscribeImportList } from './lib/importList.js';
 import BlueprintSites from './BlueprintSites.jsx';
 import { useFindKey } from './lib/useFindKey.js';
 import { errText } from './lib/errText.js';
@@ -45,6 +45,8 @@ export function filterEntries(entries, q, favs, onlyFav) {
 export default function Blueprint({ showToast }) {
   const [mode, setMode] = useState(() => (['convert', 'sites', 'import'].includes(localStorage.getItem(MODE_KEY)) ? localStorage.getItem(MODE_KEY) : 'library'));
   const [prefill, setPrefill] = useState(null);
+  const [importCount, setImportCount] = useState(() => loadList().length);
+  useEffect(() => subscribeImportList((list) => setImportCount(list.length)), []);
   const pick = (m) => { setMode(m); localStorage.setItem(MODE_KEY, m); };
   // 藍圖庫的碼按「轉換」：帶到跨服轉換（一圖流的歐美服 key 是 eu-us）
   const toConvert = (code, region) => { setPrefill({ code, source: region === 'eu-us' ? 'eu' : region, n: Date.now() }); pick('convert'); };
@@ -63,7 +65,7 @@ export default function Blueprint({ showToast }) {
       <button className={mode === 'library' ? 'active' : ''} onClick={() => pick('library')}>藍圖庫</button>
       <button className={mode === 'sites' ? 'active' : ''} onClick={() => pick('sites')}>更多網站</button>
       <button className={mode === 'convert' ? 'active' : ''} onClick={() => pick('convert')}>跨服轉換</button>
-      <button className={mode === 'import' ? 'active' : ''} onClick={() => pick('import')}>匯入遊戲</button>
+      <button className={mode === 'import' ? 'active' : ''} onClick={() => pick('import')}>匯入遊戲{importCount > 0 ? `（${importCount}）` : ''}</button>
     </div>
   );
   if (mode === 'sites') return <BlueprintSites showToast={showToast} modeSwitch={modeSwitch} onConvert={toConvert} />;

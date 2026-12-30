@@ -211,6 +211,8 @@ interface ModhubApi {
   m7aOpenLauncher(): Promise<any>;
   /** m7a:openConfigDir */
   m7aOpenConfigDir(): Promise<any>;
+  /** m7a:openLogs */
+  m7aOpenLogs(): Promise<any>;
   /** m7a:tasks */
   m7aTasks(): Promise<any>;
   /** m7a:running */

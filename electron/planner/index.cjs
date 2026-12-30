@@ -372,7 +372,13 @@ function register(ipcMain, ctx) {
     if (gameId === 'EFMI') { await ef(true); await efIcons({ refresh: true }); }
     return true;
   });
-  return { pools };
+  const trimMemory = () => {
+    models.clear();
+    catalogs.clear();
+    efData = null;
+    efPreviewData = null;
+  };
+  return { pools, trimMemory };
 }
 
 module.exports = { register, efIconFor };

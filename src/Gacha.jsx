@@ -375,8 +375,24 @@ function Intro({ gameId, gameName, T, cnOnly }) {
 
 /** 一種卡池類型：最近幾期大欄位 + 過往卡池速覽 */
 function GroupView({ gameId, group, T, onOpen }) {
+  const [search, setSearch] = useState('');
   const main = group.banners.slice(0, 3);
   const past = group.banners.slice(3);
+  // 跨卡池搜尋高星出貨紀錄（例如查歪了幾次常駐或上次抽到某角色）
+  const needle = search.trim().toLowerCase();
+  const hits = useMemo(() => {
+    if (!needle) return [];
+    const out = [];
+    for (const b of group.banners) {
+      for (const e of b.entries || []) {
+        if (e.type !== 'top') continue;
+        if (String(e.name || '').toLowerCase().includes(needle) || String(b.name || '').toLowerCase().includes(needle)) {
+          out.push({ banner: b, entry: e });
+        }
+      }
+    }
+    return out;
+  }, [group.banners, needle]);
   // 有大保底的卡池才講；最近一隻是不是 UP 判斷不了就不講
   const lastUp = MODELS[modelKeyFor(gameId, group.key)]?.guarantee ? lastTopUp(group) : null;
   const ended = endedBannerDays(group); // 和抽卡規劃同一個判斷，兩邊才不會一個說進行中、一個說換過了
@@ -385,10 +401,41 @@ function GroupView({ gameId, group, T, onOpen }) {
   return (
     <>
       <GachaPlanner key={`${gameId}|${group.key}`} gameId={gameId} group={group} T={T} />
-      {group.avgUp && (
-        <p className="g-avg">
-          這個卡池平均 <b>{group.avgUp.avg.toFixed(1)}</b> 抽出一個 UP（{group.avgUp.ups} 個 UP、{group.avgUp.pulls} 抽，不含目前已墊）
-        </p>
+      <div className="row g-search-bar">
+        {group.avgUp && (
+          <p className="g-avg">
+            這個卡池平均 <b>{group.avgUp.avg.toFixed(1)}</b> 抽出一個 UP（{group.avgUp.ups} 個 UP、{group.avgUp.pulls} 抽，不含目前已墊）
+          </p>
+        )}
+        {group.banners.length > 1 && (
+          <div className="search-wrap g-search-wrap">
+            <input className="search" placeholder={`搜尋歷期 ${T.top} 或卡池…`} aria-label="搜尋歷期出貨紀錄" value={search} onChange={(e) => setSearch(e.target.value)} />
+            {search && <button type="button" className="search-clear" onClick={() => setSearch('')} aria-label="清除搜尋">✕</button>}
+          </div>
+        )}
+      </div>
+      {needle && (
+        <div className="g-search-res">
+          <div className="card-meta">找到 {hits.length} 筆 {T.top} 紀錄{hits.length > 0 ? '（點擊可查看該期逐抽）' : ''}</div>
+          {hits.length > 0 && (
+            <div className="g-hitrow">
+              {hits.map((h, i) => (
+                <button type="button" key={`${h.banner.id}-${i}`} className={`g-hit small g-hit-btn ${h.entry.isUp === false ? 'off' : ''}`} onClick={() => onOpen(h.banner)} title={`${h.banner.name} · ${fmtDay(h.entry.time)}`}>
+                  <Avatar src={h.entry.icon} name={h.entry.name} size={40} />
+                  <div className="g-hit-name">
+                    <b>{h.entry.name}</b>
+                    <small>{h.banner.name}</small>
+                    {h.entry.isUp === false && <span className="g-wai">歪</span>}
+                  </div>
+                  <div className="g-hit-num">
+                    <b className={luck(h.entry.pity, group.pityMax)}>{h.entry.free ? '—' : h.entry.pity}</b>
+                    <small>{fmtShort(h.entry.time)}</small>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       )}
       <div className="g-cols">
         {main.map((b, i) => (
@@ -497,11 +544,23 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack }) {
     return () => { alive = false; };
   }, [gameId, accountId, group, banner]);
   const shown = useMemo(() => (grid || []).filter((x) => !tier || x.tier === tier), [grid, tier]);
+  const [limit, setLimit] = useState(150);
+  const moreRef = useRef(null);
+  useEffect(() => { setLimit(150); }, [gameId, accountId, group, banner, tier]);
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || limit >= shown.length || typeof IntersectionObserver === 'undefined') return undefined;
+    const io = new IntersectionObserver((entries) => {
+      if (entries[0]?.isIntersecting) setLimit((n) => n + 150);
+    }, { rootMargin: '240px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [limit, shown.length]);
   const tops = banner.entries.filter((e) => e.type === 'top');
 
   return (
     <div className="g-detail">
-      <button className="btn" onClick={onBack}>‹ 返回總覽</button>
+      <div className="g-detail-back"><button className="btn" onClick={onBack}>‹ 返回總覽</button></div>
       <div className="g-title">
         <h1>{banner.name}{banner.version ? <small> v{banner.version}</small> : null}</h1>
         <div className="g-sub">{group.label} · {fmtDay(banner.start)}{banner.end ? ` – ${fmtDay(banner.end)}` : ''}</div>
@@ -541,7 +600,7 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack }) {
       </div>
       {grid && !shown.length && <div className="g-empty">{banner.history ? `這期來自${banner.history}，只有出貨摘要，沒有逐抽紀錄` : "沒有可顯示的逐抽紀錄"}</div>}
       <div className="g-grid">
-        {shown.map((x) => (
+        {shown.slice(0, limit).map((x) => (
           <div key={x.id} className={`g-cell g-${x.tier}`} title={`${x.banner || ''} ${fmtFull(x.time)}`}>
             <Avatar src={x.icon} name={x.name} size={46} />
             <div className="g-cell-text">
@@ -555,6 +614,11 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack }) {
           </div>
         ))}
       </div>
+      {limit < shown.length && (
+        <div ref={moreRef} className="more-mods">
+          <button className="btn" onClick={() => setLimit((n) => n + 150)}>顯示更多（還有 {shown.length - limit} 抽）</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -562,16 +626,28 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack }) {
 function PasteDialog({ busy, onClose, onSubmit, error, T }) {
   const dlg = useDialog({ onClose: busy ? null : onClose, label: '貼上網址', dirty: () => Boolean(url.trim()) });
   const [url, setUrl] = useState('');
+  const extractUrl = (s) => {
+    const m = /https?:\/\/[^\s"'<>]+/i.exec(String(s || ''));
+    return m ? m[0] : String(s || '').trim();
+  };
+  const pasteClip = async () => {
+    try {
+      const txt = await navigator.clipboard?.readText?.();
+      if (txt) setUrl(extractUrl(txt));
+    } catch {}
+  };
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>貼上紀錄網址</h3>
-        <p className="card-meta">貼上含 {T.token}=… 的{T.page}網址。網址只用來這次下載，不會被保存。請勿把網址分享給別人。</p>
+        <p className="card-meta">貼上含 {T.token}=… 的{T.page}網址（若含前後文字會自動擷取網址）。網址只用來這次下載，不會被保存。請勿把網址分享給別人。</p>
         <textarea className="paste" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />
         {error && <div className="error-text">{error}</div>}
         <div className="row end">
+          {navigator.clipboard?.readText && <button type="button" className="btn" disabled={busy} onClick={pasteClip}>從剪貼簿貼上</button>}
+          <span className="spacer" />
           <button className="btn ghost" onClick={onClose}>取消</button>
-          <button className="btn primary" disabled={busy || !url.trim()} onClick={() => onSubmit(url.trim())}>{busy ? '下載中…' : '下載紀錄'}</button>
+          <button className="btn primary" disabled={busy || !url.trim()} onClick={() => onSubmit(extractUrl(url))}>{busy ? '下載中…' : '下載紀錄'}</button>
         </div>
       </div>
     </div>

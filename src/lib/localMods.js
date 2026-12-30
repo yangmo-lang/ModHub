@@ -11,6 +11,57 @@ export const SORTS = [
   ['mods', 'MOD 數量'],
 ];
 
+export const MOD_SORTS = [
+  ['name', '名稱'],
+  ['recent', '最近修改'],
+  ['enabled', '已啟用優先'],
+];
+const MOD_SORT_KEY = 'modhub.modSort';
+export function loadModSort() {
+  try {
+    const v = localStorage.getItem(MOD_SORT_KEY);
+    return MOD_SORTS.some(([k]) => k === v) ? v : 'name';
+  } catch { return 'name'; }
+}
+export function saveModSort(v) {
+  try { localStorage.setItem(MOD_SORT_KEY, v); } catch {}
+}
+
+/** 空白分詞 AND + `-詞` 排除搜尋（大小寫無關，text 需已小寫或由呼叫端處理） */
+export function matchesQuery(text, q) {
+  const s = String(q || '').trim().toLowerCase();
+  if (!s) return true;
+  const hay = String(text || '').toLowerCase();
+  for (const tok of s.split(/\s+/)) {
+    if (!tok) continue;
+    if (tok.startsWith('-') && tok.length > 1) {
+      if (hay.includes(tok.slice(1))) return false;
+    } else if (!hay.includes(tok)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** 點標籤 chip 時在搜尋欄中疊加加入 / 移除 `#tag`（保留其他關鍵字與多標籤組合） */
+export function toggleTagToken(query, tag) {
+  const needle = `#${tag}`.toLowerCase();
+  const parts = String(query || '').trim().split(/\s+/).filter(Boolean);
+  const idx = parts.findIndex((p) => p.toLowerCase() === needle);
+  if (idx >= 0) parts.splice(idx, 1);
+  else parts.push(`#${tag}`);
+  return parts.join(' ');
+}
+
+export function sortMods(mods = [], modSort = 'name') {
+  if (!modSort || modSort === 'name') return mods;
+  const arr = [...mods];
+  const recentAt = (m) => Math.max(Number(m.mtime) || 0, Number(m.origin?.installedAt) || 0);
+  if (modSort === 'recent') arr.sort((a, b) => recentAt(b) - recentAt(a) || a.name.localeCompare(b.name, 'zh-Hant'));
+  else if (modSort === 'enabled') arr.sort((a, b) => Number(Boolean(b.enabled)) - Number(Boolean(a.enabled)) || a.name.localeCompare(b.name, 'zh-Hant'));
+  return arr;
+}
+
 const PREF_KEY = 'modhub.sidebar';
 /** 側欄的排序與「只看有 MOD」：記住使用者上次的選擇（屬性、星級等每個遊戲不同，切換遊戲就清掉） */
 export function loadSidebarPrefs() {
@@ -55,9 +106,9 @@ export function passFacet(facet, meta) {
 /** 左側分類清單：角色分類（依排序）與其他分類 */
 export function splitCategories(data, { q = '', sort = 'release', facet = EMPTY_FACET } = {}) {
   const mods = data.mods || [];
-  const matchQ = (c) => !q || `${c.name} ${c.displayName} ${c.character?.en || ''}`.toLowerCase().includes(q)
+  const matchQ = (c) => !q || matchesQuery(`${c.name} ${c.displayName} ${c.character?.en || ''}`, q)
     // 和右側清單用同一套比對（含 #標籤 與備註），不然開了側欄篩選時搜標籤會把所有分類濾掉
-    || mods.some((m) => m.category === c.name && modText(m).includes(q));
+    || mods.some((m) => m.category === c.name && matchesQuery(modText(m), q));
   const real = (data.categories || []).filter((c) => !c.virtual);
   let charCats = real.filter((c) => c.character && passFacet(facet, c.character.meta) && matchQ(c));
   if (facet.hasMods) charCats = charCats.filter((c) => c.total > 0);
@@ -69,7 +120,7 @@ export function splitCategories(data, { q = '', sort = 'release', facet = EMPTY_
 /** 「尚未建立資料夾的角色」 */
 export function missingCharsOf(list = [], { q = '', sort = 'release', facet = EMPTY_FACET } = {}) {
   if (facet.hasMods) return [];
-  const out = list.filter((c) => passFacet(facet, c.meta) && (!q || `${c.name} ${c.nameTw} ${c.en}`.toLowerCase().includes(q)));
+  const out = list.filter((c) => passFacet(facet, c.meta) && (!q || matchesQuery(`${c.name} ${c.nameTw} ${c.en}`, q)));
   return sortChars(out, sort === 'mods' ? 'release' : sort, (c) => c.meta, (c) => c.nameTw, () => 0);
 }
 
@@ -92,7 +143,7 @@ export function filterMods(mods = [], { category = ALL, filter = 'all', q = '', 
     if (filter === 'off' && m.enabled) return false;
     if (filter === 'update' && !updates?.get(m.path)?.hasUpdate) return false;
     if (filter === 'conflict' && !conflicts?.get(m.path)?.length) return false;
-    if (q && !modText(m).includes(q)) return false;
+    if (q && !matchesQuery(modText(m), q)) return false;
     return true;
   });
 }

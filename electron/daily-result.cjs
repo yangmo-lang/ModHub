@@ -9,7 +9,7 @@
 //   status：'ok' 成功、'fail' 失敗、'running' 執行中、'already' 之前就完成（例如週常）、'notrun' 沒執行（interrupted = 開始了沒結束）、'skip' 依設定今天不用跑
 const fs = require('node:fs');
 const path = require('node:path');
-const yaml = require('js-yaml');
+const yaml = require('./yaml.cjs');
 const odTasks = require('./onedragon-tasks.cjs');
 const odApps = require('./onedragon-apps.cjs');
 const m7a = require('./m7a.cjs');

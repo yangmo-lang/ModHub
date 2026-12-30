@@ -27,12 +27,26 @@ function effPaths(gameDir) {
   return { plugin, mods: path.join(plugin, 'mods'), disabled: path.join(plugin, 'mods_disabled'), dll: path.join(plugin, 'eff.dll') };
 }
 
-/** XXMI Launcher 設定裡終末地的遊戲資料夾 */
+/** XXMI Launcher 設定裡終末地的遊戲資料夾（依檔案修改時間快取，避免 modimg:// 每張圖同步讀檔） */
+const xxmiDirCache = new Map(); // xxmiRoot → { sig, value, checkedAt }
 function gameDirFromXxmi(xxmiRoot) {
+  if (!xxmiRoot) return '';
+  const cfgPath = path.join(xxmiRoot, 'XXMI Launcher Config.json');
+  const hit = xxmiDirCache.get(xxmiRoot);
   try {
-    const cfg = JSON.parse(fs.readFileSync(path.join(xxmiRoot, 'XXMI Launcher Config.json'), 'utf8'));
-    return cfg?.Importers?.EFMI?.Importer?.game_folder || '';
-  } catch { return ''; }
+    const st = fs.statSync(cfgPath);
+    const sig = `${st.mtimeMs}:${st.size}`;
+    if (hit && hit.sig === sig) return hit.value;
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    const value = cfg?.Importers?.EFMI?.Importer?.game_folder || '';
+    if (xxmiDirCache.size > 32) xxmiDirCache.clear();
+    xxmiDirCache.set(xxmiRoot, { sig, value, checkedAt: Date.now() });
+    return value;
+  } catch {
+    if (hit && !hit.sig && Date.now() - hit.checkedAt < 3000) return '';
+    xxmiDirCache.set(xxmiRoot, { sig: '', value: '', checkedAt: Date.now() });
+    return '';
+  }
 }
 
 /** 設定裡指定的資料夾優先，其次用 XXMI 的設定 */

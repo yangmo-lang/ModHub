@@ -13,6 +13,8 @@ const GAME_NAME = { SRMI: '星鐵', WWMI: '鳴潮', ZZMI: '絕區零', EFMI: '�
 export default function BackupSettings({ keep: keepInit = 0, onSaved, openSignal, onChanged }) {
   const [list, setList] = useState(null);
   const [open, setOpen] = useState(false);
+  const [gameFilter, setGameFilter] = useState('');
+  const [q, setQ] = useState('');
   const [keep, setKeep] = useState(Number(keepInit) || 0);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
@@ -59,9 +61,25 @@ export default function BackupSettings({ keep: keepInit = 0, onSaved, openSignal
         }}>全部清除</button>
       </div>
       {msg && <div className={msg.kind === 'error' ? 'error-text' : 'card-meta ok-text'}>{msg.text}</div>}
-      {open && list && (
+      {open && list && (() => {
+        const games = [...new Set(list.map((b) => b.gameId))];
+        const needle = q.trim().toLowerCase();
+        const shown = list.filter((b) => (!gameFilter || b.gameId === gameFilter)
+          && (!needle || `${b.name} ${b.originalRel || ''} ${GAME_NAME[b.gameId] || b.gameId}`.toLowerCase().includes(needle)));
+        return (
         <div className="bk-list">
-          {list.map((b) => (
+          {list.length > 3 && (
+            <div className="row bk-filter">
+              {games.length > 1 && (
+                <select aria-label="依遊戲篩選備份" value={gameFilter} onChange={(e) => setGameFilter(e.target.value)}>
+                  <option value="">全部遊戲</option>
+                  {games.map((g) => <option key={g} value={g}>{GAME_NAME[g] || g}</option>)}
+                </select>
+              )}
+              <input className="search" placeholder="搜尋備份名稱…" aria-label="搜尋備份名稱" value={q} onChange={(e) => setQ(e.target.value)} />
+            </div>
+          )}
+          {shown.map((b) => (
             <div key={b.id} className="bk-row">
               <div className="bk-main">
                 <b title={b.path}><span translate="no">{b.name}</span>{b.version ? <small> v{String(b.version).replace(/^v/i, '')}</small> : null}</b>
@@ -77,8 +95,10 @@ export default function BackupSettings({ keep: keepInit = 0, onSaved, openSignal
               <button className="btn small danger" disabled={busy} title="移到資源回收筒" onClick={() => run(async () => { await api.backupsRemove([b.id]); return `已把「${b.name}」的備份移到資源回收筒`; })}>刪除</button>
             </div>
           ))}
+          {!shown.length && <div className="card-meta">沒有符合條件的備份</div>}
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

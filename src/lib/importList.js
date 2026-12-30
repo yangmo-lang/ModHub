@@ -28,8 +28,15 @@ export function loadList() {
   } catch { return []; }
 }
 
+const listeners = new Set();
+export function subscribeImportList(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
 export function saveList(list) {
   localStorage.setItem(KEY, JSON.stringify(list));
+  for (const fn of listeners) try { fn(list); } catch {}
   return list;
 }
 

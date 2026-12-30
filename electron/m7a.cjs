@@ -8,7 +8,7 @@ const { badConfig } = require('./err-text.cjs');
 const path = require('node:path');
 // 小助手只在 Windows 上跑：路徑偵測一律用 Windows 規則（在其他系統跑測試時結果也一樣）
 const wpath = path.win32;
-const yaml = require('js-yaml');
+const yaml = require('./yaml.cjs');
 const epic = require('./epic.cjs');
 
 const EXE = 'March7th Assistant.exe';
@@ -166,7 +166,7 @@ function readYamlDoc(root) {
   const file = configFile(root);
   if (!file || !fs.existsSync(file)) return { file, exists: false, doc: null };
   try {
-    const doc = yaml.load(fs.readFileSync(file, 'utf8'), { schema: SCHEMA });
+    const doc = yaml.load(fs.readFileSync(file, 'utf8'), { schema: getSchema() });
     if (!doc || typeof doc !== 'object') return { file, exists: true, doc: null, error: 'config.yaml 格式異常' };
     return { file, exists: true, doc };
   } catch (e) {
@@ -174,22 +174,24 @@ function readYamlDoc(root) {
   }
 }
 
-// 日期（例如 2026-12-01）照原文寫回，不要變成 2026-12-01T00:00:00.000Z
+// 日期（例如 2026-12-01）照原文寫回，不要變成 2026-12-01T00:00:00.000Z（懶初始化，未讀寫 YAML 時不載入 js-yaml）
 class RawDate { constructor(raw) { this.raw = raw; } }
-const SCHEMA = yaml.DEFAULT_SCHEMA.extend({ implicit: [new yaml.Type('tag:yaml.org,2002:timestamp', {
+let _schema = null;
+const getSchema = () => (_schema ||= yaml.DEFAULT_SCHEMA.extend({ implicit: [new yaml.Type('tag:yaml.org,2002:timestamp', {
   kind: 'scalar',
   resolve: (s) => s !== null && /^\d{4}-\d\d?-\d\d?(?:(?:[Tt]|[ \t]+)\d\d?:\d\d:\d\d(?:\.\d*)?(?:[ \t]*(?:Z|[-+]\d\d?(?::\d\d)?))?)?$/.test(s),
   construct: (s) => new RawDate(s),
   instanceOf: RawDate,
   represent: (d) => d.raw,
-})] });
-const dump = (v) => yaml.dump(v, { lineWidth: -1, noRefs: true, schema: SCHEMA });
+})] }));
+const dump = (v) => yaml.dump(v, { lineWidth: -1, noRefs: true, schema: getSchema() });
 
 /**
  * 只換掉有改的最外層欄位，其他行（註解、排版）原封不動；做不到就回 null，由呼叫端整份重寫
  */
 function patchYaml(text, doc) {
-  const old = yaml.load(text, { schema: SCHEMA });
+  const schema = getSchema();
+  const old = yaml.load(text, { schema });
   if (!old || typeof old !== 'object' || Object.keys(old).some((k) => !(k in doc))) return null;
   const nl = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.split(/\r?\n/);
@@ -210,13 +212,13 @@ function patchYaml(text, doc) {
     let note = '';
     if (end === at + 1 && block.length === 1) {
       for (const m of lines[at].matchAll(/\s+#/g)) {
-        try { if (dump(yaml.load(lines[at].slice(0, m.index), { schema: SCHEMA })) === dump({ [k]: old[k] })) { note = lines[at].slice(m.index); break; } } catch { /* 切在引號中間 */ }
+        try { if (dump(yaml.load(lines[at].slice(0, m.index), { schema })) === dump({ [k]: old[k] })) { note = lines[at].slice(m.index); break; } } catch { /* 切在引號中間 */ }
       }
     }
     lines.splice(at, end - at, block[0] + note, ...block.slice(1));
   }
   const out = lines.join(nl);
-  return dump(yaml.load(out, { schema: SCHEMA })) === dump({ ...old, ...doc }) ? out : null;
+  return dump(yaml.load(out, { schema })) === dump({ ...old, ...doc }) ? out : null;
 }
 
 /** 寫回 YAML 物件（首次修改前備份為 .modhub-bak，原子替換） */

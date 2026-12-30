@@ -205,11 +205,12 @@ function useDailyRun(reload, showToast) {
  * 首頁總覽：所有遊戲一頁看完（只讀快取，不連網）
  * onOpen(gameId, view, opts)：切到那個遊戲的某個分頁（opts.filter = 'update' 會直接篩出有更新的 MOD）
  */
-export default function Overview({ onOpen, showToast, memo }) {
+export default function Overview({ onOpen, showToast, memo, onLaunch = null, xxmiOk = false, launching = null }) {
   const [games, setGames] = useState(memo?.current?.games || null);
   const [gacha, setGacha] = useState(memo?.current?.gacha || {});
   const [err, setErr] = useState('');
   const [efEssence, setEfEssence] = useState(null);
+  const [checkingAll, setCheckingAll] = useState('');
   const mounted = useRef(true);
   const load = () => {
     setErr('');
@@ -254,6 +255,25 @@ export default function Overview({ onOpen, showToast, memo }) {
   if (!games) return <div className="empty">載入中…</div>;
   const totalUpdates = games.reduce((s, g) => s + g.updates, 0);
   const totalMods = games.reduce((s, g) => s + g.mods, 0);
+  const trackedGames = games.filter((g) => g.available && g.tracked > 0);
+  const checkAllUpdates = async () => {
+    if (checkingAll || !trackedGames.length) return;
+    let found = 0;
+    try {
+      for (const g of trackedGames) {
+        if (!mounted.current) return;
+        setCheckingAll(g.short || g.name);
+        const r = await api.updatesCheck?.(g.id).catch(() => null);
+        if (r?.results) found += Object.values(r.results).filter((x) => x?.hasUpdate).length;
+      }
+      if (mounted.current) {
+        showToast?.(found ? `已檢查 ${trackedGames.length} 款遊戲，共發現 ${found} 個可更新 MOD` : `已檢查 ${trackedGames.length} 款遊戲，目前都是最新版`);
+        reload();
+      }
+    } finally {
+      if (mounted.current) setCheckingAll('');
+    }
+  };
 
   return (
     <div className="overview">
@@ -262,9 +282,16 @@ export default function Overview({ onOpen, showToast, memo }) {
           <h2>總覽</h2>
           <span className="card-meta">{totalMods} 個 MOD{totalUpdates ? ` · ${totalUpdates} 個可以更新` : ''} · 卡池與抽卡資料來自各分頁上次讀取的結果</span>
         </div>
-        <button className="btn" disabled={Boolean(pools.updating)} onClick={() => { reload(); pools.update(games); }}>
-          {pools.updating ? `更新卡池中…（${pools.updating}）` : '↻ 重新整理'}
-        </button>
+        <div className="row ov-head-actions">
+          {trackedGames.length > 0 && (
+            <button className="btn" disabled={Boolean(checkingAll)} onClick={checkAllUpdates} title="依序檢查所有有記錄來源的遊戲 MOD 更新">
+              {checkingAll ? `檢查更新…（${checkingAll}）` : '⇩ 檢查全部更新'}
+            </button>
+          )}
+          <button className="btn" disabled={Boolean(pools.updating)} onClick={() => { reload(); pools.update(games); }}>
+            {pools.updating ? `更新卡池中…（${pools.updating}）` : '↻ 重新整理'}
+          </button>
+        </div>
       </header>
       <TodayBar games={games} hoyo={hoyo} onOpen={onOpen} showToast={showToast} />
       <HoyoBar sign={hoyo.sign} onChanged={hoyo.reload} showToast={showToast} onOpenRecords={(g) => onOpen(g, 'records')} />
@@ -280,7 +307,14 @@ export default function Overview({ onOpen, showToast, memo }) {
                 {g.logo ? <img src={img(g.logo)} alt="" draggable="false" /> : <span className={`game-badge badge-${g.id.toLowerCase()}`}>{g.short}</span>}
               </button>
               <div className="ov-body">
-                <h3>{g.name}</h3>
+                <div className="ov-title-row">
+                  <h3>{g.name}</h3>
+                  {g.available && xxmiOk && onLaunch && (
+                    <button className="btn small primary" disabled={Boolean(launching)} onClick={() => onLaunch(g.id)} title="透過 XXMI 載入 MOD 並啟動遊戲">
+                      {launching === g.id ? '啟動中…' : '▶ 啟動'}
+                    </button>
+                  )}
+                </div>
                 {g.available ? (
                   <div className="ov-stats">
                     <button className="ov-stat" onClick={() => onOpen(g.id, 'local')}><b>{g.mods}</b><small>MOD</small></button>

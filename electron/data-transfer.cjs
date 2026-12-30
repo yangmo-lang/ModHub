@@ -41,6 +41,8 @@ const LOCAL_NOT_CARRIED = {
   'modhub.overlayMode': '遊戲內面板停在 MOD 或地圖',
   'modhub.blueprint.server': '藍圖庫停在哪個伺服器',
   'modhub.paletteRecent': '指令面板最近使用紀錄',
+  'modhub.modSort': '本機 MOD 卡片排序方式',
+  'modhub.installDisableOthers': '安裝 MOD 時預設停用同分類其他 MOD',
   'modhub.blueprint.mode': '藍圖分頁停在哪一邊',
   'modhub.blueprint.site': '藍圖分頁上次看的網站',
   'modhub.blueprint.importList': '藍圖「匯入遊戲」的暫時清單',
@@ -366,6 +368,12 @@ function backupBeforeImport(userDataDir, now) {
   copy(f.modUsage, 'mod-usage.json');
   copy(f.bpHistory, path.join('blueprints', 'conversions.json'));
   for (const g of fs.existsSync(f.gacha) ? fs.readdirSync(f.gacha).filter((x) => GAME_ID.test(x)) : []) copy(path.join(f.gacha, g), path.join('gacha', g));
+  // 只留最近 5 份匯入前備份，避免重覆匯入長期累積數百 MB
+  try {
+    const base = path.join(userDataDir, 'import-backups');
+    const all = fs.readdirSync(base, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort().reverse();
+    for (const old of all.slice(5)) fs.rmSync(path.join(base, old), { recursive: true, force: true });
+  } catch {}
   return dir;
 }
 

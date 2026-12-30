@@ -32,11 +32,23 @@ async function cacheSize(userDataDir) {
   return n;
 }
 
-/** 圖鑑、養成資料表、線上列表等可重建的資料快取 */
+const DATA_CACHE_FILES = ['online-list-cache.json', 'hoyo-notes-cache.json', 'record-signatures.json', 'relic-sets.json'];
+
+/** 各遊戲抽卡目錄下的 _meta 資料夾（卡池歷史與圖示快取，不動帳號抽卡紀錄） */
+async function gachaMetaDirs(userDataDir) {
+  const root = path.join(userDataDir, 'gacha');
+  let entries;
+  try { entries = await fs.promises.readdir(root, { withFileTypes: true }); } catch { return []; }
+  return entries.filter((e) => e.isDirectory()).map((e) => path.join(root, e.name, '_meta'));
+}
+
+/** 圖鑑、養成資料表、展示櫃對照表、抽卡卡池中繼資料與線上列表等可重建的資料快取 */
 async function dataCacheSize(userDataDir) {
   let n = await folderSize(path.join(userDataDir, 'codex'));
   n += await folderSize(path.join(userDataDir, 'planner', 'model-cache'));
-  n += await fileSize(path.join(userDataDir, 'online-list-cache.json'));
+  n += await folderSize(path.join(userDataDir, 'showcase'));
+  for (const d of await gachaMetaDirs(userDataDir)) n += await folderSize(d);
+  for (const f of DATA_CACHE_FILES) n += await fileSize(path.join(userDataDir, f));
   for (const f of await plannerCacheFiles(userDataDir)) n += await fileSize(f);
   return n;
 }
@@ -46,7 +58,7 @@ async function usage(userDataDir) {
   const [total, backups, archives, cache, dataCache, dl, stg] = await Promise.all([
     folderSize(userDataDir),
     folderSize(path.join(userDataDir, 'backups')),
-    folderSize(path.join(userDataDir, 'archives')),
+    folderSize(path.join(userDataDir, 'archive')),
     cacheSize(userDataDir),
     dataCacheSize(userDataDir),
     folderSize(path.join(userDataDir, 'downloads')),
@@ -91,14 +103,16 @@ async function clearCache({ session, userDataDir, isOnline = () => true, isBusy 
   return { freed: Math.max(0, before - await cacheSize(userDataDir)), skipped };
 }
 
-/** 清除圖鑑、養成資料表與線上列表快取（不動使用者的養成計畫、抽卡紀錄與登入） */
+/** 清除圖鑑、養成資料表、展示櫃對照表與線上列表快取（不動使用者的養成計畫、抽卡紀錄與登入） */
 async function clearDataCache({ userDataDir, isOnline = () => true }) {
   if (!isOnline()) throw new Error('目前沒有網路，清掉資料快取後圖鑑與養成會讀不到，連上網路後再清');
   const before = await dataCacheSize(userDataDir);
   const rm = (p) => fs.promises.rm(p, { recursive: true, force: true }).catch(() => {});
   await rm(path.join(userDataDir, 'codex'));
   await rm(path.join(userDataDir, 'planner', 'model-cache'));
-  await rm(path.join(userDataDir, 'online-list-cache.json'));
+  await rm(path.join(userDataDir, 'showcase'));
+  for (const d of await gachaMetaDirs(userDataDir)) await rm(d);
+  for (const f of DATA_CACHE_FILES) await rm(path.join(userDataDir, f));
   for (const f of await plannerCacheFiles(userDataDir)) await rm(f);
   return { freed: Math.max(0, before - await dataCacheSize(userDataDir)) };
 }

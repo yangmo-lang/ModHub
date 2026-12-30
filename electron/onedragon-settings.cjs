@@ -6,7 +6,7 @@
 // 寫入只改定義表裡列出的欄位（其他欄位與計畫清單原樣保留），第一次覆寫前備份成 .modhub-bak。
 const fs = require('node:fs');
 const path = require('node:path');
-const yaml = require('js-yaml');
+const yaml = require('./yaml.cjs');
 const { toTw } = require('./characters.cjs');
 const apps = require('./onedragon-apps.cjs');
 

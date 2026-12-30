@@ -1,5 +1,6 @@
 // 崩壞：星穹鐵道自動每日（March7thAssistant 三月七小助手）的主程序：狀態、啟動、定時、完整任務設定讀寫、下載官方壓縮檔
 const fs = require('node:fs');
+const path = require('node:path');
 const m7a = require('./m7a.cjs');
 const m7aSettings = require('./m7a-settings.cjs');
 const od = require('./onedragon.cjs'); // 共用 dueNow / nextRun / dateKey / scheduleKey
@@ -164,6 +165,13 @@ function register(ipcMain, ctx) {
     const found = need();
     const file = m7a.configFile(found);
     if (fs.existsSync(file)) ctx.shell.showItemInFolder(file); else await ctx.shell.openPath(found);
+  });
+  ipcMain.handle('m7a:openLogs', async () => {
+    const found = need();
+    const dir = fs.existsSync(path.join(found, 'userdata', 'logs')) ? path.join(found, 'userdata', 'logs')
+      : fs.existsSync(path.join(found, 'logs')) ? path.join(found, 'logs') : found;
+    const err = await ctx.shell.openPath(dir);
+    if (err) throw new Error(`無法開啟紀錄資料夾：${err}`);
   });
   ipcMain.handle('m7a:tasks', async () => m7aSettings.readAll(need()));
   // 查程序清單要 0.4 秒左右：和設定分開問，畫面先出來（寫入時會再擋一次）

@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const { badConfig } = require('./err-text.cjs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const yaml = require('js-yaml');
+const yaml = require('./yaml.cjs');
 const { toTw } = require('./characters.cjs');
 
 /** 顯示用：簡體 → 繁體對照（設定檔裡仍存 OneDragon 的原文） */

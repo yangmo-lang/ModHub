@@ -5,7 +5,7 @@ import { render, screen, fireEvent, cleanup, waitFor, act, renderHook } from '@t
 
 const api = {};
 window.modhub = api;
-const { default: Online, modLinkId } = await import('../Online.jsx');
+const { default: Online, modLinkId, modLinkInfo } = await import('../Online.jsx');
 const { default: Sidebar } = await import('../local/Sidebar.jsx');
 const { default: Overview } = await import('../Overview.jsx');
 const { InstallDialog } = await import('../Jobs.jsx');
@@ -25,15 +25,18 @@ afterEach(cleanup);
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
 describe('線上下載', () => {
-  it('GameBanana 網址認得出編號', () => {
+  it('GameBanana / Nexus 網址認得出編號', () => {
     expect(['https://gamebanana.com/mods/555', 'gamebanana.com/mods/download/12#x', 'https://gamebanana.com/tools/3', 'Kafka'].map(modLinkId)).toEqual(['555', '12', '', '']);
+    expect(modLinkInfo('https://www.nexusmods.com/honkaistarrail/mods/987?tab=files')).toEqual({ source: 'nexus', id: '987', domain: 'honkaistarrail' });
+    expect(modLinkInfo('https://gamebanana.com/mods/555')).toEqual({ source: 'gamebanana', id: '555' });
+    expect(modLinkInfo('Kafka')).toBeNull();
   });
 
   it('貼到別款遊戲的網址會擋下來', async () => {
     const toast = vi.fn();
     render(<Online gameId="SRMI" characters={chars} showAdult setShowAdult={() => {}} showToast={toast} />);
     await flush();
-    const box = screen.getByPlaceholderText(/GameBanana 網址/);
+    const box = screen.getByPlaceholderText(/GameBanana.*網址/);
     fireEvent.change(box, { target: { value: 'https://gamebanana.com/mods/555' } });
     await act(async () => { fireEvent.submit(box.closest('form')); });
     await flush();
@@ -47,17 +50,17 @@ describe('線上下載', () => {
     const page = (g) => <Online gameId={g} characters={chars} showAdult setShowAdult={() => {}} showToast={() => {}} memo={memo} />;
     render(page('SRMI'));
     await flush();
-    const box = screen.getByPlaceholderText(/GameBanana 網址/);
+    const box = screen.getByPlaceholderText(/GameBanana.*網址/);
     fireEvent.change(box, { target: { value: 'dress' } });
     await act(async () => { fireEvent.submit(box.closest('form')); });
     cleanup();
     const back = render(page('SRMI'));
     await flush();
-    expect(screen.getByPlaceholderText(/GameBanana 網址/).value).toBe('dress');
+    expect(screen.getByPlaceholderText(/GameBanana.*網址/).value).toBe('dress');
     expect(api.onlineList).toHaveBeenLastCalledWith('SRMI', 'gamebanana', expect.objectContaining({ search: 'dress' }));
     back.rerender(page('GIMI'));
     await flush();
-    expect(screen.getByPlaceholderText(/GameBanana 網址/).value).toBe('');
+    expect(screen.getByPlaceholderText(/GameBanana.*網址/).value).toBe('');
   });
 });
 

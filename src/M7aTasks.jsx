@@ -272,6 +272,11 @@ function PowerPlanEditor({ f, value, data, busy, onChange }) {
     onChange([...value, [type, name, Math.max(1, Math.min(999, Number(times) || 1))]]);
   };
   const remove = (idx) => onChange(value.filter((_, i) => i !== idx));
+  const duplicate = (idx) => {
+    const next = [...value];
+    next.splice(idx + 1, 0, [...value[idx]]);
+    onChange(next);
+  };
   const setCount = (idx, n) => onChange(value.map((r, i) => (i === idx ? [r[0], r[1], Math.max(1, Math.min(999, Number(n) || 1))] : r)));
   const move = (idx, d) => {
     const j = idx + d;
@@ -280,24 +285,39 @@ function PowerPlanEditor({ f, value, data, busy, onChange }) {
     [next[idx], next[j]] = [next[j], next[idx]];
     onChange(next);
   };
+  const costOf = (t) => (/花萼/.test(t) ? 10 : /凝滞|凝滯|历战|歷戰/.test(t) ? 30 : /侵蚀|侵蝕|饰品|飾品|遗器|遺器/.test(t) ? 40 : 0);
+  const totalRuns = value.reduce((s, r) => s + (Number(r[2]) || 0), 0);
+  const totalPower = value.reduce((s, r) => s + costOf(r[0]) * (Number(r[2]) || 0), 0);
 
   return (
     <div className="od-shiyu">
-      <span>{f.label}</span>
+      <div className="row plan-head-row">
+        <span>{f.label}</span>
+        {value.length > 0 && <span className="card-meta">共 {totalRuns} 次{totalPower > 0 ? ` · 約需 ${totalPower} 開拓力` : ''}</span>}
+      </div>
       {value.length === 0 && <span className="card-meta">目前沒有體力計畫（將直接刷下方的預設副本）。</span>}
-      {value.map((row, i) => (
+      {value.map((row, i) => {
+        const cur = Number(row[2]) || 1;
+        return (
         <div key={`${row[0]}-${row[1]}-${i}`} className="od-plan">
           <b className="od-plan-name">{typeLabel(row[0])} · {nameLabel(row[0], row[1])}</b>
-          <label className="inline">
-            次數
-            <DraftNumber min={1} max={999} value={row[2]} disabled={busy} onCommit={(n) => setCount(i, n)} />
-          </label>
+          <span className="step-btns">
+            <button type="button" className="icon-btn" disabled={busy || cur <= 1} onClick={() => setCount(i, cur - 1)} title="減少 1 次" aria-label="減少 1 次">−</button>
+            <label className="inline">
+              次數
+              <DraftNumber min={1} max={999} value={row[2]} disabled={busy} onCommit={(n) => setCount(i, n)} />
+            </label>
+            <button type="button" className="icon-btn" disabled={busy || cur >= 999} onClick={() => setCount(i, cur + 1)} title="增加 1 次" aria-label="增加 1 次">＋</button>
+            <button type="button" className="time-chip" disabled={busy || cur >= 999} onClick={() => setCount(i, cur + 6)} title="增加 6 次">+6</button>
+          </span>
           <span className="od-move">
+            <button type="button" className="icon-btn" disabled={busy} onClick={() => duplicate(i)} title="複製這個計畫" aria-label="複製這個計畫">⧉</button>
             <MoveButtons index={i} count={value.length} disabled={busy} onMove={move} />
             <button type="button" className="icon-btn danger" disabled={busy} onClick={() => remove(i)} title="刪除" aria-label="刪除">✕</button>
           </span>
         </div>
-      ))}
+        );
+      })}
       <div className="row">
         <select className="sel" value={type} disabled={busy} onChange={(e) => setType(e.target.value)}>
           {types.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}

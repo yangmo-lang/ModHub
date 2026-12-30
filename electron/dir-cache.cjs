@@ -35,7 +35,7 @@ function relevant(e) {
   const name = e.name.toLowerCase();
   const dot = name.lastIndexOf('.');
   const ext = dot > 0 ? name.slice(dot) : '';
-  return ext === '.ini' || IMAGE_EXT.has(ext) || name.startsWith('_cover');
+  return ext === '.ini' || IMAGE_EXT.has(ext) || name.startsWith('_cover') || name === '.modhub.json';
 }
 
 /** NTFS 才有 ::$INDEX_ALLOCATION 這個資料流名稱；網路路徑一律不算 */

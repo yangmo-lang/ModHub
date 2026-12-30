@@ -2,10 +2,10 @@ import React, { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState 
 import ModCard from '../ModCard.jsx';
 import EffBar from '../EffBar.jsx';
 import { lazyRetry } from '../PageBoundary.jsx';
-import { api, errText } from '../common.jsx';
+import { api, errText, img } from '../common.jsx';
 import MoreMenu from '../MoreMenu.jsx';
 import { ago } from '../hooks.js';
-import { ALL, UNCAT, nextSelection, pruneSelection, followId, soloPlan, skippedNote } from '../lib/localMods.js';
+import { ALL, UNCAT, MOD_SORTS, toggleTagToken, nextSelection, pruneSelection, followId, soloPlan, skippedNote } from '../lib/localMods.js';
 import { MOD_MIME, dragPaths } from '../lib/dragMods.js';
 import { moveFocus, columnsOf } from '../lib/kbNav.js';
 import { useDialog } from '../lib/useDialog.js';
@@ -48,22 +48,28 @@ function BulkBar({ count, hidden, total, busy, isEff, onAll, onClear, onEnable, 
 }
 
 /** 衝突清單：兩兩列出改到同一個模型的 MOD，各自可以停用 */
-function ConflictsDialog({ pairs, pending, busy, catLabel = (x) => x, onDisable, onShow, onClose }) {
+function ConflictsDialog({ pairs, pending, busy, modByPath, catLabel = (x) => x, onDisable, onShow, onClose }) {
   const dlg = useDialog({ onClose, label: 'MOD 衝突' });
   const major = pairs.filter((p) => p.major !== false);
   const minor = pairs.filter((p) => p.major === false);
   const row = (p) => (
     <div className="cf-row" key={`${p.a.path}|${p.b.path}`}>
-      {[p.a, p.b].map((m, i) => (
-        <React.Fragment key={m.path}>
-          {i === 1 && <span className="cf-vs" title={`有 ${p.shared} 個部位重疊`}>⇄ {p.shared}</span>}
-          <div className="cf-mod">
-            <button className="link" translate="no" onClick={() => onShow(m)} title={m.path}>{m.name}</button>
-            <small>{catLabel(m.category)}</small>
-            <button className="btn small" disabled={busy} onClick={() => onDisable(m)}>停用</button>
-          </div>
-        </React.Fragment>
-      ))}
+      {[p.a, p.b].map((m, i) => {
+        const full = modByPath?.get(m.path);
+        return (
+          <React.Fragment key={m.path}>
+            {i === 1 && <span className="cf-vs" title={`有 ${p.shared} 個部位重疊`}>⇄ {p.shared}</span>}
+            <div className="cf-mod">
+              {full?.preview && <img className="cf-thumb" src={img(full.preview, { w: 120, v: full.mtime })} alt="" decoding="async" />}
+              <div className="cf-info">
+                <button className="link" translate="no" onClick={() => onShow(m)} title={m.path}>{m.name}</button>
+                <small>{catLabel(m.category)}</small>
+              </div>
+              <button className="btn small" disabled={busy} onClick={() => onDisable(m)}>停用</button>
+            </div>
+          </React.Fragment>
+        );
+      })}
     </div>
   );
   return (
@@ -84,12 +90,49 @@ function ConflictsDialog({ pairs, pending, busy, catLabel = (x) => x, onDisable,
   );
 }
 
+/** 預覽圖大圖檢視（支援左右切換與設為封面） */
+function Lightbox({ mod, busy, onSetCover, onClose }) {
+  const pics = mod.previews?.length ? mod.previews : mod.preview ? [mod.preview] : [];
+  const [idx, setIdx] = useState(0);
+  const dlg = useDialog({ onClose, label: mod.name });
+  const step = (d) => setIdx((i) => (i + d + pics.length) % pics.length);
+  useEffect(() => {
+    if (pics.length < 2) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pics.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cur = pics[Math.min(idx, pics.length - 1)];
+  if (!cur) return null;
+  return (
+    <div className="modal-bg lightbox-bg" onClick={onClose}>
+      <div className="modal lightbox" onClick={(e) => e.stopPropagation()} {...dlg}>
+        <div className="lightbox-head">
+          <b translate="no">{mod.name}</b>
+          {pics.length > 1 && <span className="card-meta">{idx + 1} / {pics.length}</span>}
+          <span className="spacer" />
+          {onSetCover && idx > 0 && <button className="btn small" disabled={busy} onClick={() => onSetCover(cur)}>設為封面</button>}
+          <button className="btn small ghost" onClick={onClose}>關閉</button>
+        </div>
+        <div className="lightbox-stage">
+          {pics.length > 1 && <button className="lightbox-nav" onClick={() => step(-1)} aria-label="上一張預覽圖">‹</button>}
+          <img src={img(cur, { v: mod.mtime })} alt={mod.name} />
+          {pics.length > 1 && <button className="lightbox-nav" onClick={() => step(1)} aria-label="下一張預覽圖">›</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * 本機 MOD 右側：工具列、EFF 列、多選操作列、MOD 卡片
  * App 用 scanId 當 key：換遊戲就重新掛載。memo（Map）記著每個遊戲的多選與捲到哪裡，切分頁、換遊戲回來照舊
  */
 export default function LocalView({
-  gameId, scanId, isEff, data, busy, visibleMods, query, setQuery, filter, setFilter,
+  gameId, scanId, isEff, data, busy, visibleMods, query, setQuery, filter, setFilter, modSort = 'name', setModSort = null,
   rescan, setShowPresets, onShowSettings, showToast, act, setPicker, setKeysFor, setCategory,
   toggle, trash, moveMod, insights, settings = {}, gameName = '', onSaveSettings, onOpenOnline, onShowWelcome, findOnline = null, category = '',
   facetActive = false, onClearFacet, fixRequest = null, onFixHandled, memo = null,
@@ -103,6 +146,7 @@ export default function LocalView({
   const [tagging, setTagging] = useState(null); // [mod]
   const [showRandom, setShowRandom] = useState(false);
   const [focusId, setFocusId] = useState(null); // 鍵盤焦點所在的卡片
+  const [lightboxMod, setLightboxMod] = useState(null); // 預覽圖大圖檢視
   const [shotFor, setShotFor] = useState(null); // 換預覽圖的 MOD
   const [healthKey, setHealthKey] = useState(0);
   const [picks, setPicks] = useState([]); // 要使用者選檔案的更新，一個一個問
@@ -220,10 +264,9 @@ export default function LocalView({
     return () => window.removeEventListener('keydown', onKey);
   }, [selected, visibleMods]);
 
-  // 鍵盤操作：方向鍵移動焦點（Shift + 方向鍵一路選取）、空白鍵切換啟用、Enter 開資料夾、Delete 刪除、F2 改名
+  // 鍵盤操作：方向鍵移動焦點（Shift + 方向鍵一路選取）、空白鍵切換啟用（Shift+空白只啟用這個）、Enter 開資料夾、Delete 刪除、F2 改名
   const [renameReq, setRenameReq] = useState({ id: null, n: 0 });
   const kbRef = useRef(null);
-  kbRef.current = { focusId, visibleMods, selected, anchor, busy, toggle, trash, trashSelected, rescan };
   useEffect(() => {
     const onKey = (e) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f' && !document.querySelector('.modal')) {
@@ -235,7 +278,7 @@ export default function LocalView({
       if (e.key === 'F5' && !e.ctrlKey && !document.querySelector('.modal')) { e.preventDefault(); if (!kbRef.current.busy) kbRef.current.rescan(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target.closest?.('input, textarea, select, button, .modal, [contenteditable]')) return;
-      const { focusId: fid, visibleMods: list, busy: isBusy, toggle: doToggle, trash: doTrash, selected: sel, trashSelected: doTrashSelected } = kbRef.current;
+      const { focusId: fid, visibleMods: list, busy: isBusy, toggle: doToggle, solo: doSolo, trash: doTrash, selected: sel, trashSelected: doTrashSelected, enabledInCat: catOn } = kbRef.current;
       const idx = list.findIndex((m) => m.id === fid);
       const NAV = ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End'];
       if (NAV.includes(e.key)) {
@@ -254,7 +297,12 @@ export default function LocalView({
       }
       const m = idx >= 0 ? list[idx] : null;
       if (!m) return;
-      if (e.key === ' ' || e.key === 'Spacebar') { e.preventDefault(); if (!isBusy) doToggle(m); }
+      if (e.key === ' ' || e.key === 'Spacebar') {
+        e.preventDefault();
+        if (isBusy) return;
+        if (e.shiftKey && m.category !== UNCAT && (catOn.get(m.category) || 0) - (m.enabled ? 1 : 0) > 0) doSolo(m);
+        else doToggle(m);
+      }
       else if (e.key === 'Enter') { e.preventDefault(); api.openPath(scanId, m.path); }
       else if (e.key === 'Delete') { e.preventDefault(); if (!isBusy) (sel.size > 1 && sel.has(m.id) ? doTrashSelected() : doTrash(m)); }
       else if (e.key === 'F2' && !isEff) { e.preventDefault(); setRenameReq((r) => ({ id: m.id, n: r.n + 1 })); }
@@ -360,6 +408,9 @@ export default function LocalView({
     else showToast(`「${m.categoryTw}」只啟用「${m.name}」，停用了 ${plan.disable.length} 個（遊戲內按 F10 重新載入）`);
   });
 
+  // 角色 id → 名稱對照（避免每張 MOD 卡片線性搜尋 allCharacters）
+  const charById = useMemo(() => new Map((data.allCharacters || []).map((c) => [c.id, c])), [data.allCharacters]);
+
   // 衝突清單顯示分類的繁中名稱
   const catLabel = useMemo(() => {
     const m = new Map((data.categories || []).map((c) => [c.name, c.displayName || c.name]));
@@ -379,17 +430,18 @@ export default function LocalView({
     if (f) showToast(`已更換「${m.name}」的預覽圖（舊的預覽圖在資源回收筒）`);
   });
 
-  // 選取一張卡片時按 Ctrl+V：剪貼簿裡的圖片當預覽圖
+  // 選取一張卡片（或鍵盤焦點在卡片上）時按 Ctrl+V：剪貼簿裡的圖片當預覽圖
   useEffect(() => {
     const onPaste = (e) => {
       if (e.target.closest?.('input, textarea')) return;
-      if (selectedMods.length !== 1) return;
+      const target = selectedMods.length === 1 ? selectedMods[0] : (!selectedMods.length && focusId ? visibleMods.find((m) => m.id === focusId) : null);
+      if (!target) return;
       const item = [...(e.clipboardData?.items || [])].find((x) => x.type.startsWith('image/'));
       if (!item) return;
       e.preventDefault();
       const file = item.getAsFile();
       const reader = new FileReader();
-      reader.onload = () => setPreview(selectedMods[0], { dataUrl: String(reader.result) });
+      reader.onload = () => setPreview(target, { dataUrl: String(reader.result) });
       reader.onerror = () => showToast(`讀取剪貼簿圖片失敗：${errText(reader.error)}`, 'error');
       reader.readAsDataURL(file);
     };
@@ -397,21 +449,24 @@ export default function LocalView({
     return () => window.removeEventListener('paste', onPaste);
   });
 
+  const modByPath = useMemo(() => new Map((data.mods || []).map((m) => [m.path, m])), [data.mods]);
+
   const enabledInCat = useMemo(() => {
     const c = new Map();
     for (const m of data.mods) if (m.enabled) c.set(m.category, (c.get(m.category) || 0) + 1);
     return c;
   }, [data.mods]);
+  kbRef.current = { focusId, visibleMods, selected, anchor, busy, toggle, solo, trash, trashSelected, rescan, enabledInCat };
 
   const filters = [['all', '全部'], ['on', '已啟用'], ['off', '已停用']];
   if (updateCount || filter === 'update') filters.push(['update', `有更新 ${updateCount}`]);
-  if (filter === 'conflict') filters.push(['conflict', `衝突 ${conflicts.size}`]); // 從衝突清單按名稱過來時才出現
+  if (conflicts.size > 0 || filter === 'conflict') filters.push(['conflict', `衝突 ${conflicts.size}`]);
 
   return (
     <>
       <header className="toolbar">
         <div className="search-wrap">
-          <input ref={searchRef} className="search" title="Ctrl+F" placeholder="搜尋角色或 MOD" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={onSearchKey} />
+          <input ref={searchRef} className="search" title="Ctrl+F（支援空白多關鍵字與 -詞 排除，例如：流螢 #拍照 -舊）" placeholder="搜尋角色或 MOD" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={onSearchKey} />
           {query && <button type="button" className="search-clear" onClick={clearSearch} title="清除搜尋（Esc）" aria-label="清除搜尋">✕</button>}
         </div>
         <div className="seg">
@@ -419,6 +474,11 @@ export default function LocalView({
             <button key={k} className={`${filter === k ? 'active' : ''} ${k === 'update' ? 'seg-update' : k === 'conflict' ? 'seg-conflict' : ''}`} onClick={() => setFilter(k)}>{label}</button>
           ))}
         </div>
+        {setModSort && (
+          <select className="mod-sort" aria-label="MOD 排序" title="MOD 卡片排序方式" value={modSort} onChange={(e) => setModSort(e.target.value)}>
+            {MOD_SORTS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          </select>
+        )}
         {!data.missing && data.modsDir && (
           <button className="btn" onClick={checkUpdates} disabled={!!checking}
             title={[t('查 GameBanana / Nexus 上有沒有新版（只限從 ModHub 下載安裝的 MOD）'), updatesCheckedAt && t(`上次檢查：${ago(updatesCheckedAt)}`)].filter(Boolean).join('\n')}>
@@ -445,6 +505,7 @@ export default function LocalView({
           ...(!data.missing && data.modsDir ? [
             { label: '🩺 檢查 MOD', title: '找出缺檔、缺少前置 MOD、不會載入或重複安裝的 MOD，看每個 MOD 占多少空間', onClick: () => setShowHealth(true) },
             !isEff && { label: '🎲 隨機換裝', title: '每個角色隨機挑一個 MOD 啟用', disabled: busy, onClick: () => setShowRandom(true) },
+            { label: '🕰 備份管理', title: '檢視或還原更新 MOD 時自動建立的舊版備份', onClick: () => onShowSettings?.('MOD 備份') },
             { label: '📂 打開 Mods 資料夾', onClick: () => api.openPath(scanId, data.modsDir) },
           ] : []),
         ]} />
@@ -453,13 +514,22 @@ export default function LocalView({
       {!isEff && (data.allTags || []).length > 0 && (
         <div className="tag-filter" role="group" aria-label="依標籤篩選">
           {data.allTags.slice(0, 20).map(({ tag, count }) => {
-            const on = query.trim().toLowerCase() === `#${tag}`.toLowerCase();
-            return <button key={tag} className={`tag-chip ${on ? 'active' : 'ghost'}`} aria-pressed={on} onClick={() => setQuery(on ? '' : `#${tag}`)}>#{tag} <small>{count}</small></button>;
+            const toks = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+            const on = toks.includes(`#${tag}`.toLowerCase());
+            return <button key={tag} className={`tag-chip ${on ? 'active' : 'ghost'}`} aria-pressed={on} onClick={() => setQuery(toggleTagToken(query, tag))}>#{tag} <small>{count}</small></button>;
           })}
         </div>
       )}
 
       {isEff && <EffBar eff={data.eff} showToast={showToast} onChanged={rescan} onSettings={onShowSettings} />}
+
+      {!selecting && filter === 'update' && visibleMods.length > 1 && (
+        <div className="tag-filter">
+          <button className="btn small primary" disabled={busy} onClick={() => updateMany(visibleMods)}>
+            ⇩ 全部下載更新（{visibleMods.length} 個）
+          </button>
+        </div>
+      )}
 
       {!isEff && !selecting && category === UNCAT && suggested.length > 1 && (
         <div className="tag-filter">
@@ -522,7 +592,7 @@ export default function LocalView({
         <div ref={gridRef} className={`grid density-${density} ${selecting ? 'selecting' : ''}`}>
           {shown.map((m) => (
             <ModCard key={m.id} m={m} busy={busy} uncategorized={m.category === UNCAT}
-              suggestedName={m.suggestedCategory && (data.allCharacters?.find((c) => c.id === m.suggestedCharId)?.nameTw || m.suggestedCategory)}
+              suggestedName={m.suggestedCategory && (charById.get(m.suggestedCharId)?.nameTw || m.suggestedCategory)}
               selected={selected.has(m.id)} selecting={selecting} onSelect={(o) => { setFocusId(m.id); select(m, o); }}
               focused={focusId === m.id} renameRequest={renameReq.id === m.id ? renameReq.n : 0}
               onDragStart={isEff ? null : (e) => {
@@ -551,7 +621,7 @@ export default function LocalView({
               onRename={(name) => rename(m, name)}
               onSetPreview={() => setShotFor(m)}
               onTags={isEff ? null : () => setTagging([m])}
-              onTagClick={(t) => setQuery(query.trim().toLowerCase() === `#${t}`.toLowerCase() ? '' : `#${t}`)}
+              onTagClick={(t) => setQuery(toggleTagToken(query, t))}
               thumbWidth={thumbWidth} />
           ))}
           {shown.length < visibleMods.length && (
@@ -574,6 +644,7 @@ export default function LocalView({
             {canSolo && <button role="menuitem" disabled={busy} onClick={run(() => solo(m))}>只啟用這個</button>}
             <div className="ctx-sep" />
             {!isEff && <button role="menuitem" disabled={busy} onClick={run(() => setRenameReq((r) => ({ id: m.id, n: r.n + 1 })))}>重新命名</button>}
+            {(m.preview || m.previews?.length > 0) && <button role="menuitem" onClick={run(() => setLightboxMod(m))}>檢視大圖…</button>}
             <button role="menuitem" disabled={busy} onClick={run(() => setShotFor(m))}>換預覽圖…</button>
             {!isEff && <button role="menuitem" disabled={busy} onClick={run(() => setTagging([m]))}>標籤與備註…</button>}
             {!isEff && <button role="menuitem" disabled={busy} onClick={run(() => setPicker({ mode: 'move', mod: m }))}>移動到分類…</button>}
@@ -637,10 +708,16 @@ export default function LocalView({
       </Suspense>
 
       {showConflicts && (
-        <ConflictsDialog pending={conflictsPending} pairs={conflictPairs} busy={busy} catLabel={catLabel}
+        <ConflictsDialog pending={conflictsPending} pairs={conflictPairs} busy={busy} modByPath={modByPath} catLabel={catLabel}
           onClose={() => setShowConflicts(false)}
           onShow={(m) => { setShowConflicts(false); setCategory(m.category); setQuery(''); setFilter('conflict'); }}
           onDisable={(m) => act(() => api.setEnabled(scanId, m.path, false), `已停用：${m.name}（遊戲內按 F10 重新載入）`)} />
+      )}
+
+      {lightboxMod && (
+        <Lightbox mod={lightboxMod} busy={busy}
+          onSetCover={(path) => { const m = lightboxMod; setLightboxMod(null); setPreview(m, { path }); }}
+          onClose={() => setLightboxMod(null)} />
       )}
     </>
   );

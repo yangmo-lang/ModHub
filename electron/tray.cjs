@@ -14,7 +14,7 @@ const trayOptions = (settings) => ({
 const RELAUNCH_MS = 30000; // 提醒過「已經在執行」後，這段時間內再點一次就照樣啟動
 
 /** 系統匣選單內容（純資料，方便測試）；games = [{ id, name }]，onLaunch(gameId, { gui }) */
-function menuTemplate({ hotkey, games = [], presets = [], onShow, onOverlay, onLaunch, onApplyPreset, onQuit }) {
+function menuTemplate({ hotkey, games = [], presets = [], onShow, onOverlay, onLaunch, onApplyPreset, onRandomize, onQuit }) {
   const launchItems = games.length && onLaunch ? [{
     label: '啟動遊戲',
     submenu: [
@@ -32,10 +32,15 @@ function menuTemplate({ hotkey, games = [], presets = [], onShow, onOverlay, onL
       submenu: g.items.map((p) => ({ label: `${p.name}${p.auto ? '（自動）' : ''}　${p.count} 個`, click: () => onApplyPreset(g.gameId, p.id, p.name) })),
     })),
   }] : [];
+  const randomItems = games.length && onRandomize ? [{
+    label: '隨機換裝',
+    submenu: games.map((g) => ({ label: g.name, click: () => onRandomize(g.id, g.short || g.name) })),
+  }] : [];
   return [
     { label: '開啟 ModHub', click: onShow },
     ...launchItems,
     ...presetItems,
+    ...randomItems,
     { label: hotkey ? `遊戲內面板（${hotkey}）` : '遊戲內面板', click: onOverlay },
     { type: 'separator' },
     { label: '結束 ModHub', click: onQuit },
@@ -102,6 +107,14 @@ function createTray(ctx) {
       .catch((e) => balloon('無法套用組合', String(e?.message || e), 'error'));
   }
 
+  function randomize(gameId, label) {
+    if (!ctx.onRandomize) return Promise.resolve();
+    return Promise.resolve()
+      .then(() => ctx.onRandomize(gameId))
+      .then((r) => balloon(`${label}隨機換裝完成`, r?.categories ? `${r.categories} 個角色換好了（啟用 ${r.enabled || 0}、停用 ${r.disabled || 0}）。遊戲內按 F10 重新載入。` : '沒有可以換裝的角色。'))
+      .catch((e) => balloon('隨機換裝失敗', String(e?.message || e), 'error'));
+  }
+
   function refreshMenu() {
     let presets = [];
     try { presets = ctx.getPresets ? ctx.getPresets() : []; } catch { presets = []; }
@@ -113,6 +126,7 @@ function createTray(ctx) {
       onOverlay: ctx.onOverlay,
       onLaunch: ctx.onLaunch ? launch : null,
       onApplyPreset: ctx.onApplyPreset ? applyPreset : null,
+      onRandomize: ctx.onRandomize ? randomize : null,
       onQuit: ctx.onQuit,
     })));
   }

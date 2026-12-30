@@ -7,7 +7,7 @@
 const fs = require('node:fs');
 const { badConfig } = require('./err-text.cjs');
 const path = require('node:path');
-const yaml = require('js-yaml');
+const yaml = require('./yaml.cjs');
 const { toTw } = require('./characters.cjs');
 
 // 讀不到安裝目錄的 const 檔時用的名單（OneDragon 一條龍預設任務，簡體名稱，顯示時轉繁體）

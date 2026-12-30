@@ -277,7 +277,7 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
   );
 }
 
-function ItemCard({ it, mods, onClick, terms, target, owners, busy, onToggleTarget }) {
+const ItemCard = React.memo(function ItemCard({ it, mods, onClick, terms, target, owners, busy, onToggleTarget }) {
   const card = (
     <button className={`codex-card r${it.rarity || 0}`} onClick={onClick}>
       <div className="codex-icon">
@@ -309,7 +309,7 @@ function ItemCard({ it, mods, onClick, terms, target, owners, busy, onToggleTarg
       >🎯</button>
     </div>
   );
-}
+});
 
 function PreviewPage({ codex, modCount, onSelect, cardEssProps }) {
   const p = codex.preview;

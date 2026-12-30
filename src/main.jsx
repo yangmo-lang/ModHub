@@ -1,6 +1,6 @@
 import React, { Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App.jsx';
+const App = lazy(() => import('./App.jsx'));
 // 遊戲內疊加介面只有 #overlay 視窗用得到，主視窗不載入
 const Overlay = lazy(() => import('./Overlay.jsx'));
 // 攻略影片小視窗只有 #video 用得到
@@ -43,4 +43,4 @@ const root = createRoot(document.getElementById('root'));
 // 翻譯檔要先載好：畫面不會先閃一下中文（繁體中文不用載）
 initI18n(window.modhub?.lang).then(async () => {
   if (window.modhub?.lang === 'en') addNames(await window.modhub.i18nNames?.().catch(() => []));
-}).catch((e) => report('error', e)).finally(() => root.render(<ErrorBoundary>{Small ? <Suspense fallback={null}><Small /></Suspense> : <App />}</ErrorBoundary>));
+}).catch((e) => report('error', e)).finally(() => root.render(<ErrorBoundary><Suspense fallback={null}>{Small ? <Small /> : <App />}</Suspense></ErrorBoundary>));

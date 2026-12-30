@@ -59,11 +59,14 @@ function createStore(file) {
       writeAll(all);
       return true;
     },
-    /** 這個遊戲用過的標籤，依使用次數排序 */
-    allTags(gameId) {
+    /** 這個遊戲用過的標籤，依使用次數排序（可傳入已讀好的 map 避免重讀檔案） */
+    allTagsFrom(map) {
       const count = new Map();
-      for (const e of Object.values(look()[gameId] || {})) for (const t of e.tags || []) count.set(t, (count.get(t) || 0) + 1);
+      for (const e of Object.values(map || {})) for (const t of e.tags || []) count.set(t, (count.get(t) || 0) + 1);
       return [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-Hant')).map(([t, n]) => ({ tag: t, count: n }));
+    },
+    allTags(gameId) {
+      return this.allTagsFrom(look()[gameId]);
     },
   };
 }

@@ -329,6 +329,7 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner, ca
   const setTab = (t) => { setRecordsTab(t); setWantTab(t); setFocus(null); }; // 自己換分頁後不要又跳回那一位
   const [chKey, setChKey] = useState('');
   const [q, setQ] = useState('');
+  const [onlyUnmax, setOnlyUnmax] = useState(false);
   const [bannerFor, setBannerFor] = useState(null); // null = 關閉；[] = 全部；[id…] = 搜尋結果
   const [bannerTeams, setBannerTeams] = useState(null); // 要產配隊圖的隊伍
   const [artFor, setArtFor] = useState(null); // 要換圖的角色
@@ -389,10 +390,14 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner, ca
   const chars = useMemo(() => {
     const list = data?.characters || [];
     const s = q.trim().toLowerCase();
-    const found = s ? list.filter((c) => searchable(c.name, c.element, c.profession, c.weapon?.name).includes(s)) : list;
+    const maxLv = gameId === 'ZZMI' ? 60 : gameId === 'SRMI' ? 80 : 90;
+    let found = s ? list.filter((c) => searchable(c.name, c.element, c.profession, c.weapon?.name).includes(s)) : list;
+    if (onlyUnmax) found = found.filter((c) => (c.level || 0) < maxLv);
     // 原本的順序就是稀有度；同等級的照原順序（sort 是穩定的）
-    return sort === 'level' ? [...found].sort((a, b) => (a.level || 0) - (b.level || 0)) : found;
-  }, [data, q, sort]);
+    if (sort === 'level') return [...found].sort((a, b) => (a.level || 0) - (b.level || 0));
+    if (sort === 'levelDesc') return [...found].sort((a, b) => (b.level || 0) - (a.level || 0));
+    return found;
+  }, [data, q, sort, onlyUnmax, gameId]);
   const challenges = data?.challenges || [];
   const chId = (c) => `${c.key}:${c.period}`;
   const current = challenges.find((c) => chId(c) === chKey) || challenges[0];
@@ -503,8 +508,10 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner, ca
                   <input ref={searchRef} className="search rec-search" title="Ctrl+F" placeholder={`搜尋${T.chars}、屬性、武器…`} value={q} onChange={(e) => setQ(e.target.value)} />
                   <select className="sel" aria-label="排序" title="排序" value={sort} onChange={(e) => setSort(e.target.value)}>
                     <option value="rarity">稀有度</option>
+                    <option value="levelDesc">等級高 → 低</option>
                     <option value="level">等級低 → 高</option>
                   </select>
+                  <label className="check"><input type="checkbox" checked={onlyUnmax} onChange={(e) => setOnlyUnmax(e.target.checked)} />只看未滿級</label>
                   <button className="btn" disabled={!chars.length} title={q ? `只用搜尋到的 ${chars.length} 位` : `全部 ${chars.length} 位`}
                     onClick={() => setBannerFor(q ? chars.map((c) => c.id || c.name) : [])}>🖼 角色圖{q ? '（搜尋結果）' : ''}</button>
                 </div>

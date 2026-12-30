@@ -106,7 +106,7 @@ export default function M7aDaily({ showToast, onOpenPlanner }) {
             <ScheduleNote st={st} enabled={st.m7aScheduleEnabled} lastRunDate={st.m7aLastRunDate} save={save} />
           </div>
 
-          <DailyResult tool="m7a" result={st.lastResult} onRefresh={refresh} />
+          <DailyResult tool="m7a" result={st.lastResult} onRefresh={refresh} onRerun={() => run()} rerunDisabled={starting || !st.found || !st.exe} />
           {st.found && st.exe && <ElevatedSettings compact key={`${st.m7aTask}|${st.found}`} />}
           {msg && <div className="card-meta">{msg}</div>}
         </div>

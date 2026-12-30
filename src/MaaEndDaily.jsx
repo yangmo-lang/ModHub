@@ -37,7 +37,10 @@ export default function MaaEndDaily({ showToast, onPickWeapons, onOpenPlanner })
         <div className="spacer" />
         {stage && <span className="card-meta">{STAGE[stage] || stage}</span>}
         {st.found && (
-          <button className="btn ghost" onClick={toggleEnv}>{compactEnv ? '展開環境設定' : '收合環境設定'}</button>
+          <>
+            <button className="btn ghost" onClick={toggleEnv}>{compactEnv ? '展開環境設定' : '收合環境設定'}</button>
+            <button className="btn" disabled={starting} onClick={() => api.meOpenTool().catch((e) => setMsg(errText(e)))} title="開啟 MaaEnd 主視窗調整進階設定或更新">開啟 MaaEnd</button>
+          </>
         )}
         <button className="btn primary" disabled={!st.found || !st.instance || starting} onClick={run}>{starting ? '啟動中…' : '▶ 執行 MaaEnd'}</button>
       </header>

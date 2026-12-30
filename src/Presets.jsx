@@ -30,6 +30,7 @@ export default function Presets({ gameId, gameName, enabledCount, mods = [], onC
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [renaming, setRenaming] = useState(null); // { id, name, was }
+  const [expanded, setExpanded] = useState(null); // 展開檢視內容的組合 id
   const [confirm, setConfirm] = useState(null); // { preset, plan }
   const [importing, setImporting] = useState(null); // { name, was, items }
 
@@ -141,30 +142,46 @@ export default function Presets({ gameId, gameName, enabledCount, mods = [], onC
             <div className="ps-list">
               {list === null ? <div className="empty small">載入中…</div>
                 : list.length === 0 ? <div className="empty small">還沒有組合</div>
-                  : list.map((p) => (
-                    <div key={p.id} className={`ps-item ${p.auto ? 'auto' : ''}`}>
-                      <div className="ps-text">
-                        {renaming?.id === p.id ? (
-                          <div className="row">
-                            <input autoFocus value={renaming.name} maxLength={60} onChange={(e) => setRenaming({ ...renaming, name: e.target.value })}
-                              onKeyDown={(e) => { if (e.key === 'Enter') rename(); if (e.key === 'Escape') { e.preventDefault(); setRenaming(null); } }} />
-                            <button className="btn small" onClick={rename} disabled={busy || !renaming.name.trim()}>確定</button>
-                            <button className="link" onClick={() => setRenaming(null)}>取消</button>
-                          </div>
-                        ) : (
-                          <b><span translate="no">{p.name}</span>{p.auto && <span className="badge manual">自動</span>}</b>
-                        )}
-                        <small>{p.count} 個 MOD · {p.auto ? '上次套用組合前' : '更新於'} {when(p.updatedAt)}{now(p)}</small>
+                  : list.map((p) => {
+                    const isOpen = expanded === p.id;
+                    const modKeySet = isOpen ? new Set((mods || []).map((m) => m.key)) : null;
+                    return (
+                    <div key={p.id} className={`ps-item ${p.auto ? 'auto' : ''} ${isOpen ? 'expanded' : ''}`}>
+                      <div className="ps-row-top">
+                        <div className="ps-text">
+                          {renaming?.id === p.id ? (
+                            <div className="row">
+                              <input autoFocus value={renaming.name} maxLength={60} onChange={(e) => setRenaming({ ...renaming, name: e.target.value })}
+                                onKeyDown={(e) => { if (e.key === 'Enter') rename(); if (e.key === 'Escape') { e.preventDefault(); setRenaming(null); } }} />
+                              <button className="btn small" onClick={rename} disabled={busy || !renaming.name.trim()}>確定</button>
+                              <button className="link" onClick={() => setRenaming(null)}>取消</button>
+                            </div>
+                          ) : (
+                            <b><span translate="no">{p.name}</span>{p.auto && <span className="badge manual">自動</span>}</b>
+                          )}
+                          <small>{p.count} 個 MOD · {p.auto ? '上次套用組合前' : '更新於'} {when(p.updatedAt)}{now(p)}</small>
+                        </div>
+                        <div className="ps-actions">
+                          <button className="btn small primary" onClick={() => preview(p)} disabled={busy}>套用…</button>
+                          {p.keys?.length > 0 && <button className="link" onClick={() => setExpanded(isOpen ? null : p.id)}>{isOpen ? '收起' : '內容'}</button>}
+                          {!p.auto && <button className="link" onClick={() => overwrite(p)} disabled={busy} title="用目前的啟用狀態覆蓋這個組合">覆蓋</button>}
+                          {!p.auto && <button className="link" onClick={() => setRenaming({ id: p.id, name: p.name, was: p.name })} disabled={busy}>改名</button>}
+                          {!p.auto && <button className="link" onClick={() => share(p)} disabled={busy} title="匯出成檔案給別人；裡面記了每個 MOD 的線上來源">分享</button>}
+                          <button className="link danger" onClick={() => remove(p)} disabled={busy}>刪除</button>
+                        </div>
                       </div>
-                      <div className="ps-actions">
-                        <button className="btn small primary" onClick={() => preview(p)} disabled={busy}>套用…</button>
-                        {!p.auto && <button className="link" onClick={() => overwrite(p)} disabled={busy} title="用目前的啟用狀態覆蓋這個組合">覆蓋</button>}
-                        {!p.auto && <button className="link" onClick={() => setRenaming({ id: p.id, name: p.name, was: p.name })} disabled={busy}>改名</button>}
-                        {!p.auto && <button className="link" onClick={() => share(p)} disabled={busy} title="匯出成檔案給別人；裡面記了每個 MOD 的線上來源">分享</button>}
-                        <button className="link danger" onClick={() => remove(p)} disabled={busy}>刪除</button>
-                      </div>
+                      {isOpen && (
+                        <ul className="ps-keys">
+                          {p.keys.map((k) => (
+                            <li key={k} className={modKeySet.has(k) ? '' : 'missing'} translate="no">
+                              {k}{!modKeySet.has(k) && <small>（找不到）</small>}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
-                  ))}
+                    );
+                  })}
             </div>
             <div className="row end">
               <button className="btn" onClick={pickImport} disabled={busy} title="匯入別人用「分享」匯出的組合檔">匯入別人的組合…</button>

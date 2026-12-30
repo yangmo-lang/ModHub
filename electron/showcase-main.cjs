@@ -239,7 +239,12 @@ function createShowcase(ctx) {
     return recent(gameId);
   };
 
-  return { query, saved, recent, keep, forget };
+  const trimMemory = () => {
+    tables.clearMemory();
+    for (const [k, v] of raws) if (now() >= v.nextAt) raws.delete(k);
+  };
+
+  return { query, saved, recent, keep, forget, trimMemory };
 }
 
 function register(ipcMain, ctx) {

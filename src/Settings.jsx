@@ -382,7 +382,7 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
         <DataTransfer />
         <DiagSettings />
         <UpdateSettings />
-        <div className="row end">
+        <div className="row end settings-footer">
           <span className={`set-note ${saveErr ? 'error-text' : dirty ? 'warn-text' : 'card-meta'}`}>
             {saveErr || (dirty ? '有變更還沒儲存' : '外觀、背景、快捷鍵、備份改了立即生效；其他項目按「儲存」')}
           </span>

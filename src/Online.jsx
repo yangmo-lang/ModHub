@@ -87,6 +87,16 @@ function useInstalledJobs(gameId, apply) {
 /** GameBanana 的 MOD 網址 → 編號；不是網址就回空字串 */
 export const modLinkId = (text) => /^(?:https?:\/\/)?(?:www\.)?gamebanana\.com\/mods\/(?:download\/)?(\d+)/i.exec(String(text).trim())?.[1] || '';
 
+/** GameBanana 或 Nexus Mods 的網址 → { source, id }；不是網址回 null */
+export function modLinkInfo(text) {
+  const s = String(text || '').trim();
+  const gb = modLinkId(s);
+  if (gb) return { source: 'gamebanana', id: gb };
+  const nx = /^(?:https?:\/\/)?(?:www\.)?nexusmods\.com\/([^/?#]+)\/mods\/(\d+)/i.exec(s);
+  if (nx) return { source: 'nexus', id: nx[2], domain: nx[1].toLowerCase() };
+  return null;
+}
+
 /** MOD 網站上的名稱多半是英文：搜尋字裡的角色中文名換成英文名（長的先換，避免被較短的名字搶走） */
 export function toSearchTerm(text, characters = []) {
   const pairs = characters.flatMap((c) => (c.en ? [c.nameTw, c.name].filter((n) => n && n.length > 1 && n !== c.en).map((n) => [n, c.en]) : []))
@@ -118,6 +128,9 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
   useEffect(() => { if (memo) memo.current = { gameId, source, sort, search, query, charId, view }; });
   const [favKeys, setFavKeys] = useState({ mods: [], authors: [] });
   const [favState, setFavState] = useState(null); // { gameId, list, checking, error, checkError }
+  const [favQ, setFavQ] = useState('');
+  const [favOnlyNew, setFavOnlyNew] = useState(false);
+  const [favOnlyUninstalled, setFavOnlyUninstalled] = useState(false);
   const favRun = useRef(0); // 換遊戲、離開收藏頁或按重新整理之後，較慢回來的舊回應丟掉
   const [feed, setFeed] = useState(null);
   const [author, setAuthor] = useState(null); // 正在看的作者 { id, name, avatar }
@@ -272,15 +285,15 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
     }
   };
 
-  /** 搜尋框貼的是 GameBanana 網址：直接開那個 MOD；別款遊戲的擋下來，不然會裝進目前這一款 */
-  const openLink = async (id) => {
+  /** 搜尋框貼的是 GameBanana / Nexus 網址：直接開那個 MOD；別款遊戲的擋下來，不然會裝進目前這一款 */
+  const openLink = async ({ source: src, id }) => {
     const g = gameId;
     const req = ++linkRef.current;
-    showToast('讀取這個 GameBanana 連結…');
+    showToast(src === 'nexus' ? '讀取這個 Nexus 連結…' : '讀取這個 GameBanana 連結…');
     try {
-      const d = await api.onlineDetails(g, 'gamebanana', id);
+      const d = await api.onlineDetails(g, src, id);
       if (req !== linkRef.current || g !== gameRef.current) return;
-      if (d.game?.id !== g) { showToast(`這是${d.game?.name ? `「${d.game.name}」` : '其他遊戲'}的 MOD，不是目前這款。${d.game?.id ? '請先切到那款遊戲再貼一次' : 'ModHub 不支援這款遊戲'}`, 'error'); return; }
+      if (src === 'gamebanana' && d.game?.id !== g) { showToast(`這是${d.game?.name ? `「${d.game.name}」` : '其他遊戲'}的 MOD，不是目前這款。${d.game?.id ? '請先切到那款遊戲再貼一次' : 'ModHub 不支援這款遊戲'}`, 'error'); return; }
       setDetail({ id: d.id, item: d, data: d });
     } catch (e) { showToast(errText(e), 'error'); }
   };
@@ -289,7 +302,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
   gameRef.current = gameId;
   const submitSearch = (e) => {
     e.preventDefault();
-    const link = modLinkId(search);
+    const link = modLinkInfo(search);
     if (link) { openLink(link); return; }
     setCharId('');
     setQuery(toSearchTerm(search, characters));
@@ -322,7 +335,14 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
   const visible = hideInstalled ? allowed.filter((x) => !x.installed || x.hasUpdate) : allowed;
   const hiddenInstalled = allowed.length - visible.length;
   const favs = favState?.gameId === gameId ? favState : null; // 剛換遊戲時不能閃出上一款的收藏
-  const favShown = favs?.list?.filter((x) => showAdult || !x.adult) || [];
+  const favAllowed = favs?.list?.filter((x) => showAdult || !x.adult) || [];
+  const favNeedle = favQ.trim().toLowerCase();
+  const favShown = favAllowed.filter((x) => {
+    if (favOnlyNew && !newBadge(x)) return false;
+    if (favOnlyUninstalled && x.installed) return false;
+    if (favNeedle && !`${x.name || ''} ${x.author || ''}`.toLowerCase().includes(favNeedle)) return false;
+    return true;
+  });
 
   return (
     <div className="online">
@@ -337,7 +357,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
           {SOURCES.map(([k, l]) => <button key={k} className={source === k ? 'active' : ''} onClick={() => setSource(k)}>{l}</button>)}
         </div>
         <form className="search-form" onSubmit={submitSearch}>
-          <input ref={searchRef} className="search" placeholder="搜尋，或貼 GameBanana 網址" title="角色中文名會換成英文；按 Enter 送出（Ctrl+F）" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input ref={searchRef} className="search" placeholder="搜尋，或貼 GameBanana / Nexus 網址" title="角色中文名會換成英文；按 Enter 送出（Ctrl+F）" value={search} onChange={(e) => setSearch(e.target.value)} />
         </form>
         {(query || charId) && <button className="btn small ghost" onClick={() => { setSearch(''); setQuery(''); setCharId(''); }}>✕ 清除</button>}
         <select className="sel" value={charId} onChange={(e) => pickChar(e.target.value)} title="依角色搜尋">
@@ -374,7 +394,14 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
               <div className="online-meta fav-meta">
                 {favs.checking ? <span role="status">檢查更新中…</span> : <button className="link" onClick={() => loadFavs(true)}>重新整理</button>}
                 {favs.checkError && <span className="error-text">檢查更新失敗：{favs.checkError}</span>}
-                {favs.list.length > favShown.length && <span>（已隱藏 {favs.list.length - favShown.length} 個成人內容）</span>}
+                {favs.list.length > favAllowed.length && <span>（已隱藏 {favs.list.length - favAllowed.length} 個成人內容）</span>}
+                {favAllowed.length > 3 && (
+                  <>
+                    <input className="search fav-search" placeholder="篩選收藏名稱或作者…" aria-label="篩選收藏" value={favQ} onChange={(e) => setFavQ(e.target.value)} />
+                    <label className="check"><input type="checkbox" checked={favOnlyNew} onChange={(e) => setFavOnlyNew(e.target.checked)} />只看有更新</label>
+                    <label className="check"><input type="checkbox" checked={favOnlyUninstalled} onChange={(e) => setFavOnlyUninstalled(e.target.checked)} />只看未安裝</label>
+                  </>
+                )}
               </div>
               <div className="grid">
                 {favShown.map((it) => (
@@ -382,6 +409,9 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
                     badge={newBadge(it) ? '有更新' : null} />
                 ))}
               </div>
+              {favAllowed.length > 0 && !favShown.length && (
+                <div className="empty small">沒有符合條件的收藏 <button className="link" onClick={() => { setFavQ(''); setFavOnlyNew(false); setFavOnlyUninstalled(false); }}>清除篩選</button></div>
+              )}
             </>
           )}
         </div>

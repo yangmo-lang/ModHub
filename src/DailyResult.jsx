@@ -71,7 +71,7 @@ export default function DailyResult({ tool, result, onRefresh, onRerun, rerunDis
       {onRerun && !busy && (result.fail > 0 || notrun > 0) && (
         <div className="row">
           <button className="btn small" disabled={rerunDisabled} onClick={() => onRerun({ reopen: updated })}>{updated ? '▶ 關掉遊戲重跑' : '▶ 重跑沒完成的項目'}</button>
-          <span className="card-meta">{updated ? '遊戲還開著的話會先關掉再重開' : tool === 'od' ? '今天已經成功的項目 OneDragon 會自動跳過' : '只跑沒完成的；做完的會暫時取消勾選，跑完自動勾回來'}</span>
+          <span className="card-meta">{updated ? '遊戲還開著的話會先關掉再重開' : tool === 'od' ? '今天已經成功的項目 OneDragon 會自動跳過' : tool === 'm7a' ? '再執行一次三月七小助手（已完成的項目會自動跳過）' : '只跑沒完成的；做完的會暫時取消勾選，跑完自動勾回來'}</span>
         </div>
       )}
       {failed.length > 0 && (
@@ -86,6 +86,7 @@ export default function DailyResult({ tool, result, onRefresh, onRerun, rerunDis
             ))}
           </ul>
           {tool === 'od' && <button type="button" className="link" onClick={() => tell(async () => { await api.odOpenLogs(); })}>打開 OneDragon 的紀錄資料夾</button>}
+          {tool === 'm7a' && <button type="button" className="link" onClick={() => tell(async () => { await api.m7aOpenLogs(); })}>打開三月七小助手的紀錄資料夾</button>}
         </details>
       )}
       {msg && <span className="card-meta">{msg}</span>}
