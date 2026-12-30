@@ -34,13 +34,22 @@ function createUsage(file) {
     mark: (gameId, key, enabled, at) => markMany(gameId, [{ key, enabled, at }]),
     markMany,
     renameKey(gameId, from, to) {
-      if (from === to) return; // 啟用 / 停用不會改 key，復原一批時不用每個都讀檔
+      this.renameKeys(gameId, [{ from, to }]);
+    },
+    renameKeys(gameId, pairs) {
+      const todo = (pairs || []).filter((p) => p.from && p.to && p.from !== p.to);
+      if (!todo.length) return; // 啟用 / 停用不會改 key，復原一批時不用每個都讀檔
       const all = readAll();
       const g = all[gameId];
-      if (!g || !g[from]) return;
-      g[to] = g[from];
-      delete g[from];
-      writeAll(all);
+      if (!g) return;
+      let changed = false;
+      for (const { from, to } of todo) {
+        if (!g[from]) continue;
+        g[to] = g[from];
+        delete g[from];
+        changed = true;
+      }
+      if (changed) writeAll(all);
     },
   };
 }

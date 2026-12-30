@@ -236,11 +236,20 @@ function Undertrained({ list, planFor }) {
   const [all, setAll] = useState(false);
   if (!list.length) return null;
   const shown = all ? list : list.slice(0, UNDER_FOLD);
+  const addable = list.map((x) => x.c).filter((c) => {
+    const p = planFor(c);
+    return p && !p.key && !p.disabled;
+  });
   return (
     <section className="rec-under" aria-label="上場過但沒練滿">
       <div className="rec-under-head">
         <b>上場過但沒練滿（{list.length}）</b>
         <span className="card-meta">本期和上期用過的角色，只看等級和武器等級</span>
+        {planFor.addMany && addable.length > 1 && (
+          <button type="button" className="btn small" disabled={planFor.adding} onClick={() => planFor.addMany(addable)}>
+            {planFor.adding ? '加入中…' : `全部加入養成（${addable.length}）`}
+          </button>
+        )}
       </div>
       <div className="rec-under-list">
         {shown.map(({ c, times, level, weapon }) => {

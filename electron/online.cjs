@@ -707,6 +707,31 @@ function register(ipcMain, ctx) {
     return j ? resume(j) : false;
   });
 
+  // 失敗的線上工作重試（清掉損毀暫存並重新取得下載連結）
+  ipcMain.handle('jobs:retry', (_e, id) => {
+    const j = jobs.get(id);
+    if (!j || j.status !== 'error' || j.source === 'local' || !j.modId || !j.fileId || controllers.has(j.id)) return false;
+    cleanup(j);
+    j.archivePath = undefined;
+    j.stagingDir = undefined;
+    j.received = 0;
+    if (j.source === 'nexus' && !isPremium()) {
+      update(j, needsLinkState(j));
+      return true;
+    }
+    prepare(j, linkFor(j), j._opts);
+    return true;
+  });
+
+  // 本機壓縮檔安裝完成後：把原本拖入的壓縮檔移到資源回收筒以釋放空間（僅限已完成的 local job）
+  ipcMain.handle('jobs:trashLocal', async (_e, id) => {
+    const j = jobs.get(id);
+    if (!j || j.source !== 'local' || j.status !== 'done' || !j.localPath || j.localTrashed) return false;
+    if (fs.existsSync(j.localPath)) await shell.trashItem(j.localPath);
+    update(j, { localTrashed: true });
+    return true;
+  });
+
   // 輸入壓縮檔密碼後重解；或改解「壓縮檔裡的壓縮檔」（一包多個版本常這樣放）
   ipcMain.handle('jobs:unpack', async (_e, id, o = {}) => {
     const j = jobs.get(id);

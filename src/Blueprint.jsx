@@ -85,6 +85,8 @@ function BlueprintLibrary({ showToast, modeSwitch, onConvert }) {
   const [q, setQ] = useState('');
   const [onlyFav, setOnlyFav] = useState(false);
   const [favs, setFavs] = useState(loadFavs);
+  const [inImport, setInImport] = useState(() => new Set(loadList().map((x) => x.code)));
+  useEffect(() => subscribeImportList((list) => setInImport(new Set(list.map((x) => x.code)))), []);
   const toggleFav = (code) => setFavs((old) => {
     const next = new Set(old);
     if (!next.delete(code)) next.add(code);
@@ -149,12 +151,21 @@ function BlueprintLibrary({ showToast, modeSwitch, onConvert }) {
             <h2 className="bp-title">{data.title || '終末地 AIC 藍圖'}</h2>
             <p className="card-meta">在遊戲內 AIC 的藍圖介面貼上藍圖碼即可匯入。請選擇你的伺服器：國服、亞服、歐美服的藍圖碼不通用，其他伺服器的碼可以到「跨服轉換」換成你的伺服器。</p>
 
-            {region && (
+            {region && (() => {
+              const items = shown.filter((e) => e.type !== 'section');
+              const addable = items.filter((e) => !inImport.has(e.code));
+              return (
               <div className="row">
                 <input ref={searchRef} className="search" title="Ctrl+F" placeholder="搜尋藍圖名稱或分類" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜尋藍圖" />
                 <label><input type="checkbox" checked={onlyFav} onChange={(e) => setOnlyFav(e.target.checked)} /> 只看收藏</label>
+                {addable.length > 1 && (
+                  <button className="btn small" onClick={() => addToList(showToast, addable.map((e) => ({ code: e.code, label: e.label })))}>
+                    全部加入匯入（{addable.length}）
+                  </button>
+                )}
               </div>
-            )}
+              );
+            })()}
             {region && !shown.length && <div className="card-meta">{onlyFav && !q.trim() ? '這個伺服器還沒有收藏（按藍圖右邊的 ☆）' : '沒有符合的藍圖'}</div>}
             {region && (
               <div className="bp-list">
@@ -168,7 +179,9 @@ function BlueprintLibrary({ showToast, modeSwitch, onConvert }) {
                         <button className="btn small" onClick={() => toggleFav(e.code)} aria-pressed={favs.has(e.code)} aria-label={`收藏 ${e.label}`} title={favs.has(e.code) ? '取消收藏' : '收藏'}>{favs.has(e.code) ? '★' : '☆'}</button>
                         {['cn', 'asia', 'eu-us'].includes(region.key) && <button className="btn small" onClick={() => onConvert(e.code, region.key)} title="轉成其他伺服器的藍圖碼">轉換</button>}
                         <button className={`btn small ${copied === e.code ? 'primary' : ''}`} onClick={() => copy(e.code, e.label)}>{copied === e.code ? '已複製' : '複製'}</button>
-                        <button className="btn small" onClick={() => addToList(showToast, [e.code], e.label)} title="加到「匯入遊戲」的清單">＋匯入</button>
+                        <button className={`btn small ${inImport.has(e.code) ? 'ghost' : ''}`} onClick={() => addToList(showToast, [e.code], e.label)} title="加到「匯入遊戲」的清單">
+                          {inImport.has(e.code) ? '✓ 已加入' : '＋匯入'}
+                        </button>
                       </span>
                     </div>
                   )))}

@@ -117,12 +117,17 @@ function createStore(file) {
     },
     /** MOD 改名或搬移後，把各組合裡的舊識別鍵換成新的；回傳改到的組合數 */
     renameKey(gameId, oldKey, newKey) {
-      if (!oldKey || !newKey || oldKey === newKey) return 0;
+      return this.renameKeys(gameId, [{ from: oldKey, to: newKey }]);
+    },
+    renameKeys(gameId, pairs) {
+      const todo = (pairs || []).filter((p) => p.from && p.to && p.from !== p.to);
+      if (!todo.length) return 0;
+      const map = new Map(todo.map((p) => [p.from, p.to]));
       let n = 0;
       const items = list(gameId).map((p) => {
-        if (!p.enabled.includes(oldKey)) return p;
+        if (!p.enabled.some((k) => map.has(k))) return p;
         n++;
-        return { ...p, enabled: [...new Set(p.enabled.map((k) => (k === oldKey ? newKey : k)))].sort() };
+        return { ...p, enabled: [...new Set(p.enabled.map((k) => map.get(k) || k))].sort() };
       });
       if (n) save(gameId, items);
       return n;

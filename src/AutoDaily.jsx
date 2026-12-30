@@ -75,6 +75,25 @@ export function OneDragonSettings({ onRun, onReopen = onRun, starting = false, o
             setMsg('');
             save({ odInstance: v });
           }} title="OneDragon 的帳號實例編號，多個用英文逗號分隔，例如 1,2；留空 = OneDragon 的預設" />
+          {st.gamePath?.instances?.length > 1 && (() => {
+            const picked = new Set(String(st.odInstance || '').split(',').map((x) => x.trim()).filter(Boolean));
+            const toggleInst = (n) => {
+              const id = String(n);
+              const next = new Set(picked);
+              if (next.has(id)) next.delete(id); else next.add(id);
+              const v = [...next].sort((a, b) => Number(a) - Number(b)).join(',');
+              setMsg('');
+              save({ odInstance: v });
+            };
+            return (
+              <span className="time-presets" role="group" aria-label="快速選取帳號實例">
+                {st.gamePath.instances.map((i) => (
+                  <button key={i.idx} type="button" className={`time-chip ${picked.has(String(i.idx)) ? 'active' : ''}`}
+                    onClick={() => toggleInst(i.idx)} title={`切換實例 ${i.idx}`}>#{i.idx}</button>
+                ))}
+              </span>
+            );
+          })()}
         </label>
       </div>
       <div className="row">
@@ -368,7 +387,12 @@ export default function AutoDaily({ showToast, onOpenPlanner }) {
         <b className="ad-title">自動每日（OneDragon 一條龍）</b>
         <div className="spacer" />
         {stage && <span className="card-meta">{STAGE[stage] || stage}</span>}
-        {found && <button className="btn ghost" onClick={toggleEnv}>{compactEnv ? '展開環境設定' : '收合環境設定'}</button>}
+        {found && (
+          <>
+            <button className="btn ghost" onClick={toggleEnv}>{compactEnv ? '展開環境設定' : '收合環境設定'}</button>
+            {api.odOpenGui && <button className="btn" disabled={starting} onClick={() => api.odOpenGui().catch((e) => showToast?.(errText(e), 'error'))} title="開啟 OneDragon 主視窗編輯編隊、自動戰鬥或挑戰配置">開啟 OneDragon</button>}
+          </>
+        )}
         <button className="btn primary" disabled={starting} onClick={run}>{starting ? '啟動中…' : '▶ 執行一條龍'}</button>
       </header>
       <div className="ad-body">

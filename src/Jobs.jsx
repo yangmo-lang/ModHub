@@ -61,6 +61,8 @@ export function JobsPanel({ jobs, open, onClose, onInstall, onDismiss, onShowIns
   const resumable = jobs.filter(canResume);
   const finished = jobs.filter((j) => ['done', 'cancelled'].includes(j.status));
   const failed = jobs.filter((j) => j.status === 'error');
+  const canRetry = (j) => j.status === 'error' && !canResume(j) && !j.needPassword && j.source !== 'local' && Boolean(j.modId && j.fileId);
+  const retryable = failed.filter(canRetry);
   const updates = quickUpdates(jobs);
   const installUpdates = async () => {
     const names = updates.slice(0, 10).map((j) => `・${j.title}\n　${fileChange(j.replaceFile, j)}`).join('\n') + (updates.length > 10 ? `\n…等 ${updates.length} 個` : '');
@@ -82,12 +84,13 @@ export function JobsPanel({ jobs, open, onClose, onInstall, onDismiss, onShowIns
       <button className="jobs-head" onClick={onClose} title="收起來（左側欄的「下載」可以再打開）">
         下載 / 安裝 {active ? `（${active}）` : ''} <span>▾</span>
       </button>
-      {(downloading.length > 1 || resumable.length > 1 || finished.length > 1 || failed.length > 1 || updates.length > 1 || bulk.msg || bulk.busy) && (
+      {(downloading.length > 1 || resumable.length > 1 || retryable.length > 1 || finished.length > 1 || failed.length > 1 || updates.length > 1 || bulk.msg || bulk.busy) && (
         <div className="jobs-bulk">
           {updates.length > 1 && !bulk.busy && <button className="link" onClick={installUpdates}>全部安裝更新（{updates.length}）</button>}
           {bulk.busy && <span>安裝中…</span>}
           {downloading.length > 1 && <button className="link" onClick={() => downloading.forEach((j) => api.pauseJob(j.id))}>全部暫停</button>}
           {resumable.length > 1 && <button className="link" onClick={() => resumable.forEach((j) => api.resumeJob(j.id))}>全部繼續（{resumable.length}）</button>}
+          {retryable.length > 1 && <button className="link" onClick={() => retryable.forEach((j) => api.retryJob?.(j.id))}>全部重試（{retryable.length}）</button>}
           {finished.length > 1 && <button className="link" onClick={() => finished.forEach((j) => onDismiss(j))}>清除已完成（{finished.length}）</button>}
           {failed.length > 1 && <button className="link" onClick={() => failed.forEach((j) => onDismiss(j))}>清除失敗（{failed.length}）</button>}
           {bulk.msg && <span role="status">{bulk.msg}</span>}
@@ -118,8 +121,12 @@ export function JobsPanel({ jobs, open, onClose, onInstall, onDismiss, onShowIns
                 {['downloading', 'queued'].includes(j.status) && <button className="link" onClick={() => api.pauseJob(j.id)}>暫停</button>}
                 {j.needsLink && <button className="link" onClick={() => api.openExternal(j.pageUrl)}>開啟網頁</button>}
                 {canResume(j) && <button className="link" onClick={() => api.resumeJob(j.id)}>{j.status === 'paused' ? '繼續' : '從中斷處繼續'}</button>}
+                {canRetry(j) && <button className="link" onClick={() => api.retryJob?.(j.id)}>重試</button>}
                 {j.status === 'done' && onShowInstalled && j.installedPath && j.installedLoader !== 'eff' && <button className="link" onClick={() => onShowInstalled(j.gameId, j.installedPath)}>在清單裡看</button>}
                 {j.status === 'done' && <button className="link" onClick={() => api.openPath(j.installedLoader === 'eff' ? 'EFF' : j.gameId, j.installedPath)}>開啟資料夾</button>}
+                {j.status === 'done' && j.source === 'local' && j.localPath && !j.localTrashed && (
+                  <button className="link" title="把原本拖入安裝的壓縮檔移到資源回收筒以釋放空間" onClick={() => api.trashLocalJob?.(j.id).catch(() => {})}>清原壓縮檔</button>
+                )}
                 {/* 安裝中主程序不接受移除：按了沒反應的按鈕不要放 */}
                 {j.status !== 'installing' && (
                   <button className="link" onClick={() => onDismiss(j)}>

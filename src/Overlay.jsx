@@ -18,6 +18,11 @@ const KEYS_FOLD = 8; // 一個 MOD 超過這麼多按鍵先收起來，不然一
 export default function Overlay() {
   const [games, setGames] = useState([]);
   const [gameId, setGameId] = useState(null);
+  const [effMode, setEffMode] = useState(false); // 終末地：在遊戲內面板切換 XXMI / EFF
+  const scanId = gameId === 'EFMI' && effMode ? 'EFF' : gameId;
+  const isEff = scanId === 'EFF';
+  const scanRef = useRef(scanId);
+  scanRef.current = scanId;
   const [running, setRunning] = useState(null); // 叫出時偵測到正在執行的遊戲
   const [data, setData] = useState(null);
   const [presetList, setPresetList] = useState([]);
@@ -54,8 +59,8 @@ export default function Overlay() {
   const load = useCallback(async (g) => {
     if (!g) return;
     try {
-      const [d, ps] = await Promise.all([api.scan(g), api.presetList(g).catch(() => [])]);
-      if (g !== gameRef.current) return;
+      const [d, ps] = await Promise.all([api.scan(g), g === 'EFF' ? Promise.resolve([]) : api.presetList(g).catch(() => [])]);
+      if (g !== scanRef.current) return;
       setData(d);
       setPresetList(ps);
     } catch (e) {
@@ -83,15 +88,17 @@ export default function Overlay() {
       setKeysFor(null);
       setKeysView(false);
       // 換了遊戲就先清掉上一款的清單，免得載入完之前點到別款的 MOD
-      if (g !== gameRef.current) { setData(null); setPresetList([]); setPresetId(''); }
+      const nextScan = g === 'EFMI' && scanRef.current === 'EFF' ? 'EFF' : g;
+      if (g !== gameRef.current) { setData(null); setPresetList([]); setPresetId(''); if (g !== 'EFMI') setEffMode(false); }
       setGameId(g);
-      load(g);
+      scanRef.current = nextScan;
+      load(nextScan);
       loadState();
       api.overlaySetWide(HAS_MAP.has(g) && modeRef.current === 'map').catch(() => {});
       api.overlayGetHotkey().then((h) => setHotkey(h.hotkey || '')).catch(() => {});
       setTimeout(() => searchRef.current?.focus(), 50);
     });
-    const offChanged = api.onModsChanged(({ gameId: g }) => { if (g === gameRef.current) load(g); });
+    const offChanged = api.onModsChanged(({ gameId: g }) => { if (g === scanRef.current) load(g); });
     // Esc：先關按鍵視窗或按鍵頁，其次清空搜尋框，再按一次才收起面板
     const onKey = (e) => {
       // 注音選字中的 Esc 是取消組字，不能把面板收掉
@@ -109,17 +116,32 @@ export default function Overlay() {
   const switchGame = (g) => {
     api.overlaySetWide(HAS_MAP.has(g) && mode === 'map').catch(() => {});
     setGameId(g);
+    if (g !== 'EFMI') setEffMode(false);
+    const nextScan = g === 'EFMI' && effMode ? 'EFF' : g;
+    scanRef.current = nextScan;
     setData(null);
     setPresetId('');
     setSel(-1);
     setKeysView(false);
     setMsg(null); // 上一款的「只啟用這個」不能留到這一款
-    load(g);
+    load(nextScan);
+  };
+  const switchLoader = (toEff) => {
+    setEffMode(toEff);
+    const nextScan = toEff ? 'EFF' : 'EFMI';
+    scanRef.current = nextScan;
+    setData(null);
+    setPresetList([]);
+    setPresetId('');
+    setSel(-1);
+    setKeysView(false);
+    setMsg(null);
+    load(nextScan);
   };
 
   const run = async (fn) => {
     setBusy(true);
-    try { await fn(); } catch (e) { setMsg({ text: errText(e), kind: 'error' }); } finally { setBusy(false); load(gameRef.current); }
+    try { await fn(); } catch (e) { setMsg({ text: errText(e), kind: 'error' }); } finally { setBusy(false); load(scanRef.current); }
   };
 
   const toggle = (m) => {
@@ -128,9 +150,9 @@ export default function Overlay() {
     run(async () => {
       // 帶 group：接著按「只啟用這個」時併成同一筆，復原一次就回到原本的狀態
       const group = `solo-${Date.now()}`;
-      const r = await api.setEnabledMany(gameId, [m.path], !m.enabled, { group, label: `${m.enabled ? '停用' : '啟用'}「${m.name}」` });
+      const r = await api.setEnabledMany(scanId, [m.path], !m.enabled, { group, label: `${m.enabled ? '停用' : '啟用'}「${m.name}」` });
       if (r?.errors?.length) { setMsg({ text: r.errors[0], kind: 'error' }); return; }
-      let text = `${m.enabled ? '已停用' : '已啟用'}「${m.name}」，回遊戲按 F10 重新載入才會生效`;
+      let text = `${m.enabled ? '已停用' : '已啟用'}「${m.name}」，${isEff ? '重新載入遊戲即可生效' : '回遊戲按 F10 重新載入才會生效'}`;
       // 同角色同時啟用兩個以上通常會衝突：講出來，並給一鍵「只啟用這個」
       const others = !m.enabled && m.category !== UNCAT ? soloPlan(data.mods, m).disable : [];
       if (others.length) {
@@ -141,20 +163,20 @@ export default function Overlay() {
     });
   };
   const disableOthers = ({ paths, name, group }) => run(async () => {
-    const r = await api.setEnabledMany(gameId, paths, false, { group, label: `只啟用「${name}」` });
+    const r = await api.setEnabledMany(scanId, paths, false, { group, label: `只啟用「${name}」` });
     if (r?.errors?.length) setMsg({ text: `${r.errors.length} 個停用失敗：${r.errors[0]}`, kind: 'error' });
-    else setMsg({ text: `現在只啟用「${name}」，回遊戲按 F10 重新載入才會生效`, kind: 'info', undo: true });
+    else setMsg({ text: `現在只啟用「${name}」，${isEff ? '重新載入遊戲即可生效' : '回遊戲按 F10 重新載入才會生效'}`, kind: 'info', undo: true });
   });
   // Shift+Enter、Shift+點、卡片上的小按鈕：直接「只啟用這個」
   const solo = (m) => run(async () => {
     const plan = soloPlan(data.mods, m);
     const opts = { group: `solo-${Date.now()}`, label: `只啟用「${m.name}」` };
-    const off = plan.disable.length ? await api.setEnabledMany(gameId, plan.disable, false, opts) : null;
-    const on = plan.enable.length ? await api.setEnabledMany(gameId, plan.enable, true, opts) : null;
+    const off = plan.disable.length ? await api.setEnabledMany(scanId, plan.disable, false, opts) : null;
+    const on = plan.enable.length ? await api.setEnabledMany(scanId, plan.enable, true, opts) : null;
     const errors = [...(off?.errors || []), ...(on?.errors || [])];
     if (errors.length) setMsg({ text: `沒有完全切換成功，${errors.length} 個失敗：${errors[0]}`, kind: 'error' });
     // 本來就只啟用這個時沒有東西可復原：給「復原」會撤掉更早的另一個操作
-    else setMsg({ text: `現在只啟用「${m.name}」，回遊戲按 F10 重新載入才會生效`, kind: 'info', undo: plan.disable.length + plan.enable.length > 0 });
+    else setMsg({ text: `現在只啟用「${m.name}」，${isEff ? '重新載入遊戲即可生效' : '回遊戲按 F10 重新載入才會生效'}`, kind: 'info', undo: plan.disable.length + plan.enable.length > 0 });
   });
   const pick = (m, shift) => {
     if (busy) return;
@@ -186,9 +208,9 @@ export default function Overlay() {
     }
   });
   const undoLast = () => run(async () => {
-    const r = await api.undoMod(gameId);
+    const r = await api.undoMod(scanId);
     if (r?.errors?.length) setMsg({ text: `${r.label}：${r.done ? `復原了 ${r.done} 個，` : '沒有復原：'}${r.errors.length} 個失敗：${r.errors[0]}`, kind: 'error' });
-    else setMsg({ text: r ? `已復原：${r.label}，回遊戲按 F10 重新載入` : '沒有可以復原的操作', kind: 'info' });
+    else setMsg({ text: r ? `已復原：${r.label}，${isEff ? '重新載入遊戲即可生效' : '回遊戲按 F10 重新載入'}` : '沒有可以復原的操作', kind: 'info' });
   });
 
   const groups = useMemo(() => {
@@ -301,6 +323,12 @@ export default function Overlay() {
               <button className={showMap ? 'active' : ''} onClick={() => pickMode('map')}>地圖</button>
             </div>
           )}
+          {gameId === 'EFMI' && !showMap && (
+            <div className="ov-games" title="切換終末地 XXMI / EFF 框架 MOD">
+              <button className={!isEff ? 'active' : ''} onClick={() => isEff && switchLoader(false)}>XXMI</button>
+              <button className={isEff ? 'active' : ''} onClick={() => !isEff && switchLoader(true)}>EFF</button>
+            </div>
+          )}
           {!showMap && <span className="ov-count">{enabled}/{total} 啟用</span>}
           {gameId === 'SRMI' && (
             <button className="ov-od" disabled={busy} onClick={runM7a} title="用三月七小助手（March7thAssistant）執行星鐵自動每日；設定在主畫面「星鐵 → 自動每日」">▶ 三月七</button>
@@ -337,8 +365,10 @@ export default function Overlay() {
       </div>
 
       <div className="ov-presets">
-        <button className="ov-chip ov-dice" disabled={busy} onClick={() => randomize('')}
-          title={`每個角色隨機挑一個 MOD${randomTag ? `（只從 #${randomTag} 挑，主畫面「⋯ → 🎲 隨機換裝」可以改）` : ''}`}>🎲 隨機換裝{randomTag ? ` #${randomTag}` : ''}</button>
+        {!isEff && (
+          <button className="ov-chip ov-dice" disabled={busy} onClick={() => randomize('')}
+            title={`每個角色隨機挑一個 MOD${randomTag ? `（只從 #${randomTag} 挑，主畫面「⋯ → 🎲 隨機換裝」可以改）` : ''}`}>🎲 隨機換裝{randomTag ? ` #${randomTag}` : ''}</button>
+        )}
         <button className="ov-chip" disabled={busy} onClick={undoLast} title="復原上一個操作（啟用 / 停用、套用組合、隨機換裝…）">↶ 復原</button>
         <button className={`ov-chip ${keysView ? 'active' : ''}`} aria-pressed={keysView} onClick={() => { setKeysView(!keysView); searchRef.current?.focus(); }}
           title="啟用中 MOD 的按鍵一頁看完（再按一次或 Esc 回清單）">⌨ 按鍵</button>
@@ -372,7 +402,7 @@ export default function Overlay() {
         {keyGroups.map((g) => (
           <section key={g.key} className="ov-group ov-keysheet">
             <h4><b>{g.name}</b></h4>
-            {g.mods.map((m) => <ModKeys key={`${gameId}|${m.path}`} gameId={gameId} mod={m} />)}
+            {g.mods.map((m) => <ModKeys key={`${scanId}|${m.path}`} gameId={scanId} mod={m} />)}
           </section>
         ))}
         {!keysView && data && !data.missing && groups.length === 0 && <div className="empty">沒有符合條件的 MOD</div>}
@@ -382,7 +412,7 @@ export default function Overlay() {
               {g.cover ? <img className="ov-avatar" src={img(g.cover)} alt="" /> : <span className="ov-avatar">{g.name.slice(0, 1)}</span>}
               <b>{g.name}</b>
               <span>{g.mods.filter((m) => m.enabled).length}/{g.mods.length}</span>
-              {g.mods.length > 1 && (
+              {!isEff && g.mods.length > 1 && (
                 <button className="ov-group-dice" disabled={busy} onClick={() => randomize(g.key)} title={`「${g.name}」隨機換一個 MOD`} aria-label={`${g.name} 隨機換一個`}>🎲</button>
               )}
             </h4>
@@ -421,7 +451,7 @@ export default function Overlay() {
         ))}
       </div>
 
-      {keysFor && <KeysDialog gameId={gameId} mod={keysFor} compact onClose={() => setKeysFor(null)} />}
+      {keysFor && <KeysDialog gameId={scanId} mod={keysFor} compact onClose={() => setKeysFor(null)} />}
 
       <footer className="ov-foot">
         <kbd>↑</kbd><kbd>↓</kbd> 選 · <kbd>Enter</kbd> 切換（<kbd>Shift</kbd>+<kbd>Enter</kbd> 或 <kbd>Shift</kbd>+點 只啟用這個） · 改完回遊戲按 <kbd>F10</kbd> 重新載入 · <kbd>Esc</kbd>{hotkey ? <> 或 <kbd>{hotkey}</kbd></> : null} 收起

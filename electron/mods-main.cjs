@@ -242,18 +242,26 @@ function register(rawIpc, ctx) {
     undo.record(gameId, `移動「${nameOf(modPath)}」`, [{ from: modPath, to }]);
     return to;
   });
-  // 搬移或改名後，預設組合裡記的是舊路徑：換成新的，組合才不會把它列成「找不到」
+  // 搬移或改名後，預設組合裡記的是舊路徑：換成新的，組合才不會把它列成「找不到」（支援批次一次寫盤避免多次 fsync）
+  function followPresetsMany(gameId, root, moves) {
+    const pairs = [];
+    for (const { from: oldPath, to: newPath } of moves || []) {
+      if (!newPath || newPath === oldPath) continue;
+      const from = presets.modKey(root, oldPath);
+      const to = presets.modKey(root, newPath);
+      const base = path.basename(newPath).replace(/^DISABLED_?/i, '');
+      const twin = [base, `DISABLED_${base}`].map((n) => path.join(path.dirname(newPath), n)).filter((p) => fs.existsSync(p)).length > 1;
+      pairs.push({ from, to, merge: twin, oldPath, newPath });
+    }
+    if (!pairs.length) return 0;
+    try { tagStore().renameKeys(gameId, pairs); } catch (e) { console.warn('改名後搬移標籤失敗：', e); }
+    try { usageStore().renameKeys(gameId, pairs); } catch (e) { console.warn('改名後搬移停用紀錄失敗：', e); }
+    try { shaderFixes.renameKeys(app.getPath('userData'), gameId, pairs); } catch (e) { console.warn('改名後更新著色器修正的紀錄失敗：', e); }
+    for (const p of pairs) backups.followMove(backupRoot(), gameId, root, p.oldPath, p.newPath);
+    try { return presetStore().renameKeys(gameId, pairs); } catch { return 0; }
+  }
   function followPresets(gameId, root, oldPath, newPath) {
-    if (!newPath || newPath === oldPath) return 0;
-    const from = presets.modKey(root, oldPath);
-    const to = presets.modKey(root, newPath);
-    const base = path.basename(newPath).replace(/^DISABLED_?/i, '');
-    const twin = [base, `DISABLED_${base}`].map((n) => path.join(path.dirname(newPath), n)).filter((p) => fs.existsSync(p)).length > 1;
-    try { tagStore().renameKey(gameId, from, to, { merge: twin }); } catch (e) { console.warn('改名後搬移標籤失敗：', e); }
-    try { usageStore().renameKey(gameId, from, to); } catch (e) { console.warn('改名後搬移停用紀錄失敗：', e); }
-    try { shaderFixes.renameKey(app.getPath('userData'), gameId, from, to); } catch (e) { console.warn('改名後更新著色器修正的紀錄失敗：', e); }
-    backups.followMove(backupRoot(), gameId, root, oldPath, newPath);
-    try { return presetStore().renameKey(gameId, from, to); } catch { return 0; }
+    return followPresetsMany(gameId, root, [{ from: oldPath, to: newPath }]);
   }
   const tagStore = () => modTags.createStore(path.join(app.getPath('userData'), 'mod-tags.json'));
   const usageStore = () => archive.createUsage(path.join(app.getPath('userData'), 'mod-usage.json')); // 停用時間（封存用）
@@ -605,8 +613,10 @@ ${modPath}`,
     return r;
   };
   ipcMain.handle('mods:moveMany', async (_e, gameId, paths, target, opts = {}) => {
+    const root = config.modsDirFor(S(), gameById(gameId).id);
     const steps = [];
-    const r = await eachMod(paths, (p) => steps.push({ from: p, to: moveOne(gameId, p, target) }));
+    const r = await eachMod(paths, (p) => steps.push({ from: p, to: moveRaw(gameId, root, p, target) }));
+    followPresetsMany(gameId, root, steps);
     undo.record(gameId, opts.label || `移動 ${steps.length} 個 MOD`, steps, opts.group);
     return r;
   });
@@ -615,16 +625,18 @@ ${modPath}`,
   ipcMain.handle('mods:undoPeek', (_e, gameId) => undo.peek(gameId));
   ipcMain.handle('mods:undo', (e, gameId) => {
     const usage = usageBatch(gameId);
+    const moved = [];
+    const root = gameId === eff.EFF_ID ? null : config.modsDirFor(S(), gameById(gameId).id);
     const r = undo.undo(gameId, (from, to, step) => {
       if (gameId === eff.EFF_ID) return;
       watcherOf(gameId).own([from, to], e.sender?.id);
-      const root = config.modsDirFor(S(), gameById(gameId).id);
-      followPresets(gameId, root, from, to);
+      moved.push({ from, to });
       if (scanner.isLoose(root, to) && !scanner.isLoose(root, from)) scanner.demoteCover(to); // 在分類裡換過預覽圖，搬回最外層會被當成分類
       const on = !scanner.isDisabledName(path.basename(to));
       // 停用時間也要跟著改，不然復原後再停用會被當成很久以前就停用了
       if (on === scanner.isDisabledName(path.basename(from))) usage.mark(presets.modKey(root, to), on, step.offAt || Date.now());
     });
+    if (root && moved.length) followPresetsMany(gameId, root, moved);
     usage.save();
     return r;
   });

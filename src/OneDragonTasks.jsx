@@ -76,7 +76,13 @@ export default function OneDragonTasks({ compact = false, detail = null }) {
             {data.instances.map((i) => <option key={i.idx} value={i.idx}>{i.name}</option>)}
           </select>
         )}
-        {!compact && <><span className="spacer" /><button className="link" disabled={busy} onClick={() => load(data.idx)}>重新讀取</button></>}
+        {!compact && (
+          <>
+            <span className="spacer" />
+            <button className="link" disabled={busy} onClick={() => load(data.idx)}>重新讀取</button>
+            {api.odOpenConfigDir && <button className="link" onClick={() => api.odOpenConfigDir().catch((e) => setErr(errText(e)))}>開啟設定檔位置</button>}
+          </>
+        )}
       </div>
       {!compact && (
         <div className="od-task-tools">

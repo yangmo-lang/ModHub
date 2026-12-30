@@ -134,6 +134,7 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
   };
 
   const deferredQ = useDeferredValue(q);
+  const charHasMods = tab === 'character' && modCount.size > 0;
   const visible = useMemo(() => {
     if (!section) return [];
     const qq = deferredQ.trim().toLowerCase();
@@ -143,14 +144,15 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
         || (essSection && searchable(...termsOf(ess.names, w).map((t) => t.name)).includes(qq)))
       && (!termFilter || hasTerm(w, termFilter))
       && (!placeFilter || hasPlace(ess.data, w, placeFilter))
-      && (!scopeFilter || (scopeFilter === 'target' ? Boolean(w && ess.selected.includes(w.id))
-        : scopeFilter === 'owned' ? Boolean(w && ownersMap.has(w.id))
-          : Boolean(w && planWeaponIds.has(w.id))))
+      && (!scopeFilter || (scopeFilter === 'hasMod' ? Boolean(modCount.get(i.id)?.total > 0)
+        : scopeFilter === 'target' ? Boolean(w && ess.selected.includes(w.id))
+          : scopeFilter === 'owned' ? Boolean(w && ownersMap.has(w.id))
+            : Boolean(w && planWeaponIds.has(w.id))))
       && (!facet.rarity || (i.rarityLabel || String(i.rarity)) === facet.rarity)
       && (!facet.element || i.element === facet.element)
       && (!facet.role || i.role === facet.role);
     });
-  }, [section, deferredQ, facet, essSection, termFilter, placeFilter, scopeFilter, ess.data, ess.index, ess.names, ess.selected, ownersMap, planWeaponIds]);
+  }, [section, deferredQ, facet, essSection, termFilter, placeFilter, scopeFilter, ess.data, ess.index, ess.names, ess.selected, ownersMap, planWeaponIds, modCount]);
   const hasFilter = Boolean(q.trim() || facet.rarity || facet.element || facet.role || facet.term || facet.place || facet.scope);
 
   // 「前瞻」沒有搜尋框：Ctrl+F 先切到角色
@@ -196,6 +198,12 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
                 <option value="">全部類型</option>
                 {options.role.map((x) => <option key={x} value={x}>{x}</option>)}
               </select>
+            )}
+            {charHasMods && (
+              <label className="check">
+                <input type="checkbox" checked={facet.scope === 'hasMod'} onChange={(e) => setView({ facet: { ...facet, scope: e.target.checked ? 'hasMod' : '' } })} />
+                只看有本機 MOD
+              </label>
             )}
             {essSection && ess.data && (
               <>
@@ -425,6 +433,22 @@ function ItemDetail({ gameId, it, essence, mods, onClose, onShowLocal, onFindMod
   const [planMsg, setPlanMsg] = useState('');
   const [planKey, setPlanKey] = useState(''); // 加進去的（或本來就有的）目標，按「去調整」直接選它
   const [adding, setAdding] = useState(false);
+  // 開啟詳情時背景檢查是否已在養成清單，讓按鈕直接顯示「已在養成」
+  useEffect(() => {
+    if (!planKind || !api.plannerGet) return undefined;
+    let alive = true;
+    (async () => {
+      try {
+        const entities = gameId === 'EFMI' ? await api.plannerEntities?.(gameId) : null;
+        const id = entities ? matchCodexItem(it, entities)?.id : it.id;
+        if (!id || !alive) return;
+        const plan = await api.plannerGet(gameId);
+        const had = plan?.entries?.find((e) => e.kind === planKind && String(e.id) === String(id));
+        if (alive && had) setPlanKey(had.key);
+      } catch {}
+    })();
+    return () => { alive = false; };
+  }, [gameId, it, planKind]);
   const addToPlan = async () => {
     setAdding(true);
     try {
@@ -507,7 +531,9 @@ function ItemDetail({ gameId, it, essence, mods, onClose, onShowLocal, onFindMod
           <div className="row cd-actions">
             {isChar && mods && <button className="btn" onClick={() => onShowLocal(mods.name)}>本機 MOD（{mods.total}）</button>}
             {isChar && <button className="btn primary" onClick={() => onFindMods(it.en || it.zh || it.name)}>找 MOD</button>}
-            {planKind && <button className="btn" onClick={addToPlan} disabled={adding}>{adding ? '加入中…' : '＋ 加入養成'}</button>}
+            {planKind && (planKey && onOpenPlanner
+              ? <button className="btn" onClick={() => onOpenPlanner(planKey)}>✓ 已在養成 · 去調整</button>
+              : <button className="btn" onClick={addToPlan} disabled={adding}>{adding ? '加入中…' : '＋ 加入養成'}</button>)}
             {it.url && <button className="btn" onClick={() => api.openExternal(it.url)}>在網站查看</button>}
           </div>
           {planMsg && <div className="card-meta" role="status">{planMsg}{planKey && onOpenPlanner && <> · <button className="link" onClick={() => onOpenPlanner(planKey)}>去調整</button></>}</div>}

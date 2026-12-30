@@ -158,11 +158,23 @@ async function remove({ userDataDir, gameId, importerDir, names, trash }) {
 
 /** MOD 改名或搬移後，紀錄也換成新的位置，不然會說「找不到這個 MOD」 */
 function renameKey(userDataDir, gameId, from, to) {
-  if (!from || !to || from === to) return 0;
+  return renameKeys(userDataDir, gameId, [{ from, to }]);
+}
+
+function renameKeys(userDataDir, gameId, pairs) {
+  const todo = (pairs || []).filter((p) => p.from && p.to && p.from !== p.to);
+  if (!todo.length) return 0;
+  const map = new Map(todo.map((p) => [p.from, p.to]));
   const all = load(userDataDir);
   const list = listOf(all, gameId);
-  const n = list.filter((r) => r.modKey === from).length;
-  if (n) save(userDataDir, { ...all, [gameId]: list.map((r) => (r.modKey === from ? { ...r, modKey: to, modName: to.split('/').pop() } : r)) });
+  let n = 0;
+  const next = list.map((r) => {
+    const to = map.get(r.modKey);
+    if (!to) return r;
+    n++;
+    return { ...r, modKey: to, modName: to.split('/').pop() };
+  });
+  if (n) save(userDataDir, { ...all, [gameId]: next });
   return n;
 }
 
@@ -199,4 +211,4 @@ async function sharedWith(names, importerDir, modDirs) {
   return out;
 }
 
-module.exports = { ownedBy, canPlace, renameKey, leftover, sharedWith, FIX_FILE, fixesDir, fixesOf, movedByUser, emptyFixesDir, hasAnyFix, sha1, apply, placed, remove };
+module.exports = { ownedBy, canPlace, renameKey, renameKeys, leftover, sharedWith, FIX_FILE, fixesDir, fixesOf, movedByUser, emptyFixesDir, hasAnyFix, sha1, apply, placed, remove };

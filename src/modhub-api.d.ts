@@ -135,6 +135,10 @@ interface ModhubApi {
   odSetSettings(idx?: any, appId?: any, patch?: any): Promise<any>;
   /** od:downloadInstaller */
   odDownloadInstaller(): Promise<any>;
+  /** od:openGui */
+  odOpenGui(): Promise<any>;
+  /** od:openConfigDir */
+  odOpenConfigDir(): Promise<any>;
   /** 事件 od:progress；回傳取消訂閱的函式 */
   onOdProgress(cb: (payload: any) => void): () => void;
   /** 事件 od:started；回傳取消訂閱的函式 */
@@ -533,6 +537,10 @@ interface ModhubApi {
   pauseJob(id?: any): Promise<any>;
   /** jobs:resume */
   resumeJob(id?: any): Promise<any>;
+  /** jobs:retry */
+  retryJob(id?: any): Promise<any>;
+  /** jobs:trashLocal */
+  trashLocalJob(id?: any): Promise<any>;
   /** jobs:unpack */
   unpackJob(id?: any, opts?: any): Promise<any>;
   /** 事件 jobs:update；回傳取消訂閱的函式 */

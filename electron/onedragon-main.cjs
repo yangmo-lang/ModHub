@@ -219,6 +219,25 @@ function register(ipcMain, ctx) {
     if (err) throw new Error('打不開 OneDragon 的紀錄資料夾（可能還沒執行過）');
     return true;
   });
+  ipcMain.handle('od:openGui', async () => {
+    const dir = root();
+    if (!dir) throw new Error('找不到 OneDragon');
+    const exe = od.launcherExe(dir);
+    if (!exe) throw new Error('資料夾裡找不到 OneDragon 啟動器');
+    const err = await ctx.shell.openPath(exe);
+    if (err) throw new Error(`無法開啟 OneDragon：${err}`);
+    return true;
+  });
+  ipcMain.handle('od:openConfigDir', async () => {
+    const dir = root();
+    if (!dir) throw new Error('找不到 OneDragon');
+    const pathMod = require('node:path');
+    const cfgDir = pathMod.join(dir, 'config');
+    const target = require('node:fs').existsSync(cfgDir) ? cfgDir : dir;
+    const err = await ctx.shell.openPath(target);
+    if (err) throw new Error(`無法開啟設定檔位置：${err}`);
+    return true;
+  });
 
   // ---- 一條龍任務清單（讀寫 OneDragon 自己的 one_dragon\_group.yml） ----
   ipcMain.handle('od:tasks', (_e, idx) => {

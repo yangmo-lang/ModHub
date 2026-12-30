@@ -9,6 +9,7 @@ const NOT_DONE = 'MaaEnd 沒有跑完匯入，請到遊戲的共享藍圖確認�
 /** 把清單裡的藍圖碼交給 MaaEnd 貼進遊戲 */
 export default function BlueprintImport({ showToast, modeSwitch, onConvert, onConvertAll }) {
   const [list, setList] = useState(loadList);
+  const [cleared, setCleared] = useState(null); // 清空前的備份，誤點可一鍵復原
   const [text, setText] = useState('');
   const [state, setState] = useState(null); // { running, region, ready, reason, last }
   const [result, setResult] = useState(null); // { state, count }
@@ -30,6 +31,7 @@ export default function BlueprintImport({ showToast, modeSwitch, onConvert, onCo
   const add = () => {
     const codes = parseItems(text);
     if (!codes.length) { showToast('沒有找到藍圖碼（EF01 或 EFO01 開頭）', 'error'); return; }
+    setCleared(null);
     setList(addToList(showToast, codes));
     setText('');
   };
@@ -38,8 +40,18 @@ export default function BlueprintImport({ showToast, modeSwitch, onConvert, onCo
       const clip = await navigator.clipboard?.readText?.();
       const codes = parseItems(clip || '');
       if (!codes.length) { showToast('剪貼簿裡沒有找到藍圖碼（EF01 或 EFO01 開頭）', 'error'); return; }
+      setCleared(null);
       setList(addToList(showToast, codes));
     } catch { showToast('讀不到剪貼簿內容', 'error'); }
+  };
+  const clearAll = () => {
+    setCleared(list);
+    setList(saveList([]));
+  };
+  const restoreCleared = () => {
+    if (!cleared?.length) return;
+    setList(saveList(cleared));
+    setCleared(null);
   };
   const remove = (code) => setList(saveList(list.filter((x) => x.code !== code)));
   const isWrong = (code) => (state?.region === 'cn' ? !code.startsWith('EF01') : state?.region === 'global' && code.startsWith('EF01'));
@@ -67,7 +79,8 @@ export default function BlueprintImport({ showToast, modeSwitch, onConvert, onCo
         <div className="row">
           <button className="btn" onClick={add} disabled={!text.trim()}>加入清單</button>
           {navigator.clipboard?.readText && <button className="btn" onClick={addFromClip}>從剪貼簿加入</button>}
-          {list.length > 0 && <button className="btn" onClick={() => setList(saveList([]))}>清空</button>}
+          {list.length > 0 && <button className="btn" onClick={clearAll}>清空</button>}
+          {cleared?.length > 0 && list.length === 0 && <button className="btn" onClick={restoreCleared}>復原已清空（{cleared.length}）</button>}
           <button className="btn primary" onClick={start} disabled={!state?.ready || !list.length || wrong > 0 || starting || running}>
             {running ? 'MaaEnd 匯入中…' : `匯入到遊戲（${list.length}）`}
           </button>

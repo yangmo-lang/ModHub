@@ -49,15 +49,24 @@ function createStore(file) {
     },
     /** merge：新位置真的還有另一個同名的 MOD；不然那裡的是已經刪掉的 MOD 留下來的，直接換掉 */
     renameKey(gameId, oldKey, newKey, { merge = false } = {}) {
-      if (!oldKey || !newKey || oldKey === newKey) return false;
+      return this.renameKeys(gameId, [{ from: oldKey, to: newKey, merge }]) > 0;
+    },
+    renameKeys(gameId, pairs) {
+      const todo = (pairs || []).filter((p) => p.from && p.to && p.from !== p.to);
+      if (!todo.length) return 0;
       const all = readAll();
       const g = all[gameId];
-      if (!g || !g[oldKey]) return false;
-      const [a, b] = [merge ? g[newKey] : null, g[oldKey]];
-      g[newKey] = a ? { tags: cleanTags([...(a.tags || []), ...(b.tags || [])]), note: [...new Set([a.note, b.note])].filter(Boolean).join('\n') } : b;
-      delete g[oldKey];
-      writeAll(all);
-      return true;
+      if (!g) return 0;
+      let n = 0;
+      for (const { from, to, merge } of todo) {
+        if (!g[from]) continue;
+        const [a, b] = [merge ? g[to] : null, g[from]];
+        g[to] = a ? { tags: cleanTags([...(a.tags || []), ...(b.tags || [])]), note: [...new Set([a.note, b.note])].filter(Boolean).join('\n') } : b;
+        delete g[from];
+        n++;
+      }
+      if (n) writeAll(all);
+      return n;
     },
     /** 這個遊戲用過的標籤，依使用次數排序（可傳入已讀好的 map 避免重讀檔案） */
     allTagsFrom(map) {

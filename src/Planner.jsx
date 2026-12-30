@@ -641,6 +641,7 @@ function Editor({ gameId, model, cfg, onChange, perEntry, onBigChange, onFinish 
   });
   const restoreTgt = (e, old) => ({ ...e, tgt: old.tgt });
   const maxAll = () => onBigChange('的目標已設成全滿', (e) => ({ ...e, tgt: { level: model.maxLevel, stage: maxStage, skills: Object.fromEntries(model.skills.map((s) => [s.id, s.maxLevel])), nodes: model.nodes.map((n) => n.id) } }), restoreTgt);
+  const maxLevelOnly = () => onBigChange('的目標已設成只升滿等級', (e) => ({ ...e, tgt: { ...JSON.parse(JSON.stringify(e.cur)), level: model.maxLevel, stage: maxStage } }), restoreTgt);
   const tgtEqCur = () => onBigChange('的目標已改回目前進度', (e) => ({ ...e, tgt: JSON.parse(JSON.stringify(e.cur)) }), restoreTgt);
   const clearHave = (group, nodes) => {
     const ids = new Set(nodes.map((n) => n.id));
@@ -670,6 +671,7 @@ function Editor({ gameId, model, cfg, onChange, perEntry, onBigChange, onFinish 
         <button className="btn small" disabled={reached} onClick={onFinish}
           title={reached ? '目前進度已經等於目標' : '練完了按這裡：目前進度改成目標，並從背包扣掉這個目標的材料（可復原）'}>養好了</button>
         <button className="btn small" onClick={tgtEqCur} title="只把目標改成和目前一樣，不扣材料；練完了請按「養好了」">目標改回目前</button>
+        {model.skills.length > 0 && <button className="btn small" onClick={maxLevelOnly} title="只拉滿等級與突破，技能與行跡維持目前進度">只升滿等級</button>}
         <button className="btn small primary" onClick={maxAll}>目標全滿</button>
       </div>
 

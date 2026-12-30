@@ -581,6 +581,13 @@ export default function App() {
   };
   // Ctrl+K 指令面板（任何畫面都能開；再按一次關掉）
   const [showPalette, setShowPalette] = useState(false);
+  const [palettePresets, setPalettePresets] = useState([]);
+  useEffect(() => {
+    if (!showPalette || !gameId || isEff) { setPalettePresets([]); return undefined; }
+    let alive = true;
+    Promise.resolve(api.presetList?.(gameId)).then((list) => { if (alive) setPalettePresets(Array.isArray(list) ? list : []); }).catch(() => {});
+    return () => { alive = false; };
+  }, [showPalette, gameId, isEff]);
   useEffect(() => {
     const onKey = (e) => {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'k') return;
@@ -628,6 +635,18 @@ export default function App() {
     if (!isEff) A('updates', '檢查 MOD 更新', () => { showLocal({ filter: 'update' }); insights.checkUpdates().then((n) => { if (!n) setFilter((f) => (f === 'update' ? 'all' : f)); }); }, 'update check gamebanana');
     // EFF 的 MOD 不支援預設組合與隨機換裝（主程序沒有 EFF 的這兩項功能）
     if (!isEff) A('presets', '預設組合', () => { setView('local'); setShowPresets(true); }, 'preset 組合 套用');
+    if (!isEff) {
+      for (const p of palettePresets) {
+        out.push({
+          id: `p:${gameId}:${p.id}`, group: '預設組合', label: `套用組合：${p.name}`, hint: `${p.count} 個 MOD`,
+          keywords: `preset 組合 套用 ${p.name}`,
+          run: () => act(async () => {
+            const r = await api.presetApply(gameId, p.id);
+            showToast(`已套用組合「${p.name}」：啟用 ${r.enabled}、停用 ${r.disabled}${r.missing?.length ? `，${r.missing.length} 個找不到` : ''}（遊戲內按 F10 重新載入）`);
+          }),
+        });
+      }
+    }
     if (!isEff) A('random', '隨機換裝', () => {
       const tag = state?.settings?.randomOnLaunch?.[scanId]?.tag || '';
       act(async () => {

@@ -26,7 +26,7 @@ export default function usePlanButtons(gameId, active, onOpenPlanner, showToast)
   if (!on) return () => null;
   const p = plan?.gameId === gameId ? plan : null;
   const l = list?.gameId === gameId ? list : null;
-  return (c) => {
+  const planFor = (c) => {
     const off = (title) => ({ label: '加入養成', disabled: true, title });
     if (p?.error) return off(`養成清單讀取失敗：${p.error}`);
     if (l?.error) return off(`讀不到養成資料：${l.error}`);
@@ -55,4 +55,29 @@ export default function usePlanButtons(gameId, active, onOpenPlanner, showToast)
       },
     };
   };
+  planFor.addMany = async (chars) => {
+    if (!p?.value || !l?.value || lock.current) return 0;
+    lock.current = true;
+    setAdding(true);
+    let added = 0;
+    try {
+      for (const c of chars) {
+        const ent = matchCharacter(gameId, c, l.value);
+        if (!ent || findTarget(p.value, ent.id)) continue;
+        await addCharacterToPlan(api, gameId, ent.id, c);
+        added++;
+      }
+      const fresh = await api.plannerGet(gameId);
+      if (mounted.current) setPlan({ gameId, value: fresh });
+      if (added) showToast(`已將 ${added} 位角色加入養成計算`);
+    } catch (e) {
+      showToast(`部分角色無法加入養成：${errText(e)}`, 'error');
+    } finally {
+      lock.current = false;
+      if (mounted.current) setAdding(false);
+    }
+    return added;
+  };
+  planFor.adding = adding;
+  return planFor;
 }
