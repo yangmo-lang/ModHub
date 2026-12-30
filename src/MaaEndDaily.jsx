@@ -18,7 +18,7 @@ const TOOL = {
 };
 
 /** 主畫面「終末地 → 自動每日」：第三方工具 MaaEnd 的資料夾、要執行的實例、定時；任務清單只讀（在 MaaEnd 裡設定） */
-export default function MaaEndDaily({ showToast }) {
+export default function MaaEndDaily({ showToast, onPickWeapons }) {
   const { st, setSt, msg, setMsg, busy, setBusy, progressText, stage, starting, refresh, save, run, download } = useAutomationTool(TOOL);
   if (!st) return <div className="autodaily"><div className={msg ? 'empty error-text' : 'empty'} role={msg ? 'alert' : 'status'}>{msg ? <>讀不到狀態：{msg}<br /><button className="btn" onClick={() => { setMsg(''); refresh(); }}>重試</button></> : '讀取中…'}</div></div>;
   const inst = st.instances.find((i) => i.name === st.instance);
@@ -141,7 +141,7 @@ export default function MaaEndDaily({ showToast }) {
           <div className="update-settings">
             {st.error
               ? <span className="card-meta">{st.error}</span>
-              : <MaaEndTasks instanceId={inst?.id || ''} instanceName={inst?.name || ''} />}
+              : <MaaEndTasks instanceId={inst?.id || ''} instanceName={inst?.name || ''} onPickWeapons={onPickWeapons} />}
             <span className="card-meta">MaaEnd 開著時再按執行不會自動開始，請先關閉 MaaEnd。</span>
           </div>
         )}

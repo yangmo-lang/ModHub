@@ -1,6 +1,9 @@
 /** 從別的分頁（目前是戰績）把角色加進養成計畫：角色 id 對應、加入時帶入目前進度 */
 
 const norm = (s) => String(s || '').toLowerCase().replace(/[\s·・\-_'’"「」()（）]/g, '');
+// 森空島圖鑑、戰績和遊戲資料表寫法不同的字
+const efName = (s) => norm(s).replace('洛茜', '洛西').replace(/[熒螢]/g, '荧');
+const sameName = (e, name) => [e.name, e.cn, e.en].some((n) => n && efName(n) === name);
 const only = (list) => (list.length === 1 ? list[0] : null);
 
 /**
@@ -19,10 +22,36 @@ export function matchCharacter(gameId, c, entities) {
     return only(forms) || only(forms.filter((e) => c.element && e.element === c.element));
   }
   if (gameId === 'EFMI') {
-    const name = norm(c?.name);
-    return name ? only(chars.filter((e) => norm(e.name) === name || norm(e.en) === name)) : null;
+    const name = efName(c?.name);
+    return name ? only(chars.filter((e) => sameName(e, name))) : null;
   }
   return null;
+}
+
+/**
+ * 戰績裡有的角色在養成清單是哪些（選角視窗標「未擁有」用），回傳 id 的 Set；沒有戰績或角色清單不完整回 null。
+ * 主角在養成清單有好幾筆（性別、元素、命途），戰績只有一筆：有一筆就全部當作擁有。
+ */
+export function ownedIds(gameId, record, entities) {
+  const known = record?.characters;
+  if (!known?.length || record.rosterPartial) return null;
+  const ids = new Set(known.map((c) => String(c.id || '')).filter(Boolean));
+  const names = [...new Set(known.map((c) => efName(c.name)).filter(Boolean))];
+  const sameHero = (id) => (gameId === 'GIMI' && ids.has(id.split('-')[0]))
+    || (gameId === 'SRMI' && /^8\d{3}$/.test(id) && [...ids].some((x) => /^8\d{3}$/.test(x)));
+  return new Set((entities || []).filter((e) => e.kind === 'character')
+    .filter((e) => ids.has(String(e.id)) || sameHero(String(e.id)) || names.some((n) => sameName(e, n)))
+    .map((e) => String(e.id)));
+}
+
+/** 終末地圖鑑的項目是養成清單裡的哪一個（兩邊 id 不同，用名字對）；對不到回 null */
+export function matchCodexItem(it, entities) {
+  const hero = /^(管理[員员])\s*[(（]([男女])[)）]$/.exec(String(it?.name || '').trim());
+  const name = efName(hero ? hero[1] : it?.name);
+  const same = name ? (entities || []).filter((e) => e.kind === it.kind && efName(e.name) === name) : [];
+  if (hero) return only(same.filter((e) => String(e.id).endsWith(hero[2] === '男' ? 'm' : 'f')));
+  // 換外觀的武器在資料表另有一筆（同 id 加後綴），養成材料一樣：用本體
+  return only(same) || same.find((e) => same.every((x) => String(x.id).startsWith(String(e.id)))) || null;
 }
 
 /** 計畫裡這個角色的目標；沒有回 undefined */

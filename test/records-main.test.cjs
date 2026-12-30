@@ -220,3 +220,12 @@ test('絕區零：清單讀得到、詳情讀不到的代理人，音擎和套�
   recordsMain.keepPrevious(prev, next);
   assert.deepStrictEqual(next.characters.map((c) => [c.id, c.level, c.badge, c.weapon?.name]), [['1', 60, '1+1', '音擎'], ['2', 60, undefined, undefined]]);
 });
+
+test('角色清單只讀到前幾個、又沒有完整的舊資料：記下來，不能拿來判斷未擁有', () => {
+  const rec = (n, patch) => ({ role: { uid: '1' }, characters: Array.from({ length: n }, (_, i) => ({ id: String(i), name: `n${i}`, rarity: 5, level: 1 })), ...patch });
+  const run = (prev) => { const next = rec(2, { warnings: ['x'], partial: { roster: true, unread: [], lost: [] } }); recordsMain.keepPrevious(prev, next); return [next.characters.length, Boolean(next.rosterPartial)]; };
+  assert.deepStrictEqual(run(null), [2, true]);
+  assert.deepStrictEqual(run(rec(5, { role: { uid: '2' } })), [2, true]);
+  assert.deepStrictEqual(run(rec(3, { rosterPartial: true })), [3, true]);
+  assert.deepStrictEqual(run(rec(5)), [5, false]);
+});

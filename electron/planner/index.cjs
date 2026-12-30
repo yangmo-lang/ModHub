@@ -6,7 +6,7 @@ const calc = require('./calc.cjs');
 const nanoka = require('./nanoka.cjs');
 const endfield = require('./endfield.cjs');
 const { createCache } = require('./cache.cjs');
-const { normalizeName, toTw } = require('../characters.cjs');
+const { normalizeName, toCn, toTw } = require('../characters.cjs');
 
 // 官方繁中用字 → 森空島 wiki 由簡體轉出的用字（終末地圖示是用名稱對的，用字不同就沒有圖）
 const EF_WIKI_WORDS = [['洛西', '洛茜'], ['作戰紀錄', '作戰記錄'], ['螢光', '熒光'], ['岩天使', '巖天使'], ['奈米', '納米'], ['迅子', '快子']];
@@ -84,7 +84,8 @@ function register(ipcMain, ctx) {
     if (gameId === 'EFMI') {
       const d = await ef();
       const icons = await efIcons();
-      const pick = (m) => ({ kind: m.kind, id: m.id, name: m.name, en: m.en, rarity: m.rarity, icon: efIconFor(icons, m.name, m.id) });
+      // cn：國服戰績的名字是簡體，要對得到
+      const pick = (m) => ({ kind: m.kind, id: m.id, name: m.name, cn: toCn(m.name), en: m.en, rarity: m.rarity, icon: efIconFor(icons, m.name, m.id) });
       return [...d.characters.map(pick), ...d.weapons.map(pick)];
     }
     const c = await ctx.getCodex(gameId);

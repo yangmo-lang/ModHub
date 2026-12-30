@@ -109,7 +109,7 @@ function OptionField({ k, ctx, depth = 0 }) {
  * 終末地 MaaEnd 的任務清單（讀寫 MaaEnd 的 config\mxu-MaaEnd.json）：勾選、排序、新增 / 移除任務、每個任務的選項
  * 啟動遊戲的前置任務與切換帳號不顯示
  */
-export default function MaaEndTasks({ instanceId, instanceName }) {
+export default function MaaEndTasks({ instanceId, instanceName, onPickWeapons }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -176,6 +176,7 @@ export default function MaaEndTasks({ instanceId, instanceName }) {
                   {t.label}{!t.known && <small className="card-meta">（MaaEnd 已沒有這個任務）</small>}
                 </label>
                 <span className="od-move">
+                  {t.name === 'AutoEssence' && onPickWeapons && <button className="link es-pick" onClick={onPickWeapons}>從圖鑑選武器</button>}
                   {t.option.length > 0 && <GearButton open={isOpen} onClick={() => setOpen(isOpen ? null : t.id)} />}
                   <MoveButtons index={i} count={data.tasks.length} disabled={busy || data.running} onMove={move} />
                 </span>

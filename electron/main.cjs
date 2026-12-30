@@ -729,6 +729,7 @@ app.whenReady().then(() => {
     BrowserWindow,
     modsDir: () => config.modsDirFor(settings, 'EFMI'),
     downloadsDir: () => app.getPath('downloads'),
+    userDataDir: () => app.getPath('userData'),
     launchGame: () => { clearScreen(); return launchXxmi('EFMI'); },
     startElevated,
     // 匯入藍圖的啟動參數和定時工作排程裡的不一樣，不能走工作排程

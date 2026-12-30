@@ -72,9 +72,10 @@ const NOT_TRANSFERRED = {
   'bannerhistory.json': '卡池時間表快取',
   'online-list-cache.json': '線上列表快取',
   'endfield-icons.json': '終末地圖示快取',
+  'essence.json': '武器基質詞條快取',
 };
 // 名字像 userData 存檔，但其實是讀別的程式的檔案
-const IGNORED_NAMES = ['character-config.json', 'installs.json'];
+const IGNORED_NAMES = ['character-config.json', 'installs.json', 'weapons_output.json', 'skill_pools.json', 'locations.json', 'matcher_config.json'];
 const GAME_ID = /^[A-Z]{4}$/;
 // 存資料夾路徑的設定鍵：xxmiRoot、qaqRoot、effGameDir、odRoot、meRoot、m7aRoot、screenshotDir
 const PATH_KEY = /(Root|Dir)$/;

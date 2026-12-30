@@ -501,6 +501,10 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
   - 星鐵另從 [BWiki 首頁](https://wiki.biligame.com/sr/%E9%A6%96%E9%A1%B5)讀本期限時活動與光錐卡池（國服時間）
   - 卡池角色會對應到圖鑑，點了開詳細頁；來源讀不到時只顯示錯誤，不影響圖鑑其他部分
 
+### 終末地武器基質詞條
+
+圖鑑列出每把武器要的三個基質詞條與可刷到的重度能量淤積點（`electron/essence.cjs`）。資料來自 [MaaEnd](https://github.com/MaaEnd/MaaEnd)（AGPL-3.0）的 `data\EssenceFilter`，ModHub 不內含：執行時讀你安裝的 MaaEnd，沒有才從它的 GitHub 下載，快取在 `%APPDATA%\modhub\codex\essence.json`（7 天）。3★ 武器只有兩個詞條（第一、第三欄）。
+
 ## 養成計算
 
 `electron/planner/`、`src/Planner.jsx`：
@@ -982,6 +986,10 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 - 同時掃描啟用中的終末地 EFMI MOD（略過 `DISABLED` 開頭）（`fixHudTitleMask`）：
   - 發現 `global $uid_extended_hider = 1`（例如 Advanced HUD Control 的預設值）時自動改為 `0`，首次修改前備份 `.modhub-bak`
   - 這個值會遮擋左上角「貴重品庫」「行動手冊」等頁面標題，導致 MaaEnd OCR 失敗
+
+### 基質刷取目標
+
+可以在 ModHub 挑武器當 MaaEnd「基質刷取」任務的目標（`electron/maaend-essence.cjs`），能挑哪些以你安裝的 MaaEnd（AGPL-3.0，執行時讀取定義）為準。第一次切到指定武器時會關閉「把其他基質標記為廢棄」，要用可自己打開。MaaEnd 開著時不寫入。
 
 ## 終末地專用功能
 

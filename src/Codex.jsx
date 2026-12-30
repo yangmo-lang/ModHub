@@ -1,8 +1,12 @@
-import { locale } from './i18n/index.js';
+import { locale, searchable } from './i18n/index.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFindKey } from './lib/useFindKey.js';
 import { useDialog } from './lib/useDialog.js';
 import { errText } from './lib/errText.js';
+import { matchCharacter, matchCodexItem, withProgress } from './lib/plannerAdd.js';
+import { hasTerm, termsOf, weaponFor } from './lib/essence.js';
+import { takeCodexSection } from './lib/codexSection.js';
+import { useEssence, EssenceBar, EssenceDetail, EssenceLine, TermSelect } from './Essence.jsx';
 
 const api = window.modhub;
 const fmtDate = (t) => (t ? new Date(t).toLocaleDateString(locale()) : '');
@@ -15,9 +19,15 @@ function poolStatus(p, now = Date.now()) {
   return { cls: 'live', text: '進行中' };
 }
 const PREVIEW = '__preview__';
-const BLANK_VIEW = { tab: PREVIEW, q: '', facet: { rarity: '', element: '', role: '' } };
+const BLANK_VIEW = { tab: PREVIEW, q: '', facet: { rarity: '', element: '', role: '', term: '' } };
 // 各遊戲看到哪一頁、搜了什麼：跳去「找 MOD」再回來時不用重找（只記到關掉程式）
 const lastView = new Map();
+
+function initialView(gameId) {
+  const kind = takeCodexSection();
+  if (kind) lastView.set(gameId, { ...BLANK_VIEW, tab: kind });
+  return lastView.get(gameId) || BLANK_VIEW;
+}
 
 function rarityText(it) {
   if (it.rarityLabel) return `${it.rarityLabel} 級`;
@@ -37,11 +47,11 @@ function timeLeft(start, end) {
   return end ? '已結束' : '';
 }
 
-export default function Codex({ gameId, gameName, categories, onShowLocal, onFindMods, onOpenPlanner }) {
+export default function Codex({ gameId, gameName, categories, onShowLocal, onFindMods, onOpenPlanner, onOpenDaily }) {
   const [codex, setCodex] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [view, setViewState] = useState(() => lastView.get(gameId) || BLANK_VIEW);
+  const [view, setViewState] = useState(() => initialView(gameId));
   const { tab, q, facet } = view;
   const setView = (patch) => setViewState((v) => {
     const next = { ...v, ...patch };
@@ -93,15 +103,25 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
     return { rarity: uniq((i) => (i.rarityLabel ? i.rarityLabel : i.rarity ? String(i.rarity) : null)).sort().reverse(), element: uniq((i) => i.element), role: uniq((i) => i.role) };
   }, [section]);
 
+  const essWanted = gameId === 'EFMI' && codex !== null && (tab === 'weapon' || selected?.kind === 'weapon');
+  const ess = useEssence(gameId, essWanted);
+  const weaponItems = useMemo(() => codex?.sections.find((s) => s.kind === 'weapon')?.items || [], [codex]);
+  const essSection = gameId === 'EFMI' && tab === 'weapon';
+  const essOf = (it) => (ess.data && it.kind === 'weapon' ? weaponFor(ess.index, it) : null);
+  const select = (it) => { ess.clearMsg(); setSelected(it); };
+  const termFilter = essSection && ess.data ? facet.term : '';
+
   const visible = useMemo(() => {
     if (!section) return [];
     const qq = q.trim().toLowerCase();
     return section.items.filter((i) =>
-      (!qq || `${i.name} ${i.zh} ${i.en}`.toLowerCase().includes(qq))
+      (!qq || `${i.name} ${i.zh} ${i.en}`.toLowerCase().includes(qq)
+        || (essSection && searchable(...termsOf(ess.names, weaponFor(ess.index, i)).map((t) => t.name)).includes(qq)))
+      && (!termFilter || hasTerm(weaponFor(ess.index, i), termFilter))
       && (!facet.rarity || (i.rarityLabel || String(i.rarity)) === facet.rarity)
       && (!facet.element || i.element === facet.element)
       && (!facet.role || i.role === facet.role));
-  }, [section, q, facet]);
+  }, [section, q, facet, essSection, termFilter, ess.index, ess.names]);
 
   // 「前瞻」沒有搜尋框：Ctrl+F 先切到角色
   const searchRef = useRef(null);
@@ -128,7 +148,7 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
         </div>
         {tab !== PREVIEW && (
           <>
-            <input ref={searchRef} className="search" title="Ctrl+F" placeholder="搜尋名稱（中 / 英）" value={q} onChange={(e) => setView({ q: e.target.value })} />
+            <input ref={searchRef} className="search" title="Ctrl+F" placeholder={essSection && ess.data ? '搜尋名稱 / 詞條' : '搜尋名稱（中 / 英）'} value={q} onChange={(e) => setView({ q: e.target.value })} />
             {options.rarity.length > 1 && (
               <select className="sel" value={facet.rarity} onChange={(e) => setView({ facet: { ...facet, rarity: e.target.value } })}>
                 <option value="">全部稀有度</option>
@@ -146,6 +166,9 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
                 <option value="">全部類型</option>
                 {options.role.map((x) => <option key={x} value={x}>{x}</option>)}
               </select>
+            )}
+            {essSection && ess.data && (
+              <TermSelect data={ess.data} names={ess.names} value={facet.term || ''} onChange={(term) => setView({ facet: { ...facet, term } })} />
             )}
           </>
         )}
@@ -166,21 +189,39 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
         {codex?.stale && <div className="warn-box">讀不到最新資料（{codex.error}），先顯示 {new Date(codex.fetchedAt).toLocaleString(locale())} 的內容。連上網路後按「↻ 更新」。</div>}
 
         {codex && tab === PREVIEW && (
-          <PreviewPage codex={codex} modCount={modCount} onSelect={setSelected} />
+          <PreviewPage codex={codex} modCount={modCount} onSelect={select} />
         )}
 
         {codex && tab !== PREVIEW && (
-          <div className="codex-grid">
-            {visible.map((it) => <ItemCard key={it.id} it={it} mods={modCount.get(it.id)} onClick={() => setSelected(it)} />)}
-            {!visible.length && <div className="empty">沒有符合條件的項目</div>}
-          </div>
+          <>
+            {essSection && ess.error && <div className="es-fail">詞條資料讀不到 <button className="link" onClick={ess.retry}>重試</button></div>}
+            {essSection && <EssenceBar ess={ess} items={weaponItems} onOpenDaily={onOpenDaily} />}
+            <div className={`codex-grid ${essSection && ess.data ? 'es-grid' : ''}`}>
+              {visible.map((it) => {
+                const w = essSection ? essOf(it) : null;
+                return <ItemCard key={it.id} it={it} mods={modCount.get(it.id)} onClick={() => select(it)}
+                  terms={w && termsOf(ess.names, w)} target={Boolean(w && ess.selected.includes(w.id))} />;
+              })}
+              {!visible.length && <div className="empty">沒有符合條件的項目</div>}
+            </div>
+          </>
         )}
       </div>
 
       {selected && (
         <ItemDetail
+          key={`${selected.kind}:${selected.id}`}
           gameId={gameId}
           it={selected}
+          essence={essOf(selected) && (
+            <EssenceDetail
+              ess={ess}
+              weapon={essOf(selected)}
+              items={weaponItems}
+              onOpen={select}
+              onTerm={(term) => { setSelected(null); setView({ tab: 'weapon', q: '', facet: { ...BLANK_VIEW.facet, term } }); }}
+            />
+          )}
           mods={modCount.get(selected.id)}
           onClose={() => setSelected(null)}
           onShowLocal={(name) => { setSelected(null); onShowLocal(name); }}
@@ -192,7 +233,7 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
   );
 }
 
-function ItemCard({ it, mods, onClick }) {
+function ItemCard({ it, mods, onClick, terms, target }) {
   return (
     <button className={`codex-card r${it.rarity || 0}`} onClick={onClick}>
       <div className="codex-icon">
@@ -200,10 +241,12 @@ function ItemCard({ it, mods, onClick }) {
         {it.preview && <span className="badge preview abs">前瞻</span>}
         {it.up && <span className="badge up abs">UP</span>}
         {mods?.total > 0 && <span className="badge mods" title="本機 MOD 數">{mods.total}</span>}
+        {target && <span className="badge es-badge" title="基質目標">🎯</span>}
       </div>
       <div className="codex-name" title={it.name}>{it.name}</div>
       <div className="codex-rarity">{rarityText(it)}</div>
       <div className="codex-meta">{metaText(it)}</div>
+      {terms?.length > 0 && <EssenceLine terms={terms} />}
     </button>
   );
 }
@@ -307,7 +350,7 @@ function PreviewPage({ codex, modCount, onSelect }) {
   );
 }
 
-function ItemDetail({ gameId, it, mods, onClose, onShowLocal, onFindMods, onOpenPlanner }) {
+function ItemDetail({ gameId, it, essence, mods, onClose, onShowLocal, onFindMods, onOpenPlanner }) {
   const dlg = useDialog({ onClose, label: it?.name || '圖鑑詳細資料' });
   const [detail, setDetail] = useState(null);
   const [err, setErr] = useState('');
@@ -318,18 +361,28 @@ function ItemDetail({ gameId, it, mods, onClose, onShowLocal, onFindMods, onOpen
   }, [gameId, it]);
   const desc = detail?.desc || it.desc || (detail ? it.descEn : '');
   const isChar = it.kind === 'character';
-  // 終末地圖鑑（森空島）和養成資料表的 id 對不起來，所以只有其他遊戲能直接加入
-  const planKind = gameId === 'EFMI' ? null : isChar ? 'character' : ['lightcone', 'weapon'].includes(it.kind) ? 'weapon' : null;
+  const planKind = isChar ? 'character' : ['lightcone', 'weapon'].includes(it.kind) ? 'weapon' : null;
   const [planMsg, setPlanMsg] = useState('');
   const [planKey, setPlanKey] = useState(''); // 加進去的（或本來就有的）目標，按「去調整」直接選它
   const [adding, setAdding] = useState(false);
   const addToPlan = async () => {
     setAdding(true);
     try {
-      const plan = await api.plannerGet(gameId);
-      const had = plan.entries.find((e) => e.kind === planKind && String(e.id) === String(it.id));
+      // 終末地圖鑑（森空島）和養成資料表的 id 不同，用名字對
+      const entities = gameId === 'EFMI' ? await api.plannerEntities(gameId) : null;
+      const id = entities ? matchCodexItem(it, entities)?.id : it.id;
+      if (!id) { setPlanMsg('養成資料裡還沒有這一個'); return; }
+      const isIt = (e) => e.kind === planKind && String(e.id) === String(id);
+      const had = (await api.plannerGet(gameId)).entries.find(isIt);
       if (had) { setPlanMsg('已經在養成清單裡了'); setPlanKey(had.key); return; }
-      const cfg = await api.plannerDefault(gameId, planKind, it.id);
+      let cfg = await api.plannerDefault(gameId, planKind, id);
+      if (isChar && entities) { // 有這個角色就從戰績查到的等級開始
+        const known = (await Promise.resolve(api.recordsGet?.(gameId)).catch(() => null))?.characters || [];
+        cfg = withProgress(cfg, known.find((c) => matchCharacter(gameId, c, entities)?.id === id));
+      }
+      const plan = await api.plannerGet(gameId); // 下載資料可能很久，存之前重讀一次
+      const again = plan.entries.find(isIt);
+      if (again) { setPlanMsg('已經在養成清單裡了'); setPlanKey(again.key); return; }
       await api.plannerSave(gameId, { ...plan, entries: [...plan.entries, cfg] });
       setPlanMsg('已加入養成計算（預設算到全滿）');
       setPlanKey(cfg.key);
@@ -365,6 +418,7 @@ function ItemDetail({ gameId, it, mods, onClose, onShowLocal, onFindMods, onOpen
               {detail.facts.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>)}
             </dl>
           )}
+          {essence}
           {it.preview && <div className="card-meta">未實裝的前瞻資料，上線前可能變動。</div>}
           {!detail && !err && <div className="card-meta">讀取中文資料…</div>}
           {err && <div className="error-text">{err}</div>}
@@ -391,7 +445,7 @@ function ItemDetail({ gameId, it, mods, onClose, onShowLocal, onFindMods, onOpen
           <div className="row cd-actions">
             {isChar && mods && <button className="btn" onClick={() => onShowLocal(mods.name)}>本機 MOD（{mods.total}）</button>}
             {isChar && <button className="btn primary" onClick={() => onFindMods(it.en || it.zh || it.name)}>找 MOD</button>}
-            {planKind && <button className="btn" onClick={addToPlan} disabled={adding}>＋ 加入養成</button>}
+            {planKind && <button className="btn" onClick={addToPlan} disabled={adding}>{adding ? '加入中…' : '＋ 加入養成'}</button>}
             {it.url && <button className="btn" onClick={() => api.openExternal(it.url)}>在網站查看</button>}
           </div>
           {planMsg && <div className="card-meta" role="status">{planMsg}{planKey && onOpenPlanner && <> · <button className="link" onClick={() => onOpenPlanner(planKey)}>去調整</button></>}</div>}

@@ -67,6 +67,25 @@
 .skin img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; object-position: top; border-radius: 6px; }
 .cd-actions { margin-top: auto; padding: 8px 0 2px; flex-wrap: wrap; position: sticky; bottom: 0; background: var(--panel); z-index: 1; }
 
+/* 武器基質詞條 */
+.codex-grid.es-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.es-line { margin-top: auto; padding-top: 4px; max-width: 100%; font-size: 12px; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
+.es-line span { display: inline-block; max-width: 100%; }
+.badge.es-badge { position: absolute; bottom: 4px; left: 4px; margin: 0; padding: 1px 5px; font-size: 12px; background: var(--panel); border: 1px solid var(--accent); }
+.es-bar { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; padding: 8px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+.es-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.es-row label.check { margin: 0; }
+.es-target { display: inline-flex; align-items: center; gap: 6px; }
+.es-target button { background: none; border: 0; padding: 0 2px; color: var(--muted); }
+.es-target button:hover { color: var(--text); }
+.es-note { color: var(--muted); font-size: 12px; }
+.es-fail { margin-top: 12px; font-size: 12px; color: var(--muted); }
+.es-detail { display: flex; flex-direction: column; gap: 6px; }
+.es-term { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+.es-term:hover { border-color: var(--accent); }
+.es-term small { color: var(--muted); }
+.es-same { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
+
 /* 養成計算 */
 @media (max-width: 1200px) {
   .app .planner { grid-template-columns: 210px 1fr 250px; }
@@ -174,3 +193,4 @@
 .pl-order button:hover:not(:disabled) { color: var(--accent); }
 .pl-order button:disabled { opacity: 0.25; }
 .badge.pl-added { margin: 0; }
+.pick .pl-unowned { color: var(--muted); font-size: 11px; }

@@ -157,6 +157,14 @@ interface ModhubApi {
   meImportState(): Promise<any>;
   /** me:rewardLast */
   meRewardLast(): Promise<any>;
+  /** essence:get */
+  essenceGet(): Promise<any>;
+  /** me:essence */
+  meEssence(): Promise<any>;
+  /** me:changeEssence */
+  meChangeEssence(change?: any): Promise<any>;
+  /** me:essenceEnabled */
+  meEssenceEnabled(on?: any): Promise<any>;
   /** me:openTool */
   meOpenTool(): Promise<any>;
   /** me:failShot */

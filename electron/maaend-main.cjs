@@ -14,6 +14,8 @@ const queue = require('./daily-queue.cjs');
 const dailyRetry = require('./daily-retry.cjs');
 const evidence = require('./daily-evidence.cjs');
 const bpImport = require('./maaend-import.cjs');
+const essence = require('./essence.cjs');
+const meEssence = require('./maaend-essence.cjs');
 
 const { processRunning } = auto;
 const TASK_NAME = 'MaaEnd';
@@ -23,7 +25,7 @@ const WHOLE_ROUND_MS = 45 * 60000; // 平常一輪二十幾分鐘
 const schedule = (o) => auto.scheduleOf(o, 'me');
 
 /**
- * @param ctx { getSettings(), saveSettings(patch), dialog, shell, BrowserWindow, downloadsDir(), launchGame() → Promise（透過 XXMI 開終末地），
+ * @param ctx { getSettings(), saveSettings(patch), dialog, shell, BrowserWindow, downloadsDir(), userDataDir(), launchGame() → Promise（透過 XXMI 開終末地），
  *              startElevated(name, exe, args, dir) → Promise（工作排程或 UAC）, runAsAdmin(exe, args, dir) → Promise（一定跳 UAC）, emit(channel, payload), notify?({ title, body, level }) }
  */
 function register(ipcMain, ctx) {
@@ -492,6 +494,29 @@ function register(ipcMain, ctx) {
   ipcMain.handle('me:addTask', (_e, instanceId, name) => write((dir) => meTasks.addTask(dir, instanceId, String(name))));
   ipcMain.handle('me:removeTask', (_e, instanceId, taskId) => write((dir) => meTasks.removeTask(dir, instanceId, taskId)));
 
+  // ---- 武器基質詞條 ----
+  /** 目前實例的 id；沒裝 MaaEnd 或沒有實例回傳 null */
+  function current() {
+    const { found, cfg, instance } = info();
+    const id = cfg.instances.find((i) => i.name === instance)?.id;
+    return found && id ? { found, id, instance } : null;
+  }
+  const writeEssence = (fn) => write((dir) => {
+    const c = current();
+    if (!c) throw new Error('找不到 MaaEnd 的實例');
+    return { found: true, instance: c.instance, ...fn(dir, c.id) };
+  });
+  ipcMain.handle('essence:get', () => essence.load({ root: root(), userDataDir: ctx.userDataDir() }));
+  ipcMain.handle('me:essence', async () => {
+    const c = current();
+    if (!c) return { found: false, instance: '' };
+    return { found: true, instance: c.instance, running: await processRunning(me.EXE), ...meEssence.readEssence(c.found, c.id) };
+  });
+  ipcMain.handle('me:changeEssence', (_e, change) => {
+    const list = (v) => (Array.isArray(v) ? v.slice(0, 500).map(String) : []);
+    return writeEssence((dir, id) => meEssence.changeEssence(dir, id, { add: list(change?.add), remove: list(change?.remove) }));
+  });
+  ipcMain.handle('me:essenceEnabled', (_e, on) => writeEssence((dir, id) => meEssence.setEssenceEnabled(dir, id, Boolean(on))));
   ipcMain.handle('me:openConfigDir', async () => {
     const dir = root();
     if (!dir) throw new Error('找不到 MaaEnd');

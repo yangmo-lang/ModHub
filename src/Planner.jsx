@@ -6,7 +6,7 @@ import { useDialog } from './lib/useDialog.js';
 import { readPlan, savePlan } from './lib/plannerSave.js';
 import { completeEntry, restoreEntry, sameSide, singleView, targetCosts } from './lib/plannerOps.js';
 import { pressable } from './lib/a11y.js';
-import { matchCharacter, withProgress } from './lib/plannerAdd.js';
+import { matchCharacter, ownedIds, withProgress } from './lib/plannerAdd.js';
 import { errText } from './lib/errText.js';
 
 const api = window.modhub;
@@ -691,6 +691,14 @@ function Editor({ gameId, model, cfg, onChange, perEntry, onBigChange, onFinish 
 }
 
 function EntityPicker({ kind, gameId, entities, taken, onPick, onClose }) {
+  const [owned, setOwned] = useState(null); // 戰績查過才知道有沒有；null 就不標
+  useEffect(() => {
+    if (kind !== 'character') return undefined;
+    let alive = true;
+    Promise.resolve(api.recordsGet?.(gameId)).then((r) => alive && setOwned(ownedIds(gameId, r, entities))).catch(() => {});
+    return () => { alive = false; };
+  }, [gameId, kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [own, setOwn] = useState(''); // '' | 'yes' | 'no'
   const dlg = useDialog({ onClose, label: kind === 'weapon' ? '選擇武器' : '選擇角色' });
   const [q, setQ] = useState('');
   const [rarity, setRarity] = useState('');
@@ -698,7 +706,8 @@ function EntityPicker({ kind, gameId, entities, taken, onPick, onClose }) {
   const rarities = [...new Set(entities.map((e) => e.rarityLabel || (e.rarity ? String(e.rarity) : '')).filter(Boolean))].sort().reverse();
   const list = entities.filter((e) => {
     const qq = q.trim().toLowerCase();
-    return (!qq || searchable(e.name, e.en).includes(qq)) && (!rarity || (e.rarityLabel || String(e.rarity)) === rarity);
+    return (!qq || searchable(e.name, e.en).includes(qq)) && (!rarity || (e.rarityLabel || String(e.rarity)) === rarity)
+      && (!own || !owned || owned.has(String(e.id)) === (own === 'yes'));
   });
   return (
     <div className="modal-bg" onClick={onClose}>
@@ -712,6 +721,13 @@ function EntityPicker({ kind, gameId, entities, taken, onPick, onClose }) {
               {rarities.map((r) => <option key={r} value={r}>{/^\d$/.test(r) ? `${r}★` : `${r} 級`}</option>)}
             </select>
           )}
+          {owned && (
+            <select className="sel" aria-label="擁有狀態" title="依戰績查到的角色" value={own} onChange={(e) => setOwn(e.target.value)}>
+              <option value="">全部角色</option>
+              <option value="yes">已擁有</option>
+              <option value="no">未擁有</option>
+            </select>
+          )}
         </div>
         <div className="pick-grid">
           {list.map((e) => {
@@ -722,6 +738,7 @@ function EntityPicker({ kind, gameId, entities, taken, onPick, onClose }) {
                 <span>{e.name}</span>
                 {count > 0 && <span className="badge pl-added">已加入{count > 1 ? ` ×${count}` : ''}</span>}
                 {e.preview && <span className="badge preview">前瞻</span>}
+                {owned && !e.preview && !owned.has(String(e.id)) && <span className="pl-unowned">未擁有</span>}
               </button>
             );
           })}

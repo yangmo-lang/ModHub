@@ -146,7 +146,10 @@ function keepChallenges(prev, next, lost) {
 function keepPrevious(prev, next) {
   const { partial } = next;
   delete next.partial;
-  if (!(next.warnings?.length || partial) || !prev?.role?.uid || prev.role.uid !== next.role?.uid) return;
+  const same = prev?.role?.uid && prev.role.uid === next.role?.uid;
+  // 角色清單不完整、也沒有完整的舊資料可補：不能拿來判斷「未擁有」
+  if (partial?.roster && !(same && prev.characters?.length && !prev.rosterPartial)) next.rosterPartial = true;
+  if (!(next.warnings?.length || partial) || !same) return;
   const note = (label) => { next.warnings = [...(next.warnings || []), `${label}沿用上次查到的資料`]; };
   if (partial && prev.characters?.length) {
     const old = new Map(prev.characters.map((c) => [idOf(c), c]));

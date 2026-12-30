@@ -344,4 +344,4 @@ function ensureLaunchPretask(root, instanceId, region) {
   return true;
 }
 
-module.exports = { applies, readConfig, writeConfig, newId, PRETASK, readLaunchPretask, ensureLaunchPretask, isHidden, defaultValue, activeCases, initValues, reachable, loadInterface, readDetail, pauseTasks, resumeTasks, setTasks, setOption, addTask, removeTask, cleanValue };
+module.exports = { applies, readConfig, writeConfig, newId, PRETASK, readLaunchPretask, ensureLaunchPretask, isHidden, defaultValue, activeCases, initValues, reachable, loadInterface, readDetail, mutate, pauseTasks, resumeTasks, setTasks, setOption, addTask, removeTask, cleanValue };

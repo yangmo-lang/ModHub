@@ -16,6 +16,7 @@
 .od-task label.check { margin: 0; font-size: 13px; }
 .od-move { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .od-move .link { padding: 0 3px; }
+.od-move .link.es-pick { margin-right: 6px; font-size: 12px; white-space: nowrap; }
 /* 完整的任務清單（非疊加介面的精簡版）：列高一點、加分隔線，寬度收窄讓「⚙ 設定」靠近任務名稱 */
 .od-tasks:not(.compact) .od-task-list { gap: 0; max-width: 760px; }
 .od-tasks:not(.compact) .od-task { min-height: 42px; padding: 5px 6px 5px 10px; border-bottom: 1px solid var(--line); border-radius: 0; }

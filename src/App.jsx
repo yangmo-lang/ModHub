@@ -16,6 +16,7 @@ import useDailyToasts from './useDailyToasts.js';
 import { CHAIN_SETTINGS_EVENT } from './lib/gotoChain.js';
 import { SETTINGS_SECTIONS } from './lib/settingsSections.js';
 import { setRecordsTab } from './lib/recordsTab.js';
+import { openCodexSection } from './lib/codexSection.js';
 import { ALL, UNCAT, EMPTY_FACET, loadSidebarPrefs, saveSidebarPrefs, facetIsActive, facetOptionsOf, splitCategories, missingCharsOf, filterMods, skippedNote } from './lib/localMods.js';
 
 // 分頁：切到才載入
@@ -774,7 +775,7 @@ export default function App() {
         ) : view === 'daily' && gameId === 'ZZMI' ? (
           <AutoDaily showToast={showToast} />
         ) : view === 'daily' && gameId === 'EFMI' ? (
-          <MaaEndDaily key={gameId} showToast={showToast} />
+          <MaaEndDaily key={gameId} showToast={showToast} onPickWeapons={() => { openCodexSection('weapon'); setView('codex'); }} />
         ) : view === 'blueprint' && gameId === 'EFMI' ? (
           <Blueprint showToast={showToast} />
         ) : view === 'records' && RECORD_GAMES.has(gameId) ? (
@@ -800,6 +801,7 @@ export default function App() {
             onShowLocal={(name) => { setView('local'); setCategory(name); }}
             onFindMods={(term) => { setOnlineSeed({ term, n: Date.now() }); setView('online'); }}
             onOpenPlanner={(key) => { plannerFocus.current = key; setView('planner'); }}
+            onOpenDaily={() => setView('daily')}
           />
         ) : view === 'online' ? (
           <Online gameId={gameId} characters={data.allCharacters || []} showAdult={showAdult} setShowAdult={setShowAdult} showToast={showToast} seed={onlineSeed} memo={onlineMemo} onShowInstalled={showInstalled} onOpenSettings={(s) => setShowSettings(s)} />
