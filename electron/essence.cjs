@@ -41,7 +41,7 @@ function build(weapons, pools, locations, config) {
   if (slots.some((s) => !s.length) || !Array.isArray(locations) || !locations.length) throw new Error('基質詞條資料格式不對');
   const spots = locations.map((l) => {
     const cn = str(l.name).replace(/^重度能量淤积点[·・]\s*/, '');
-    return { tc: toTw(cn), cn, slot2: l.slot2_ids || [], slot3: l.slot3_ids || [] };
+    return { id: str(l.level_id).replace(/^modhub_off_/, ''), tc: toTw(cn), cn, slot2: l.slot2_ids || [], slot3: l.slot3_ids || [] };
   }).filter((l) => l.cn && l.slot2.length && l.slot3.length);
 
   const list = [];
@@ -70,7 +70,7 @@ function build(weapons, pools, locations, config) {
   if (!spots.length || !list.length || missed * 2 > high) throw new Error('基質詞條資料格式不對');
   return {
     complete: !missed && spots.length === locations.length,
-    data: { version: str(config?.data_version), slots: slots.map((s) => s.map(({ raw, ...t }) => t)), places: spots.map(({ tc, cn }) => ({ tc, cn })), weapons: list },
+    data: { version: str(config?.data_version), slots: slots.map((s) => s.map(({ raw, ...t }) => t)), places: spots.map(({ id, tc, cn }) => ({ id, tc, cn })), weapons: list },
   };
 }
 
@@ -172,7 +172,7 @@ async function load({ root, userDataDir, fetchText = fetchLimited, now = Date.no
 async function loadOnline({ userDataDir, fetchText, now }) {
   const file = cacheFile(userDataDir);
   const cached = readCache(file);
-  if (cached?.raw && now - cached.fetchedAt < MAX_AGE) return { source: 'cache', ...cached.data };
+  if (cached?.raw && cached.data.places[0].id && now - cached.fetchedAt < MAX_AGE) return { source: 'cache', ...cached.data };
   let job = pending.get(file);
   if (!job) {
     job = download(fetchText).then((r) => {

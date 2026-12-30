@@ -14,6 +14,7 @@ const { forgetInterface } = require('./maaend-tasks.cjs');
 
 const dataDir = (root) => path.join(root, 'data', 'EssenceFilter');
 const dataFile = (root) => path.join(dataDir(root), 'weapons_output.json');
+const placeFile = (root) => path.join(dataDir(root), 'locations.json');
 const taskFile = (root) => path.join(root, 'tasks', 'AutoEssence', 'AutoEssence.json');
 const PLAN = 'AutoEssenceTargetPlan';
 const ID = /^wpn_[a-z]+_\d+$/;
@@ -50,6 +51,11 @@ function patchTask(text, ids) {
   const pos = m.index + m[0].length;
   return `${out.slice(0, pos)}"${PLAN}": { "attach": { ${ids.map((id) => `"${aliasOf(id)}": true`).join(', ')} } },${eol(out)}${m[1]}${out.slice(pos)}`;
 }
+
+// 刷取地點：MaaEnd 每次從 locations.json 挑能刷到最多目標的地點，不認得 level_id 的會跳過。
+// 使用者自選時把沒選的 level_id 加上前綴；MaaEnd 更新蓋掉時只是回到自動選
+const OFF = 'modhub_off_';
+const patchPlaces = (text, ids) => text.replace(/("level_id"\s*:\s*")(?:modhub_off_)?([^"]+)"/g, (_all, head, id) => `${head}${!ids.length || ids.includes(id) ? '' : OFF}${id}"`);
 
 const read = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
 const parse = (text) => { try { return parseJsonc(text); } catch { return null; } };
@@ -110,4 +116,15 @@ function apply(root, weapons) {
   }
 }
 
-module.exports = { candidates, applied, apply, patchData, patchTask, dataDir, dataFile, taskFile };
+/** 只從這些地點（level_id）裡選；空的、或一個都不認得就是全部（自動）。strict：一個都不認得就丟錯（使用者正在選） */
+function applyPlaces(root, ids, { strict = false } = {}) {
+  const text = read(placeFile(root));
+  const known = [...text.matchAll(/"level_id"\s*:\s*"(?:modhub_off_)?([^"]+)"/g)].map((m) => m[1]);
+  if (ids.length && !known.length) throw new Error('讀不到 MaaEnd 的刷取地點資料');
+  const usable = ids.filter((id) => known.includes(id));
+  if (strict && ids.length && !usable.length) throw new Error('你的 MaaEnd 還沒有這個地點，請先更新 MaaEnd');
+  const next = patchPlaces(text, usable);
+  if (next !== text) writeAtomic(placeFile(root), next);
+}
+
+module.exports = { applyPlaces, patchPlaces, placeFile, candidates, applied, apply, patchData, patchTask, dataDir, dataFile, taskFile };

@@ -163,6 +163,8 @@ interface ModhubApi {
   meEssence(): Promise<any>;
   /** me:changeEssence */
   meChangeEssence(change?: any): Promise<any>;
+  /** me:essencePlaces */
+  meEssencePlaces(ids?: any): Promise<any>;
   /** me:essenceEnabled */
   meEssenceEnabled(on?: any): Promise<any>;
   /** me:openTool */

@@ -152,6 +152,39 @@ test('MaaEnd 更新後補回去；開著時不動；收錄了的前瞻改用它�
   assert.equal(m.files()[0].includes(mod(NEW)), false);
 });
 
+test('自選地點：沒選的 MaaEnd 會跳過；改回自動一字不差；不認得的當自動；更新後補回去', async (t) => {
+  const m = maaend();
+  const two = `${JSON.stringify([{ name: '重度能量淤积点·甲', level_id: 'map01_lv001', slot2_ids: [1], slot3_ids: [1] }, { name: '重度能量淤积点·乙', level_id: 'map02_lv002', slot2_ids: [1], slot3_ids: [1] }], null, 4)}\n`;
+  const file = put(m.root, 'data/EssenceFilter/locations.json', two);
+  const a = app(t, m);
+  const ids = () => JSON.parse(fs.readFileSync(file, 'utf8')).map((x) => x.level_id);
+  await a.call('me:changeEssence', { add: [S2] });
+  assert.deepEqual((await a.call('me:essencePlaces', ['map02_lv002'])).places, ['map02_lv002']);
+  assert.deepEqual(ids(), ['modhub_off_map01_lv001', 'map02_lv002']);
+  assert.deepEqual((await essence.load({ root: m.root, userDataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-extra-')), fetchText: async () => { throw new Error('x'); } })).places.map((p) => p.id), ['map01_lv001', 'map02_lv002']);
+  await a.call('me:essencePlaces', ['map01_lv001']); // 換一個：之前關掉的要打開
+  assert.deepEqual(ids(), ['map01_lv001', 'modhub_off_map02_lv002']);
+  fs.writeFileSync(file, two);
+  await a.call('me:essence');
+  assert.deepEqual(ids(), ['map01_lv001', 'modhub_off_map02_lv002']);
+  await a.call('me:essencePlaces', []);
+  assert.equal(fs.readFileSync(file, 'utf8'), two);
+  await assert.rejects(a.call('me:essencePlaces', ['沒有這個地方']), /還沒有這個地點/);
+  assert.equal(fs.readFileSync(file, 'utf8'), two);
+  assert.deepEqual((await a.call('me:essence')).places, []); // 沒選成就不記
+  // 地點認不出來（沒有 level_id）：不能說選好了，也不能擋到四星武器補回去
+  await a.call('me:essencePlaces', ['map01_lv001']);
+  extra.apply(m.root, {});
+  fs.writeFileSync(file, two.replaceAll('level_id', 'other_id'));
+  await assert.rejects(a.call('me:essencePlaces', ['map02_lv002']), /讀不到/);
+  await a.call('me:essence');
+  assert.deepEqual(extra.applied(m.root), [S2]);
+  fs.writeFileSync(file, two);
+  state.running = ['MaaEnd.exe'];
+  await assert.rejects(a.call('me:essencePlaces', ['map01_lv001']), /正在執行/);
+  state.running = [];
+});
+
 test('只換掉其中一個檔案：少了副本或少了編號，都只是不刷', async (t) => {
   const m = maaend();
   await app(t, m).call('me:changeEssence', { add: [S2] });

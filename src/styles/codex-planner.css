@@ -216,3 +216,8 @@
 .fl-stock { list-style: none; margin: 0; padding: 8px 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px 24px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
 .fl-stock li { display: flex; justify-content: space-between; gap: 12px; }
 .fl-essence { margin: 0; font-size: 13px; }
+.modal.es-places { width: min(560px, 94vw); }
+.es-place-list { display: flex; flex-direction: column; gap: 2px; max-height: 56vh; overflow-y: auto; }
+.es-place-list label.check { margin: 0; padding: 6px 4px; display: grid; grid-template-columns: auto 92px 1fr; align-items: baseline; gap: 8px; border-bottom: 1px solid var(--line); }
+.es-place-list small { color: var(--muted); }
+.es-place-list .none { opacity: 0.55; }

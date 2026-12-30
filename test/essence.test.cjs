@@ -31,8 +31,8 @@ const WEAPONS = {
   wpn_sword_9: weapon(3, ['力量提升·小', '強攻·武裝整備'], ['力量提升·小', '强攻·武装整备']),
 };
 const PLACES = [
-  { name: '重度能量淤积点·测试区 ', slot2_ids: [1], slot3_ids: [1] },
-  { name: '重度能量淤积点·里站', slot2_ids: [1, 2], slot3_ids: [1, 2] },
+  { name: '重度能量淤积点·测试区 ', level_id: 'm1', slot2_ids: [1], slot3_ids: [1] },
+  { name: '重度能量淤积点·里站', level_id: 'modhub_off_m2', slot2_ids: [1, 2], slot3_ids: [1, 2] },
 ];
 const RAW = { 'weapons_output.json': WEAPONS, 'skill_pools.json': POOLS, 'locations.json': PLACES, 'matcher_config.json': { data_version: 'v1' } };
 
@@ -58,7 +58,7 @@ test('解析：詞條後綴、名稱空白、3★ 兩個詞條、地點對應', 
   const d = await essence.load({ root: installed(), userDataDir: tmp('ud'), fetchText: offline });
   assert.equal(d.source, 'maaend');
   assert.equal(d.version, 'v1');
-  assert.deepEqual(d.places, [{ tc: '測試區', cn: '测试区' }, { tc: '里站', cn: '里站' }]);
+  assert.deepEqual(d.places, [{ id: 'm1', tc: '測試區', cn: '测试区' }, { id: 'm2', tc: '里站', cn: '里站' }]);
   const by = Object.fromEntries(d.weapons.map((w) => [w.id, w]));
   assert.deepEqual(by.wpn_sword_1, { id: 'wpn_sword_1', cn: '測試劍', tc: '測試劍', en: 'Test', rarity: 6, type: 'Sword', terms: ['1-1', '2-1', '3-1'], places: [0, 1] });
   // 原始編號三欄重號，整理後不能重複，不然查名字會互相蓋掉

@@ -1006,6 +1006,8 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 
 MaaEnd 的目標清單只有已收錄的五星、六星，程式也只替五星以上鎖定基質。選四星、或 MaaEnd 還沒收錄的前瞻武器時（`electron/maaend-extra.cjs`），ModHub 在 `data\EssenceFilter\weapons_output.json` 加一份那把武器的副本（自己的編號 `wpn_modhub_…`、星級至少 5；沒收錄的資料來自 MaaEnd 的 GitHub），並在 `tasks\AutoEssence\AutoEssence.json`「目標選擇」附帶的參數加上副本的編號。原本的武器資料和 MaaEnd 的設定都不改，所以更新蓋掉其中任何一個檔案時，最多是不刷這幾把。取消目標就拿掉，MaaEnd 更新後自動補回，MaaEnd 收錄之後改用它自己的清單。這些目標是全部實例共用的。
 
+刷取地點預設由 MaaEnd 自己選（能刷到最多目標的）。自選時（`meEssencePlaces`）ModHub 在 `data\EssenceFilter\locations.json` 把沒選的地點的 `level_id` 加上 `modhub_off_`，MaaEnd 不認得就會跳過；改回自動就還原，更新蓋掉時也只是回到自動選。只影響「目標選擇」。
+
 ## 終末地專用功能
 
 ### EFF（Endfield Framework）

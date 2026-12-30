@@ -41,6 +41,13 @@ export function sameTerms(data, w) {
   return (data?.weapons || []).filter((x) => x.id !== w.id && x.terms?.length === 3 && sig(x) === mine);
 }
 
+/** 每個地點刷得到哪幾把：Map(地點 id → [武器]) */
+export function weaponsByPlace(data, weapons) {
+  const m = new Map((data?.places || []).map((p) => [p.id, []]));
+  for (const w of weapons) for (const i of w.places || []) m.get(data.places[i]?.id)?.push(w);
+  return m;
+}
+
 export const placesOf = (data, w) => (w?.places || []).map((i) => data?.places?.[i]?.tc).filter(Boolean);
 
 /** 戰績裡角色裝備的武器 → 基質資料（不重複）。items：圖鑑武器，戰績名稱和資料表寫法不同時用它轉一手 */

@@ -110,6 +110,25 @@ describe('圖鑑的基質詞條', () => {
     expect(api.meChangeEssence).not.toHaveBeenCalled();
   });
 
+  it('自選地點：列出每個地點刷得到的目標；選了刷不到的會提醒；可以改回自動', async () => {
+    api.essenceGet = vi.fn(async () => ({ ...DATA, places: [{ id: 'p1', tc: '甲地' }, { id: 'p2', tc: '乙地' }], weapons: DATA.weapons.map((w) => ({ ...w, places: { wpn_a: [0, 1], wpn_b: [1], wpn_c: [] }[w.id] })) }));
+    me = state({ selected: ['wpn_a', 'wpn_b'], mode: 'Target', places: [] });
+    api.meEssencePlaces = vi.fn(async (ids) => { me = { ...me, places: ids }; return me; });
+    openWeapons();
+    fireEvent.click(await screen.findByText(/地點：自動/));
+    const dlg = within(screen.getByRole('dialog'));
+    expect(dlg.getAllByRole('checkbox').map((c) => c.closest('label').textContent)).toEqual(['乙地甲劍、乙劍', '甲地甲劍']);
+    fireEvent.click(dlg.getByLabelText(/甲地/));
+    fireEvent.click(dlg.getByText('套用'));
+    await waitFor(() => expect(api.meEssencePlaces).toHaveBeenCalledWith(['p1']));
+    await screen.findByText('選的地點刷不到：乙劍');
+    fireEvent.click(screen.getByText(/📍/));
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('改回自動'));
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('套用'));
+    await waitFor(() => expect(api.meEssencePlaces).toHaveBeenLastCalledWith([]));
+    await screen.findByText(/地點：自動/);
+  });
+
   it('四星武器也能加，並說明 MaaEnd 會把它當成五星', async () => {
     api.essenceGet = vi.fn(async () => ({ ...DATA, weapons: DATA.weapons.map((w) => (w.id === 'wpn_c' ? { ...w, rarity: 4 } : w)) }));
     me = state({ extra: { four: ['wpn_c'], early: ['wpn_b'] } });

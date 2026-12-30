@@ -60,7 +60,7 @@ function register(ipcMain, ctx) {
   const keeper = createKeeper({
     root: () => {
       const o = me.options(ctx.getSettings());
-      if (!(Number(o.meLastRunAt) > 0) && !Object.keys(o.meExtraWeapons || {}).length) return '';
+      if (!(Number(o.meLastRunAt) > 0) && !Object.keys(o.meExtraWeapons || {}).length && !o.meEssencePlaces?.length) return '';
       if (o.meRoot) return root();
       if (!autoDir || !fs.existsSync(me.exePath(autoDir))) autoDir = root() || autoDir;
       return autoDir;
@@ -88,10 +88,16 @@ function register(ipcMain, ctx) {
     const usable = wanted && Object.keys(weapons).length ? essence.usableIn(dir) : null;
     extra.apply(dir, usable ? Object.fromEntries(Object.entries(weapons).filter(([id, w]) => usable(id, w))) : {});
   };
+  const places = () => me.options(ctx.getSettings()).meEssencePlaces || [];
   /** MaaEnd 更新會蓋掉，補回去。回傳有沒有都補好；失敗不影響其他的 */
   function keepExtra(dir) {
-    if (!dir || (!Object.keys(extras()).length && !extra.applied(dir).length)) return true;
-    try { putExtras(dir, extras()); return true; } catch (e) { console.warn('MaaEnd 四星、前瞻武器補回去失敗：', e); return false; }
+    if (!dir) return true;
+    let ok = true; // 兩樣分開做：一樣失敗不能擋到另一樣
+    try { if (places().length) extra.applyPlaces(dir, places()); } catch (e) { ok = false; console.warn('MaaEnd 刷取地點補回去失敗：', e); }
+    try {
+      if (Object.keys(extras()).length || extra.applied(dir).length) putExtras(dir, extras());
+      return ok;
+    } catch (e) { console.warn('MaaEnd 四星、前瞻武器補回去失敗：', e); return false; }
   }
 
   // 執行後監看 MaaEnd 的執行紀錄，跑完（或停掉）時回報結果
@@ -537,7 +543,7 @@ function register(ipcMain, ctx) {
     const choices = extraChoices(dir);
     const [four, early] = [Object.keys(choices.four), Object.keys(choices.early)];
     const s = meEssence.readEssence(dir, id, Object.keys(extras()));
-    return { ...s, available: s.supported ? [...new Set([...s.available, ...four, ...early, ...s.selected])] : s.available, extra: { four, early } };
+    return { ...s, available: s.supported ? [...new Set([...s.available, ...four, ...early, ...s.selected])] : s.available, extra: { four, early }, places: places() };
   }
   /**
    * 看基質目標時順便整理（MaaEnd 沒開著才做）：前瞻武器的資料有更正就換新的；
@@ -588,6 +594,13 @@ function register(ipcMain, ctx) {
       return essenceState(dir, id);
     });
   });
+  /** 自選刷取地點（level_id）；空的就是讓 MaaEnd 自己選 */
+  ipcMain.handle('me:essencePlaces', (_e, ids) => writeEssence((dir, id) => {
+    const want = (Array.isArray(ids) ? ids : []).slice(0, 100).map(String);
+    extra.applyPlaces(dir, want, { strict: true });
+    ctx.saveSettings({ meEssencePlaces: want });
+    return essenceState(dir, id);
+  }));
   ipcMain.handle('me:essenceEnabled', (_e, on) => writeEssence((dir, id) => { meEssence.setEssenceEnabled(dir, id, Boolean(on), Object.keys(extras())); return essenceState(dir, id); }));
   ipcMain.handle('me:openConfigDir', async () => {
     const dir = root();
