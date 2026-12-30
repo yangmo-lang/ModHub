@@ -27,14 +27,15 @@ export function termNames(data, lang) {
   return m;
 }
 
-export const termsOf = (names, w) => (w?.terms || []).map((id) => ({ id: String(id), name: names.get(String(id)) })).filter((t) => t.name);
+/** 前瞻武器可能有還沒公布的詞條（null）：hidden，介面寫「未公布」 */
+export const termsOf = (names, w) => (w?.terms || []).map((id, i) => (id == null ? { id: `?${i}`, name: '未公布', hidden: true } : { id: String(id), name: names.get(String(id)) })).filter((t) => t.name);
 export const hasTerm = (w, id) => Boolean(w?.terms?.some((t) => String(t) === id));
 /** 詞條在第幾欄（0–2） */
 export const slotOf = (data, id) => (data?.slots || []).findIndex((s) => s.some((t) => String(t.id) === id));
 
 /** 三個詞條完全相同的其他武器（詞條不足三個的不算） */
 export function sameTerms(data, w) {
-  if (w?.terms?.length !== 3) return [];
+  if (w?.terms?.length !== 3 || w.terms.includes(null)) return [];
   const sig = (x) => x.terms.map(String).sort().join('|');
   const mine = sig(w);
   return (data?.weapons || []).filter((x) => x.id !== w.id && x.terms?.length === 3 && sig(x) === mine);

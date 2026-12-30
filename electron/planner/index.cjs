@@ -108,7 +108,7 @@ function register(ipcMain, ctx) {
       // 干員、武器、物品、貴重品庫…都可能有材料圖示；排除影音與情報類
       const skip = new Set(['游戏视频', '游戏壁纸', '情报资讯']);
       const prefer = ['干员', '武器', '物品'];
-      const cats = [...w.catalogs].filter((c) => !skip.has(c.sub)).sort((a, b) => (prefer.includes(b.sub) ? 1 : 0) - (prefer.includes(a.sub) ? 1 : 0));
+      const cats = [...w.catalogs, ...(w.skport?.catalogs || [])].filter((c) => !skip.has(c.sub)).sort((a, b) => (prefer.includes(b.sub) ? 1 : 0) - (prefer.includes(a.sub) ? 1 : 0));
       for (const cat of cats) {
         for (const it of cat.items) {
           const k = normalizeName(toTw(it.name));

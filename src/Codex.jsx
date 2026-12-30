@@ -175,7 +175,7 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
         <div className="spacer" />
         {codex && (
           <span className="codex-src" title={`更新於 ${new Date(codex.fetchedAt).toLocaleString(locale())}`}>
-            {codex.source === 'nanoka.cc' ? 'nanoka.cc' : '森空島 wiki'}
+            {codex.source === 'nanoka.cc' ? 'nanoka.cc' : codex.source === 'wiki.skport.com' ? 'SKPORT wiki' : '森空島 wiki'}
             {codex.versions ? ` · 正式服 ${codex.versions.live}${codex.versions.hasBeta ? ` / 前瞻 ${codex.versions.latest}` : ''}` : ''}
           </span>
         )}

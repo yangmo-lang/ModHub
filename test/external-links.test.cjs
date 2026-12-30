@@ -29,7 +29,7 @@ test('介面用到的每個外部連結都打得開', () => {
   ];
   const hosts = new Set(links.map(([, u]) => new URL(u).hostname));
   // 有抓到（避免正規表示式失效時測試空跑）
-  for (const h of ['gi.nanoka.cc', 'hsr.nanoka.cc', 'm7a.top', 'maaend.com', 'one-dragon.com', 'blueprint.akedata.wiki', 'gamewith.net', 'wiki.skland.com', 'enka.network']) assert.ok(hosts.has(h), `沒抓到 ${h}`);
+  for (const h of ['gi.nanoka.cc', 'hsr.nanoka.cc', 'm7a.top', 'maaend.com', 'one-dragon.com', 'blueprint.akedata.wiki', 'gamewith.net', 'wiki.skland.com', 'wiki.skport.com', 'enka.network']) assert.ok(hosts.has(h), `沒抓到 ${h}`);
   const api = /^https:\/\/(static\.nanoka\.cc|raw\.githubusercontent\.com|api\.github\.com|act-webstatic\.hoyoverse\.com)\//; // 只拿資料，不會打開
   const blocked = links.filter(([, u]) => !api.test(u) && !ALLOWED_EXTERNAL.test(u.endsWith('/') || new URL(u).pathname !== '/' ? u : `${u}/`));
   assert.deepEqual(blocked, []);

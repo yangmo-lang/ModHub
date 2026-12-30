@@ -165,11 +165,11 @@ export function EssenceDetail({ ess, weapon, items, onTerm, onOpen }) {
     <div className="es-detail">
       <h4>基質詞條</h4>
       <div className="cd-chips">
-        {terms.map((t) => (
+        {terms.map((t, i) => (t.hidden ? <span key={t.id} className="chip-s"><small>詞條{i + 1}</small> {t.name}</span> : (
           <button key={t.id} className="chip-s es-term" title="看有這個詞條的武器" onClick={() => onTerm(t.id)}>
             <small>詞條{slotOf(data, t.id) + 1}</small>{t.name}
           </button>
-        ))}
+        )))}
       </div>
       {places.length > 0 && (
         <>
@@ -190,6 +190,7 @@ export function EssenceDetail({ ess, weapon, items, onTerm, onOpen }) {
           </div>
         </>
       )}
+      {me && !me.available?.includes(weapon.id) && weapon.rarity >= 5 && <div className="card-meta">你的 MaaEnd 還不能選這把武器，MaaEnd 更新後就可以</div>}
       {me?.available?.includes(weapon.id) && (
         <div>
           <button className={`btn ${target ? '' : 'primary'}`} aria-pressed={target} disabled={busy} title={target ? '按一下移除' : undefined}

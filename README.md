@@ -492,7 +492,7 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 - 星鐵 / 鳴潮 / 絕區零 / 原神（nanoka.cc）：角色、光錐 / 武器 / 音擎、邦布；點開才抓中文詳細資料（`/<game>/<ver>/zh/<kind>/<id>.json`）
   - 前瞻 = 最新資料版本（測試服）有、正式服版本沒有的項目；星鐵、原神角色另看實裝日期
   - 鳴潮目前 nanoka 沒有測試服資料，所以沒有前瞻
-- 終末地（森空島 wiki）：干員、武器、裝扮；前瞻 = wiki 的「前瞻」標記，另列目前 UP 卡池（含剩餘時間）與活動
+- 終末地：官方 wiki，幹員、武器、卡池、活動用 SKPORT（國際服，官方繁中、新幹員較早出現），裝扮與情報用森空島（國服）；兩站一起讀，少一站就用另一站。項目編號沿用森空島的（本機 MOD 的對應靠它），只有 SKPORT 有的是 `sp-編號`；前瞻 = wiki 的「前瞻」標記，另列目前 UP 卡池（含剩餘時間）與活動
   - 「官方情報」只有在 wiki 頁面互動後才會載入，抓不到時就不顯示
 - 詳細視窗：左邊立繪、右邊資料；內容長時右欄可捲動，「本機 MOD / 找 MOD / 在網站查看」固定在底部
   - 可跳到本機該角色的 MOD，或按「找 MOD」直接帶入線上搜尋
@@ -503,7 +503,7 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 
 ### 終末地武器基質詞條
 
-圖鑑列出每把武器要的三個基質詞條與可刷到的重度能量淤積點（`electron/essence.cjs`）。資料來自 [MaaEnd](https://github.com/MaaEnd/MaaEnd)（AGPL-3.0）的 `data\EssenceFilter`，ModHub 不內含：執行時讀你安裝的 MaaEnd，沒有才從它的 GitHub 下載，快取在 `%APPDATA%\modhub\codex\essence.json`（7 天）。3★ 武器只有兩個詞條（第一、第三欄）。
+圖鑑列出每把武器要的三個基質詞條與可刷到的重度能量淤積點（`electron/essence.cjs`）。資料來自 [MaaEnd](https://github.com/MaaEnd/MaaEnd)（AGPL-3.0）的 `data\EssenceFilter`，ModHub 不內含：執行時讀你安裝的 MaaEnd 和它 GitHub 上最新的，用比較新的那份（前瞻武器通常先出現在 GitHub），快取在 `%APPDATA%\modhub\codex\essence.json`（1 天）。還沒公布的詞條寫「未公布」。3★ 武器只有兩個詞條（第一、第三欄）。
 
 ## 養成計算
 

@@ -77,13 +77,41 @@ test('安裝的資料壞掉就下載並存快取；7 天內用快取，過期重
   const first = await essence.load({ root, userDataDir, fetchText, now: DAY });
   assert.equal(first.source, 'github');
   assert.match(fetchText.calls[0], /^https:\/\/raw\.githubusercontent\.com\/MaaEnd\/MaaEnd\/v2\/assets\/data\/EssenceFilter\//);
-  assert.equal((await essence.load({ root, userDataDir, fetchText: offline, now: 7 * DAY })).source, 'cache');
+  assert.equal((await essence.load({ root, userDataDir, fetchText: offline, now: 1.9 * DAY })).source, 'cache');
   const again = fetcher({ 'matcher_config.json': null });
   const fresh = await essence.load({ root: '', userDataDir, fetchText: again, now: 9 * DAY });
   assert.deepEqual([fresh.source, fresh.version], ['github', '']);
   const stale = await essence.load({ root: '', userDataDir, fetchText: offline, now: 30 * DAY });
   assert.equal(stale.source, 'cache');
   assert.equal(stale.weapons.length, 4);
+});
+
+test('安裝的和 GitHub 用比較新的：前瞻武器、還沒公布的詞條；連不上不拖慢', async () => {
+  const more = { 'skill_pools.json': { ...POOLS, slot3: [...POOLS.slot3, term(99, '未知', '未知', 'Unknown')] }, 'weapons_output.json': { ...WEAPONS, wpn_new: { ...weapon(6, ['敏捷提升·大', '法術傷害提升·大', '未知'], ['敏捷提升·大', '法术伤害提升·大', '未知'], '燭光') } } };
+  const root = installed();
+  const userDataDir = tmp('ud');
+  const d = await essence.load({ root, userDataDir, fetchText: fetcher(more), now: DAY });
+  assert.equal(d.source, 'github'); // 版本號一樣，但多了武器
+  const w = d.weapons.find((x) => x.id === 'wpn_new');
+  assert.deepEqual([w.terms, w.places], [['1-2', '2-2', null], []]);
+  assert.equal(d.slots[2].some((t) => t.tc === '未知'), false);
+  assert.equal((await essence.load({ root, userDataDir, fetchText: offline, now: DAY + 5 })).source, 'cache');
+  // 安裝的比較新、或一樣：用安裝的
+  const fresh = installed({ 'matcher_config.json': { data_version: 'v2' } });
+  assert.equal((await essence.load({ root: fresh, userDataDir, fetchText: offline, now: DAY + 5 })).source, 'maaend');
+  assert.equal((await essence.load({ root, userDataDir: tmp('ud'), fetchText: fetcher(), now: DAY })).source, 'maaend');
+  // GitHub 一直不回應：等一下就用安裝的；連不上的十分鐘內不再試
+  assert.equal((await essence.load({ root, userDataDir: tmp('ud'), fetchText: () => new Promise(() => {}), now: DAY, waitMs: 20 })).source, 'maaend');
+  const hang = tmp('ud');
+  await essence.load({ root, userDataDir: hang, fetchText: () => new Promise(() => {}), now: DAY, waitMs: 20 });
+  const t0 = Date.now();
+  await essence.load({ root, userDataDir: hang, fetchText: () => new Promise(() => {}), now: DAY + 1000, waitMs: 3000 });
+  assert.ok(Date.now() - t0 < 1000); // 沒回應過就不再每次都等
+  const ud = tmp('ud');
+  await essence.load({ root, userDataDir: ud, fetchText: offline, now: DAY });
+  const later = fetcher(more);
+  assert.equal((await essence.load({ root, userDataDir: ud, fetchText: later, now: DAY + 60000 })).source, 'maaend');
+  assert.equal(later.calls.length, 0);
 });
 
 test('空的或讀不完整的資料不存快取，也不蓋掉舊的', async () => {

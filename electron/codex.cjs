@@ -13,7 +13,7 @@ const { writeJsonQuiet } = require('./json-store.cjs');
 // 斷線時底層丟的是英文「fetch failed」：換成看得懂的話
 const readable = (e) => (!e.timeout && net.isTransient(e) && !e.status ? new Error(`連不上伺服器，請檢查網路後再試（${e.message}）`) : e);
 const fetchJson = (url) => net.fetchJson(url).catch((e) => { throw readable(e); });
-const { META, toTw, toTwText, giDate } = require('./characters.cjs');
+const { META, toTw, toTwText, toCn, giDate } = require('./characters.cjs');
 const schedule = require('./schedule.cjs');
 
 const BASE = 'https://static.nanoka.cc';
@@ -326,20 +326,23 @@ async function nanokaDetail(gameId, kind, id, version) {
 }
 
 // ---- 森空島（終末地） ----
-function tagHelpers(tree) {
+const ABILITY = /^(力量|敏捷|智識|意志)$/;
+function tagHelpers(tree, kind) {
+  // 武器的「武器」「類型」分組就是它的類型；幹員的武器類型只是其中一個標籤
+  const roleGroup = kind === 'weapon' ? /类型|類型|武器/ : /职业|職業|^类型|^類型/;
   const name = {};
   const group = {};
   for (const g of tree || []) for (const t of g.children || []) { name[t.id] = t.name; group[t.id] = g.name; }
   return (tags) => {
-    const out = { rarity: null, element: null, role: null, tags: [] };
+    const out = { rarity: null, element: null, role: null, tags: [], main: [] };
     for (const t of tags || []) {
       const n = name[t];
       if (!n) continue;
       const g = group[t] || '';
       if (/星/.test(g)) out.rarity = Number(/(\d)/.exec(n)?.[1]) || null;
-      else if (/属性/.test(g)) out.element = toTw(n);
-      else if (/职业|类型/.test(g) && !out.role) out.role = toTw(n);
-      else out.tags.push(toTw(n));
+      else if (/属性|屬性/.test(g)) out.element = toTw(n);
+      else if (roleGroup.test(g) && !out.role) out.role = toTw(n);
+      else { out.tags.push(toTw(n)); if (/能力/.test(g)) out.main.push(toTw(n)); }
     }
     return out;
   };
@@ -347,30 +350,70 @@ function tagHelpers(tree) {
 
 const ENTRY_ID = (link) => /gameEntryId=(\d+)/.exec(link || '')?.[1] || null;
 
-function sklandCodex(w, DETAIL) {
-  const want = [['干员', 'character', '干員'], ['武器', 'weapon', '武器'], ['装扮', 'outfit', '裝扮']];
-  const byId = new Map();
+// 官方兩邊用詞不同的名字（森空島簡轉繁 ↔ SKPORT 繁中）
+const sameName = (s) => toTw(String(s || '')).toLowerCase().replace(/[\s•·・\-_:：.()（）「」]/g, '').replace('洛茜', '洛西').replace(/熒/g, '螢');
+
+/**
+ * 卡池、活動用哪一站的。SKPORT 的活動清單常常是空的，空的就用森空島的；
+ * 這次沒讀到 SKPORT、上次有的話，卡池當作沒讀到（沿用上次的），不要換成國服的
+ */
+function wikiEvents(w, old) {
+  const { skport: sp } = w;
+  if (!sp) return old?.intl ? { charPools: null, weaponPools: null, activities: w.activities } : w;
+  return { charPools: sp.charPools, weaponPools: sp.weaponPools, activities: sp.activities?.length ? sp.activities : w.activities };
+}
+
+/**
+ * w.skport 有讀到時，幹員、武器、卡池、活動用它的（官方繁中、新的較早出現），裝扮與情報用森空島的。
+ * 編號一律沿用森空島的（本機 MOD 的角色對應靠它）；森空島還沒有的用「sp-編號」。
+ * 這次沒讀到森空島就從上次的圖鑑（old）找編號，裝扮與情報也沿用
+ */
+function sklandCodex(w, DETAIL, old = null) {
+  const sp = w.skport || null;
+  const want = [['干员', 'character', '幹員'], ['武器', 'weapon', '武器'], ['装扮', 'outfit', '裝扮']];
+  const oldItems = (kind) => old?.sections?.find((s) => s.kind === kind)?.items || [];
+  const byId = new Map(); // 卡池連結裡的編號 → 項目（哪個站的卡池就用哪個站的編號）
   const sections = [];
   for (const [sub, kind, label] of want) {
-    const cat = w.catalogs.find((c) => c.sub === sub);
-    if (!cat) continue;
-    const tagsOf = tagHelpers(w.tagTrees[`${cat.mainId}:${cat.subId}`]);
-    const n = cat.items.length;
-    const items = cat.items.map((it, i) => {
+    const cn = w.catalogs.find((c) => c.sub === sub);
+    const intl = sp?.catalogs.find((c) => toTw(c.sub).replace('干', '幹') === toTw(sub).replace('干', '幹'));
+    const cat = intl || cn;
+    if (!cat) {
+      if (w.missing && oldItems(kind).length) sections.push({ kind, label, items: oldItems(kind) });
+      continue;
+    }
+    const tagsOf = tagHelpers((intl ? sp : w).tagTrees[`${cat.mainId}:${cat.subId}`], kind);
+    const cnTags = cn && tagHelpers(w.tagTrees[`${cn.mainId}:${cn.subId}`], kind);
+    const known = new Map((cn ? cn.items.map((x) => ({ id: String(x.id), zh: x.name, tagIds: x.tagIds })) : oldItems(kind)).map((x) => [sameName(x.zh), x]));
+    // 這次沒讀到 SKPORT、上次有：名稱與英文名沿用，不要一下官方譯名、一下簡轉繁
+    const before = new Map(!sp && old?.intl ? oldItems(kind).map((x) => [x.id, x]) : []);
+    const build = (it, i, intl, cat, tagsOf, n) => {
       const t = tagsOf(it.tagIds);
+      const mate = intl && known.get(sameName(it.name));
+      // 主能力只有森空島有標；森空島讀不到就用上次的
+      const main = !mate ? [] : cnTags ? cnTags(mate.tagIds).main : (mate.extraTags || []).filter((t2) => ABILITY.test(t2));
+      const was = before.get(String(it.id));
       const item = {
-        id: String(it.id), kind, name: toTw(it.name), zh: it.name, en: '',
-        rarity: t.rarity, element: t.element, role: t.role, extraTags: t.tags,
+        id: intl ? mate?.id || `sp-${it.id}` : String(it.id), kind, name: intl ? String(it.name).trim() : was?.name || toTw(it.name), zh: intl ? mate?.zh || toCn(it.name) : it.name, en: (intl && sp.names?.['en-US']?.[`${cat.subId}:${it.id}`]) || was?.en || '',
+        rarity: t.rarity, element: t.element, role: t.role, extraTags: [...main, ...t.tags],
         icon: it.cover, portrait: it.cover,
-        desc: toTwText(it.caption || ''),
+        desc: intl ? String(it.caption || '') : toTwText(it.caption || ''),
         preview: it.dotType === 'label_type_preview',
         up: it.dotType === 'label_type_up',
         order: n - i,
-        url: DETAIL(cat.mainId, cat.subId, it.id),
+        url: DETAIL(cat.mainId, cat.subId, it.id, Boolean(intl)),
       };
-      byId.set(item.id, item);
+      if (Boolean(intl) === Boolean(sp)) byId.set(String(it.id), item);
       return item;
-    });
+    };
+    const items = cat.items.map((it, i) => build(it, i, Boolean(intl), cat, tagsOf, cat.items.length));
+    // 只有森空島有的（通常是剛加的前瞻）也要列；森空島讀不到就用上次的
+    const got = new Set(items.map((x) => x.id));
+    if (intl && !cn) items.unshift(...oldItems(kind).filter((x) => !got.has(x.id) && !x.id.startsWith('sp-')));
+    if (intl && cn) {
+      const rest = cn.items.filter((it) => !got.has(String(it.id)));
+      items.unshift(...rest.map((it, i) => build(it, i, false, cn, cnTags, items.length + rest.length)));
+    }
     sections.push({ kind, label, items });
   }
 
@@ -382,28 +425,30 @@ function sklandCodex(w, DETAIL) {
   const poolItems = (arr) => (arr || []).map((p) => {
     const id = ENTRY_ID(p.pcLink);
     const ref = id && byId.get(id);
-    return { id, name: ref?.name || toTw(p.name || ''), icon: p.pic || ref?.icon || null, rarity: Number(/(\d)/.exec(p.rarity || '')?.[1]) || ref?.rarity || null, up: p.dotType === 'label_type_up', url: p.pcLink };
+    return { id: ref?.id || null, name: ref?.name || toTw(p.name || ''), icon: p.pic || ref?.icon || null, rarity: Number(/(\d)/.exec(p.rarity || '')?.[1]) || ref?.rarity || null, up: p.dotType === 'label_type_up' || undefined, url: p.pcLink }; // 沒標的也是卡池主打（例如復刻），不是「不是 UP」
   });
+  const now = wikiEvents(w, old);
   const pools = [
-    ...(w.charPools || []).map((p) => ({ type: '角色卡池', name: toTw(p.name), start: ts(p.poolStartAtTs || p.startAtTs), end: ts(p.poolEndAtTs || p.endAtTs), items: poolItems(p.chars) })),
-    ...(w.weaponPools || []).map((p) => ({ type: '武器卡池', name: toTw(p.name), start: ts(p.poolStartAtTs || p.startAtTs), end: ts(p.poolEndAtTs || p.endAtTs), items: poolItems(p.weapons) })),
+    ...(now.charPools || []).map((p) => ({ type: '角色卡池', name: toTw(p.name), start: ts(p.poolStartAtTs || p.startAtTs), end: ts(p.poolEndAtTs || p.endAtTs), items: poolItems(p.chars) })),
+    ...(now.weaponPools || []).map((p) => ({ type: '武器卡池', name: toTw(p.name), start: ts(p.poolStartAtTs || p.startAtTs), end: ts(p.poolEndAtTs || p.endAtTs), items: poolItems(p.weapons) })),
   ];
-  const activities = (w.activities || []).map((a) => ({
+  const activities = (now.activities || []).map((a) => ({
     name: toTw(a.name), type: toTw(a.description || ''), pic: a.pic, url: a.pcLink,
     start: ts(a.activityStartAtTs || a.startAtTs), end: ts(a.activityEndAtTs || a.endAtTs),
   }));
   const newsCat = w.catalogs.find((c) => c.sub === '情报资讯');
-  const news = newsCat ? newsCat.items.map((it) => ({ name: toTw(it.name), pic: it.cover, date: it.publishedAt, url: DETAIL(newsCat.mainId, newsCat.subId, it.id) })) : [];
+  const news = newsCat ? newsCat.items.map((it) => ({ name: toTw(it.name), pic: it.cover, date: it.publishedAt, url: DETAIL(newsCat.mainId, newsCat.subId, it.id) })) : (w.missing && old?.preview?.news) || [];
 
   return {
     gameId: 'EFMI',
-    source: 'wiki.skland.com',
-    siteUrl: 'https://wiki.skland.com/endfield',
+    source: sp ? 'wiki.skport.com' : 'wiki.skland.com',
+    siteUrl: sp ? 'https://wiki.skport.com/endfield' : 'https://wiki.skland.com/endfield',
     versions: null,
+    intl: Boolean(sp || old?.intl), // 內容來自 SKPORT（這次或上次）
     fetchedAt: Date.now(),
     sections,
     preview: {
-      note: '森空島 wiki 標記為「前瞻」的內容，以及目前的 UP 卡池、活動與官方情報。',
+      note: '官方 wiki 標記為「前瞻」的內容，以及目前的 UP 卡池、活動與官方情報。',
       groups,
       pools,
       activities,
@@ -463,13 +508,14 @@ function poolsMissed(data, old) {
 }
 
 /** 森空島的卡池、活動是另外載入的，有時等不到（null）：沿用上次的 */
-function keepWikiPools(data, wiki, old) {
+function keepWikiPools(data, w, old) {
+  const wiki = wikiEvents(w, old);
   if (wiki.charPools && wiki.activities) return;
   const kept = (list) => (list || []).filter((x) => schedule.isRecent(x));
   // 這次讀到的武器卡池照用，只補回沒讀到的角色卡池
   if (!wiki.charPools) data.preview.pools = [...kept(old?.preview?.pools).filter((p) => p.type === '角色卡池' || !wiki.weaponPools), ...(data.preview.pools || [])];
   if (!wiki.activities) data.preview.activities = kept(old?.preview?.activities);
-  data.preview.scheduleErrors = ['森空島的卡池或活動這次沒讀到'];
+  data.preview.scheduleErrors = ['官方 wiki 的卡池或活動這次沒讀到'];
   poolsMissed(data, old);
 }
 
@@ -519,9 +565,12 @@ async function refresh(file, gameId, old, { loadWiki, DETAIL, fetchSchedule }) {
   let data;
   try {
     const wiki = gameId === 'EFMI' ? await loadWiki() : null;
-    data = wiki ? sklandCodex(wiki, DETAIL) : await nanokaCodex(gameId);
+    data = wiki ? sklandCodex(wiki, DETAIL, old) : await nanokaCodex(gameId);
     checkComplete(data, old);
-    if (wiki) keepWikiPools(data, wiki, old);
+    if (wiki) {
+      keepWikiPools(data, wiki, old);
+      if (wiki.missing || !wiki.skport) data.retryAt ??= Date.now() + RETRY_MS; // 少一站：早一點再試
+    }
     else await addSchedule(data, gameId, fetchSchedule, old);
   } catch (e) {
     // 離線或來源掛掉：有上次的資料就先給（養成計算的角色清單也靠它），畫面上標明是舊的

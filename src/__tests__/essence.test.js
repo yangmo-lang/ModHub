@@ -26,6 +26,13 @@ describe('基質詞條', () => {
     expect(termsOf(termNames(DATA, 'en'), DATA.weapons[0]).map((t) => t.name)).toEqual(['Strength', '攻擊', 'Suppression']);
   });
 
+  it('前瞻武器還沒公布的詞條：寫未公布，不能拿來找同組、不會誤中篩選', () => {
+    const w = { id: 'n', terms: [1, 2, null], places: [] };
+    expect(termsOf(termNames(DATA, 'zh-TW'), w).map((t) => [t.name, Boolean(t.hidden)])).toEqual([['力量', false], ['攻擊', false], ['未公布', true]]);
+    expect(sameTerms({ weapons: [w, { ...w, id: 'm' }] }, w)).toEqual([]);
+    expect(hasTerm(w, '3')).toBe(false);
+  });
+
   it('篩選、欄位、同一組詞條、地點', () => {
     expect(DATA.weapons.filter((w) => hasTerm(w, '3')).map((w) => w.id)).toEqual(['wpn_a', 'wpn_b', 'wpn_c']);
     expect(hasTerm(null, '3')).toBe(false);

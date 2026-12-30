@@ -35,17 +35,78 @@ test('森空島資料整理：前瞻、卡池、活動、情報', () => {
     activities: [{ name: '蜜饼是我的祈愿', description: '叙事活动', activityStartAtTs: '1795579200', activityEndAtTs: '1799272800', pcLink: 'https://www.skland.com/article?id=1' }],
   };
   const c = sklandCodex(w, DETAIL);
-  assert.deepEqual(c.sections.map((s) => s.label), ['干員', '武器']);
+  assert.deepEqual(c.sections.map((s) => s.label), ['幹員', '武器']);
   const mi = c.sections[0].items.find((i) => i.id === '2923');
   assert.equal(mi.name, '米米諾');
   assert.equal(mi.preview, true);
   assert.equal(mi.rarity, 5);
   assert.equal(c.sections[0].items.find((i) => i.id === '2922').element, '自然');
-  assert.deepEqual(c.preview.groups.map((g) => g.label), ['前瞻干員']);
+  assert.deepEqual(c.preview.groups.map((g) => g.label), ['前瞻幹員']);
   assert.equal(c.preview.pools[0].items[0].name, '小刻');
   assert.equal(c.preview.pools[0].name, '鍛砧、行囊與蜜糖');
   assert.equal(c.preview.activities[0].type, '敘事活動');
   assert.equal(c.preview.news[0].name, '版本前瞻');
+});
+
+test('有 SKPORT wiki：內容用它的，編號沿用森空島的；森空島讀不到就從上次的圖鑑找編號', () => {
+  const DETAIL = (m, s, id, sp) => `https://wiki.${sp ? 'skport' : 'skland'}.com/endfield/detail?mainTypeId=${m}&subTypeId=${s}&gameEntryId=${id}`;
+  const cn = {
+    catalogs: [
+      { mainId: '1', subId: '1', sub: '干员', items: [{ id: '615', name: '洛茜', tagIds: ['1', '7'], cover: 'cn.png' }, { id: '2922', name: '小刻', tagIds: [], cover: 'b.png' }, { id: '3100', name: '国服先有', tagIds: [], cover: 'q.png' }] },
+      { mainId: '1', subId: '9', sub: '装扮', items: [{ id: '70', name: '头像', tagIds: [], cover: 'o.png' }] },
+    ],
+    tagTrees: { '1:1': [{ name: '主能力', children: [{ id: '7', name: '敏捷' }] }] },
+    charPools: [{ name: '国服卡池', chars: [{ pcLink: DETAIL(1, 1, 615), pic: 'x' }] }], weaponPools: [], activities: [{ name: '国服活动' }],
+  };
+  const skport = {
+    catalogs: [{ mainId: '1', subId: '1', sub: '幹員', items: [{ id: '2081', name: '南契', tagIds: ['1', '2', '3', '4'], cover: 'n.png', dotType: 'label_type_preview', caption: '「別跟丟囉！」' }, { id: '615', name: '小刻', tagIds: ['4', '3'], cover: 's.png' }, { id: '20', name: '洛西', tagIds: ['1'], cover: 'r.png' }] }],
+    tagTrees: { '1:1': [{ name: '星級', children: [{ id: '1', name: '6星' }] }, { name: '屬性', children: [{ id: '2', name: '電磁' }] }, { name: '武器類型', children: [{ id: '4', name: '手銃' }] }, { name: '幹員職業', children: [{ id: '3', name: '先鋒' }] }] },
+    charPools: [{ name: '緋紅瑰寶', chars: [{ pcLink: DETAIL(1, 1, 615, true), pic: 'p.png', dotType: 'label_type_up' }] }], weaponPools: [], activities: [],
+  };
+  const c = sklandCodex({ ...cn, skport }, DETAIL);
+  const ops = [...c.sections[0].items];
+  assert.deepEqual(ops.map((i) => [i.id, i.name, i.zh]), [['3100', '國服先有', '国服先有'], ['sp-2081', '南契', '南契'], ['2922', '小刻', '小刻'], ['615', '洛西', '洛茜']]);
+  assert.match(ops.shift().url, /wiki\.skland\.com/);
+  assert.deepEqual([ops[0].rarity, ops[0].element, ops[0].role, ops[0].extraTags, ops[0].preview, ops[0].desc], [6, '電磁', '先鋒', ['手銃'], true, '「別跟丟囉！」']);
+  assert.match(ops[0].url, /wiki\.skport\.com.*gameEntryId=2081/);
+  assert.deepEqual(ops[1].extraTags, ['手銃']); // 標籤順序不同也分得出職業和武器類型
+  assert.deepEqual(ops[2].extraTags, ['敏捷']); // 主能力從森空島補
+  assert.equal(c.sections[1].kind, 'outfit');
+  // 兩站都有 615 但不是同一個人：卡池用自己那一站的編號
+  assert.deepEqual([c.preview.pools.length, c.preview.pools[0].items[0].id, c.preview.pools[0].items[0].name], [1, '2922', '小刻']);
+  assert.equal(c.preview.pools[0].items[0].up, true);
+  assert.deepEqual(c.preview.activities.map((a) => a.name), ['國服活動']); // SKPORT 的活動清單是空的
+  assert.equal(c.source, 'wiki.skport.com');
+
+  const again = sklandCodex({ catalogs: [], tagTrees: {}, charPools: null, weaponPools: null, activities: null, missing: 'x', skport }, DETAIL, c);
+  assert.deepEqual(again.sections[0].items.map((i) => i.id), ['3100', 'sp-2081', '2922', '615']);
+  assert.deepEqual(again.sections[0].items.at(-1).extraTags, ['敏捷']);
+  assert.deepEqual(again.sections[1], c.sections[1]);
+});
+
+test('少讀到一站：早一點再試；SKPORT 沒讀到時沿用上次的名稱、英文名與卡池', async () => {
+  const { getCodex } = require('../electron/codex.cjs');
+  const dir = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'modhub-codex-'));
+  const DETAIL = (m, s, id) => `https://x/?gameEntryId=${id}`;
+  const now = Math.floor(Date.now() / 1000);
+  const time = { poolStartAtTs: String(now - 86400), poolEndAtTs: String(now + 86400) };
+  const site = (sub, name, pool) => ({ catalogs: [{ mainId: '1', subId: '1', sub, items: [{ id: '615', name, tagIds: [], cover: '' }] }], tagTrees: {}, charPools: [{ name: pool, ...time, chars: [{ pcLink: DETAIL(1, 1, 615), pic: 'x' }] }], weaponPools: [], activities: [] });
+  const cn = site('干员', '洛茜', '国服');
+  let wiki = { ...cn, skport: { ...site('幹員', '洛西', '國際服'), names: { 'en-US': { '1:615': 'Rossi' } } } };
+  const get = () => getCodex(dir, 'EFMI', { loadWiki: async () => wiki, DETAIL, force: true });
+  const full = await get();
+  assert.equal(full.retryAt, undefined);
+  wiki = { ...cn, skport: null };
+  for (let i = 0; i < 2; i++) { // 連續兩次沒讀到也一樣
+    const part = await get();
+    assert.ok(part.retryAt > Date.now());
+    assert.deepEqual([part.sections[0].items[0].name, part.sections[0].items[0].en, part.preview.pools.map((p) => p.name)], ['洛西', 'Rossi', ['國際服']]);
+  }
+});
+
+test('武器類型：兩站的分組名稱不同，都要能篩選', () => {
+  const w = (group) => ({ catalogs: [{ mainId: '1', subId: '2', sub: '武器', items: [{ id: '1', name: '劍', tagIds: ['9'], cover: '' }] }], tagTrees: { '1:2': [{ name: group, children: [{ id: '9', name: '單手劍' }] }] } });
+  for (const g of ['武器', '类型', '類型']) assert.equal(sklandCodex(w(g), () => '').sections[0].items[0].role, '單手劍', g);
 });
 
 test('抓不到最新資料時先給上次的圖鑑，沒有快取才丟錯', async () => {
