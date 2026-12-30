@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, errText } from './common.jsx';
 
 // 三套自動每日（三月七小助手、MaaEnd、OneDragon）分頁共用的狀態：
@@ -11,13 +11,20 @@ export default function useAutomationTool(tool) {
   const [progress, setProgress] = useState(null);
   const [stage, setStage] = useState(null);
   const [running, setRunning] = useState(false);
+  const mounted = useRef(true);
+  const refreshSeq = useRef(0);
+  const runTimer = useRef(null);
 
-  const refresh = useCallback(
-    () => (tool.status ? api[tool.status]().then(setSt).catch((e) => setMsg(errText(e))) : Promise.resolve()),
-    [tool.status],
-  );
+  const refresh = useCallback(() => {
+    if (!tool.status) return Promise.resolve();
+    const seq = ++refreshSeq.current;
+    return api[tool.status]()
+      .then((v) => { if (mounted.current && seq === refreshSeq.current) setSt(v); })
+      .catch((e) => { if (mounted.current && seq === refreshSeq.current) setMsg(errText(e)); });
+  }, [tool.status]);
 
   useEffect(() => {
+    mounted.current = true;
     refresh();
     const offs = [];
     if (tool.onProgress) offs.push(api[tool.onProgress](setProgress));
@@ -26,6 +33,8 @@ export default function useAutomationTool(tool) {
     const onFocus = () => refresh();
     if (tool.status) window.addEventListener('focus', onFocus);
     return () => {
+      mounted.current = false;
+      clearTimeout(runTimer.current);
       for (const off of offs) if (typeof off === 'function') off();
       window.removeEventListener('focus', onFocus);
     };
@@ -40,7 +49,10 @@ export default function useAutomationTool(tool) {
   // 錯誤由主視窗的 <prefix>:error 提示，這裡只管按鈕狀態
   const run = async () => {
     setRunning(true);
-    try { await api[tool.run](); } catch { /* 主視窗會提示 */ } finally { setTimeout(() => setRunning(false), 3000); }
+    try { await api[tool.run](); } catch { /* 主視窗會提示 */ } finally {
+      clearTimeout(runTimer.current);
+      runTimer.current = setTimeout(() => { if (mounted.current) setRunning(false); }, 3000);
+    }
   };
 
   const download = async () => {
@@ -48,11 +60,11 @@ export default function useAutomationTool(tool) {
     setMsg('');
     try {
       const r = await api[tool.download]();
-      if (!r.cancelled) setMsg(tool.downloadedMsg ? tool.downloadedMsg(r.path) : `已下載到 ${r.path}`);
+      if (mounted.current && !r.cancelled) setMsg(tool.downloadedMsg ? tool.downloadedMsg(r.path) : `已下載到 ${r.path}`);
     } catch (e) {
-      setMsg(errText(e));
+      if (mounted.current) setMsg(errText(e));
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   };
 

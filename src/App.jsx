@@ -177,7 +177,10 @@ export default function App() {
         if (was) setTimeout(() => { const w = sameBatch(j).find((x) => x.status === 'ready' && !x.error); if (w) autoInstallRef.current(w); }, 0);
       }
     });
-    const offR = api.onJobRemoved((id) => setJobs((prev) => prev.filter((x) => x.id !== id)));
+    const offR = api.onJobRemoved((id) => {
+      jobsRef.current = jobsRef.current.filter((x) => x.id !== id);
+      setJobs((prev) => prev.filter((x) => x.id !== id));
+    });
     const offF = api.onJobFocus(() => setView('online'));
     return () => { offU(); offR(); offF(); };
   }, [showToast]);
@@ -215,21 +218,23 @@ export default function App() {
   }, [restored]);
   useEffect(() => { loadState(); }, [loadState]);
 
-  // 一律掃描「目前」選中的遊戲；切換遊戲後才回來的舊結果直接丟掉
+  // 一律掃描「目前」選中的遊戲；切換遊戲後或已有較新掃描請求時，舊結果直接丟掉
   // silent：資料夾自動監看觸發的掃描，不顯示「掃描中」也不跳錯誤提示
+  const scanSeqRef = useRef(0);
   const rescan = useCallback(async (opts) => {
     const s = scanRef.current;
     const g = gameRef.current;
     if (!s) return;
+    const seq = ++scanSeqRef.current;
     const silent = opts?.silent === true;
     if (!silent) setBusy(true);
     try {
       const d = await api.scan(s);
-      if (s === scanRef.current) setData({ ...d, gameId: g, scanId: s });
+      if (s === scanRef.current && seq === scanSeqRef.current) setData({ ...d, gameId: g, scanId: s });
     } catch (e) {
-      if (s === scanRef.current && !silent) showToast(errText(e), 'error');
+      if (s === scanRef.current && seq === scanSeqRef.current && !silent) showToast(errText(e), 'error');
     } finally {
-      if (s === scanRef.current && !silent) setBusy(false);
+      if (s === scanRef.current && seq === scanSeqRef.current && !silent) setBusy(false);
     }
   }, [showToast]);
 
@@ -553,7 +558,7 @@ export default function App() {
       // 設定成「每次啟動前自動換」的遊戲：先換好再檢查，檢查的才是這次真的會載入的 MOD（換過就不在啟動時再換）
       const auto = state?.settings?.randomOnLaunch?.[target];
       if (auto?.on && !rnd) {
-        outfit = await markRandom(api, target, await api.randomOutfit(target, { tag: auto.tag || '' }).catch(() => null));
+        outfit = await markRandom(api, target, await api.randomOutfit(target, { tag: auto.tag || '', excludeTag: auto.excludeTag || '', onlyActive: Boolean(auto.onlyActive) }).catch(() => null));
         if (await cancelled()) return;
         rnd = true;
         rescan({ silent: true }); // 自己改的，監看不會通知這個視窗

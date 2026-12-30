@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('modhub', {
   bgPick: () => ipcRenderer.invoke('bg:pick'),
   logError: (level, msg) => ipcRenderer.send('log:renderer', level, msg),
   diagExport: () => ipcRenderer.invoke('diag:export'),
+  diagCopy: () => ipcRenderer.invoke('diag:copy'),
   diagOpenLogs: () => ipcRenderer.invoke('diag:openLogs'),
   dataStashLocal: (values) => ipcRenderer.invoke('data:stashLocal', values),
   dataExport: () => ipcRenderer.invoke('data:export'),

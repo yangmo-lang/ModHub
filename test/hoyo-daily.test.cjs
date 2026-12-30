@@ -108,3 +108,10 @@ test('回應格式改變：不顯示「0/0 已滿」或「還沒簽到」，直�
     await assert.rejects(hd.signInfo({ gameId, fetchJson }), /格式和預期不同/);
   }
 });
+
+test('parseCodes：支援官方兌換連結（?code= / cdkey=）且不把網址網域當成碼', () => {
+  assert.deepEqual(
+    hd.parseCodes('https://hsr.hoyoverse.com/gift?code=STARRAILGIFT https://genshin.hoyoverse.com/en/gift?code=GENSHIN999&lang=en PLAINCODE1'),
+    ['STARRAILGIFT', 'GENSHIN999', 'PLAINCODE1'],
+  );
+});

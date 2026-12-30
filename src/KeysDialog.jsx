@@ -85,6 +85,8 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false }) {
   const [list, setList] = useState(null);
   const [err, setErr] = useState('');
   const [showPad, setShowPad] = useState(false);
+  const [q, setQ] = useState('');
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     api.modKeys(gameId, mod.path).then(setList).catch((e) => { setErr(errText(e)); setList([]); });
@@ -93,19 +95,45 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false }) {
   // EFF 的滑桿（[ControlN]）另外列
   const controls = useMemo(() => (list || []).filter((b) => b.kind === 'control'), [list]);
   const binds = useMemo(() => (list || []).filter((b) => b.kind !== 'control'), [list]);
-  const groups = useMemo(() => byFile(binds), [binds]);
+  const filteredBinds = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    if (!s) return binds;
+    return binds.filter((b) => [
+      b.label, b.section, b.condition,
+      ...(b.keys || []).map((k) => k.text),
+      ...(b.back || []).map((k) => k.text),
+      ...(b.vars || []).flatMap((v) => [v.name, ...(v.values || [])]),
+    ].some((x) => x && String(x).toLowerCase().includes(s)));
+  }, [binds, q]);
+  const groups = useMemo(() => byFile(filteredBinds), [filteredBinds]);
   const hasPad = (list || []).some((b) => b.keys?.some((k) => k.gamepad));
   const fmt = (v) => (v === null || v === undefined ? '—' : Number.isInteger(v) ? String(v) : v.toFixed(2));
+  const copyKeys = () => {
+    const lines = [`[${mod.name}]`];
+    for (const b of filteredBinds) {
+      const ks = (b.keys || []).filter((k) => showPad || !k.gamepad || b.keys.every((x) => x.gamepad)).map((k) => k.text).join(' / ');
+      const back = (b.back || []).filter((k) => showPad || !k.gamepad).map((k) => k.text).join(' / ');
+      const vals = (b.vars || []).map((v) => `${v.name.replace(/^\$/, '')}${v.values.length ? `=${v.values.join('/')}` : ''}`).join(', ');
+      lines.push(`${ks || '—'}${back ? `（反向 ${back}）` : ''} : ${b.label}${vals ? ` [${vals}]` : ''}`);
+    }
+    for (const c of controls) lines.push(`滑桿 ${c.label} (${c.variable.replace(/^\$/, '')}): ${fmt(c.value ?? c.default)} [${fmt(c.min)}..${fmt(c.max)}]`);
+    navigator.clipboard?.writeText(lines.join('\n')).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1800); }).catch(() => {});
+  };
 
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className={`modal keys-modal ${compact ? 'compact' : ''}`} onClick={(e) => e.stopPropagation()} {...dlg}>
-        <h3>{controls.length && !groups.length ? '滑桿設定' : '按鍵設定'}：{mod.name}</h3>
+        <h3>{controls.length && !binds.length ? '滑桿設定' : '按鍵設定'}：{mod.name}</h3>
         <p className="card-meta">
           從 MOD 的 ini 讀出（[Key…] 區段）。在遊戲裡按下對應按鍵切換；{mod.enabled ? '' : '這個 MOD 目前停用中，啟用並按 F10 後才有作用；'}
           有「條件」的按鍵只在條件成立時有效（例如角色在畫面上）。
         </p>
-        {hasPad && <label className="check"><input type="checkbox" checked={showPad} onChange={(e) => setShowPad(e.target.checked)} />顯示手把按鍵</label>}
+        {(hasPad || binds.length >= 6) && (
+          <div className="row">
+            {binds.length >= 6 && <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜尋按鍵或功能…" aria-label="搜尋按鍵" style={{ maxWidth: 220 }} />}
+            {hasPad && <label className="check"><input type="checkbox" checked={showPad} onChange={(e) => setShowPad(e.target.checked)} />顯示手把按鍵</label>}
+          </div>
+        )}
         {err && <div className="error-text">{err}</div>}
         {!list && <div className="empty">讀取中…</div>}
         {list && !list.length && !err && <div className="empty">這個 MOD 沒有設定按鍵或滑桿</div>}
@@ -131,7 +159,8 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false }) {
               })}
             </section>
           )}
-          {compact ? <KeyCards binds={binds} showPad={showPad} /> : groups.map(([file, rows]) => (
+          {q.trim() && filteredBinds.length === 0 && <div className="empty small">沒有符合「{q.trim()}」的按鍵</div>}
+          {compact ? <KeyCards binds={filteredBinds} showPad={showPad} /> : groups.map(([file, rows]) => (
             <section key={file}>
               {groups.length > 1 && <h4 title={file}>{file}</h4>}
               <table className="keys-table">
@@ -164,6 +193,10 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false }) {
           ))}
         </div>
         <div className="row end">
+          {(binds.length > 0 || controls.length > 0) && (
+            <button className="btn ghost" onClick={copyKeys}>{copied ? '已複製 ✓' : '📋 複製按鍵'}</button>
+          )}
+          <span className="spacer" />
           <button className="btn" onClick={onClose}>關閉</button>
         </div>
       </div>

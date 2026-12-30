@@ -586,16 +586,32 @@ async function refresh(file, gameId, old, { loadWiki, DETAIL, fetchSchedule }) {
   return data;
 }
 
-/** 點開項目的詳細資料，記到關掉程式；資料版本換了要重抓 */
+/** 點開項目的詳細資料，記到關掉程式（上限 120 筆 LRU，含併發去重與可釋放）；資料版本換了要重抓 */
 function createDetails(getData, fetchDetail = nanokaDetail) {
+  const MAX = 120;
   const cache = new Map();
-  return async (gameId, kind, id) => {
+  const inflight = new Map();
+  const fn = async (gameId, kind, id) => {
     const version = (await getData(gameId)).versions?.latest;
     if (!version) return null; // 終末地的說明已在清單資料裡
     const key = `${gameId}:${version}:${kind}:${id}`;
-    if (!cache.has(key)) cache.set(key, await fetchDetail(gameId, kind, id, version));
-    return cache.get(key);
+    if (cache.has(key)) {
+      const v = cache.get(key);
+      cache.delete(key);
+      cache.set(key, v);
+      return v;
+    }
+    if (!inflight.has(key)) {
+      inflight.set(key, Promise.resolve().then(() => fetchDetail(gameId, kind, id, version)).then((v) => {
+        if (cache.size >= MAX) cache.delete(cache.keys().next().value);
+        cache.set(key, v);
+        return v;
+      }).finally(() => inflight.delete(key)));
+    }
+    return inflight.get(key);
   };
+  fn.clear = () => cache.clear();
+  return fn;
 }
 
 module.exports = { getCodex, createDetails, nanokaCodex, nanokaDetail, sklandCodex, cleanText, versionNewer, itemFinder, addSchedule };

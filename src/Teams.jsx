@@ -33,6 +33,12 @@ function Editor({ gameId, data, codex, teams, team, onSave, onClose }) {
     const others = teams.filter((x) => x.id !== team?.id);
     onSave({ id: team?.id || newId(), name: name.trim() || nextTeamName(others, teamName), members, buddy });
   };
+  const moveMember = (from, to) => {
+    if (to < 0 || to >= members.length) return;
+    const next = [...members];
+    [next[from], next[to]] = [next[to], next[from]];
+    setMembers(next);
+  };
   return (
     <div className="modal-bg" onClick={onClose}>
       <form className="modal team-editor" onClick={(e) => e.stopPropagation()} onSubmit={submit} {...dlg}>
@@ -45,9 +51,17 @@ function Editor({ gameId, data, codex, teams, team, onSave, onClose }) {
             const c = charMap.get(id);
             const who = c?.name || '這個帳號沒有';
             return (
-              <button key={id} type="button" className="team-slot" title="移出隊伍" aria-label={`移出隊伍：${t(who)}`} onClick={() => setMembers(toggleMember(members, id, size))}>
-                {c ? <Face m={c} size={56} /> : <span className="team-slot-unknown">?</span>}
-              </button>
+              <div key={id} style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+                <button type="button" className="team-slot" title="移出隊伍" aria-label={`移出隊伍：${t(who)}`} onClick={() => setMembers(toggleMember(members, id, size))}>
+                  {c ? <Face m={c} size={56} /> : <span className="team-slot-unknown">?</span>}
+                </button>
+                {members.length > 1 && (
+                  <span className="row" style={{ gap: 2 }}>
+                    <button type="button" className="link" disabled={i === 0} title="往前移一位" aria-label={`左移：${t(who)}`} onClick={() => moveMember(i, i - 1)}>←</button>
+                    <button type="button" className="link" disabled={i === members.length - 1} title="往後移一位" aria-label={`右移：${t(who)}`} onClick={() => moveMember(i, i + 1)}>→</button>
+                  </span>
+                )}
+              </div>
             );
           })}
           {gameId === 'ZZMI' && bangboos.length > 0 && (
@@ -119,6 +133,17 @@ export default function Teams({ gameId, data, showToast, onExport, onRelics }) {
     commit(teams.filter((_, i) => i !== index));
     setRemoved({ team: teams[index], index });
   };
+  const moveTeam = (from, to) => {
+    if (to < 0 || to >= teams.length) return;
+    const next = [...teams];
+    [next[from], next[to]] = [next[to], next[from]];
+    commit(next);
+  };
+  const duplicate = (team, index) => {
+    if (teams.length >= MAX_TEAMS) return;
+    const copy = { ...team, id: newId(), name: `${team.name.slice(0, 16)} 副本` };
+    commit([...teams.slice(0, index + 1), copy, ...teams.slice(index + 1)]);
+  };
   const undo = () => commit([...teams.slice(0, removed.index), removed.team, ...teams.slice(removed.index)]);
   const exportTeams = (list) => onExport(list.map(({ name, members, buddy }) => ({
     name, members, buddy: gameId === 'ZZMI' && buddy ? { name: buddy.name, icon: buddy.icon } : null,
@@ -130,7 +155,10 @@ export default function Teams({ gameId, data, showToast, onExport, onRelics }) {
     <section key={team.id} className="team" aria-label={team.name} translate="no">
       <div className="team-head">
         <h3 title={team.name} translate="no">{team.name}</h3>
+        {teams.length > 1 && <button type="button" className="btn small ghost" disabled={index === 0} title="上移" aria-label="上移配隊" onClick={() => moveTeam(index, index - 1)}>↑</button>}
+        {teams.length > 1 && <button type="button" className="btn small ghost" disabled={index === teams.length - 1} title="下移" aria-label="下移配隊" onClick={() => moveTeam(index, index + 1)}>↓</button>}
         <button type="button" className="btn small" onClick={() => setEditing({ team })}>編輯</button>
+        {!full && <button type="button" className="btn small" onClick={() => duplicate(team, index)}>複製</button>}
         <button type="button" className="btn small" onClick={() => exportTeams([team])}>🖼 圖片</button>
         <button type="button" className="btn small" onClick={() => remove(index)}>刪除</button>
       </div>

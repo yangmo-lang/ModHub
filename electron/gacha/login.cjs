@@ -476,18 +476,27 @@ async function openLogin(provider, parent) {
     });
     // 米游社首頁不會自己跳出登入：替使用者按一下右上角的頭像（只按一次），帳密、簡訊碼、掃碼仍由使用者自己操作
     let asked = !p.cn;
-    win.webContents.on('did-finish-load', () => setTimeout(async () => {
-      if (asked || win.isDestroyed()) return;
-      asked = await win.webContents.executeJavaScript("(() => { const a = document.querySelector('.header__avatar'); a?.click(); return Boolean(a); })()").catch(() => false);
-    }, 1500));
+    let askTimer = null;
+    win.webContents.on('did-finish-load', () => {
+      clearTimeout(askTimer);
+      askTimer = setTimeout(async () => {
+        if (asked || win.isDestroyed()) return;
+        asked = await win.webContents.executeJavaScript("(() => { const a = document.querySelector('.header__avatar'); a?.click(); return Boolean(a); })()").catch(() => false);
+      }, 1500);
+    });
     win.loadURL(p.loginUrl).catch(() => {}); // 失敗走 did-fail-load
-    // 輪詢是否已登入：鷹角查帳號 token 並確認能換到授權，HoYoLAB 查角色列表
+    // 輪詢是否已登入：鷹角查帳號 token 並確認能換到授權，HoYoLAB 查角色列表（加 polling 鎖防慢網重入堆積）
+    let polling = false;
     const timer = setInterval(async () => {
-      if (win.isDestroyed()) return finish(false);
-      const ok = isHoyo(provider) ? Boolean(await queryHoyoRoles(provider).catch(() => null)) : (await hgTokenState(provider)) === 'ok';
-      if (ok) finish(true);
+      if (win.isDestroyed()) { clearTimeout(askTimer); return finish(false); }
+      if (polling) return;
+      polling = true;
+      try {
+        const ok = isHoyo(provider) ? Boolean(await queryHoyoRoles(provider).catch(() => null)) : (await hgTokenState(provider)) === 'ok';
+        if (ok) { clearTimeout(askTimer); finish(true); }
+      } finally { polling = false; }
     }, 2000);
-    win.on('closed', () => finish(false));
+    win.on('closed', () => { clearTimeout(askTimer); finish(false); });
   });
 }
 

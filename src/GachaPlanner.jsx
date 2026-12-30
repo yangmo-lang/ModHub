@@ -75,6 +75,7 @@ export default function GachaPlanner({ gameId, group, T, alwaysOpen = false }) {
   const [openSaved, setOpen] = useState(Boolean(saved.open));
   const open = alwaysOpen || openSaved;
   const [start, setStart] = useState(auto);
+  const [extra, setExtra] = useState(''); // 試算用：預計再存幾抽（不改動實際資源存檔）
   useEffect(() => { setStart(auto); }, [auto]);
   // 手上的抽卡資源和戰績的角色圖共用，填一次就好；終末地武器池看武庫配額
   const weapon = gameId === 'EFMI' && modelKey === 'efWeapon';
@@ -87,7 +88,10 @@ export default function GachaPlanner({ gameId, group, T, alwaysOpen = false }) {
     localStorage.setItem(PLAN_KEY(gameId), JSON.stringify(v));
   };
   const cur = CURRENCY[gameId];
-  const total = resPulls(gameId, res0, weapon);
+  const basePulls = resPulls(gameId, res0, weapon);
+  const addPulls = Math.max(0, Math.floor(Number(extra) || 0));
+  const total = basePulls + addPulls;
+  const startEdited = start.pity !== auto.pity || start.guaranteed !== auto.guaranteed || start.bannerPaid !== auto.bannerPaid || start.gotUp !== auto.gotUp;
   const res = useMemo(() => (m && open ? plan(modelKey, start, { pulls: total, copies }) : null), [m, open, modelKey, start, total, copies]);
   if (!m) return null;
 
@@ -112,6 +116,7 @@ export default function GachaPlanner({ gameId, group, T, alwaysOpen = false }) {
             {fields.map(([k, label]) => (
               <label key={k}>{label} <input type="number" min="0" value={res0[k]} placeholder="0" onChange={(e) => setRes(saveRes(gameId, { ...res0, [k]: e.target.value }))} /></label>
             ))}
+            <label title="只用來試算，不會寫入角色圖的資源數">預計再存 <input type="number" min="0" max="9999" value={extra} placeholder="0" onChange={(e) => setExtra(e.target.value)} aria-label="預計再存抽數" /> 抽</label>
             <label>想要 <select value={copies} onChange={(e) => save({ copies: Number(e.target.value) })} aria-label="想要幾個">
               {[1, 2, 3, 4, 5, 6, 7].map((n) => <option key={n} value={n}>{n}</option>)}
             </select> 個 {upWord}</label>
@@ -124,6 +129,7 @@ export default function GachaPlanner({ gameId, group, T, alwaysOpen = false }) {
                 <span className="check"><input type="checkbox" checked={start.gotUp} onChange={(e) => setStart({ ...start, gotUp: e.target.checked })} /> 本期已拿到 UP</span>
               </label>
             )}
+            {startEdited && <button type="button" className="btn small ghost" onClick={() => setStart(auto)}>還原紀錄值</button>}
           </div>
           <div className="gplan-out">
             <div className="gplan-big">

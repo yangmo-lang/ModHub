@@ -387,6 +387,10 @@ app.whenReady().then(() => {
   });
   app.on('child-process-gone', (_e, d) => logger.write('ERROR', 'child-process-gone', d));
   ipcMain.on('log:renderer', (_e, level, msg) => logger.write(level === 'warn' ? 'WARN' : 'ERROR', '[介面]', String(msg).slice(0, 4000)));
+  const diagText = () => {
+    const games = config.GAMES.map((g) => ({ id: g.id, modsDir: config.modsDirFor(settings, g.id), available: fs.existsSync(config.modsDirFor(settings, g.id)) }));
+    return logger.diagnostics({ version: app.getVersion(), electron: process.versions.electron, settings, games });
+  };
   ipcMain.handle('diag:export', async () => {
     const r = await dialog.showSaveDialog(mainWin, {
       title: '匯出診斷資訊',
@@ -394,9 +398,12 @@ app.whenReady().then(() => {
       filters: [{ name: '文字檔', extensions: ['txt'] }],
     });
     if (r.canceled || !r.filePath) return null;
-    const games = config.GAMES.map((g) => ({ id: g.id, modsDir: config.modsDirFor(settings, g.id), available: fs.existsSync(config.modsDirFor(settings, g.id)) }));
-    fs.writeFileSync(r.filePath, logger.diagnostics({ version: app.getVersion(), electron: process.versions.electron, settings, games }), 'utf8');
+    fs.writeFileSync(r.filePath, diagText(), 'utf8');
     return r.filePath;
+  });
+  ipcMain.handle('diag:copy', () => {
+    require('electron').clipboard.writeText(diagText());
+    return true;
   });
   ipcMain.handle('diag:openLogs', () => shell.openPath(path.join(app.getPath('userData'), 'logs')));
   ipcMain.handle('notices:take', () => notices.take());
@@ -611,6 +618,8 @@ app.whenReady().then(() => {
   });
   trimMainMemory = () => {
     charCache.clear();
+    codexDetail?.clear?.();
+    try { require('./translate.cjs').clearCache?.(); } catch {}
     plannerApi?.trimMemory?.();
     showcase?.trimMemory?.();
     modsApi?.trimMemory?.();
@@ -692,7 +701,7 @@ app.whenReady().then(() => {
     //（介面的「▶ 啟動」會先換好再做開遊戲前檢查，這時帶 randomDone，不再換第二次）
     const rnd = settings.randomOnLaunch?.[id];
     if (rnd?.on && !opts.randomDone) {
-      try { await modsApi.randomize(id, { tag: rnd.tag || '' }); } catch (e) { logger.write('WARN', `隨機換裝失敗（${id}）`, e); }
+      try { await modsApi.randomize(id, { tag: rnd.tag || '', excludeTag: rnd.excludeTag || '', onlyActive: Boolean(rnd.onlyActive) }); } catch (e) { logger.write('WARN', `隨機換裝失敗（${id}）`, e); }
     }
     // Epic 版：遊戲還沒開、Epic 啟動器也沒在執行時，先在背景開啟啟動器（遊戲要向它取得登入，否則會自己關掉）
     try {

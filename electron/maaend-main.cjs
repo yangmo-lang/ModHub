@@ -127,14 +127,21 @@ function register(ipcMain, ctx) {
   }
   // MaaEnd 開著時改它的設定會被蓋掉：等它確定關了才還原
   let restoreTimer = null;
+  let restorePolling = false;
   const stopRestore = () => { clearInterval(restoreTimer); restoreTimer = null; };
   function watchRestore() {
     if (restoreTimer || !paused()) return;
     restoreTimer = setInterval(async () => {
       if (!paused()) { stopRestore(); return; }
-      if (busy || importing || retry.active() || watcher.active()) return;
-      const set = await auto.runningSet();
-      if (set && !set.has(me.EXE.toLowerCase()) && !busy && !importing && !retry.active() && !watcher.active()) restoreTasks();
+      if (restorePolling || busy || importing || retry.active() || watcher.active()) return;
+      restorePolling = true;
+      try {
+        const set = await auto.runningSet();
+        if (set && !set.has(me.EXE.toLowerCase()) && !busy && !importing && !retry.active() && !watcher.active()) {
+          restoreTasks();
+          if (!paused()) stopRestore();
+        }
+      } finally { restorePolling = false; }
     }, 15000);
     restoreTimer.unref?.();
   }

@@ -51,10 +51,10 @@ test('開發模式：不檢查、不排時間', async (t) => {
 
 test('安裝版：啟動 5 秒後檢查，之後每 4 小時重查；打開設定超過 30 分鐘才重查', async (t) => {
   const h = setup(t);
-  assert.equal(h.updater.autoDownload, false, '使用者同意才下載');
   await h.advance(4999);
   assert.equal(h.calls.check, 0);
   await h.advance(1);
+  assert.equal(h.updater.autoDownload, false, '使用者同意才下載');
   assert.equal(h.calls.check, 1);
   assert.equal((await h.call('state')).status, 'latest');
   await h.call('checkIfStale');

@@ -64,6 +64,7 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
   const [job, setJob] = useState(null);
   const [preview, setPreview] = useState(null); // { req?, message, blueprint?, canConvert }
   const [history, setHistory] = useState([]);
+  const [hq, setHq] = useState('');
   const [recent, setRecent] = useState(null);
   const [recentErr, setRecentErr] = useState('');
   const [copied, setCopied] = useState('');
@@ -320,6 +321,11 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
                   <span className="bp-label">{x.label || x.name || '（沒有名稱）'}{(x.error || x.progress) && <><br /><small className="card-meta">{x.error || x.progress}</small></>}</span>
                   <code className="bp-code">{x.output || x.code}</code>
                   <span className={`bpc-state ${x.status}`}>{stateName(x.status)}</span>
+                  {x.output && <CopyBtn text={x.output} />}
+                  {x.output && <AddBtn text={x.output} name={x.label || x.name} />}
+                  {x.status !== 'running' && (
+                    <button className="link danger" title="從排隊清單移除" aria-label={`移除 ${x.label || x.code}`} onClick={() => convertQueue.remove(x.code)}>✕</button>
+                  )}
                 </div>
               ))}
             </div>
@@ -371,29 +377,45 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
           </div>
         )}
 
-        <h3 className="bp-section">我的轉換紀錄</h3>
-        {history.length === 0 ? <div className="card-meta">還沒有轉換過。紀錄只存在這台電腦。</div> : (
-          <div className="bp-list">
-            {history.map((h) => (
-              <div key={h.id} className={`bpc-hist ${job?.id === h.id ? 'active' : ''}`}>
-                <div className="bpc-hist-info">
-                  <div>
-                    {regionName(h.source)} → {regionName(h.target)} · <span className={`bpc-state ${h.status}`}>{STATUS[h.status] || h.status}</span>
-                    {h.name && <> · {h.name}</>}
+        <div className="row" style={{ alignItems: 'center', marginTop: 16 }}>
+          <h3 className="bp-section" style={{ margin: 0 }}>我的轉換紀錄{history.length ? `（${history.length}）` : ''}</h3>
+          <span className="spacer" />
+          {history.length >= 4 && (
+            <input className="search" value={hq} onChange={(e) => setHq(e.target.value)} placeholder="搜尋名稱或藍圖碼…" aria-label="搜尋轉換紀錄" style={{ maxWidth: 220 }} />
+          )}
+        </div>
+        {history.length === 0 ? <div className="card-meta">還沒有轉換過。紀錄只存在這台電腦。</div> : (() => {
+          const needle = hq.trim().toLowerCase();
+          const vis = needle
+            ? history.filter((h) => [h.name, h.outputCode, h.inputCode, regionName(h.source), regionName(h.target)].some((s) => s && String(s).toLowerCase().includes(needle)))
+            : history;
+          if (!vis.length) return <div className="card-meta">沒有符合「{hq.trim()}」的轉換紀錄</div>;
+          return (
+            <div className="bp-list">
+              {vis.map((h) => (
+                <div key={h.id} className={`bpc-hist ${job?.id === h.id ? 'active' : ''}`}>
+                  <div className="bpc-hist-info">
+                    <div>
+                      {regionName(h.source)} → {regionName(h.target)} · <span className={`bpc-state ${h.status}`}>{STATUS[h.status] || h.status}</span>
+                      {h.name && <> · {h.name}</>}
+                    </div>
+                    {h.outputCode ? <code className="bp-code">{h.outputCode}</code> : h.error ? <div className="card-meta">{h.error}</div> : null}
+                    <small className="card-meta">{fmt(h.createdAt)}</small>
                   </div>
-                  {h.outputCode ? <code className="bp-code">{h.outputCode}</code> : h.error ? <div className="card-meta">{h.error}</div> : null}
-                  <small className="card-meta">{fmt(h.createdAt)}</small>
+                  <div className="bpc-hist-acts">
+                    {h.outputCode && <CopyBtn text={h.outputCode} />}
+                    {h.outputCode && <AddBtn text={h.outputCode} name={h.name} />}
+                    {h.status === 'failed' && h.inputCode && (
+                      <button className="link" disabled={!!busy || queue.running} onClick={() => submit({ source: h.source, target: h.target, code: h.inputCode })}>↻ 重試</button>
+                    )}
+                    <button className="link" disabled={queue.running && !isDone(h)} onClick={() => (isDone(h) ? view(h) : refreshOne(h))}>{isDone(h) ? '查看' : '更新'}</button>
+                    <button className="link danger" onClick={() => forget(h)}>移除</button>
+                  </div>
                 </div>
-                <div className="bpc-hist-acts">
-                  {h.outputCode && <CopyBtn text={h.outputCode} />}
-                  {h.outputCode && <AddBtn text={h.outputCode} name={h.name} />}
-                  <button className="link" disabled={queue.running && !isDone(h)} onClick={() => (isDone(h) ? view(h) : refreshOne(h))}>{isDone(h) ? '查看' : '更新'}</button>
-                  <button className="link danger" onClick={() => forget(h)}>移除</button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+              ))}
+            </div>
+          );
+        })()}
 
         <details className="bpc-recent" onToggle={(e) => { if (e.currentTarget.open && !recent) loadRecent(); }}>
           <summary>其他玩家最近轉換的藍圖</summary>
@@ -405,7 +427,10 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
                 <div key={r.code} className="bp-item">
                   <span className="bp-label">{r.name || '（沒有名稱）'}<br /><small className="card-meta">{regionName(r.target)} · {fmt(r.at)}</small></span>
                   <code className="bp-code">{r.code}</code>
-                  <CopyBtn text={r.code} />
+                  <span className="bp-acts">
+                    <CopyBtn text={r.code} />
+                    <AddBtn text={r.code} name={r.name} />
+                  </span>
                 </div>
               ))}
             </div>

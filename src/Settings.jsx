@@ -88,11 +88,15 @@ function VideoGuideSettings({ gameId }) {
   const [st, setSt] = useState(null);
   const [errs, setErrs] = useState({});
   const [err, setErr] = useState('');
+  const [open, setOpen] = useState(false);
   const refresh = () => api.videoState?.().then(setSt).catch(() => {});
   useEffect(() => {
     refresh();
     return api.onVideoState?.(setSt);
   }, []);
+  useEffect(() => {
+    if (st?.hotkeyErrors && Object.values(st.hotkeyErrors).some(Boolean)) setOpen(true);
+  }, [st]);
 
   const apply = async (name, key) => {
     setErrs((e) => ({ ...e, [name]: '' }));
@@ -113,7 +117,7 @@ function VideoGuideSettings({ gameId }) {
       </div>
       {err && <div className="error-text">{err}</div>}
       {st && (
-        <details>
+        <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
           <summary>快捷鍵</summary>
           {VIDEO_HOTKEYS.map(([name, label]) => {
             const problem = errs[name] || st.hotkeyErrors?.[name];
@@ -140,12 +144,17 @@ function DiagSettings() {
     setMsg('');
     try { const f = await api.diagExport(); if (f) setMsg(`已存到 ${f}`); } catch (e) { setMsg(errText(e)); }
   };
+  const copy = async () => {
+    setMsg('');
+    try { await api.diagCopy?.(); setMsg('已複製診斷資訊到剪貼簿'); } catch (e) { setMsg(errText(e)); }
+  };
   return (
     <div className="update-settings">
       <b>錯誤紀錄</b>
       <span className="card-meta">程式出錯時會記在紀錄檔。回報問題時附上診斷資訊（版本、系統、設定與最近的紀錄；不含金鑰，使用者名稱會遮掉）。</span>
       <div className="row">
         <button className="btn small" onClick={run}>匯出診斷資訊…</button>
+        {api.diagCopy && <button className="btn small" onClick={copy}>📋 複製診斷資訊</button>}
         <button className="btn small ghost" onClick={() => api.diagOpenLogs()}>開啟紀錄資料夾</button>
       </div>
       {msg && <span className="card-meta" style={{ wordBreak: 'break-all' }}>{msg}</span>}
@@ -235,6 +244,9 @@ function BackgroundSettings({ settings, onChange }) {
           <div className="row">
             <button className="btn small" disabled={busy} onClick={() => run(() => api.bgPick())}>{settings.bgImage ? '更換圖片…' : '選擇圖片…'}</button>
             {settings.bgImage && <button className="btn small" disabled={busy} onClick={() => run(() => api.bgClear())}>移除背景</button>}
+            {settings.bgImage && (dim !== BG_DEFAULTS.bgDim || blur !== BG_DEFAULTS.bgBlur) && (
+              <button className="btn small ghost" disabled={busy} onClick={() => slide({ bgDim: BG_DEFAULTS.bgDim, bgBlur: BG_DEFAULTS.bgBlur })}>恢復預設</button>
+            )}
           </div>
           {settings.bgImage && (
             <>

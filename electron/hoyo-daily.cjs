@@ -159,14 +159,24 @@ const SIGN_PAGES = {
 };
 
 // ---------------- 兌換碼 ----------------
-/** 兌換碼：英數字 5~20 碼；貼上一串時用空白、逗號、換行分開 */
+/** 兌換碼：英數字 5~20 碼；支援直接貼官方兌換連結（?code=XXXX）或空白、逗號、換行分隔的多組碼 */
 function parseCodes(text) {
   const seen = new Set();
   const out = [];
-  for (const raw of String(text || '').toUpperCase().split(/[\s,，、;；|]+/)) {
-    const c = raw.replace(/[^A-Z0-9]/g, '');
+  const push = (raw) => {
+    const c = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (c.length >= 5 && c.length <= 20 && !seen.has(c)) { seen.add(c); out.push(c); }
-  }
+  };
+  const rest = String(text || '').replace(/https?:\/\/[^\s,，、;；|]+/gi, (url) => {
+    try {
+      const u = new URL(url);
+      for (const k of ['code', 'cdkey', 'redeem', 'gift']) {
+        for (const v of u.searchParams.getAll(k)) push(v);
+      }
+    } catch { /* ignore malformed URL */ }
+    return ' ';
+  });
+  for (const raw of rest.toUpperCase().split(/[\s,，、;；|]+/)) push(raw);
   return out;
 }
 

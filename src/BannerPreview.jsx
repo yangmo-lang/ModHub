@@ -85,6 +85,20 @@ export default function BannerPreview({ gameId, ids = NONE, chars = NONE, teams,
     } catch (e) { showToast(`複製失敗：${errText(e)}`, 'error'); }
   };
   useEffect(() => () => { api.recordsReleaseBanner?.()?.catch?.(() => {}); }, []); // 關掉預覽：主程序的 PNG 不用留著
+  // Ctrl+C 複製圖片、Ctrl+S 儲存圖片（不在輸入框且沒有選字時）
+  const actRef = useRef({ copy, save, ready: false });
+  actRef.current = { copy, save, ready: Boolean(img && !busy && !picking && !artFor) };
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!actRef.current.ready || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+      if (e.target.closest?.('input, textarea, select')) return;
+      const k = e.key.toLowerCase();
+      if (k === 's') { e.preventDefault(); actRef.current.save(); }
+      else if (k === 'c' && !window.getSelection?.()?.toString()) { e.preventDefault(); actRef.current.copy(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const viewRef = useRef(null);
   useEffect(() => { if (viewRef.current) { viewRef.current.scrollLeft = 0; viewRef.current.scrollTop = 0; } }, [zoom, img]);
   return (
@@ -98,7 +112,11 @@ export default function BannerPreview({ gameId, ids = NONE, chars = NONE, teams,
             : teams
             ? <span className="card-meta">{img.teams ?? teams.length} 隊 · {img.width}×{img.height}</span>
             : <span className="card-meta">{img.count} 位 · {img.width}×{img.height}</span>)}
-          {img?.missing > 0 && !busy && <span className="error-text">有 {img.missing} 張圖沒載到，檢查網路後關掉再開一次</span>}
+          {img?.missing > 0 && !busy && (
+            <span className="error-text">
+              有 {img.missing} 張圖沒載到 <button type="button" className="link" onClick={() => setRev((n) => n + 1)}>↻ 重試</button>
+            </span>
+          )}
           <div className="spacer" />
           {inImage.length > 0 && <button type="button" className="btn" onClick={changeArt}>換角色圖</button>}
           <button className="btn" onClick={() => setZoom((z) => !z)} disabled={!img || busy}>{zoom ? '符合寬度' : '原始大小'}</button>

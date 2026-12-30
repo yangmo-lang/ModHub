@@ -675,10 +675,10 @@ export default function LocalView({
         <RandomDialog gameName={gameName} allTags={data.allTags || []} busy={busy} saved={settings.randomOnLaunch?.[scanId]}
           onClose={() => setShowRandom(false)}
           onSaveAuto={(v) => onSaveSettings?.({ randomOnLaunch: { ...(settings.randomOnLaunch || {}), [scanId]: v } })}
-          onRun={(tag) => {
+          onRun={(tag, extra) => {
             setShowRandom(false);
             act(async () => {
-              const r = await api.randomOutfit(scanId, { tag });
+              const r = await api.randomOutfit(scanId, { tag, ...(extra || {}) });
               if (r.errors.length) showToast(`換了 ${r.categories} 個角色，${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
               else showToast(r.categories ? `隨機換裝：${r.categories} 個角色，啟用 ${r.enabled}、停用 ${r.disabled}（遊戲內按 F10 重新載入）${skippedNote(r)}` : `沒有可以換的 MOD${skippedNote(r)}`);
             });

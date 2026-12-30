@@ -17,6 +17,7 @@ export default function ArchivePanel({ scanId, busy, onChanged, showToast }) {
   const [working, setWorking] = useState('');
   const [err, setErr] = useState('');
   const [tick, setTick] = useState(0);
+  const [q, setQ] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -41,10 +42,14 @@ export default function ArchivePanel({ scanId, busy, onChanged, showToast }) {
     else showToast?.(`已封存 ${r.done} 個 MOD，省下約 ${formatSize(r.saved)}`);
   });
   const toggle = (p) => setPicked((s) => { const n = new Set(s); if (n.has(p)) n.delete(p); else n.add(p); return n; });
+  const needle = q.trim().toLowerCase();
+  const match = (x) => !needle || [x.name, x.categoryTw, x.category].some((s) => s && String(s).toLowerCase().includes(needle));
+  const visCands = cands ? cands.filter(match) : null;
+  const visArchived = archived ? archived.filter(match) : null;
   const pickedSize = (cands || []).filter((m) => picked.has(m.path)).reduce((s, m) => s + (m.size || 0), 0);
   const disabled = busy || Boolean(working);
-  const allPicked = Boolean(cands?.length) && picked.size === cands.length;
-  const totalSize = (cands || []).reduce((s, m) => s + (m.size || 0), 0);
+  const allPicked = Boolean(visCands?.length) && visCands.every((m) => picked.has(m.path));
+  const totalSize = (visCands || []).reduce((s, m) => s + (m.size || 0), 0);
 
   return (
     <div className="hc-list archive-panel">
@@ -56,9 +61,12 @@ export default function ArchivePanel({ scanId, busy, onChanged, showToast }) {
         <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="停用多久">
           {DAYS.map(([d, l]) => <option key={d} value={d}>{l}</option>)}
         </select>
-        {cands?.length > 0 && (
-          <button className="btn small" disabled={disabled} onClick={() => setPicked(allPicked ? new Set() : new Set(cands.map((m) => m.path)))}>
-            {allPicked ? '取消全選' : `全選（${cands.length} 個・${formatSize(totalSize)}）`}
+        {((cands?.length || 0) + (archived?.length || 0) > 0 || q) && (
+          <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜尋 MOD 或角色…" aria-label="搜尋封存清單" style={{ maxWidth: 200 }} />
+        )}
+        {visCands?.length > 0 && (
+          <button className="btn small" disabled={disabled} onClick={() => setPicked(allPicked ? new Set([...picked].filter((p) => !visCands.some((m) => m.path === p))) : new Set([...picked, ...visCands.map((m) => m.path)]))}>
+            {allPicked ? '取消全選' : `全選（${visCands.length} 個・${formatSize(totalSize)}）`}
           </button>
         )}
         <span className="spacer" />
@@ -67,8 +75,8 @@ export default function ArchivePanel({ scanId, busy, onChanged, showToast }) {
       </div>
       {err && <div className="error-text">{err}</div>}
       {working && <div className="card-meta">{working}</div>}
-      {!cands ? <div className="empty small">計算中…</div> : cands.length === 0 ? <div className="empty small">沒有符合條件的停用 MOD</div> : (
-        cands.map((m) => (
+      {!visCands ? <div className="empty small">計算中…</div> : visCands.length === 0 ? <div className="empty small">{needle ? '沒有符合搜尋的停用 MOD' : '沒有符合條件的停用 MOD'}</div> : (
+        visCands.map((m) => (
           <label key={m.path} className="hc-mod archive-row">
             <input type="checkbox" checked={picked.has(m.path)} onChange={() => toggle(m.path)} />
             <span className="archive-name" translate="no" title={m.path}>{m.name}</span>
@@ -78,9 +86,9 @@ export default function ArchivePanel({ scanId, busy, onChanged, showToast }) {
           </label>
         ))
       )}
-      <b>已封存{archived?.length ? `（${archived.length}）` : ''}</b>
-      {archived && archived.length === 0 && <div className="empty small">還沒有封存的 MOD</div>}
-      {(archived || []).map((a) => (
+      <b>已封存{archived?.length ? `（${needle ? `${visArchived?.length || 0}/${archived.length}` : archived.length}）` : ''}</b>
+      {visArchived && visArchived.length === 0 && <div className="empty small">{needle ? '沒有符合搜尋的已封存 MOD' : '還沒有封存的 MOD'}</div>}
+      {(visArchived || []).map((a) => (
         <div key={a.id} className="hc-mod">
           <span className="archive-name" translate="no" title={a.rel}>{a.name}</span>
           <small>{a.category} · {formatSize(a.archiveSize)}{a.size ? `（原本 ${formatSize(a.size)}）` : ''} · {fmtDay(a.archivedAt)} 封存</small>

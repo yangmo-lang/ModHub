@@ -21,31 +21,43 @@ export default function TagDialog({ mods, allTags = [], onSave, onClose }) {
   const [input, setInput] = useState('');
 
 
+  const splitRaw = (raw) => String(raw || '').split(/[,，、]+/).map((s) => s.replace(/^#+/, '').trim()).filter(Boolean);
   const add = (raw) => {
-    const t = String(raw || '').replace(/^#+/, '').trim();
-    if (!t || tags.some((x) => x.toLowerCase() === t.toLowerCase())) { setInput(''); return; }
-    setTags([...tags, t]);
-    setRemoved(removed.filter((x) => x !== t));
+    const parts = splitRaw(raw);
+    if (!parts.length) { setInput(''); return; }
+    const next = [...tags];
+    for (const t of parts) {
+      if (!next.some((x) => x.toLowerCase() === t.toLowerCase())) next.push(t);
+    }
+    setTags(next);
+    const addedLow = new Set(parts.map((t) => t.toLowerCase()));
+    setRemoved(removed.filter((x) => !addedLow.has(x.toLowerCase())));
     setInput('');
   };
   const suggestions = allTags.map((x) => x.tag).filter((t) => !tags.includes(t) && (!input || t.toLowerCase().includes(input.toLowerCase()))).slice(0, 12);
   const save = () => {
-    const pending = input.trim() ? [...tags, input.trim()] : tags;
+    const pending = [...tags];
+    for (const t of splitRaw(input)) {
+      if (!pending.some((x) => x.toLowerCase() === t.toLowerCase())) pending.push(t);
+    }
     onSave(single ? { tags: pending, note } : { add: pending, remove: removed });
+  };
+  const onModalKey = (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); save(); }
   };
 
   return (
     <div className="modal-bg" onClick={onClose}>
-      <div className="modal tag-dialog" onClick={(e) => e.stopPropagation()} {...dlg}>
+      <div className="modal tag-dialog" onClick={(e) => e.stopPropagation()} onKeyDown={onModalKey} {...dlg}>
         <h3>{single ? `標籤與備註：${mods[0].name}` : `替 ${mods.length} 個 MOD 加標籤`}</h3>
         <div className="tag-edit">
           {tags.map((t) => (
             <span key={t} className="tag-chip">#{t}<button className="link" aria-label={`移除 ${t}`} onClick={() => setTags(tags.filter((x) => x !== t))}>×</button></span>
           ))}
-          <input value={input} placeholder="輸入標籤後按 Enter" aria-label="新增標籤" maxLength={20}
+          <input value={input} placeholder="輸入標籤後按 Enter（可用逗號一次加多個）" aria-label="新增標籤" maxLength={60}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(input); }
+              if ((e.key === 'Enter' && !e.ctrlKey && !e.metaKey) || e.key === ',' || e.key === '，' || e.key === '、') { e.preventDefault(); add(input); }
               if (e.key === 'Backspace' && !input && tags.length) setTags(tags.slice(0, -1));
             }} />
         </div>

@@ -5,7 +5,7 @@
 //   只送 MOD 網站上公開的說明文字，不含任何使用者資料
 // - 翻譯前把圖鑑裡的角色英文名換成中文名（例如 Firefly → 流螢），避免被直譯
 // - 結果快取在記憶體（同一段文字不重複翻譯）
-const { UA } = require('./net.cjs');
+const { UA, fetchWithTimeout } = require('./net.cjs');
 
 const endpoint = (to) => `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${to}&dt=t`;
 const ENDPOINT = endpoint('zh-TW');
@@ -74,15 +74,24 @@ function applyGlossary(text, glossary) {
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function googleTranslate(text, fetchImpl, retryDelay = 1500, to = 'zh-TW') {
-  const send = () => fetchImpl(endpoint(to), {
+  const send = () => fetchWithTimeout(endpoint(to), {
     method: 'POST',
     headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
     body: new URLSearchParams({ q: text }).toString(),
-  });
+  }, { timeoutMs: 15000, fetchImpl });
   let r = await send();
-  // 偶爾會回 429：等一下再試一次
-  if (r.status === 429) { await delay(retryDelay); r = await send(); }
-  if (!r.ok) throw new Error(r.status === 429 ? '翻譯服務暫時限制請求，請稍後再試' : `翻譯失敗 HTTP ${r.status}`);
+  // 偶爾會回 429：釋放回應體並依 Retry-After 等一下再試一次
+  if (r.status === 429) {
+    r.body?.cancel?.().catch?.(() => {});
+    const ra = Number(r.headers?.get?.('retry-after'));
+    const waitMs = Number.isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 5000) : retryDelay;
+    await delay(waitMs);
+    r = await send();
+  }
+  if (!r.ok) {
+    r.body?.cancel?.().catch?.(() => {});
+    throw new Error(r.status === 429 ? '翻譯服務暫時限制請求，請稍後再試' : `翻譯失敗 HTTP ${r.status}`);
+  }
   const j = await r.json();
   if (!Array.isArray(j?.[0])) throw new Error('翻譯服務回應格式改變');
   return { text: j[0].map((s) => (Array.isArray(s) ? s[0] || '' : '')).join(''), lang: typeof j[2] === 'string' ? j[2] : '' };
@@ -121,4 +130,5 @@ async function translate(text, { glossary, fetchImpl = fetch, retryDelay, to = '
   return result;
 }
 
-module.exports = { translate, isChinese, chunks, applyGlossary, toTraditional, ENDPOINT, AMBIGUOUS };
+const clearCache = () => cache.clear();
+module.exports = { translate, isChinese, chunks, applyGlossary, toTraditional, clearCache, ENDPOINT, AMBIGUOUS };

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api, errText } from './common.jsx';
 import { useDialog } from './lib/useDialog.js';
@@ -7,6 +7,24 @@ import { HOYO_GAMES } from './HoyoDaily.jsx';
 const GAME_NAME = { SRMI: '星鐵', ZZMI: '絕區零', GIMI: '原神', EFMI: '終末地' };
 const REDEEM_KEY = 'modhub.redeemGame';
 
+function previewCodes(text) {
+  const seen = new Set();
+  const out = [];
+  const push = (raw) => {
+    const c = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (c.length >= 5 && c.length <= 20 && !seen.has(c)) { seen.add(c); out.push(c); }
+  };
+  const rest = String(text || '').replace(/https?:\/\/[^\s,，、;；|]+/gi, (url) => {
+    try {
+      const u = new URL(url);
+      for (const k of ['code', 'cdkey', 'redeem', 'gift']) for (const v of u.searchParams.getAll(k)) push(v);
+    } catch {}
+    return ' ';
+  });
+  for (const raw of rest.toUpperCase().split(/[\s,，、;；|]+/)) push(raw);
+  return out;
+}
+
 /** 兌換碼：選遊戲和角色，貼上一個或多個碼 */
 export function RedeemDialog({ onClose, showToast, initialGame, onOpenRecords }) {
   // 沒指定就用上次選的遊戲
@@ -14,6 +32,7 @@ export function RedeemDialog({ onClose, showToast, initialGame, onOpenRecords })
   const setGameId = (g) => { setGameIdState(g); localStorage.setItem(REDEEM_KEY, g); };
   const [roles, setRoles] = useState(undefined); // undefined = 讀取中；null = 沒登入
   const [uid, setUid] = useState('');
+  const [usedMap, setUsedMap] = useState({});
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(''); // 已經送出兌換的那些
@@ -22,11 +41,33 @@ export function RedeemDialog({ onClose, showToast, initialGame, onOpenRecords })
   const [results, setResults] = useState(null);
   useEffect(() => {
     let alive = true; // 很快切到別的遊戲時，較慢回來的上一款角色清單不能蓋掉現在這款
-    setRoles(undefined); setResults(null);
+    setRoles(undefined); setResults(null); setUsedMap({});
     api.hoyoRoles(gameId).then((r) => { if (alive) { setRoles(r); setUid(r?.[0]?.uid || ''); } }).catch(() => alive && setRoles(null));
     return () => { alive = false; };
   }, [gameId]);
-  useEffect(() => api.onHoyoRedeemProgress?.((p) => setProg(p)), []);
+  useEffect(() => {
+    if (!uid) { setUsedMap({}); return undefined; }
+    let alive = true;
+    Promise.resolve(api.hoyoCodesUsed?.(gameId, uid)).then((m) => alive && setUsedMap(m || {})).catch(() => alive && setUsedMap({}));
+    return () => { alive = false; };
+  }, [gameId, uid, results]);
+  useEffect(() => api.onHoyoRedeemProgress?.((p) => {
+    setProg(p);
+    if (p?.last) {
+      setResults((prev) => {
+        const list = Array.isArray(prev) ? prev : [];
+        return [...list.filter((x) => x.code !== p.last.code), p.last];
+      });
+    }
+  }), []);
+  const parsed = useMemo(() => previewCodes(text), [text]);
+  const pasteClip = async () => {
+    try {
+      const clip = await navigator.clipboard?.readText?.();
+      if (!clip?.trim()) { showToast?.('剪貼簿裡沒有文字', 'error'); return; }
+      setText((prev) => (prev.trim() ? `${prev.trim()}\n${clip.trim()}` : clip.trim()));
+    } catch { showToast?.('無法讀取剪貼簿，請直接按 Ctrl+V 貼上', 'error'); }
+  };
   const run = async () => {
     setBusy(true); setResults(null); setProg(null);
     try {
@@ -55,7 +96,17 @@ export function RedeemDialog({ onClose, showToast, initialGame, onOpenRecords })
                 </select>
               )}
         </div>
-        <textarea className="redeem-text" rows={4} placeholder="貼上兌換碼，可以一次貼多個（空白、逗號或換行分開）" value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
+        <textarea className="redeem-text" rows={4} placeholder="貼上兌換碼或官方兌換連結，可以一次貼多個（空白、逗號或換行分開）" value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
+        {parsed.length > 0 && !busy && (
+          <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+            <small className="muted">辨識到 {parsed.length} 組：</small>
+            {parsed.slice(0, 12).map((c) => {
+              const seen = usedMap[c]?.ok || usedMap[c]?.used;
+              return <span key={c} className={`tag-chip ${seen ? 'ghost' : ''}`} title={seen ? '此帳號已兌換過，送出時會自動略過' : undefined}><code>{c}</code>{seen && <small>（已用過）</small>}</span>;
+            })}
+            {parsed.length > 12 && <small className="muted">…等 {parsed.length} 組</small>}
+          </div>
+        )}
         <span className="card-meta">兌換過的碼會記下來，下次自動略過。官方限制每個碼之間要隔約 5 秒。</span>
         {busy && prog && <div className="card-meta">兌換中 {prog.done}/{prog.total}…</div>}
         {results && (
@@ -64,6 +115,8 @@ export function RedeemDialog({ onClose, showToast, initialGame, onOpenRecords })
           </ul>
         )}
         <div className="row end">
+          <button className="btn ghost" disabled={busy} onClick={pasteClip}>📋 貼上</button>
+          <span className="spacer" />
           <button className="btn" disabled={busy} onClick={onClose}>關閉</button>
           <button className="btn primary" disabled={busy || !Array.isArray(roles) || !roles.length || !text.trim()} onClick={run}>{busy ? '兌換中…' : '兌換'}</button>
         </div>

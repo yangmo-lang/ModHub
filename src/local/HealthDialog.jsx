@@ -65,10 +65,27 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
   });
   // MOD 停用或刪掉了，著色器修正還在生效
   const leftover = (data?.shaderFixes || []).filter((f) => f.mod !== 'on');
+  const removableLeftover = leftover.filter((f) => !f.changed);
 
   const [showMinor, setShowMinor] = useState(false);
+  const [onlyEnabled, setOnlyEnabled] = useState(false);
   // 啟用中的排前面：停用的有問題也不影響現在的遊戲
   const withIssues = useMemo(() => (data?.mods || []).filter((m) => m.level === 'bad' || m.level === 'warn').sort((a, b) => b.enabled - a.enabled), [data]);
+  const visibleIssues = useMemo(() => (onlyEnabled ? withIssues.filter((m) => m.enabled) : withIssues), [withIssues, onlyEnabled]);
+  const disableAllBad = (list) => work(async () => {
+    const paths = list.filter((m) => m.enabled).map((m) => m.path);
+    if (!paths.length) return '沒有啟用中的問題 MOD';
+    const r = await api.setEnabledMany(scanId, paths, false, { label: `停用 ${paths.length} 個問題 MOD` });
+    onArchived?.();
+    if (r.errors.length) throw new Error(`已停用 ${r.done} 個，${r.errors.length} 個失敗：${r.errors[0]}`);
+    return `已停用 ${r.done} 個有問題的 MOD（遊戲內按 F10 重新載入）`;
+  });
+  const removeAllLeftover = () => work(async () => {
+    const names = removableLeftover.map((f) => f.name);
+    if (!names.length) return '沒有可移除的殘留檔案';
+    const r = await api.shaderFixRemove(scanId, names);
+    return `已從 ShaderFixes 移除 ${r.removed.length} 個殘留檔案（在資源回收筒）${r.kept.length ? `；${r.kept.length} 個因被修改而保留` : ''}`;
+  });
   const minor = useMemo(() => (data?.mods || []).filter((m) => m.level === 'info'), [data]);
   const byPath = useMemo(() => new Map((data?.mods || []).map((m) => [m.path, m])), [data]);
   const bySize = useMemo(() => [...(data?.mods || [])].sort((a, b) => b.size - a.size).slice(0, 50), [data]);
@@ -102,7 +119,12 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
         {!data && !err && tab !== 'archive' && <div className="empty small">檢查中…{progress ? ` ${progress.done}/${progress.total}` : ''}</div>}
         {data && tab === 'issues' && (
           <div className="hc-list">
-            {withIssues.length === 0 && leftover.length === 0 && <div className="empty small">沒有發現會影響遊戲的問題 👍</div>}
+            {withIssues.length > 0 && withIssues.some((m) => !m.enabled) && withIssues.some((m) => m.enabled) && (
+              <div className="row">
+                <label className="check"><input type="checkbox" checked={onlyEnabled} onChange={(e) => setOnlyEnabled(e.target.checked)} />只看啟用中</label>
+              </div>
+            )}
+            {visibleIssues.length === 0 && leftover.length === 0 && <div className="empty small">{onlyEnabled && withIssues.length > 0 ? '啟用中的 MOD 沒有發現問題 👍' : '沒有發現會影響遊戲的問題 👍'}</div>}
             {(data.libraries || []).map((l) => (
               <div key={l.name} className="hc-item hc-lib">
                 <b>{l.users.length} 個啟用中的 MOD 需要「{l.name}」才能套用貼圖，{l.provider ? `它在「${l.provider.name}」裡，但停用中` : '但沒有安裝'}</b>
@@ -115,11 +137,18 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
             {GROUPS.map(([level, title, effect]) => {
               // 缺少前置的已經在上面集中列出，這裡不再每個 MOD 重複一次
               const rest = (m) => m.issues.filter((i) => i.level !== 'info' && !(i.kind === 'library' && data.libraries?.some((l) => l.name === i.library && l.users.includes(m.path))));
-              const list = withIssues.filter((m) => m.level === level && rest(m).length);
+              const list = visibleIssues.filter((m) => m.level === level && rest(m).length);
               if (!list.length) return null;
+              const badEnabled = level === 'bad' ? list.filter((m) => m.enabled) : [];
               return (
                 <React.Fragment key={level}>
-                  <b className={`hc-level l-${level}`}>{title}（{list.length}）</b>
+                  <div className="row">
+                    <b className={`hc-level l-${level}`}>{title}（{list.length}）</b>
+                    <span className="spacer" />
+                    {badEnabled.length >= 2 && (
+                      <button className="btn small" disabled={busy || working} onClick={() => disableAllBad(badEnabled)}>一鍵停用全部（{badEnabled.length}）</button>
+                    )}
+                  </div>
                   <span className="card-meta">{effect}</span>
                   {list.map((m) => <IssueItem key={m.path} m={m} line={<ModLine m={m} />} issues={rest(m)} busy={busy || working} onApplyFix={() => applyFix(m)} />)}
                 </React.Fragment>
@@ -127,7 +156,13 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
             })}
             {data.shaderFixes?.length > 0 && (
               <>
-                <b className="hc-level">ModHub 放進 ShaderFixes 的檔案（{data.shaderFixes.length}）</b>
+                <div className="row">
+                  <b className="hc-level">ModHub 放進 ShaderFixes 的檔案（{data.shaderFixes.length}）</b>
+                  <span className="spacer" />
+                  {removableLeftover.length >= 2 && (
+                    <button className="btn small" disabled={busy || working} onClick={removeAllLeftover}>一鍵移除殘留（{removableLeftover.length}）</button>
+                  )}
+                </div>
                 {leftover.length > 0 && <span className="card-meta">停用或刪除 MOD 不會一起移除這些檔案，它們還在遊戲裡生效。不要的話按「移除」。</span>}
                 {data.shaderFixes.map((f) => (
                   <div key={f.name} className="hc-item">

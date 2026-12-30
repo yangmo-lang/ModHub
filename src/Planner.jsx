@@ -124,7 +124,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
     for (const e of plan.entries) {
       const k = `${e.kind}:${e.id}`;
       if (models[k]) continue;
-      const put = (m) => { if (gameRef.current === gameId) setModels((s) => ({ ...s, [k]: m })); }; // 各款的 id 會重複，晚到的不能放進別款
+      const put = (m) => { if (mounted.current && gameRef.current === gameId) setModels((s) => ({ ...s, [k]: m })); }; // 各款的 id 會重複，晚到的不能放進別款
       put('loading');
       api.plannerModel(gameId, e.kind, e.id).then(put).catch((err) => put({ error: errText(err) }));
     }
@@ -136,17 +136,19 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
     setReload((n) => n + 1);
   };
 
-  // 存檔 + 重新計算（延遲合併）
+  // 存檔 + 重新計算（延遲合併，帶序號避免慢回來的舊計算蓋掉新結果）
+  const calcSeq = useRef(0);
   useEffect(() => {
     if (!loaded) return;
     const g = gameId;
     pendingSave.current = { g, plan };
     const t = setTimeout(async () => {
+      const seq = ++calcSeq.current;
       calcedFor.current = g;
       flushSave();
       try {
         const r = await api.plannerCalc(g, plan);
-        if (g !== gameRef.current) return;
+        if (!mounted.current || g !== gameRef.current || seq !== calcSeq.current) return;
         setResult(r);
         // 把整理過的設定（等級 / 突破一致、目標不低於目前）寫回，只在結果對應目前的計畫時
         if (planRef.current === plan) {
@@ -157,7 +159,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
           }
         }
       } catch (e) {
-        if (g === gameRef.current && plan.entries.length) showToast(`計算失敗：${errText(e)}`, 'error');
+        if (mounted.current && g === gameRef.current && seq === calcSeq.current && plan.entries.length) showToast(`計算失敗：${errText(e)}`, 'error');
       }
     }, calcedFor.current === g ? 250 : 0);
     return () => clearTimeout(t);

@@ -38,11 +38,17 @@ function relevant(e) {
   return ext === '.ini' || IMAGE_EXT.has(ext) || name.startsWith('_cover') || name === '.modhub.json';
 }
 
-/** NTFS 才有 ::$INDEX_ALLOCATION 這個資料流名稱；網路路徑一律不算 */
+/** NTFS 才有 ::$INDEX_ALLOCATION 這個資料流名稱；網路路徑一律不算（依磁碟根路徑快取避免每層資料夾重複 statSync） */
+const reliableRootCache = new Map();
 function timesReliable(dir) {
   if (process.platform !== 'win32') return true;
   if (dir.startsWith('\\\\') || dir.startsWith('//')) return false;
-  try { return fs.statSync(`${dir}::$INDEX_ALLOCATION`).isDirectory(); } catch { return false; }
+  const root = require('node:path').parse(require('node:path').resolve(dir)).root.toLowerCase();
+  if (root && reliableRootCache.has(root)) return reliableRootCache.get(root);
+  let ok = false;
+  try { ok = fs.statSync(`${dir}::$INDEX_ALLOCATION`).isDirectory(); } catch { ok = false; }
+  if (root) reliableRootCache.set(root, ok);
+  return ok;
 }
 
 /**

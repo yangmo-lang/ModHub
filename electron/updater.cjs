@@ -97,7 +97,8 @@ function register(ipcMain, { emit, beforeInstall }) {
   const done = (patch) => set({ ...patch, checkedAt: Date.now() }); // 一次檢查結束（有結果或失敗）
 
   let updater = null;
-  if (state.mode === 'installer') {
+  function ensureUpdater() {
+    if (updater || state.mode !== 'installer') return updater;
     ({ autoUpdater: updater } = require('electron-updater'));
     updater.autoDownload = false;          // 使用者同意才下載
     updater.autoInstallOnAppQuit = true;   // 已下載的更新在關閉程式時安裝
@@ -108,13 +109,14 @@ function register(ipcMain, { emit, beforeInstall }) {
     updater.on('download-progress', (p) => set({ status: 'downloading', percent: Math.round(p.percent || 0) }));
     updater.on('update-downloaded', (info) => set({ status: 'downloaded', latest: info.version, percent: 100 }));
     updater.on('error', (e) => done({ status: 'error', error: errText(e), downloadFailed: state.status === 'downloading' || state.downloadFailed }));
+    return updater;
   }
 
   async function check() {
     if (state.mode === 'dev') return set({ status: 'dev' });
     if (state.mode === 'installer') {
       if (['downloading', 'downloaded'].includes(state.status)) return state;
-      try { await updater.checkForUpdates(); } catch (e) { done({ status: 'error', error: errText(e) }); }
+      try { await ensureUpdater().checkForUpdates(); } catch (e) { done({ status: 'error', error: errText(e) }); }
       return state;
     }
     // portable：只查最新版號
@@ -136,14 +138,14 @@ function register(ipcMain, { emit, beforeInstall }) {
     if (state.mode !== 'installer') { shell.openExternal(RELEASES_PAGE); return state; }
     if (state.status !== 'available') return state;
     set({ status: 'downloading', percent: 0, downloadFailed: false });
-    try { await updater.downloadUpdate(); } catch (e) { set({ status: 'error', error: errText(e), downloadFailed: true }); }
+    try { await ensureUpdater().downloadUpdate(); } catch (e) { set({ status: 'error', error: errText(e), downloadFailed: true }); }
     return state;
   });
   ipcMain.handle('update:install', () => {
     if (state.mode === 'installer' && state.status === 'downloaded') {
       if (beforeInstall && !beforeInstall()) return false; // 依序執行還沒跑完時先問
       // isSilent=true：不顯示安裝精靈；isForceRunAfter=true：裝完自動重開
-      setImmediate(() => updater.quitAndInstall(true, true));
+      setImmediate(() => ensureUpdater().quitAndInstall(true, true));
       return true;
     }
     return false;

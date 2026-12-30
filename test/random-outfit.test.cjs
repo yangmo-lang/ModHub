@@ -48,3 +48,12 @@ test('給了角色分類名稱時，UI、NPC 這類分類不動；單獨指定�
   assert.deepStrictEqual([r.enable, r.disable, r.categories.length], [['F/b'], ['F/a'], 1]);
   assert.strictEqual(planRandom(list, { characters: ['F'], category: 'UI', rng: () => 0 }).categories.length, 1);
 });
+
+test('excludeTag 與 onlyActive：排除標籤並可只換已有啟用 MOD 的角色', () => {
+  const r1 = planRandom(mods, { excludeTag: '#泳裝', rng: () => 0 });
+  assert.deepStrictEqual(r1.categories, [{ category: 'F', picked: 'F/b' }, { category: 'A', picked: 'A/x' }]);
+  const r2 = planRandom(mods, { onlyActive: true, rng: () => 0 });
+  assert.deepStrictEqual(r2.categories, [{ category: 'F', picked: 'F/b' }]);
+  assert.deepStrictEqual(r2.enable, ['F/b']);
+  assert.deepStrictEqual(r2.disable, ['F/a']);
+});

@@ -13,16 +13,30 @@ const PAGE = 20;
 
 const gameIdCache = {};
 
+function friendly(e) {
+  if (e?.status === 429) return new Error('Nexus 查詢太頻繁，請稍等一下再試');
+  if (e?.status === 401 || e?.status === 403) return new Error(`Nexus 拒絕連線（HTTP ${e.status}），請稍後再試`);
+  if (e?.status >= 500) return new Error(`Nexus 伺服器暫時異常（HTTP ${e.status}），請稍後再試`);
+  return e;
+}
+
 async function gql(query, variables) {
-  const r = await fetchJson(GQL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, variables }) });
+  let r;
+  try {
+    r = await fetchJson(GQL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, variables }), retry: { retryPost: true } });
+  } catch (e) { throw friendly(e); }
   if (r.errors?.length) throw new Error(`Nexus：${r.errors[0].message}`);
   return r.data;
 }
 
 async function gameIdFor(domain) {
   if (!gameIdCache[domain]) {
-    const d = await gql('query($d:String!){ game(domainName:$d){ id } }', { d: domain });
-    gameIdCache[domain] = String(d.game.id);
+    gameIdCache[domain] = gql('query($d:String!){ game(domainName:$d){ id } }', { d: domain })
+      .then((d) => {
+        if (!d?.game?.id) throw new Error('Nexus 回應的格式和預期不同，讀不到遊戲編號');
+        return String(d.game.id);
+      })
+      .catch((e) => { delete gameIdCache[domain]; throw e; });
   }
   return gameIdCache[domain];
 }

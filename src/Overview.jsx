@@ -212,12 +212,14 @@ export default function Overview({ onOpen, showToast, memo, onLaunch = null, xxm
   const [efEssence, setEfEssence] = useState(null);
   const [checkingAll, setCheckingAll] = useState('');
   const mounted = useRef(true);
+  const loadSeq = useRef(0);
   const load = () => {
+    const seq = ++loadSeq.current;
     setErr('');
-    Promise.resolve().then(() => api.meEssence?.()).then((s) => { if (mounted.current) setEfEssence(s || null); }).catch(() => {});
+    Promise.resolve().then(() => api.meEssence?.()).then((s) => { if (mounted.current && seq === loadSeq.current) setEfEssence(s || null); }).catch(() => {});
     return Promise.all([api.overviewGet(), api.gachaOverview().catch(() => ({}))])
-      .then(([g, gc]) => { if (memo) memo.current = { games: g, gacha: gc || {} }; if (mounted.current) { setGames(g); setGacha(gc || {}); } })
-      .catch((e) => { if (mounted.current) setErr(errText(e)); });
+      .then(([g, gc]) => { if (memo) memo.current = { games: g, gacha: gc || {} }; if (mounted.current && seq === loadSeq.current) { setGames(g); setGacha(gc || {}); } })
+      .catch((e) => { if (mounted.current && seq === loadSeq.current) setErr(errText(e)); });
   };
   const loadRef = useRef(load);
   loadRef.current = load;

@@ -17,6 +17,8 @@ interface ModhubApi {
   logError(level?: any, msg?: any): void;
   /** diag:export */
   diagExport(): Promise<any>;
+  /** diag:copy */
+  diagCopy(): Promise<any>;
   /** diag:openLogs */
   diagOpenLogs(): Promise<any>;
   /** data:stashLocal */

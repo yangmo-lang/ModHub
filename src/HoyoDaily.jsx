@@ -63,6 +63,14 @@ export async function signAllGames(showToast) {
 /** 單一遊戲卡片裡的「即時便籤」＋「每日簽到」區塊 */
 export function HoyoSection({ gameId, note, sign, onSigned, showToast, onLogin }) {
   const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const fullAt = note?.stamina?.fullAt;
+  useEffect(() => {
+    if (!fullAt) return undefined;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 60000);
+    return () => clearInterval(id);
+  }, [fullAt]);
   if (!note && !sign) return null;
   if (note && !note.loggedIn) {
     return (
@@ -88,18 +96,18 @@ export function HoyoSection({ gameId, note, sign, onSigned, showToast, onLogin }
           <div className="ov-label"><span>即時便籤{note.server && <small> · {note.server}</small>}</span>{note.at && <span className="card-meta">{note.stale ? `網路讀不到，顯示 ${ago(note.stale.at)}的資料` : ''}</span>}</div>
           {note.error ? <span className="card-meta error-text">{note.error}</span> : s && (
             <>
-              <div className="hoyo-stamina" title={s.fullAt ? `還要 ${leftText(s.fullAt)}` : ''}>
+              <div className="hoyo-stamina" title={s.fullAt ? `還要 ${leftText(s.fullAt, now)}` : ''}>
                 <span className="lbl">{s.label}</span>
                 <div className={`ov-bar ${pct >= 90 ? 'hot' : ''}`}><i style={{ width: `${pct}%` }} /></div>
                 <b>{s.cur}<small>/{s.max}</small></b>
               </div>
               <span className={`card-meta ${!s.fullAt ? 'hoyo-full' : ''}`}>
-                {fullAtText(s.fullAt)}{note.reserve ? ` · ${note.reserve.label} ${note.reserve.cur}` : ''}
+                {fullAtText(s.fullAt, now)}{s.fullAt && s.fullAt > now ? `（剩 ${leftText(s.fullAt, now)}）` : ''}{note.reserve ? ` · ${note.reserve.label} ${note.reserve.cur}` : ''}
               </span>
               <div className="hoyo-items">
                 {note.items.map((it) => <span key={it.label} className={`hoyo-chip ${it.done ? 'done' : 'todo'}`}>{it.label} <b>{it.value}</b></span>)}
                 {note.expeditions?.total > 0 && (
-                  <span className={`hoyo-chip ${note.expeditions.done >= note.expeditions.total ? 'todo' : 'done'}`} title={note.expeditions.nextAt ? `全部完成：${fullAtText(note.expeditions.nextAt).replace(' 回滿', '')}` : '全部完成'}>
+                  <span className={`hoyo-chip ${note.expeditions.done >= note.expeditions.total ? 'todo' : 'done'}`} title={note.expeditions.nextAt ? `全部完成：${fullAtText(note.expeditions.nextAt, now).replace(' 回滿', '')}` : '全部完成'}>
                     派遣 <b>{note.expeditions.done}/{note.expeditions.total} 完成</b>
                   </span>
                 )}
@@ -113,6 +121,7 @@ export function HoyoSection({ gameId, note, sign, onSigned, showToast, onLogin }
         <div className="ov-section">
           <div className="ov-label">{SIGN_SOURCE(gameId, g.cn)} 簽到
             <button className="link" disabled={busy} onClick={doSign}>{busy ? '簽到中…' : '再試一次'}</button>
+            <button className="link" onClick={() => api.hoyoOpenSignPage?.(gameId)}>開官方簽到頁</button>
           </div>
           <span className="card-meta error-text">{g.error}</span>
         </div>
@@ -124,14 +133,22 @@ export function HoyoSection({ gameId, note, sign, onSigned, showToast, onLogin }
 /** 首頁上方的「每日簽到」列：定時自動簽到、一鍵全部簽到、兌換碼 */
 export function HoyoBar({ sign, onChanged, showToast, onOpenRecords }) {
   const [busy, setBusy] = useState(false);
+  const [signingId, setSigningId] = useState('');
   const [redeem, setRedeem] = useState(false);
   const sch = sign?.schedule || { enabled: false, time: '09:00' };
-  const anyLogged = Object.values(sign?.games || {}).some((g) => g.loggedIn);
+  const loggedGames = Object.entries(sign?.games || {}).filter(([, g]) => g?.loggedIn);
+  const anyLogged = loggedGames.length > 0;
   const save = async (patch) => { await api.saveSettings(patch); onChanged?.(); };
   const signAll = async () => {
     setBusy(true);
     await signAllGames(showToast);
     setBusy(false);
+    onChanged?.();
+  };
+  const signOne = async (gid) => {
+    setSigningId(gid);
+    await signGame(gid, showToast);
+    setSigningId('');
     onChanged?.();
   };
   const last = sign?.last;
@@ -144,6 +161,21 @@ export function HoyoBar({ sign, onChanged, showToast, onOpenRecords }) {
         <input type="time" value={sch.time || '09:00'} onChange={(e) => e.target.value && save({ signScheduleTime: e.target.value })} />
         自動簽到
       </label>
+      {loggedGames.length > 0 && (
+        <span className="hoyo-items" style={{ margin: 0 }}>
+          {loggedGames.map(([gid, g]) => {
+            const label = GAME_NAME[gid] || gid;
+            if (g.signed && !g.error) return <span key={gid} className="hoyo-chip done" title={`${label}：今天已簽到`}>✓ {label}</span>;
+            return (
+              <button key={gid} type="button" className="hoyo-chip todo" disabled={busy || signingId === gid}
+                title={g.error ? `${label}：${g.error}（點一下重試簽到）` : `${label}：點一下立即簽到`}
+                onClick={() => signOne(gid)}>
+                {signingId === gid ? '…' : g.error ? '!' : '○'} {label}
+              </button>
+            );
+          })}
+        </span>
+      )}
       {sign && !anyLogged && sch.enabled && <span className="card-meta warn-text">還沒登入任何帳號，不會簽到{onOpenRecords && <> · <button className="link" onClick={() => onOpenRecords('SRMI')}>去登入</button></>}</span>}
       {last && <span className="card-meta" title={Object.values(last.results || {}).map((x) => `${GAME_NAME[x.gameId]}：${x.message}`).join('\n')}>上次{last.reason === 'schedule' ? '自動' : ''}簽到 {ago(last.at)}</span>}
       <div className="spacer" />

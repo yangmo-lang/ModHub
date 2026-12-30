@@ -37,9 +37,14 @@ function register(ipcMain, ctx) {
   const line = [];
   /** 輪到了就回 null，不然回一個輪到才完成的 Promise（等的時候按暫停、取消會丟 AbortError） */
   function takeTurn(signal) {
+    if (signal?.aborted) return Promise.reject(signal.reason);
     if (downloads < MAX_DOWNLOADS && !line.length) { downloads++; return null; }
     return new Promise((resolve, reject) => {
-      const leave = () => { line.splice(line.indexOf(go), 1); reject(signal.reason); };
+      const leave = () => {
+        const idx = line.indexOf(go);
+        if (idx >= 0) line.splice(idx, 1);
+        reject(signal.reason);
+      };
       const go = () => { signal.removeEventListener('abort', leave); downloads++; resolve(); };
       signal.addEventListener('abort', leave, { once: true });
       line.push(go);
@@ -297,7 +302,7 @@ function register(ipcMain, ctx) {
       update(j, { status: 'extracting', error: undefined, resumable: undefined, needPassword: undefined });
       const staging = installer.newStagingDir(dirs().staging);
       j.stagingDir = staging;
-      await installer.extractArchive(archive, staging, password);
+      await installer.extractArchive(archive, staging, password, { signal: ac.signal });
       ac.signal.throwIfAborted(); // 解壓途中按了「移除」
       const analysis = installer.analyze(staging);
       if (!analysis.fileCount) throw emptyArchive();
@@ -748,7 +753,7 @@ function register(ipcMain, ctx) {
     const ac = new AbortController(); // 解壓途中按「移除」：等解完再收掉
     controllers.set(id, ac);
     try {
-      await installer.extractArchive(archive, staging, password);
+      await installer.extractArchive(archive, staging, password, { signal: ac.signal });
       if (ac.signal.aborted) throw new Error('已移除');
       const analysis = installer.analyze(staging);
       if (!analysis.fileCount) throw emptyArchive();

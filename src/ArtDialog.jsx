@@ -140,8 +140,11 @@ export default function ArtDialog({ gameId, c, onClose, onSaved, showToast, io =
           <input ref={file} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif"
             onChange={(e) => { load(e.target.files?.[0]); e.target.value = ''; }} />
           {pic && (
-            <input className="art-zoom" type="range" aria-label="縮放" title="縮放" min="1" max={MAX_ZOOM} step="0.01" value={view.zoom} disabled={busy}
-              onChange={(e) => setView((v) => clampView(pic, { ...v, zoom: Number(e.target.value) }))} />
+            <>
+              <input className="art-zoom" type="range" aria-label="縮放" title="縮放" min="1" max={MAX_ZOOM} step="0.01" value={view.zoom} disabled={busy}
+                onChange={(e) => setView((v) => clampView(pic, { ...v, zoom: Number(e.target.value) }))} />
+              <button type="button" className="btn small ghost" disabled={busy} onClick={() => setView(initialView(pic))}>重設位置</button>
+            </>
           )}
         </div>
         <p className="card-meta art-note">{pic ? '拖曳移動，滾輪或滑桿縮放' : '也可以把圖片拖進來，或按 Ctrl+V 貼上'}</p>

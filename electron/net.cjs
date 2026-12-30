@@ -5,6 +5,29 @@ const path = require('node:path');
 const UA = 'ModHub/0.1 (+local mod manager)';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+/** 可被 AbortSignal 中止的等待，避免取消下載或請求時卡在退避計時 */
+function waitAbortable(ms, signal) {
+  if (!signal) return wait(ms);
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const onAbort = () => { clearTimeout(t); reject(signal.reason); };
+    const t = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function retryAfterMs(r, cap = 15000) {
+  const v = r?.headers?.get?.('retry-after');
+  if (!v) return 0;
+  const sec = Number(v);
+  if (Number.isFinite(sec) && sec > 0) return Math.min(sec * 1000, cap);
+  const at = Date.parse(v);
+  if (Number.isFinite(at)) {
+    const diff = at - Date.now();
+    if (diff > 0) return Math.min(diff, cap);
+  }
+  return 0;
+}
 
 /**
  * 暫時性的網路錯誤（值得自動重試）：斷線、逾時、DNS 暫時失敗、HTTP 408/429/5xx。
@@ -19,15 +42,16 @@ function isTransient(e) {
   return /fetch failed|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|ENETUNREACH|EPIPE|UND_ERR|socket hang up|network|TimeoutError|timed? ?out|逾時|terminated|ERR_CONNECTION|ERR_TIMED_OUT|ERR_NETWORK|ERR_INTERNET_DISCONNECTED|ENOTFOUND|ERR_NAME_NOT_RESOLVED|ERR_ADDRESS_UNREACHABLE/i.test(text);
 }
 
-/** 暫時性錯誤自動重試：等 0.7 秒、1.4 秒…再試，最多 tries 次 */
-async function withRetry(fn, { tries = 3, baseMs = 700, retryIf = isTransient, sleep = wait, onRetry } = {}) {
+/** 暫時性錯誤自動重試：等 0.7 秒、1.4 秒…再試（優先遵循 Retry-After），最多 tries 次 */
+async function withRetry(fn, { tries = 3, baseMs = 700, retryIf = isTransient, sleep = wait, signal, onRetry } = {}) {
   let lastErr;
   for (let i = 0; i < tries; i++) {
     try { return await fn(i); } catch (e) {
       lastErr = e;
-      if (i === tries - 1 || !retryIf(e)) throw e;
+      if (i === tries - 1 || !retryIf(e) || signal?.aborted) throw e;
       onRetry?.(e, i + 1);
-      await sleep(baseMs * 2 ** i);
+      const ms = e.retryAfterMs > 0 ? e.retryAfterMs : baseMs * 2 ** i;
+      await (sleep === wait && signal ? waitAbortable(ms, signal) : sleep(ms));
     }
   }
   throw lastErr;
@@ -81,12 +105,15 @@ async function retryFetch(url, init = {}, { tries = 3, retryPost = false, sleep,
   return withRetry(async (i) => {
     const r = await once();
     if ((r.status === 429 || r.status >= 500) && i < tries - 1) {
+      r.body?.cancel?.().catch?.(() => {});
       const e = new Error(`HTTP ${r.status}`);
       e.status = r.status;
+      const ra = retryAfterMs(r);
+      if (ra) e.retryAfterMs = ra;
       throw e;
     }
     return r;
-  }, { tries, sleep });
+  }, { tries, sleep, signal: init.signal });
 }
 
 async function fetchJson(url, { headers = {}, method = 'GET', body, retry } = {}) {
@@ -115,13 +142,12 @@ async function getText(url, { headers = {}, timeoutMs = DEFAULT_TIMEOUT_MS, as =
 
 /** 等回應標頭最多 DEFAULT_TIMEOUT_MS；拿到之後就不再計時（內容讓呼叫端慢慢讀） */
 async function fetchHeaders(url, init, fetchImpl) {
-  const ac = new AbortController();
-  const onAbort = () => ac.abort(init.signal.reason);
-  if (init.signal) { if (init.signal.aborted) ac.abort(init.signal.reason); else init.signal.addEventListener('abort', onAbort, { once: true }); }
+  const tc = new AbortController();
   let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; ac.abort(); }, DEFAULT_TIMEOUT_MS);
+  const timer = setTimeout(() => { timedOut = true; tc.abort(); }, DEFAULT_TIMEOUT_MS);
+  const signal = init.signal ? AbortSignal.any([init.signal, tc.signal]) : tc.signal;
   try {
-    return await fetchImpl(url, { ...init, signal: ac.signal });
+    return await fetchImpl(url, { ...init, signal });
   } catch (e) {
     if (timedOut) throw timeoutError(url, DEFAULT_TIMEOUT_MS);
     throw e;
@@ -219,14 +245,21 @@ async function download(url, dest, { onProgress, signal, headers = {}, retries =
     } catch (err) {
       clearTimeout(idle);
       const e = writeError || (stalled && !signal?.aborted ? timeoutError(url, idleMs) : err);
-      if (out && !out.destroyed) await new Promise((res) => out.end(res));
+      if (out && !out.destroyed) {
+        if (writeError) {
+          out.destroy();
+          await new Promise((res) => (out.closed ? res() : out.once('close', res)));
+        } else {
+          await new Promise((res) => out.end(res));
+        }
+      }
       // 大檔案在不穩的網路上會斷很多次：只要這次有往前推進，重試次數就重新算
       if (received > best + 1024 * 1024) attempt = 0;
       best = Math.max(best, received);
       const canRetry = !signal?.aborted && attempt < retries && isTransient(e);
       if (canRetry) {
         onProgress?.({ received, total, retrying: attempt + 1 });
-        await sleep(1000 * 2 ** attempt);
+        await (sleep === wait && signal ? waitAbortable(1000 * 2 ** attempt, signal) : sleep(1000 * 2 ** attempt));
         continue;
       }
       if (!keepPartial || tooBig) fs.rmSync(part, { force: true });
@@ -234,7 +267,13 @@ async function download(url, dest, { onProgress, signal, headers = {}, retries =
     }
   }
   onProgress?.({ received, total: total || received });
-  fs.renameSync(part, dest);
+  // Windows 下大檔剛寫完可能被防毒掃描暫鎖（EPERM/EBUSY），短重試改名避免下載功虧一簣
+  for (let i = 0; ; i++) {
+    try { fs.renameSync(part, dest); break; } catch (e) {
+      if (i >= 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(e?.code)) throw e;
+      await wait(150 * (i + 1));
+    }
+  }
   return dest;
 }
 

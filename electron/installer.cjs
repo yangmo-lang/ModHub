@@ -53,18 +53,25 @@ function isDiskFull(e, dir) {
   try { const s = fs.statfsSync(dir); return s.bavail * s.bsize < 16 * 1024 * 1024; } catch { return false; }
 }
 
-function run7z(args) {
+function run7z(args, { signal } = {}) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(signal.reason || Object.assign(new Error('已取消'), { name: 'AbortError' })); return; }
+    let killed = false;
+    const onAbort = () => { killed = true; try { child.kill(); } catch {} };
     const child = execFile(sevenZipPath(), args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024, encoding: 'buffer' }, (err, out, errOut) => {
+      signal?.removeEventListener?.('abort', onAbort);
       const stdout = decodeOutput(out);
       const stderr = decodeOutput(errOut);
-      if (err) {
+      if (killed || signal?.aborted) {
+        reject(signal?.reason || Object.assign(new Error('已取消'), { name: 'AbortError' }));
+      } else if (err) {
         const e = new Error(`解壓失敗：${(stderr || stdout || err.message).toString().trim().split('\n').slice(-2).join(' ')}`);
         e.output = `${stdout}\n${stderr}`; // 完整輸出：「需要密碼」不一定在最後兩行
         reject(e);
       }
       else resolve(stdout);
     });
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
     // 7z 要求輸入密碼時會一直等標準輸入；直接關掉，避免永遠停在「解壓中」
     child.stdin?.end();
   });
@@ -85,7 +92,7 @@ async function extractRar(archive, dest, password) {
 }
 
 /** 解壓到 dest（必須是空資料夾）；有密碼或密碼不對時丟出 code = 'ARCHIVE_PASSWORD' */
-async function extractArchive(archive, dest, password = '') {
+async function extractArchive(archive, dest, password = '', opts = {}) {
   fs.mkdirSync(dest, { recursive: true });
   const ext = path.extname(archive).toLowerCase();
   try {
@@ -93,9 +100,10 @@ async function extractArchive(archive, dest, password = '') {
       await extractRar(archive, dest, password);
     } else {
       // -snl- 不建立符號連結；7z 本身也會拒絕危險路徑。一定要帶 -p（空的也要），否則遇到加密檔會停下來問密碼
-      await run7z(['x', archive, `-o${dest}`, '-y', '-bd', '-bso0', '-bsp0', '-snl-', `-p${password}`]);
+      await run7z(['x', archive, `-o${dest}`, '-y', '-bd', '-bso0', '-bsp0', '-snl-', `-p${password}`], opts);
     }
   } catch (e) {
+    if (e?.name === 'AbortError' || opts.signal?.aborted) throw e;
     const detail = `${e.reason || ''} ${e.message || ''} ${e.output || ''}`;
     if (/password|encrypted/i.test(detail)) throw passwordError(password);
     if (isDiskFull(e, dest)) e.code = 'ENOSPC';

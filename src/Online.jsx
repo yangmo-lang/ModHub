@@ -142,7 +142,10 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
     setFavState((f) => (f?.list ? { ...f, list: f.list.map(mark) } : f));
     setDetail((cur) => (cur ? { ...cur, item: mark(cur.item), data: cur.data && mark(cur.data) } : cur));
   });
-  const refreshKeys = useCallback(() => api.favKeys?.(gameId).then(setFavKeys).catch(() => {}), [gameId]);
+  const refreshKeys = useCallback(() => {
+    const g = gameId;
+    return api.favKeys?.(g).then((k) => { if (g === gameRef.current) setFavKeys(k); }).catch(() => {});
+  }, [gameId]);
   useEffect(() => { refreshKeys(); }, [refreshKeys]);
   /** 先畫存好的清單，再到背景查更新；查完才重排一次，卡片不會一直跳 */
   const loadFavs = async (force) => {

@@ -708,7 +708,7 @@ ${modPath}`,
   });
 
   // ---------- 隨機換裝 ----------
-  async function randomize(gameId, { tag = '', category = '' } = {}, who) {
+  async function randomize(gameId, { tag = '', excludeTag = '', onlyActive = false, category = '' } = {}, who) {
     const id = gameById(gameId).id;
     const root = config.modsDirFor(S(), id);
     if (!fs.existsSync(root)) throw new Error(`找不到 Mods 資料夾：${root}`);
@@ -717,7 +717,7 @@ ${modPath}`,
     const mods = scan.mods.map((m) => ({ ...m, tags: tagMap[presets.modKey(root, m.path)]?.tags || [] }));
     // UI、NPC 這類不是角色的分類本來就會同時開好幾個，不能每類只留一個；沒有圖鑑、分不出角色時才全部都換
     const characters = scan.categories.filter((c) => c.character).map((c) => c.name);
-    const plan = randomOutfit.planRandom(mods, { tag, category, characters: characters.length ? characters : null });
+    const plan = randomOutfit.planRandom(mods, { tag, excludeTag, onlyActive: Boolean(onlyActive), category, characters: characters.length ? characters : null });
     // 新角色或自己取名的資料夾對不到圖鑑：講出來，不然只會覺得「怎麼沒換到」。標成「非角色」的與常見的 UI 類不算
     const manual = S().manualMap?.[id] || {};
     const count = (name) => mods.filter((m) => m.category === name).length;

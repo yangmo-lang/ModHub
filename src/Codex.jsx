@@ -62,24 +62,29 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
   const [selected, setSelected] = useState(null);
   const gameRef = React.useRef(gameId);
   gameRef.current = gameId;
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const loadSeq = useRef(0);
 
   const load = async (force = false) => {
     const g = gameId;
+    const seq = ++loadSeq.current;
+    const live = () => mounted.current && g === gameRef.current && seq === loadSeq.current;
     setLoading(true);
     setError('');
     try {
       let d = await api.codexGet(g, force);
-      if (g !== gameRef.current) return;
+      if (!live()) return;
       setCodex(d);
       // 先顯示手上的舊資料，背景更新完再換上
       if (d.revalidating) {
         d = await api.codexGet(g, true);
-        if (g === gameRef.current) setCodex(d);
+        if (live()) setCodex(d);
       }
     } catch (e) {
-      if (g === gameRef.current) setError(errText(e));
+      if (live()) setError(errText(e));
     } finally {
-      if (g === gameRef.current) setLoading(false);
+      if (live()) setLoading(false);
     }
   };
 

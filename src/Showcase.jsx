@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, errText } from './common.jsx';
 import { ts } from './i18n/index.js';
 import { Face, rarityClass } from './RecordFace.jsx';
@@ -91,11 +91,11 @@ export default function Showcase({ gameId, ownUid, own, showToast, focus, onOwnF
     try {
       const r = await api.showcaseQuery(gameId, uid);
       if (ownUid && String(uid) === String(ownUid)) onOwnFresh?.();
-      if (n === seq.current) setResult(r);
+      if (mounted.current && n === seq.current) setResult(r);
     } catch (e) {
-      if (n === seq.current) setError(errText(e));
+      if (mounted.current && n === seq.current) setError(errText(e));
     } finally {
-      if (n === seq.current) { setPending(''); loadRecent(); }
+      if (mounted.current && n === seq.current) { setPending(''); loadRecent(); }
     }
   };
   /** 先顯示存好的（不連網路），沒有存過才查 */
@@ -103,7 +103,7 @@ export default function Showcase({ gameId, ownUid, own, showToast, focus, onOwnF
     const n = ++seq.current;
     setInput(uid); setPending(''); setError('');
     const r = await Promise.resolve().then(() => api.showcaseSaved(gameId, uid)).catch(() => null);
-    if (n !== seq.current) return;
+    if (!mounted.current || n !== seq.current) return;
     if (r) setResult(r); else query(uid);
   };
   useEffect(() => {
@@ -145,15 +145,33 @@ export default function Showcase({ gameId, ownUid, own, showToast, focus, onOwnF
   const forget = async (uid) => {
     try {
       await api.showcaseForget(gameId, uid);
-      setResult((r) => (r?.uid === uid ? { ...r, kept: false } : r));
+      if (mounted.current) setResult((r) => (r?.uid === uid ? { ...r, kept: false } : r));
     } catch (e) { showToast(errText(e), 'error'); }
-    loadRecent();
+    if (mounted.current) loadRecent();
   };
   const openSource = async () => { try { await api.openExternal(SOURCE_URL); } catch (e) { showToast(errText(e), 'error'); } };
+  const copyUid = (uid) => {
+    navigator.clipboard?.writeText(String(uid)).then(() => showToast?.(`已複製 UID ${uid}`)).catch(() => {});
+  };
 
-  const characters = result?.characters || [];
+  const characters = useMemo(() => result?.characters || [], [result]);
   const want = picked && String(result?.uid) === picked.uid ? picked : null;
   const selected = (want && (characters.find((c) => String(c.id) === want.id) || characters.find((c) => sameChar(gameId, c, want)))) || characters[0];
+  useEffect(() => {
+    if (characters.length < 2 || shot || artFor) return undefined;
+    const onKey = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (e.target.closest?.('input, textarea, select, .modal')) return;
+      const idx = characters.indexOf(selected);
+      if (idx < 0) return;
+      e.preventDefault();
+      const next = characters[(idx + (e.key === 'ArrowRight' ? 1 : -1) + characters.length) % characters.length];
+      setPicked({ uid: String(result.uid), id: String(next.id) });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [characters, selected, result?.uid, shot, artFor]);
   const relics = selected?.relics || [];
   const borrowed = selected && !selected.image ? own?.find((c) => c.name === selected.name || selected.names?.includes(c.name))?.image : '';
   const card = borrowed ? { ...selected, image: borrowed } : selected;
@@ -198,7 +216,7 @@ export default function Showcase({ gameId, ownUid, own, showToast, focus, onOwnF
         <div className={`sc-result ${pending ? 'sc-stale' : ''}`} aria-busy={Boolean(pending)}>
           <div className="sc-head">
             <h3 translate="no">{result.name || '—'}</h3>
-            <span className="card-meta">UID {result.uid}</span>
+            <button type="button" className="link card-meta" title="點擊複製 UID" onClick={() => copyUid(result.uid)}>UID {result.uid}</button>
             {result.level > 0 && <span className="card-meta">Lv.{result.level}</span>}
             {result.region && <span className="card-meta">{result.region}</span>}
             {when(result.fetchedAt) && <span className="card-meta">更新於 {when(result.fetchedAt)}</span>}
