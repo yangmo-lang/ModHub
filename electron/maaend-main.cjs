@@ -16,6 +16,7 @@ const evidence = require('./daily-evidence.cjs');
 const bpImport = require('./maaend-import.cjs');
 const essence = require('./essence.cjs');
 const meEssence = require('./maaend-essence.cjs');
+const extra = require('./maaend-extra.cjs');
 
 const { processRunning } = auto;
 const TASK_NAME = 'MaaEnd';
@@ -59,18 +60,39 @@ function register(ipcMain, ctx) {
   const keeper = createKeeper({
     root: () => {
       const o = me.options(ctx.getSettings());
-      if (!(Number(o.meLastRunAt) > 0)) return '';
+      if (!(Number(o.meLastRunAt) > 0) && !Object.keys(o.meExtraWeapons || {}).length) return '';
       if (o.meRoot) return root();
       if (!autoDir || !fs.existsSync(me.exePath(autoDir))) autoDir = root() || autoDir;
       return autoDir;
     },
     apply: (dir) => {
-      const on = me.options(ctx.getSettings()).meZhtw;
+      const stuck = keepExtra(dir) ? 0 : 1; // 先補這個：很快，而且 MaaEnd 更新完幾秒就會開始讀
+      const on = me.options(ctx.getSettings()).meZhtw && Number(me.options(ctx.getSettings()).meLastRunAt) > 0;
       const added = on ? ocrfix.apply(dir) : 0;
       if (me.options(ctx.getSettings()).meBypassModCheck) { try { bypass.apply(dir, true); } catch (e) { console.warn('MaaEnd 更新後重新略過 MOD 檢查失敗：', e); } }
-      return { added, left: on ? ocrfix.status(dir).pending : 0 };
+      return { added, left: (on ? ocrfix.status(dir).pending : 0) + stuck };
     },
   });
+
+  /** 選來刷基質的四星、前瞻武器 { 編號: 武器資料 }；資料也存著，補回去時不用靠快取 */
+  const extras = () => me.options(ctx.getSettings()).meExtraWeapons || {};
+  const saveExtras = (next) => { if (JSON.stringify(next) !== JSON.stringify(extras())) ctx.saveSettings({ meExtraWeapons: next }); };
+  /** 清單以外可以刷基質的武器（四星、還沒收錄的前瞻） */
+  const extraChoices = (dir) => {
+    let usable;
+    try { usable = essence.usableIn(dir); } catch { return { four: {}, early: {} }; } // 舊版 MaaEnd 沒有這些資料
+    return extra.candidates(dir, { listed: meEssence.listed(dir), online: essence.onlineWeapons(ctx.userDataDir()), usable });
+  };
+  /** 只放這個版本的 MaaEnd 認得詞條的；沒有實例在用「目標選擇」就不放（不然隨機刷也會鎖它們的基質） */
+  const putExtras = (dir, weapons, wanted = meEssence.anyTargeting(dir)) => {
+    const usable = wanted && Object.keys(weapons).length ? essence.usableIn(dir) : null;
+    extra.apply(dir, usable ? Object.fromEntries(Object.entries(weapons).filter(([id, w]) => usable(id, w))) : {});
+  };
+  /** MaaEnd 更新會蓋掉，補回去。回傳有沒有都補好；失敗不影響其他的 */
+  function keepExtra(dir) {
+    if (!dir || (!Object.keys(extras()).length && !extra.applied(dir).length)) return true;
+    try { putExtras(dir, extras()); return true; } catch (e) { console.warn('MaaEnd 四星、前瞻武器補回去失敗：', e); return false; }
+  }
 
   // 執行後監看 MaaEnd 的執行紀錄，跑完（或停掉）時回報結果
   let watchedSince = 0;
@@ -236,6 +258,7 @@ function register(ipcMain, ctx) {
     restoreZhtw(found);
     // 補上繁中 OCR 常見的誤讀寫法（例如「行動手册」），MaaEnd 更新資源會蓋掉，每次執行前重新套用；失敗不影響執行
     if (o.meZhtw) try { ocrfix.apply(found); } catch (e) { console.warn('MaaEnd OCR 補丁套用失敗：', e); }
+    keepExtra(found);
   }
 
   // ---- 匯入藍圖：在 MaaEnd 裡放一個暫時的實例只跑 ImportBluePrints，跑完拿掉。不算每日（不動 meLastRunAt 等） ----
@@ -509,6 +532,31 @@ function register(ipcMain, ctx) {
     const id = cfg.instances.find((i) => i.name === instance)?.id;
     return found && id ? { found, id, instance } : null;
   }
+  const pickExtras = (choices, ids) => Object.fromEntries(ids.map((id) => [id, choices.four[id] || choices.early[id]]).filter(([, w]) => w));
+  function essenceState(dir, id) {
+    const choices = extraChoices(dir);
+    const [four, early] = [Object.keys(choices.four), Object.keys(choices.early)];
+    const s = meEssence.readEssence(dir, id, Object.keys(extras()));
+    return { ...s, available: s.supported ? [...new Set([...s.available, ...four, ...early, ...s.selected])] : s.available, extra: { four, early } };
+  }
+  /**
+   * 看基質目標時順便整理（MaaEnd 沒開著才做）：前瞻武器的資料有更正就換新的；
+   * MaaEnd 更新後自己收錄了的改用它清單裡的，任務有沒有勾照原本的
+   */
+  function tidyExtras(c) {
+    const had = extras();
+    const ids = Object.keys(had);
+    if (!ids.length) return;
+    try {
+      const listed = meEssence.listed(c.found);
+      const now = ids.filter((x) => listed.includes(x));
+      const next = { ...Object.fromEntries(ids.filter((x) => !now.includes(x)).map((x) => [x, had[x]])), ...pickExtras(extraChoices(c.found), ids) };
+      for (const i of now.length ? meTasks.readConfig(c.found).instances : []) {
+        if (i?.id && meEssence.readEssence(c.found, i.id, ids).mode === 'Target') meEssence.changeEssence(c.found, i.id, { add: now }, { had: ids, extra: Object.keys(next), enable: false });
+      }
+      saveExtras(next);
+    } catch (e) { console.warn('MaaEnd 整理四星、前瞻武器目標失敗：', e); }
+  }
   const writeEssence = (fn) => write((dir) => {
     const c = current();
     if (!c) throw new Error('找不到 MaaEnd 的實例');
@@ -518,13 +566,29 @@ function register(ipcMain, ctx) {
   ipcMain.handle('me:essence', async () => {
     const c = current();
     if (!c) return { found: false, instance: '' };
-    return { found: true, instance: c.instance, running: await processRunning(me.EXE), ...meEssence.readEssence(c.found, c.id) };
+    const running = await processRunning(me.EXE);
+    if (!running) { tidyExtras(c); keepExtra(c.found); }
+    return { found: true, instance: c.instance, running, ...essenceState(c.found, c.id) };
   });
   ipcMain.handle('me:changeEssence', (_e, change) => {
     const list = (v) => (Array.isArray(v) ? v.slice(0, 500).map(String) : []);
-    return writeEssence((dir, id) => meEssence.changeEssence(dir, id, { add: list(change?.add), remove: list(change?.remove) }));
+    return writeEssence((dir, id) => {
+      const [add, remove] = [list(change?.add), list(change?.remove)];
+      const choices = extraChoices(dir);
+      const isExtra = (x) => Boolean(choices.four[x] || choices.early[x]);
+      const saved = extras();
+      const had = meEssence.anyTargeting(dir) ? saved : {}; // 都改成別的刷法了：以前選的不算
+      const next = { ...had, ...pickExtras(choices, add) };
+      for (const x of remove) delete next[x];
+      putExtras(dir, next, true); // 先讓 MaaEnd 認得，才設成目標；沒設成就改回來
+      try {
+        meEssence.changeEssence(dir, id, { add: add.filter((x) => !isExtra(x)), remove }, { had: Object.keys(had), extra: Object.keys(next) });
+      } catch (e) { putExtras(dir, saved); throw e; }
+      saveExtras(next);
+      return essenceState(dir, id);
+    });
   });
-  ipcMain.handle('me:essenceEnabled', (_e, on) => writeEssence((dir, id) => meEssence.setEssenceEnabled(dir, id, Boolean(on))));
+  ipcMain.handle('me:essenceEnabled', (_e, on) => writeEssence((dir, id) => { meEssence.setEssenceEnabled(dir, id, Boolean(on), Object.keys(extras())); return essenceState(dir, id); }));
   ipcMain.handle('me:openConfigDir', async () => {
     const dir = root();
     if (!dir) throw new Error('找不到 MaaEnd');

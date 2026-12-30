@@ -48,6 +48,7 @@ function build(weapons, pools, locations, config) {
   let high = 0;
   let missed = 0;
   for (const [id, w] of Object.entries(weapons || {})) {
+    if (id.startsWith('wpn_modhub_')) continue; // 我們加的副本（maaend-extra.cjs）
     const rarity = Number(w?.rarity) || 0;
     const count = w?.skills?.CN?.length || w?.skills?.TC?.length || 0;
     const where = count === 2 ? [0, 2] : [0, 1, 2]; // 3★ 只有兩個技能：第一、第三欄
@@ -119,7 +120,24 @@ function readCache(file) {
 async function download(fetchText) {
   const get = async (f) => parseJsonc(await fetchText(RAW + f));
   const [weapons, pools, locations, config] = await Promise.all([...FILES.map(get), get(VERSION_FILE).catch(() => null)]);
-  return build(weapons, pools, locations, config);
+  // raw：五星以上的原文，安裝的 MaaEnd 還沒收錄時可以補進去（maaend-extra.cjs）
+  const raw = Object.fromEntries(Object.entries(weapons || {}).filter(([, w]) => Number(w?.rarity) >= 5));
+  return { ...build(weapons, pools, locations, config), raw };
+}
+
+/** GitHub 上的武器原文（快取裡的，不連網） */
+const onlineWeapons = (userDataDir) => readCache(cacheFile(userDataDir))?.raw || {};
+
+/** 用安裝的 MaaEnd 的詞條與地點資料看這把能不能刷：三個詞條都認得、有地方掉。資料讀不到會丟錯，不能當成「都不能刷」 */
+function usableIn(root) {
+  const dir = path.join(root, 'data', 'EssenceFilter');
+  const [pools, locations] = ['skill_pools.json', 'locations.json'].map((f) => parseJsonc(fs.readFileSync(path.join(dir, f), 'utf8')));
+  return (id, w) => {
+    try {
+      const got = build({ [id]: w }, pools, locations).data.weapons[0];
+      return got.terms.every(Boolean) && got.places.length > 0;
+    } catch { return false; }
+  };
 }
 
 const pending = new Map(); // 快取檔 → 下載中的 promise
@@ -154,11 +172,11 @@ async function load({ root, userDataDir, fetchText = fetchLimited, now = Date.no
 async function loadOnline({ userDataDir, fetchText, now }) {
   const file = cacheFile(userDataDir);
   const cached = readCache(file);
-  if (cached && now - cached.fetchedAt < MAX_AGE) return { source: 'cache', ...cached.data };
+  if (cached?.raw && now - cached.fetchedAt < MAX_AGE) return { source: 'cache', ...cached.data };
   let job = pending.get(file);
   if (!job) {
     job = download(fetchText).then((r) => {
-      if (r.complete) writeJsonQuiet(file, { fetchedAt: now, data: r.data });
+      if (r.complete) writeJsonQuiet(file, { fetchedAt: now, data: r.data, raw: r.raw });
       return r;
     }).finally(() => pending.delete(file));
     pending.set(file, job);
@@ -174,4 +192,4 @@ async function loadOnline({ userDataDir, fetchText, now }) {
   }
 }
 
-module.exports = { load, build };
+module.exports = { load, build, onlineWeapons, usableIn };

@@ -546,7 +546,9 @@ async function getCodex(userDataDir, gameId, opts = {}) {
   const file = cacheFile(userDataDir, gameId);
   let old = null;
   try { old = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
-  if (!force && old && isFresh(old)) return { ...old, cached: true };
+  // 1.1.18 以前存的終末地圖鑑沒有 SKPORT 的內容（沒有 intl 這一欄）：先給舊的，背景重抓
+  const outdated = gameId === 'EFMI' && old && old.intl === undefined && !(old.retryAt > Date.now());
+  if (!force && old && !outdated && isFresh(old)) return { ...old, cached: true };
   if (!NANOKA_GAME[gameId] && gameId !== 'EFMI') throw new Error('這個遊戲沒有圖鑑來源');
   let job = refreshing.get(file);
   if (!job) {

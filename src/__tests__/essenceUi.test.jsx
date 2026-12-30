@@ -110,6 +110,21 @@ describe('圖鑑的基質詞條', () => {
     expect(api.meChangeEssence).not.toHaveBeenCalled();
   });
 
+  it('四星武器也能加，並說明 MaaEnd 會把它當成五星', async () => {
+    api.essenceGet = vi.fn(async () => ({ ...DATA, weapons: DATA.weapons.map((w) => (w.id === 'wpn_c' ? { ...w, rarity: 4 } : w)) }));
+    me = state({ extra: { four: ['wpn_c'], early: ['wpn_b'] } });
+    openWeapons();
+    await screen.findByText('🎯 基質目標');
+    fireEvent.click(await screen.findByText('丙劍'));
+    expect(within(screen.getByRole('dialog')).getByText(/把這把當成五星/)).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('關閉'));
+    fireEvent.click(screen.getByText('乙劍'));
+    expect(within(screen.getByRole('dialog')).getByText(/可以提早囤基質/)).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('關閉'));
+    fireEvent.click(screen.getByText('＋ 我角色的武器')); // 角色拿著的四星也一起加
+    await waitFor(() => expect(api.meChangeEssence).toHaveBeenCalledWith({ add: ['wpn_c'] }));
+  });
+
   it('點詞條：關掉對話框並用它篩選；MaaEnd 沒設定就沒有目標列和按鈕', async () => {
     me = { found: false };
     openWeapons();

@@ -1004,6 +1004,8 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 
 可以在 ModHub 挑武器當 MaaEnd「基質刷取」任務的目標（`electron/maaend-essence.cjs`），能挑哪些以你安裝的 MaaEnd（AGPL-3.0，執行時讀取定義）為準。第一次切到指定武器時會關閉「把其他基質標記為廢棄」，要用可自己打開。MaaEnd 開著時不寫入。
 
+MaaEnd 的目標清單只有已收錄的五星、六星，程式也只替五星以上鎖定基質。選四星、或 MaaEnd 還沒收錄的前瞻武器時（`electron/maaend-extra.cjs`），ModHub 在 `data\EssenceFilter\weapons_output.json` 加一份那把武器的副本（自己的編號 `wpn_modhub_…`、星級至少 5；沒收錄的資料來自 MaaEnd 的 GitHub），並在 `tasks\AutoEssence\AutoEssence.json`「目標選擇」附帶的參數加上副本的編號。原本的武器資料和 MaaEnd 的設定都不改，所以更新蓋掉其中任何一個檔案時，最多是不刷這幾把。取消目標就拿掉，MaaEnd 更新後自動補回，MaaEnd 收錄之後改用它自己的清單。這些目標是全部實例共用的。
+
 ## 終末地專用功能
 
 ### EFF（Endfield Framework）

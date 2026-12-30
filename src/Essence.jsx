@@ -123,7 +123,7 @@ export function EssenceBar({ ess, items, onOpenDaily }) {
   };
   const addOwn = () => {
     const ids = ownWeapons(data, records.characters, items)
-      .filter((w) => w.rarity >= 5 && me.available?.includes(w.id) && !selected.includes(w.id))
+      .filter((w) => me.available?.includes(w.id) && !selected.includes(w.id))
       .map((w) => w.id);
     if (ids.length) ess.addMany(ids);
     else ess.say('沒有新的可加入');
@@ -190,7 +190,9 @@ export function EssenceDetail({ ess, weapon, items, onTerm, onOpen }) {
           </div>
         </>
       )}
-      {me && !me.available?.includes(weapon.id) && weapon.rarity >= 5 && <div className="card-meta">你的 MaaEnd 還不能選這把武器，MaaEnd 更新後就可以</div>}
+      {me && !me.available?.includes(weapon.id) && weapon.rarity >= 4 && <div className="card-meta">{weapon.terms.includes(null) ? '詞條還沒全部公布，公布後才能加入基質目標' : '你的 MaaEnd 還不能選這把武器，MaaEnd 更新後就可以'}</div>}
+      {me?.extra?.four.includes(weapon.id) && <div className="card-meta">MaaEnd 原本只刷五星以上：加入時 ModHub 會讓它把這把當成五星，才會幫你鎖定基質</div>}
+      {me?.extra?.early.includes(weapon.id) && <div className="card-meta">你的 MaaEnd 還沒收錄這把：加入時 ModHub 會先補上資料，可以提早囤基質</div>}
       {me?.available?.includes(weapon.id) && (
         <div>
           <button className={`btn ${target ? '' : 'primary'}`} aria-pressed={target} disabled={busy} title={target ? '按一下移除' : undefined}

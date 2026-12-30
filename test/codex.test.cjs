@@ -104,6 +104,20 @@ test('少讀到一站：早一點再試；SKPORT 沒讀到時沿用上次的名�
   }
 });
 
+test('舊版存的終末地圖鑑（沒有 SKPORT 內容）：還沒過期也先給舊的、背景重抓', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { getCodex } = require('../electron/codex.cjs');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'modhub-codex-'));
+  fs.mkdirSync(path.join(dir, 'codex'));
+  const save = (o) => fs.writeFileSync(path.join(dir, 'codex', 'EFMI.json'), JSON.stringify({ fetchedAt: Date.now() - 1000, sections: [], preview: {}, ...o }));
+  const never = async () => { throw new Error('不該抓'); };
+  save({ intl: false });
+  assert.equal((await getCodex(dir, 'EFMI', { loadWiki: never })).revalidating, undefined);
+  save({});
+  assert.equal((await getCodex(dir, 'EFMI', { loadWiki: never })).revalidating, true);
+});
+
 test('武器類型：兩站的分組名稱不同，都要能篩選', () => {
   const w = (group) => ({ catalogs: [{ mainId: '1', subId: '2', sub: '武器', items: [{ id: '1', name: '劍', tagIds: ['9'], cover: '' }] }], tagTrees: { '1:2': [{ name: group, children: [{ id: '9', name: '單手劍' }] }] } });
   for (const g of ['武器', '类型', '類型']) assert.equal(sklandCodex(w(g), () => '').sections[0].items[0].role, '單手劍', g);

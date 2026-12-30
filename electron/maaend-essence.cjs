@@ -1,5 +1,5 @@
 // MaaEnd「基質刷取」任務的刷取目標：讀 / 寫要刷哪些武器（AutoEssenceMenu 的 Target 分支）
-const { loadInterface, readDetail, defaultValue, initValues, applies, newId, mutate, cleanValue } = require('./maaend-tasks.cjs');
+const { loadInterface, readDetail, defaultValue, initValues, applies, newId, mutate, cleanValue, readConfig } = require('./maaend-tasks.cjs');
 
 const TASK = 'AutoEssence';
 const REWARD = 'DailyRewards';
@@ -44,7 +44,8 @@ const choose = (list, isTarget, on) => list.find((t) => isTarget(t) && on(t)) ||
 
 const findTask = (inst, def) => choose((inst.tasks || []).filter((t) => t?.taskName === TASK), (t) => effective(def, t, MENU)?.caseName === 'Target', (t) => isOn(inst, t));
 
-function readEssence(root, instanceId) {
+/** extra：清單以外的目標（maaend-extra.cjs） */
+function readEssence(root, instanceId, extra = []) {
   const def = loadInterface(root);
   const groups = weaponGroups(def);
   const detail = readDetail(root, instanceId);
@@ -61,13 +62,14 @@ function readEssence(root, instanceId) {
     .slice(0, current ? detail.tasks.indexOf(current) : detail.tasks.length)
     .filter((t) => t.enabled && t.name !== TASK && def.tasks[t.name]?.group.includes('sanity_sink'))
     .map((t) => t.label);
+  const names = groups.flatMap((g) => g.names);
   return {
     supported: groups.length > 0,
     taskId: current?.id ?? null,
     enabled: Boolean(current?.enabled),
     mode,
-    selected,
-    available: groups.flatMap((g) => g.names),
+    selected: targeting ? [...selected, ...extra.filter((id) => !names.includes(id))] : [],
+    available: names,
     discardOthers: targeting && Boolean(effective(def, stored, DISCARD)?.value),
     before,
   };
@@ -79,12 +81,12 @@ const setOn = (inst, t, on) => {
 };
 
 /** 勾 / 取消基質任務；沒有這個任務時不能勾（新任務預設是隨機刷，要先挑武器） */
-function setEssenceEnabled(root, instanceId, on) {
-  const cur = readEssence(root, instanceId);
+function setEssenceEnabled(root, instanceId, on, extra = []) {
+  const cur = readEssence(root, instanceId, extra);
   if (on && (!cur.taskId || (cur.mode === 'Target' && !cur.selected.length))) throw new Error('請先挑要刷基質的武器');
   if (!cur.taskId) return cur;
   mutate(root, instanceId, (inst, def) => setOn(inst, findTask(inst, def), Boolean(on)));
-  return readEssence(root, instanceId);
+  return readEssence(root, instanceId, extra);
 }
 
 /** 每種武器的開關和清單，設成剛好這些武器 */
@@ -99,9 +101,9 @@ function pickedValues(def, groups, want) {
 }
 
 /** 把刷取目標設成剛好這些武器（一次寫入）；空清單＝清掉目標並取消勾選任務，不是指定武器的刷法就只取消勾選 */
-function setEssence(root, instanceId, ids, { enable = true } = {}) {
+function setEssence(root, instanceId, ids, { enable = true, extra = [] } = {}) {
   const want = new Set((Array.isArray(ids) ? ids : []).map(String));
-  if (!want.size) {
+  if (!want.size && !extra.length) {
     const cur = readEssence(root, instanceId);
     if (!cur.taskId) return cur;
     mutate(root, instanceId, (inst, def) => {
@@ -137,16 +139,29 @@ function setEssence(root, instanceId, ids, { enable = true } = {}) {
     t.optionValues = values;
     if (enable) setOn(inst, t, true);
   });
-  return readEssence(root, instanceId);
+  return readEssence(root, instanceId, extra);
 }
 
-/** 加 / 移除幾把武器。以設定檔現在的目標為準，畫面上的清單可能是舊的（剛在 MaaEnd 裡改過） */
-function changeEssence(root, instanceId, { add = [], remove = [] } = {}) {
-  const cur = readEssence(root, instanceId);
-  const next = [...new Set([...cur.selected.filter((id) => !remove.includes(id)), ...add])];
-  if (!add.length && next.length === cur.selected.length) return cur; // 要移除的早就不在了
+/**
+ * 加 / 移除幾把清單裡的武器。以設定檔現在的目標為準，畫面上的清單可能是舊的（剛在 MaaEnd 裡改過）
+ * had / extra：清單以外的武器，原本有的 / 改完之後的
+ */
+function changeEssence(root, instanceId, { add = [], remove = [] } = {}, { had = [], extra = [], enable } = {}) {
+  const cur = readEssence(root, instanceId, had);
+  const listed = cur.selected.filter((id) => cur.available.includes(id));
+  const next = [...new Set([...listed.filter((id) => !remove.includes(id)), ...add])];
+  if (!add.length && next.length === listed.length && extra.join() === had.join()) return cur; // 要移除的早就不在了
   // 使用者關掉每日刷取之後，加減武器不能又把它打開；第一把才順便勾選
-  return setEssence(root, instanceId, next, { enable: !cur.selected.length });
+  return setEssence(root, instanceId, next, { enable: enable ?? !cur.selected.length, extra });
 }
 
-module.exports = { readEssence, setEssence, changeEssence, setEssenceEnabled };
+/** 有沒有任何一個實例的基質刷取是「目標選擇」（清單以外的武器是全部實例共用的） */
+function anyTargeting(root) {
+  const def = loadInterface(root);
+  return (readConfig(root).instances || []).some((i) => (i?.tasks || []).some((t) => t?.taskName === TASK && effective(def, t, MENU)?.caseName === 'Target'));
+}
+
+/** MaaEnd 清單裡的武器編號 */
+const listed = (root) => weaponGroups(loadInterface(root)).flatMap((g) => g.names);
+
+module.exports = { anyTargeting, listed, readEssence, setEssence, changeEssence, setEssenceEnabled };

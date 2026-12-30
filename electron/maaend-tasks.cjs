@@ -60,6 +60,8 @@ function reachable(keys, options, out = new Set()) {
 }
 
 const cache = new Map(); // root → { key, data }
+/** 改過 tasks 底下的檔案之後要重讀（快取只看 interface.json 的時間） */
+const forgetInterface = (root) => cache.delete(root);
 
 /**
  * 讀 MaaEnd 的任務與選項定義（翻成繁中、去掉 pipeline_override），依 interface.json 與語系檔的修改時間快取
@@ -355,4 +357,4 @@ function ensureLaunchPretask(root, instanceId, region) {
   return true;
 }
 
-module.exports = { isEnabled, setEnabled, readOptionRaw, applies, readConfig, writeConfig, newId, PRETASK, readLaunchPretask, ensureLaunchPretask, isHidden, defaultValue, activeCases, initValues, reachable, loadInterface, readDetail, mutate, pauseTasks, resumeTasks, setTasks, setOption, addTask, removeTask, cleanValue };
+module.exports = { forgetInterface, isEnabled, setEnabled, readOptionRaw, applies, readConfig, writeConfig, newId, PRETASK, readLaunchPretask, ensureLaunchPretask, isHidden, defaultValue, activeCases, initValues, reachable, loadInterface, readDetail, mutate, pauseTasks, resumeTasks, setTasks, setOption, addTask, removeTask, cleanValue };
