@@ -301,3 +301,27 @@ test('IPC：沒有 MaaEnd 回 found false；MaaEnd 開著時不寫；essence:get
   assert.deepEqual([set.found, set.instance, set.running, set.selected], [true, '日常', false, ['wpn_bow_1']]);
   assert.equal((await h.call('me:essenceEnabled', false)).enabled, false);
 });
+
+test('基質優先：把 AutoEssence 移到排在前面的理智任務之前', async (t) => {
+  const fx = fixture({
+    tasks: [
+      { id: 's1', taskName: 'Stamina', enabled: false, optionValues: {} },
+      { id: 's2', taskName: 'Stamina', enabled: true, optionValues: {} },
+      { id: 'r1', taskName: 'DailyRewards', enabled: true, optionValues: {} },
+      essenceTask({ AutoEssenceMenu: target, Swords: { type: 'checkbox', caseNames: ['wpn_sword_1'] } }),
+    ],
+  });
+  assert.deepEqual(me.readEssence(fx.root, 'i1').before, ['刷體力']);
+  const after = me.prioritizeEssence(fx.root, 'i1');
+  assert.deepEqual(after.before, []);
+  assert.deepEqual(fx.config().instances[0].tasks.map((x) => x.id), ['s1', 'e1', 's2', 'r1']);
+
+  const app = fakeApp({ meRoot: fx.root }, { userDataDir: () => tmp('ud') });
+  const api = meMain.register(app.ipcMain, app.ctx);
+  t.after(() => api.stop());
+  state.running = ['MaaEnd.exe'];
+  await assert.rejects(app.call('me:essencePrioritize'), /MaaEnd 正在執行/);
+  state.running = [];
+  const res = await app.call('me:essencePrioritize');
+  assert.deepEqual(res.before, []);
+});

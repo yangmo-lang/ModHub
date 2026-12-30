@@ -61,9 +61,9 @@ export default function FarmLink({ gameId, scope, targets, selected, payloadFor,
     };
   }, [gameId, key, bump]);
 
-  const undo = async (essence) => {
+  const undo = async (essence, essenceOnly) => {
     try {
-      await api.farmUndo(gameId);
+      if (!essenceOnly) await api.farmUndo(gameId);
       if (essence.length) await api.meChangeEssence({ remove: essence });
       showToast('已復原自動每日的設定');
     } catch (e) {
@@ -71,9 +71,11 @@ export default function FarmLink({ gameId, scope, targets, selected, payloadFor,
     }
     changed();
   };
-  const done = (next, essence, failed) => {
+  const done = (next, essence, failed, essenceOnly) => {
     setOpen(null);
-    showToast(failed ? `材料已經帶過去，但基質目標沒有加入：${failed}` : '自動每日會先刷這些材料', failed ? 'error' : 'info', next?.canUndo ? { label: '復原', plain: true, run: () => undo(essence) } : null);
+    const okMsg = essenceOnly ? '已加入基質目標' : '自動每日會先刷這些材料';
+    const canUndo = essenceOnly ? essence.length > 0 : Boolean(next?.canUndo);
+    showToast(failed ? `材料已經帶過去，但基質目標沒有加入：${failed}` : okMsg, failed ? 'error' : 'info', canUndo ? { label: '復原', plain: true, run: () => undo(essence, essenceOnly) } : null);
     setBump((b) => b + 1);
     changed();
   };
@@ -142,11 +144,16 @@ function FarmDialog({ gameId, initial, targets, selected, payloadFor, noInventor
     setBusy(true);
     setErr('');
     try {
-      const next = await api.farmApply(gameId, payload);
       const ids = addEssence ? essence.map((e) => e.id) : [];
+      if (!rows.length && ids.length) {
+        await api.meChangeEssence({ add: ids });
+        onDone(null, ids, '', true);
+        return;
+      }
+      const next = await api.farmApply(gameId, payload);
       let failed = '';
       if (ids.length) await api.meChangeEssence({ add: ids }).catch((e) => { failed = errText(e); });
-      onDone(next, failed ? [] : ids, failed);
+      onDone(next, failed ? [] : ids, failed, false);
     } catch (e) {
       setErr(errText(e));
       setBusy(false);
@@ -213,7 +220,7 @@ function FarmDialog({ gameId, initial, targets, selected, payloadFor, noInventor
         {err && <div className="error-text" role="alert">{err}</div>}
         <div className="row end">
           <button className="btn ghost" disabled={busy} onClick={onClose}>取消</button>
-          <button className="btn primary" disabled={busy || !state?.ok || !rows.length} onClick={apply}>{busy ? '套用中…' : '套用'}</button>
+          <button className="btn primary" disabled={busy || !state?.ok || (!rows.length && !addEssence)} onClick={apply}>{busy ? '套用中…' : '套用'}</button>
         </div>
       </div>
     </div>

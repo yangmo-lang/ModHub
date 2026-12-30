@@ -248,7 +248,7 @@ export default function LocalView({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [scanId, isEff, limit]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [scanId, isEff, limit]);
   useEffect(() => {
     if (!focusId) return;
     gridRef.current?.querySelector('.card.kb-focus')?.scrollIntoView?.({ block: 'nearest' });
@@ -382,7 +382,7 @@ export default function LocalView({
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }); // eslint-disable-line react-hooks/exhaustive-deps
+  });
 
   const enabledInCat = useMemo(() => {
     const c = new Map();

@@ -174,6 +174,26 @@ describe('資源彙總上的連結', () => {
     fireEvent.click(applyButton());
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(api.meChangeEssence).not.toHaveBeenCalled();
+
+    // 沒有材料缺口（rows 空）時，只要有勾選基質目標仍可套用，復原不呼叫 farmUndo
+    cleanup();
+    current = state({ rows: [] });
+    me = { found: true, supported: true, enabled: false, mode: 'Target', selected: [], available: ['wpn_1'] };
+    toasts = [];
+    api.farmApply.mockClear();
+    api.farmUndo.mockClear();
+    api.meChangeEssence.mockClear();
+    show('EFMI');
+    await openDialog();
+    expect((await within(dialog()).findByLabelText(/武器的基質/)).checked).toBe(true);
+    fireEvent.click(applyButton());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.farmApply).not.toHaveBeenCalled();
+    expect(api.meChangeEssence).toHaveBeenCalledWith({ add: ['wpn_1'] });
+    expect(toasts[0].msg).toBe('已加入基質目標');
+    await act(() => toasts[0].action.run());
+    expect(api.farmUndo).not.toHaveBeenCalled();
+    expect(api.meChangeEssence).toHaveBeenLastCalledWith({ remove: ['wpn_1'] });
     delete api.meEssence;
   });
 

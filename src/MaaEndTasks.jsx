@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { loadWithRunning } from './lib/loadWithRunning.js';
 import { api, errText, GearButton, MoveButtons } from './common.jsx';
+import { MaaEndEssenceSummary, useEssence } from './Essence.jsx';
 
 const YES = ['Yes', 'yes', 'Y', 'y'];
 const valueOf = (def, v) => (v && v.type === def.type ? v : def.dflt);
@@ -115,24 +116,28 @@ export default function MaaEndTasks({ instanceId, instanceName, onPickWeapons })
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(null);
   const [adding, setAdding] = useState('');
+  const hasEssence = Boolean(data?.tasks?.some((t) => t.name === 'AutoEssence'));
+  const ess = useEssence('EFMI', hasEssence);
 
-  const load = (keepErr = false) => loadWithRunning(api.meTasks(instanceId), api.meRunning, setData).then(() => { if (!keepErr) setErr(''); }).catch((e) => setErr(errText(e)));
+  const load = useCallback((keepErr = false) => loadWithRunning(api.meTasks(instanceId), api.meRunning, setData).then(() => { if (!keepErr) setErr(''); }).catch((e) => setErr(errText(e))), [instanceId]);
+  const { reload: reloadEss } = ess;
   useEffect(() => {
     setData(null);
     setOpen(null);
     if (!instanceId) return undefined;
     load();
+    reloadEss();
     const onFocus = () => load(true); // 使用者可能剛在 MaaEnd 裡改過，或剛關掉 MaaEnd
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, [instanceId]);
+  }, [instanceId, load, reloadEss]);
 
   if (!instanceId) return <span className="card-meta">MaaEnd 裡還沒有實例：請先打開 MaaEnd，建立實例（分頁）。</span>;
   if (!data) return err ? <div className="error-text">{err}</div> : <div className="card-meta">讀取 MaaEnd 任務…</div>;
 
   const act = async (fn, after) => {
     setBusy(true);
-    try { setData(await fn()); setErr(''); after?.(); } catch (e) { setErr(errText(e)); load(true); } finally { setBusy(false); }
+    try { setData(await fn()); setErr(''); ess.reload(); after?.(); } catch (e) { setErr(errText(e)); load(true); } finally { setBusy(false); }
   };
   const saveList = (next) => {
     setData({ ...data, tasks: next });
@@ -160,7 +165,7 @@ export default function MaaEndTasks({ instanceId, instanceName, onPickWeapons })
       <div className="od-tasks-head">
         <span>「{instanceName}」的任務（{on}/{data.tasks.length}）</span>
         <div className="spacer" />
-        <button className="link" disabled={busy} onClick={() => load()}>重新讀取</button>
+        <button className="link" disabled={busy} onClick={() => { load(); ess.reload(); }}>重新讀取</button>
         <button className="link" onClick={() => api.meOpenConfigDir().catch((e) => setErr(errText(e)))}>開啟設定檔位置</button>
       </div>
       {data.running && <div className="error-text">MaaEnd 正在執行：要調整任務請先關閉 MaaEnd（它關閉時會用自己記憶體裡的設定蓋掉這裡的修改）。關閉後回到這個視窗會自動重新讀取。</div>}
@@ -181,6 +186,7 @@ export default function MaaEndTasks({ instanceId, instanceName, onPickWeapons })
                   <MoveButtons index={i} count={data.tasks.length} disabled={busy || data.running} onMove={move} />
                 </span>
               </div>
+              {t.name === 'AutoEssence' && !isOpen && <MaaEndEssenceSummary ess={ess} disabled={busy || data.running} />}
               {isOpen && (
                 <div className="od-task-detail me-detail">
                   {t.description && <div className="card-meta">{short(t.description)}</div>}

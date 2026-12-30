@@ -1,15 +1,17 @@
 import { searchable } from './i18n/index.js';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errText } from './common.jsx';
+import { lazyRetry } from './PageBoundary.jsx';
 import { useFindKey } from './lib/useFindKey.js';
 import { getRecordsTab, setRecordsTab } from './lib/recordsTab.js';
 import { LEVEL_CAP, undertrained } from './lib/undertrained.js';
 import { Face, rarityClass, shortRefine } from './RecordFace.jsx';
-import Teams from './Teams.jsx';
-import Showcase from './Showcase.jsx';
-import BannerPreview from './BannerPreview.jsx';
 import usePlanButtons from './usePlanButtons.jsx';
-import ArtDialog from './ArtDialog.jsx';
+
+const Teams = lazyRetry(() => import('./Teams.jsx'));
+const Showcase = lazyRetry(() => import('./Showcase.jsx'));
+const BannerPreview = lazyRetry(() => import('./BannerPreview.jsx'));
+const ArtDialog = lazyRetry(() => import('./ArtDialog.jsx'));
 
 // 戰績：角色狀況與深淵類挑戰（星鐵、絕區零、終末地）
 const TEXT = {
@@ -510,7 +512,7 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner, ca
               </>
             )}
 
-            {tab === 'teams' && <Teams key={gameId} gameId={gameId} data={data} showToast={showToast} onExport={setBannerTeams} onRelics={openRelics} />}
+            {tab === 'teams' && <Suspense fallback={<div className="lazy-loading">載入中…</div>}><Teams key={gameId} gameId={gameId} data={data} showToast={showToast} onExport={setBannerTeams} onRelics={openRelics} /></Suspense>}
 
             {tab === 'challenges' && (
               challenges.length ? (
@@ -537,15 +539,21 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner, ca
             )}
 
             {data.note && tab !== 'showcase' && <div className="card-meta">{data.note}</div>}
-            {bannerFor && <BannerPreview gameId={gameId} chars={data.characters} ids={bannerFor} onArtChange={reloadOwn} onClose={() => setBannerFor(null)} showToast={showToast} />}
-            {bannerTeams && <BannerPreview gameId={gameId} chars={data.characters} teams={bannerTeams} onArtChange={reloadOwn} onClose={() => setBannerTeams(null)} showToast={showToast} />}
-            {artFor && <ArtDialog gameId={gameId} c={artFor} showToast={showToast} onClose={() => setArtFor(null)} onSaved={reloadOwn} />}
+            <Suspense fallback={null}>
+              {bannerFor && <BannerPreview gameId={gameId} chars={data.characters} ids={bannerFor} onArtChange={reloadOwn} onClose={() => setBannerFor(null)} showToast={showToast} />}
+              {bannerTeams && <BannerPreview gameId={gameId} chars={data.characters} teams={bannerTeams} onArtChange={reloadOwn} onClose={() => setBannerTeams(null)} showToast={showToast} />}
+              {artFor && <ArtDialog gameId={gameId} c={artFor} showToast={showToast} onClose={() => setArtFor(null)} onSaved={reloadOwn} />}
+            </Suspense>
           </>
         )}
 
         {/* 不需要登入；放在外面，戰績讀進來時才不會重新掛載、把查到的結果清掉 */}
-        {tab === 'showcase' && <Showcase key={gameId} gameId={gameId} ownUid={ownUid} own={data?.characters} showToast={showToast} focus={focus} onOwnFresh={reloadOwn} onArtChange={reloadOwn}
-          onOpenPlanner={onOpenPlanner} categories={categories} onShowLocal={onShowLocal} onFindMods={onFindMods} />}
+        {tab === 'showcase' && (
+          <Suspense fallback={<div className="lazy-loading">載入中…</div>}>
+            <Showcase key={gameId} gameId={gameId} ownUid={ownUid} own={data?.characters} showToast={showToast} focus={focus} onOwnFresh={reloadOwn} onArtChange={reloadOwn}
+              onOpenPlanner={onOpenPlanner} categories={categories} onShowLocal={onShowLocal} onFindMods={onFindMods} />
+          </Suspense>
+        )}
       </div>
     </div>
   );

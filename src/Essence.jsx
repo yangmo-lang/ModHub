@@ -1,19 +1,23 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errText } from './lib/errText.js';
 import { useDialog } from './lib/useDialog.js';
 import { lang, ts } from './i18n/index.js';
-import { indexWeapons, ownWeapons, placesOf, sameTerms, slotOf, termNames, termsOf, weaponFor, weaponsByPlace } from './lib/essence.js';
+import {
+  bonusAtPlaces, charEquippedWeapon, indexWeapons, ownWeapons,
+  planWeapons, sameTerms, slotOf, termNames, termsOf, weaponFor, weaponOwners, weaponsByPlace,
+} from './lib/essence.js';
 
 const api = window.modhub;
 
 /**
- * 基質詞條資料＋MaaEnd 的基質目標。active 第一次成立才讀（只有終末地的武器區／武器詳細資料用得到）
+ * 基質詞條資料＋MaaEnd 的基質目標。active 第一次成立才讀（終末地武器／前瞻／幹員詳情／自動每日）
  */
 export function useEssence(gameId, active) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(false);
   const [me, setMe] = useState(null);
   const [records, setRecords] = useState(null);
+  const [planEntries, setPlanEntries] = useState([]);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [started, setStarted] = useState(false);
@@ -21,30 +25,35 @@ export function useEssence(gameId, active) {
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  const loadData = () => {
+  const loadData = useCallback(() => {
     setError(false);
-    Promise.resolve().then(() => api.essenceGet())
-      .then((d) => { if (alive.current) setData(d); })
+    Promise.resolve().then(() => api.essenceGet?.())
+      .then((d) => { if (alive.current) setData(d || null); })
       .catch(() => { if (alive.current) setError(true); });
-  };
-  const loadMe = () => Promise.resolve().then(() => api.meEssence())
-    .then((s) => { if (alive.current) setMe(s); })
-    .catch(() => {});
+  }, []);
+  const loadMe = useCallback(() => Promise.resolve().then(() => api.meEssence?.())
+    .then((s) => { if (alive.current) setMe(s || null); })
+    .catch(() => {}), []);
+  const loadPlan = useCallback(() => Promise.resolve().then(() => api.plannerGet?.('EFMI'))
+    .then((p) => { if (alive.current) setPlanEntries(Array.isArray(p?.entries) ? p.entries : []); })
+    .catch(() => {}), []);
+
   useEffect(() => {
     if (!started) return undefined;
     loadData();
     loadMe();
-    Promise.resolve().then(() => api.recordsGet('EFMI')).then((r) => { if (alive.current) setRecords(r); }).catch(() => {});
-    const onFocus = () => loadMe(); // 使用者可能剛在 MaaEnd 裡改過，或剛關掉 MaaEnd
+    loadPlan();
+    Promise.resolve().then(() => api.recordsGet?.('EFMI')).then((r) => { if (alive.current) setRecords(r || null); }).catch(() => {});
+    const onFocus = () => { loadMe(); loadPlan(); }; // 使用者可能剛在 MaaEnd 或養成計算裡改過
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, [started]);
+  }, [started, loadData, loadMe, loadPlan]);
 
   const efmi = gameId === 'EFMI';
   const index = useMemo(() => indexWeapons(data), [data]);
   const names = useMemo(() => termNames(data, lang()), [data]);
   const ready = efmi && Boolean(me?.found && me.supported);
-  const selected = (ready && me.selected) || [];
+  const selected = useMemo(() => (ready && me.selected) || [], [ready, me]);
 
   const write = async (fn, done) => {
     setBusy(true);
@@ -69,9 +78,11 @@ export function useEssence(gameId, active) {
     data: efmi ? data : null,
     error: efmi && error,
     retry: loadData,
+    reload: loadMe,
     me: ready ? me : null,
     selected,
     records,
+    planEntries,
     msg,
     clearMsg: () => setMsg(''),
     busy,
@@ -82,6 +93,7 @@ export function useEssence(gameId, active) {
     remove: (...ids) => write(() => api.meChangeEssence({ remove: ids })),
     setPlaces: (ids) => write(() => api.meEssencePlaces(ids)),
     setEnabled: (on) => write(() => api.meEssenceEnabled(on)),
+    prioritize: () => write(() => api.meEssencePrioritize(), () => ts('已將基質刷取移到理智任務最前面')),
     say: setMsg,
   };
 }
@@ -109,13 +121,36 @@ export function TermSelect({ data, names, value, onChange }) {
   );
 }
 
+/** 工具列的刷取地點篩選 */
+export function PlaceSelect({ data, value, onChange }) {
+  if (!data?.places?.[0]?.id) return null;
+  return (
+    <select className="sel" aria-label="刷取地點" value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">全部地點</option>
+      {data.places.map((p) => <option key={p.id} value={p.id}>{p.tc}</option>)}
+    </select>
+  );
+}
+
 const FEW = 12; // MaaEnd 預設是全部 6★，全列出來會把武器擠到下面
+
+/** 計算候選武器（戰績裝備中＋養成清單裡可刷的） */
+function candidateWeapons(data, me, records, planEntries, items) {
+  if (!data || !me) return { own: [], plan: [], all: [] };
+  const avail = new Set(me.available || []);
+  const own = ownWeapons(data, records?.characters, items).filter((w) => avail.has(w.id));
+  const plan = planWeapons(data, planEntries, items).filter((w) => avail.has(w.id));
+  const merged = new Map();
+  for (const w of [...own, ...plan]) merged.set(w.id, w);
+  return { own, plan, all: [...merged.values()] };
+}
 
 /** 武器格子上方：基質目標 */
 export function EssenceBar({ ess, items, onOpenDaily }) {
-  const { data, me, selected, records, busy, msg } = ess;
+  const { data, me, selected, records, planEntries, busy, msg } = ess;
   const [all, setAll] = useState(false);
   const [picking, setPicking] = useState(false);
+  const cands = useMemo(() => candidateWeapons(data, me, records, planEntries, items), [data, me, records, planEntries, items]);
   if (!data || !me) return null;
   const shown = all || selected.length <= FEW + 2 ? selected : selected.slice(0, FEW);
   const nameOf = (id) => {
@@ -130,13 +165,17 @@ export function EssenceBar({ ess, items, onOpenDaily }) {
   const placeName = (id) => data.places.find((p) => p.id === id)?.tc;
   const chosen = (me.places || []).filter(placeName);
   const missed = chosen.length ? targets.filter((w) => !chosen.some((id) => byPlace.get(id).includes(w))) : [];
-  const addOwn = () => {
-    const ids = ownWeapons(data, records.characters, items)
-      .filter((w) => me.available?.includes(w.id) && !selected.includes(w.id))
-      .map((w) => w.id);
+  // 同地點順刷建議：還沒選入目標、但在目前刷取地點會掉落的已裝備／養成中武器
+  const bonus = bonusAtPlaces(data, selected, cands.all, chosen);
+  const bonusByPlace = weaponsByPlace(data, cands.all.filter((w) => !selected.includes(w.id)));
+
+  const addList = (list) => {
+    const ids = list.filter((w) => !selected.includes(w.id)).map((w) => w.id);
     if (ids.length) ess.addMany(ids);
     else ess.say('沒有新的可加入');
   };
+  const hasPlan = planWeapons(data, planEntries, items).length > 0;
+
   return (
     <div className="es-bar">
       <div className="es-row">
@@ -153,17 +192,29 @@ export function EssenceBar({ ess, items, onOpenDaily }) {
       </div>
       <div className="es-row">
         <label className="check"><input type="checkbox" checked={Boolean(me.enabled)} disabled={busy || (!me.enabled && !selected.length)} onChange={(e) => ess.setEnabled(e.target.checked)} />每日刷取</label>
-        {records?.characters?.length > 0 && <button className="btn small" disabled={busy} onClick={addOwn}>＋ 我角色的武器</button>}
+        {records?.characters?.length > 0 && <button className="btn small" disabled={busy} onClick={() => addList(cands.own)}>＋ 我角色的武器</button>}
+        {hasPlan && <button className="btn small" disabled={busy} onClick={() => addList(cands.plan)}>＋ 養成中的武器</button>}
         {selected.length > 0 && data.places[0]?.id && (
           <button className="btn small" disabled={busy} onClick={() => setPicking(true)}>
             📍 {!chosen.length ? '地點：自動' : chosen.length > 2 ? ts('{0} 個地點', chosen.length) : chosen.map(placeName).join('、')}
           </button>
         )}
         {onOpenDaily && <button className="link" onClick={onOpenDaily}>到自動每日</button>}
-        {me.enabled && me.before?.length > 0 && <span className="es-note">「{me.before.join('、')}」也會用理智，而且排在前面</span>}
+        {me.enabled && me.before?.length > 0 && (
+          <>
+            <span className="es-note">「{me.before.join('、')}」也會用理智，而且排在前面</span>
+            {api.meEssencePrioritize && <button className="link" disabled={busy} onClick={() => ess.prioritize()}>移到最前</button>}
+          </>
+        )}
       </div>
+      {bonus.weapons.length > 0 && (
+        <div className="es-row es-bonus-row">
+          <span className="es-note">{ts('同地點還可順刷：{0}', bonus.weapons.map((w) => nameOf(w.id)).join('、'))}</span>
+          <button className="link" disabled={busy} onClick={() => ess.addMany(bonus.weapons.map((w) => w.id))}>＋ 順便鎖定</button>
+        </div>
+      )}
       {missed.length > 0 && <span className="es-note">{ts('選的地點刷不到：{0}', missed.map((w) => nameOf(w.id)).join('、'))}</span>}
-      {picking && <PlacePicker data={data} byPlace={byPlace} nameOf={nameOf} value={chosen} onSave={(ids) => { setPicking(false); ess.setPlaces(ids); }} onClose={() => setPicking(false)} />}
+      {picking && <PlacePicker data={data} byPlace={byPlace} bonusByPlace={bonusByPlace} nameOf={nameOf} value={chosen} onSave={(ids) => { setPicking(false); ess.setPlaces(ids); }} onClose={() => setPicking(false)} />}
       {selected.length > 0 && me.discardOthers && <span className="es-note">MaaEnd 會把用不到的基質標成棄置，不要的話到自動每日的「基質刷取」設定關掉</span>}
       {msg && <div className="card-meta" role="status">{msg}</div>}
     </div>
@@ -171,7 +222,7 @@ export function EssenceBar({ ess, items, onOpenDaily }) {
 }
 
 /** 選刷取地點；都不勾就是讓 MaaEnd 自己選 */
-function PlacePicker({ data, byPlace, nameOf, value, onSave, onClose }) {
+function PlacePicker({ data, byPlace, bonusByPlace, nameOf, value, onSave, onClose }) {
   const dlg = useDialog({ onClose, label: '刷取地點' });
   const [picked, setPicked] = useState(value);
   const list = [...data.places].sort((a, b) => byPlace.get(b.id).length - byPlace.get(a.id).length);
@@ -184,11 +235,15 @@ function PlacePicker({ data, byPlace, nameOf, value, onSave, onClose }) {
         <div className="es-place-list">
           {list.map((p) => {
             const can = byPlace.get(p.id);
+            const extra = bonusByPlace?.get(p.id) || [];
             return (
               <label key={p.id} className={`check ${can.length ? '' : 'none'}`}>
                 <input type="checkbox" checked={picked.includes(p.id)} onChange={() => toggle(p.id)} />
                 <b>{p.tc}</b>
-                <small>{can.length ? can.map((w) => nameOf(w.id)).join('、') : '沒有目標'}</small>
+                <small>
+                  {can.length ? can.map((w) => nameOf(w.id)).join('、') : '沒有目標'}
+                  {extra.length > 0 && <span className="es-place-bonus">{ts('（可順刷：{0}）', extra.map((w) => nameOf(w.id)).join('、'))}</span>}
+                </small>
               </label>
             );
           })}
@@ -203,15 +258,96 @@ function PlacePicker({ data, byPlace, nameOf, value, onSave, onClose }) {
   );
 }
 
+/** 自動每日（MaaEndTasks）裡 AutoEssence 任務列下方的精簡摘要：直接看目標、移除與選地點 */
+export function MaaEndEssenceSummary({ ess, disabled }) {
+  const { data, me, selected, busy, msg } = ess;
+  const [all, setAll] = useState(false);
+  const [picking, setPicking] = useState(false);
+  if (!data || !me) return null;
+  const nameOf = (id) => {
+    const w = data.weapons.find((x) => x.id === id);
+    return w ? (w.tc || w.cn).trim() : id;
+  };
+  const targets = data.weapons.filter((w) => selected.includes(w.id));
+  const byPlace = weaponsByPlace(data, targets);
+  const placeName = (id) => data.places.find((p) => p.id === id)?.tc;
+  const chosen = (me.places || []).filter(placeName);
+  const missed = chosen.length ? targets.filter((w) => !chosen.some((id) => byPlace.get(id).includes(w))) : [];
+  const limit = 8;
+  const shown = all || selected.length <= limit + 2 ? selected : selected.slice(0, limit);
+  const locked = disabled || busy;
+  return (
+    <div className="me-es-summary">
+      <div className="es-row">
+        {selected.length > 0 ? (
+          <>
+            {shown.map((id) => (
+              <span key={id} className="chip-s es-target">
+                {nameOf(id)}
+                <button title="移除" aria-label={ts('移除 {0}', nameOf(id))} disabled={locked} onClick={() => ess.remove(id)}>✕</button>
+              </span>
+            ))}
+            {shown.length < selected.length && <button className="link" onClick={() => setAll(true)}>{ts('還有 {0} 把', selected.length - shown.length)}</button>}
+          </>
+        ) : (
+          <span className="card-meta">{me.mode === 'Target' ? '尚未指定目標武器' : '目前不是指定武器模式（從圖鑑加入武器就會切換）'}</span>
+        )}
+        {selected.length > 0 && data.places[0]?.id && (
+          <button className="btn small" disabled={locked} onClick={() => setPicking(true)}>
+            📍 {!chosen.length ? '地點：自動' : chosen.length > 2 ? ts('{0} 個地點', chosen.length) : chosen.map(placeName).join('、')}
+          </button>
+        )}
+      </div>
+      {missed.length > 0 && <span className="es-note">{ts('選的地點刷不到：{0}', missed.map((w) => nameOf(w.id)).join('、'))}</span>}
+      {msg && <div className="card-meta" role="status">{msg}</div>}
+      {picking && <PlacePicker data={data} byPlace={byPlace} nameOf={nameOf} value={chosen} onSave={(ids) => { setPicking(false); ess.setPlaces(ids); }} onClose={() => setPicking(false)} />}
+    </div>
+  );
+}
+
+/** 幹員詳細資料裡的「目前裝備武器」基質連動卡片 */
+export function CharEssenceCard({ ess, charItem, weaponItems, onOpenWeapon }) {
+  const { data, me, selected, records, busy, msg } = ess;
+  const hit = useMemo(() => charEquippedWeapon(data, charItem, records?.characters, weaponItems), [data, charItem, records, weaponItems]);
+  if (!hit) return null;
+  const { weapon, item, equipped } = hit;
+  const terms = termsOf(ess.names, weapon);
+  const canTarget = Boolean(me?.available?.includes(weapon.id));
+  const target = selected.includes(weapon.id);
+  const label = (item?.name || weapon.tc || weapon.cn).trim();
+  return (
+    <div className="es-detail es-char-card">
+      <h4>目前裝備武器</h4>
+      <div className="es-char-row">
+        <div className="es-char-main">
+          {item && onOpenWeapon
+            ? <button className="link es-char-name" onClick={() => onOpenWeapon(item)}>{label}</button>
+            : <b>{label}</b>}
+          {(equipped.level || equipped.refine) && <span className="card-meta">{[equipped.level ? `Lv.${equipped.level}` : '', equipped.refine].filter(Boolean).join(' · ')}</span>}
+        </div>
+        {canTarget && (
+          <button className={`btn small ${target ? '' : 'primary'}`} aria-pressed={target} disabled={busy} title={target ? '按一下移除' : undefined}
+            onClick={() => (target ? ess.remove(weapon.id) : ess.add(weapon.id))}>
+            {target ? '✓ 已是基質目標' : '🎯 加入基質目標'}
+          </button>
+        )}
+      </div>
+      {terms.length > 0 && <EssenceLine terms={terms} />}
+      {msg && <div className="card-meta" role="status">{msg}</div>}
+    </div>
+  );
+}
+
 /** 武器詳細資料裡的「基質詞條」 */
-export function EssenceDetail({ ess, weapon, items, onTerm, onOpen }) {
+export function EssenceDetail({ ess, weapon, items, owners, onTerm, onPlace, onOpen }) {
   const { data, me, selected, busy, msg } = ess;
   const terms = termsOf(ess.names, weapon);
-  const places = placesOf(data, weapon);
+  const placeObjs = (weapon?.places || []).map((i) => data?.places?.[i]).filter((p) => p?.tc);
   const same = sameTerms(data, weapon);
   const target = selected.includes(weapon.id);
   return (
     <div className="es-detail">
+      {owners?.length > 0 && <div className="card-meta">{ts('目前裝備：{0}', owners.join('、'))}</div>}
       <h4>基質詞條</h4>
       <div className="cd-chips">
         {terms.map((t, i) => (t.hidden ? <span key={t.id} className="chip-s"><small>詞條{i + 1}</small> {t.name}</span> : (
@@ -220,10 +356,14 @@ export function EssenceDetail({ ess, weapon, items, onTerm, onOpen }) {
           </button>
         )))}
       </div>
-      {places.length > 0 && (
+      {placeObjs.length > 0 && (
         <>
           <h4>刷得到的地方</h4>
-          <div className="cd-chips">{places.map((p) => <span key={p} className="chip-s">{p}</span>)}</div>
+          <div className="cd-chips">
+            {placeObjs.map((p) => (p.id && onPlace
+              ? <button key={p.id} className="chip-s es-term" title="篩選這個地點刷得到的武器" onClick={() => onPlace(p.id)}>{p.tc}</button>
+              : <span key={p.tc} className="chip-s">{p.tc}</span>))}
+          </div>
         </>
       )}
       {same.length > 0 && (
@@ -254,3 +394,5 @@ export function EssenceDetail({ ess, weapon, items, onTerm, onOpen }) {
     </div>
   );
 }
+
+export { weaponOwners };

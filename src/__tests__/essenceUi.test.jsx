@@ -165,10 +165,70 @@ describe('圖鑑的基質詞條', () => {
     fireEvent.click(screen.getByText('重試'));
     await waitFor(() => expect(document.querySelector('.es-line')).toBeTruthy());
   });
+
+  it('卡片一鍵切換目標、地點與狀態篩選、詳情點地點、順便鎖定、養成武器與移到最前', async () => {
+    api.essenceGet = vi.fn(async () => ({
+      ...DATA,
+      places: [{ id: 'p1', tc: '甲地' }, { id: 'p2', tc: '乙地' }],
+      weapons: DATA.weapons.map((w) => ({ ...w, places: { wpn_a: [0], wpn_b: [0, 1], wpn_c: [1] }[w.id] })),
+    }));
+    api.plannerGet = vi.fn(async () => ({ entries: [{ kind: 'weapon', id: 'wpn_b', name: '乙劍' }] }));
+    api.recordsGet = vi.fn(async () => ({ characters: [{ name: '管理員', weapon: { name: '丙剑', level: 80 } }] }));
+    api.meEssencePrioritize = vi.fn(async () => { me = { ...me, before: [] }; return me; });
+    me = state({ before: ['協議空間'] });
+    openWeapons();
+    await screen.findByText('🎯 基質目標');
+    // 移到最前
+    fireEvent.click(screen.getByText('移到最前'));
+    await waitFor(() => expect(api.meEssencePrioritize).toHaveBeenCalled());
+    // 卡片直接一鍵加入甲劍，不用開詳情；甲地同地點還可順刷養成中的乙劍
+    fireEvent.click(screen.getByLabelText('加入基質目標 甲劍'));
+    await waitFor(() => expect(api.meChangeEssence).toHaveBeenCalledWith({ add: ['wpn_a'] }));
+    await screen.findByText('同地點還可順刷：乙劍');
+    fireEvent.click(screen.getByText('＋ 順便鎖定'));
+    await waitFor(() => expect(api.meChangeEssence).toHaveBeenLastCalledWith({ add: ['wpn_b'] }));
+    // 地點篩選與狀態篩選
+    fireEvent.change(screen.getByLabelText('刷取地點'), { target: { value: 'p2' } });
+    expect(cards()).toEqual(['乙劍', '丙劍']);
+    fireEvent.change(screen.getByLabelText('刷取地點'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('篩選狀態'), { target: { value: 'owned' } });
+    expect(cards()).toEqual(['丙劍']);
+    fireEvent.change(screen.getByLabelText('篩選狀態'), { target: { value: '' } });
+    // 詳情點擊地點標籤直接篩選該地點
+    fireEvent.click(screen.getByText('甲劍', { selector: '.codex-name' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('甲地'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(cards()).toEqual(['甲劍', '乙劍']);
+    fireEvent.change(screen.getByLabelText('刷取地點'), { target: { value: '' } });
+  });
+
+  it('幹員詳情顯示目前裝備武器並可一鍵加入基質；前瞻武器卡片也顯示詞條', async () => {
+    const withChar = {
+      ...CODEX,
+      preview: { ...CODEX.preview, groups: [{ kind: 'weapon', label: '新武器', items: [item('1', '甲劍 ', '甲剑')] }] },
+      sections: [
+        { kind: 'character', label: '幹員', items: [{ id: 'c1', kind: 'character', name: '管理員', zh: '管理员', rarity: 6 }] },
+        ...CODEX.sections,
+      ],
+    };
+    api.codexGet = vi.fn(async () => withChar);
+    api.recordsGet = vi.fn(async () => ({ characters: [{ name: '管理員', weapon: { name: '丙剑', level: 80, refine: '潛能 2' } }] }));
+    openCodexSection('__preview__');
+    render(<Codex gameId="EFMI" gameName="終末地" categories={[]} />);
+    await waitFor(() => expect(document.querySelector('.es-line')?.textContent).toBe('力量・攻擊・壓制'));
+    fireEvent.click(screen.getByText(/幹員/));
+    fireEvent.click(await screen.findByText('管理員'));
+    const dlg = within(screen.getByRole('dialog'));
+    await dlg.findByText('目前裝備武器');
+    expect(dlg.getByText('丙劍')).toBeTruthy();
+    fireEvent.click(dlg.getByText('🎯 加入基質目標'));
+    await waitFor(() => expect(api.meChangeEssence).toHaveBeenCalledWith({ add: ['wpn_c'] }));
+  });
 });
 
 describe('自動每日的基質任務', () => {
-  it('只有 AutoEssence 有「從圖鑑選武器」', async () => {
+  it('只有 AutoEssence 有「從圖鑑選武器」，並顯示目前基質目標摘要與移除', async () => {
+    me = state({ selected: ['wpn_a'], mode: 'Target', places: [] });
     const task = (id, name) => ({ id, name, label: name, enabled: true, known: true, option: [], values: {} });
     api.meTasks = vi.fn(async () => ({ tasks: [task('a', 'AutoEssence'), task('b', 'Other')], available: [], options: {}, groups: [] }));
     api.meRunning = vi.fn(async () => false);
@@ -177,5 +237,8 @@ describe('自動每日的基質任務', () => {
     fireEvent.click(await screen.findByText('從圖鑑選武器'));
     expect(screen.getAllByText('從圖鑑選武器')).toHaveLength(1);
     expect(pick).toHaveBeenCalled();
+    await screen.findByText('甲劍');
+    fireEvent.click(screen.getByLabelText('移除 甲劍'));
+    await waitFor(() => expect(api.meChangeEssence).toHaveBeenCalledWith({ remove: ['wpn_a'] }));
   });
 });

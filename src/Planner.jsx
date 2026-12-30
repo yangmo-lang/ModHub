@@ -108,7 +108,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
       .catch((e) => alive && showToast(`養成目標讀取失敗：${errText(e)}。請切到別的分頁再回來`, 'error'));
     const off = api.onPlannerProgress((p) => p.gameId === gameRef.current && setProgress(p.done >= p.total ? null : p));
     return () => { alive = false; off(); };
-  }, [gameId]);
+  }, [gameId, focusKey, showToast]);
 
   // 清單單獨讀：失敗時可以只重試清單
   useEffect(() => {

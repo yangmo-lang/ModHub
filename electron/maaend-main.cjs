@@ -602,6 +602,7 @@ function register(ipcMain, ctx) {
     return essenceState(dir, id);
   }));
   ipcMain.handle('me:essenceEnabled', (_e, on) => writeEssence((dir, id) => { meEssence.setEssenceEnabled(dir, id, Boolean(on), Object.keys(extras())); return essenceState(dir, id); }));
+  ipcMain.handle('me:essencePrioritize', () => writeEssence((dir, id) => { meEssence.prioritizeEssence(dir, id, Object.keys(extras())); return essenceState(dir, id); }));
   ipcMain.handle('me:openConfigDir', async () => {
     const dir = root();
     if (!dir) throw new Error('找不到 MaaEnd');

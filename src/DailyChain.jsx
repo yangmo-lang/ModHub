@@ -1,5 +1,5 @@
 // 總覽的「依序執行自動每日」：順序、關機排最後、定時、監看都在主程序（electron/daily-chain.cjs），這裡只負責設定、挑要跑哪幾套與顯示進度
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, errText } from './common.jsx';
 import { sameGameDay } from './lib/gameDay.js';
 import { CHAIN_SETTINGS_EVENT, takeGotoChain } from './lib/gotoChain.js';
@@ -124,8 +124,8 @@ export default function DailyChain({ games, chain, setChain, showToast, onChange
   const place = (g) => (cfg ? cfg.tools.findIndex((t) => t.id === TOOL[g.id]) : 0);
   const ready = all.filter((g) => !info(g)?.skip).sort((a, b) => place(a) - place(b));
 
-  const loadCfg = () => Promise.resolve(api.dailyChainConfig?.()).then((c) => { if (c?.tools) setCfg(c); }).catch((e) => showToast?.(errText(e), 'error'));
-  useEffect(() => { loadCfg(); }, [games, running]);
+  const loadCfg = useCallback(() => Promise.resolve(api.dailyChainConfig?.()).then((c) => { if (c?.tools) setCfg(c); }).catch((e) => showToast?.(errText(e), 'error')), [showToast]);
+  useEffect(() => { loadCfg(); }, [games, running, loadCfg]);
   useEffect(() => {
     const show = () => { takeGotoChain(); setOpen(true); wantFocus.current = true; };
     if (takeGotoChain()) show();

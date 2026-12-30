@@ -167,6 +167,8 @@ interface ModhubApi {
   meEssencePlaces(ids?: any): Promise<any>;
   /** me:essenceEnabled */
   meEssenceEnabled(on?: any): Promise<any>;
+  /** me:essencePrioritize */
+  meEssencePrioritize(): Promise<any>;
   /** me:openTool */
   meOpenTool(): Promise<any>;
   /** me:failShot */

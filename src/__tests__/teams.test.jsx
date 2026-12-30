@@ -162,7 +162,7 @@ describe('配隊頁', () => {
     const toast = vi.fn();
     render(<Records gameId="SRMI" gameName="星鐵" showToast={toast} />);
     fireEvent.click(await screen.findByText('配隊'));
-    fireEvent.click(within(screen.getByRole('region', { name: '二隊' })).getByText('🖼 圖片'));
+    fireEvent.click(within(await screen.findByRole('region', { name: '二隊' })).getByText('🖼 圖片'));
     expect(await screen.findByAltText('配隊圖')).toBeTruthy();
     expect(screen.getByText('配隊圖預覽')).toBeTruthy();
     expect(screen.getByText('1 隊 · 1600×900')).toBeTruthy();

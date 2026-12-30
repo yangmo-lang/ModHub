@@ -113,6 +113,9 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
     }, 3000 * (fails + 1));
   };
 
+  const followRef = useRef(null);
+  followRef.current = follow;
+
   useEffect(() => {
     alive.current = true;
     loadStatus();
@@ -123,9 +126,9 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
       // 上次離開時還沒跑完的任務，接著追
       const unfinished = (h || []).find((x) => !isDone(x));
       // 排隊轉換自己在查進度，不要重複查
-      if (unfinished && !convertQueue.get().running) follow(unfinished);
+      if (unfinished && !convertQueue.get().running) followRef.current(unfinished);
     })();
-    return () => { alive.current = false; clearTimeout(timer.current); previewToken.current++; };
+    return () => { alive.current = false; clearTimeout(timer.current); };
   }, []);
 
   // 排隊中每做完一個就更新紀錄；整輪結束時通知

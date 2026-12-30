@@ -83,6 +83,7 @@
 .me-opt-inputs { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
 .me-num { width: 90px; }
 .me-text { width: 260px; }
+.me-es-summary { display: flex; flex-direction: column; gap: 4px; margin: 0 0 6px 24px; padding: 6px 10px; border-left: 2px solid var(--line); font-size: 12px; }
 
 /* 一條龍任務的細項設定表單 */
 .od-form { gap: 8px; }

@@ -1,12 +1,12 @@
-import { locale, searchable } from './i18n/index.js';
+import { locale, searchable, ts } from './i18n/index.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFindKey } from './lib/useFindKey.js';
 import { useDialog } from './lib/useDialog.js';
 import { errText } from './lib/errText.js';
 import { matchCharacter, matchCodexItem, withProgress } from './lib/plannerAdd.js';
-import { hasTerm, termsOf, weaponFor } from './lib/essence.js';
+import { hasPlace, hasTerm, planWeapons, termsOf, weaponFor, weaponOwners } from './lib/essence.js';
 import { takeCodexSection } from './lib/codexSection.js';
-import { useEssence, EssenceBar, EssenceDetail, EssenceLine, TermSelect } from './Essence.jsx';
+import { useEssence, EssenceBar, EssenceDetail, EssenceLine, TermSelect, PlaceSelect, CharEssenceCard } from './Essence.jsx';
 
 const api = window.modhub;
 const fmtDate = (t) => (t ? new Date(t).toLocaleDateString(locale()) : '');
@@ -19,7 +19,7 @@ function poolStatus(p, now = Date.now()) {
   return { cls: 'live', text: '進行中' };
 }
 const PREVIEW = '__preview__';
-const BLANK_VIEW = { tab: PREVIEW, q: '', facet: { rarity: '', element: '', role: '', term: '' } };
+const BLANK_VIEW = { tab: PREVIEW, q: '', facet: { rarity: '', element: '', role: '', term: '', place: '', scope: '' } };
 // 各遊戲看到哪一頁、搜了什麼：跳去「找 MOD」再回來時不用重找（只記到關掉程式）
 const lastView = new Map();
 
@@ -103,25 +103,53 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
     return { rarity: uniq((i) => (i.rarityLabel ? i.rarityLabel : i.rarity ? String(i.rarity) : null)).sort().reverse(), element: uniq((i) => i.element), role: uniq((i) => i.role) };
   }, [section]);
 
-  const essWanted = gameId === 'EFMI' && codex !== null && (tab === 'weapon' || selected?.kind === 'weapon');
+  const essWanted = gameId === 'EFMI' && codex !== null && (tab === PREVIEW || tab === 'weapon' || selected?.kind === 'weapon' || selected?.kind === 'character');
   const ess = useEssence(gameId, essWanted);
   const weaponItems = useMemo(() => codex?.sections.find((s) => s.kind === 'weapon')?.items || [], [codex]);
   const essSection = gameId === 'EFMI' && tab === 'weapon';
   const essOf = (it) => (ess.data && it.kind === 'weapon' ? weaponFor(ess.index, it) : null);
   const select = (it) => { ess.clearMsg(); setSelected(it); };
   const termFilter = essSection && ess.data ? facet.term : '';
+  const placeFilter = essSection && ess.data ? facet.place : '';
+  const scopeFilter = essSection && ess.data ? facet.scope : '';
+  const ownersMap = useMemo(() => (ess.data ? weaponOwners(ess.data, ess.records?.characters, weaponItems) : new Map()), [ess.data, ess.records, weaponItems]);
+  const planWeaponIds = useMemo(() => new Set(planWeapons(ess.data, ess.planEntries, weaponItems).map((w) => w.id)), [ess.data, ess.planEntries, weaponItems]);
+  const toggleTarget = (w) => {
+    if (!w || ess.busy) return;
+    if (ess.selected.includes(w.id)) ess.remove(w.id);
+    else ess.add(w.id);
+  };
+  const cardEssProps = (it) => {
+    if (gameId !== 'EFMI' || it.kind !== 'weapon') return {};
+    const w = essOf(it);
+    if (!w) return {};
+    const can = Boolean(ess.me?.available?.includes(w.id));
+    return {
+      terms: termsOf(ess.names, w),
+      target: ess.selected.includes(w.id),
+      owners: ownersMap.get(w.id),
+      busy: ess.busy,
+      onToggleTarget: can ? () => toggleTarget(w) : null,
+    };
+  };
 
   const visible = useMemo(() => {
     if (!section) return [];
     const qq = q.trim().toLowerCase();
-    return section.items.filter((i) =>
-      (!qq || `${i.name} ${i.zh} ${i.en}`.toLowerCase().includes(qq)
-        || (essSection && searchable(...termsOf(ess.names, weaponFor(ess.index, i)).map((t) => t.name)).includes(qq)))
-      && (!termFilter || hasTerm(weaponFor(ess.index, i), termFilter))
+    return section.items.filter((i) => {
+      const w = essSection ? weaponFor(ess.index, i) : null;
+      return (!qq || `${i.name} ${i.zh} ${i.en}`.toLowerCase().includes(qq)
+        || (essSection && searchable(...termsOf(ess.names, w).map((t) => t.name)).includes(qq)))
+      && (!termFilter || hasTerm(w, termFilter))
+      && (!placeFilter || hasPlace(ess.data, w, placeFilter))
+      && (!scopeFilter || (scopeFilter === 'target' ? Boolean(w && ess.selected.includes(w.id))
+        : scopeFilter === 'owned' ? Boolean(w && ownersMap.has(w.id))
+          : Boolean(w && planWeaponIds.has(w.id))))
       && (!facet.rarity || (i.rarityLabel || String(i.rarity)) === facet.rarity)
       && (!facet.element || i.element === facet.element)
-      && (!facet.role || i.role === facet.role));
-  }, [section, q, facet, essSection, termFilter, ess.index, ess.names]);
+      && (!facet.role || i.role === facet.role);
+    });
+  }, [section, q, facet, essSection, termFilter, placeFilter, scopeFilter, ess.data, ess.index, ess.names, ess.selected, ownersMap, planWeaponIds]);
 
   // 「前瞻」沒有搜尋框：Ctrl+F 先切到角色
   const searchRef = useRef(null);
@@ -168,7 +196,18 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
               </select>
             )}
             {essSection && ess.data && (
-              <TermSelect data={ess.data} names={ess.names} value={facet.term || ''} onChange={(term) => setView({ facet: { ...facet, term } })} />
+              <>
+                <TermSelect data={ess.data} names={ess.names} value={facet.term || ''} onChange={(term) => setView({ facet: { ...facet, term } })} />
+                <PlaceSelect data={ess.data} value={facet.place || ''} onChange={(place) => setView({ facet: { ...facet, place } })} />
+                {(ess.selected.length > 0 || ownersMap.size > 0 || planWeaponIds.size > 0 || facet.scope) && (
+                  <select className="sel" aria-label="篩選狀態" value={facet.scope || ''} onChange={(e) => setView({ facet: { ...facet, scope: e.target.value } })}>
+                    <option value="">全部武器</option>
+                    {(ess.selected.length > 0 || facet.scope === 'target') && <option value="target">只看基質目標</option>}
+                    {(ownersMap.size > 0 || facet.scope === 'owned') && <option value="owned">只看已裝備</option>}
+                    {(planWeaponIds.size > 0 || facet.scope === 'plan') && <option value="plan">只看養成中</option>}
+                  </select>
+                )}
+              </>
             )}
           </>
         )}
@@ -189,7 +228,7 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
         {codex?.stale && <div className="warn-box">讀不到最新資料（{codex.error}），先顯示 {new Date(codex.fetchedAt).toLocaleString(locale())} 的內容。連上網路後按「↻ 更新」。</div>}
 
         {codex && tab === PREVIEW && (
-          <PreviewPage codex={codex} modCount={modCount} onSelect={select} />
+          <PreviewPage codex={codex} modCount={modCount} onSelect={select} cardEssProps={cardEssProps} />
         )}
 
         {codex && tab !== PREVIEW && (
@@ -197,11 +236,9 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
             {essSection && ess.error && <div className="es-fail">詞條資料讀不到 <button className="link" onClick={ess.retry}>重試</button></div>}
             {essSection && <EssenceBar ess={ess} items={weaponItems} onOpenDaily={onOpenDaily} />}
             <div className={`codex-grid ${essSection && ess.data ? 'es-grid' : ''}`}>
-              {visible.map((it) => {
-                const w = essSection ? essOf(it) : null;
-                return <ItemCard key={it.id} it={it} mods={modCount.get(it.id)} onClick={() => select(it)}
-                  terms={w && termsOf(ess.names, w)} target={Boolean(w && ess.selected.includes(w.id))} />;
-              })}
+              {visible.map((it) => (
+                <ItemCard key={it.id} it={it} mods={modCount.get(it.id)} onClick={() => select(it)} {...cardEssProps(it)} />
+              ))}
               {!visible.length && <div className="empty">沒有符合條件的項目</div>}
             </div>
           </>
@@ -213,15 +250,19 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
           key={`${selected.kind}:${selected.id}`}
           gameId={gameId}
           it={selected}
-          essence={essOf(selected) && (
+          essence={essOf(selected) ? (
             <EssenceDetail
               ess={ess}
               weapon={essOf(selected)}
               items={weaponItems}
+              owners={ownersMap.get(essOf(selected).id)}
               onOpen={select}
               onTerm={(term) => { setSelected(null); setView({ tab: 'weapon', q: '', facet: { ...BLANK_VIEW.facet, term } }); }}
+              onPlace={(place) => { setSelected(null); setView({ tab: 'weapon', q: '', facet: { ...BLANK_VIEW.facet, place } }); }}
             />
-          )}
+          ) : gameId === 'EFMI' && selected.kind === 'character' && ess.data ? (
+            <CharEssenceCard ess={ess} charItem={selected} weaponItems={weaponItems} onOpenWeapon={select} />
+          ) : null}
           mods={modCount.get(selected.id)}
           onClose={() => setSelected(null)}
           onShowLocal={(name) => { setSelected(null); onShowLocal(name); }}
@@ -233,25 +274,41 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
   );
 }
 
-function ItemCard({ it, mods, onClick, terms, target }) {
-  return (
+function ItemCard({ it, mods, onClick, terms, target, owners, busy, onToggleTarget }) {
+  const card = (
     <button className={`codex-card r${it.rarity || 0}`} onClick={onClick}>
       <div className="codex-icon">
         {it.icon ? <img src={it.icon} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span>{it.name.slice(0, 1)}</span>}
         {it.preview && <span className="badge preview abs">前瞻</span>}
         {it.up && <span className="badge up abs">UP</span>}
         {mods?.total > 0 && <span className="badge mods" title="本機 MOD 數">{mods.total}</span>}
-        {target && <span className="badge es-badge" title="基質目標">🎯</span>}
+        {target && !onToggleTarget && <span className="badge es-badge" title="基質目標">🎯</span>}
       </div>
       <div className="codex-name" title={it.name}>{it.name}</div>
       <div className="codex-rarity">{rarityText(it)}</div>
       <div className="codex-meta">{metaText(it)}</div>
+      {owners?.length > 0 && <div className="codex-owner" title={ts('目前裝備：{0}', owners.join('、'))}>{owners.join('、')}</div>}
       {terms?.length > 0 && <EssenceLine terms={terms} />}
     </button>
   );
+  if (!onToggleTarget) return card;
+  return (
+    <div className="codex-card-wrap">
+      {card}
+      <button
+        type="button"
+        className={`es-quick ${target ? 'es-badge on' : ''} ${it.up ? 'shift' : ''}`}
+        aria-pressed={target}
+        aria-label={target ? ts('從基質目標移除 {0}', it.name.trim()) : ts('加入基質目標 {0}', it.name.trim())}
+        title={target ? '基質目標（按一下移除）' : '加入基質目標'}
+        disabled={busy}
+        onClick={onToggleTarget}
+      >🎯</button>
+    </div>
+  );
 }
 
-function PreviewPage({ codex, modCount, onSelect }) {
+function PreviewPage({ codex, modCount, onSelect, cardEssProps }) {
   const p = codex.preview;
   const nothing = !p.groups.length && !p.pools.length && !p.activities.length && !p.news.length;
   const itemById = useMemo(() => {
@@ -267,8 +324,8 @@ function PreviewPage({ codex, modCount, onSelect }) {
       {p.groups.map((g) => (
         <section key={g.kind} className="pv-section">
           <h3>{g.label}<span>{g.items.length}</span></h3>
-          <div className="codex-grid">
-            {g.items.map((it) => <ItemCard key={it.id} it={it} mods={modCount.get(it.id)} onClick={() => onSelect(it)} />)}
+          <div className={`codex-grid ${codex.gameId === 'EFMI' && g.kind === 'weapon' ? 'es-grid' : ''}`}>
+            {g.items.map((it) => <ItemCard key={it.id} it={it} mods={modCount.get(it.id)} onClick={() => onSelect(it)} {...(cardEssProps ? cardEssProps(it) : {})} />)}
           </div>
         </section>
       ))}

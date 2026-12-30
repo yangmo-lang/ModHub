@@ -1,5 +1,6 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Overview from './Overview.jsx';
+import { signAllGames } from './HoyoDaily.jsx';
 import { JobsButton, JobsPanel, InstallDialog, quickUpdates, useJobsOpen } from './Jobs.jsx';
 import Sidebar from './local/Sidebar.jsx';
 import LocalView from './local/LocalView.jsx';
@@ -28,7 +29,7 @@ const Gacha = lazyRetry(() => import('./Gacha.jsx'));
 const Records = lazyRetry(() => import('./Records.jsx'));
 const MapView = lazyRetry(() => import('./MapView.jsx'));
 const AutoDaily = lazyRetry(() => import('./AutoDaily.jsx'));
-const RedeemDialog = lazyRetry(() => import('./HoyoDaily.jsx').then((m) => ({ default: m.RedeemDialog })));
+const RedeemDialog = lazyRetry(() => import('./RedeemDialog.jsx'));
 const MaaEndDaily = lazyRetry(() => import('./MaaEndDaily.jsx'));
 const M7aDaily = lazyRetry(() => import('./M7aDaily.jsx'));
 // 對話框：打開才載入（設定、組合、第一次導引、Ctrl+K 等不常用，不必塞在啟動時的主程式包）
@@ -145,6 +146,8 @@ export default function App() {
     if (document.querySelector('.modal-bg:not([data-install-ok])')) { setJobsOpen(true); showToast(`「${j.title}」可以安裝了：按「下載」清單的「安裝…」`); return; }
     openInstall(j);
   };
+  const autoInstallRef = useRef(null);
+  autoInstallRef.current = autoInstall;
   const installingRef = useRef(null);
   installingRef.current = installing;
   useEffect(() => {
@@ -155,7 +158,7 @@ export default function App() {
       const ready = list.filter((j) => j.status === 'ready' && !j.error);
       const later = laterIds();
       const fresh = window.location.hash === '#restore' ? ready.find((j) => !later.includes(j.id)) : null;
-      if (fresh) autoInstall(fresh);
+      if (fresh) autoInstallRef.current(fresh);
       else if (ready.length) showToast(`有 ${ready.length} 個下載好的 MOD 還沒安裝，在左邊的「下載」清單`);
       jobsRef.current = list;
     });
@@ -165,11 +168,11 @@ export default function App() {
       jobsRef.current = put(jobsRef.current); // 不等畫面更新：下面判斷「還有沒有在下載的」要看最新狀態
       setJobs(put);
       // 剛解壓完 → 自動跳出安裝確認
-      if (j.status === 'ready' && was !== 'ready' && !j.error) setTimeout(() => autoInstall(j), 0);
+      if (j.status === 'ready' && was !== 'ready' && !j.error) setTimeout(() => autoInstallRef.current(j), 0);
       if (j.status === 'error' && was !== 'error') {
         showToast(`${j.title}：${j.error}`, 'error');
         // 一起更新的最後一個失敗了：先好的那個還在等，要接著問
-        if (was) setTimeout(() => { const w = sameBatch(j).find((x) => x.status === 'ready' && !x.error); if (w) autoInstall(w); }, 0);
+        if (was) setTimeout(() => { const w = sameBatch(j).find((x) => x.status === 'ready' && !x.error); if (w) autoInstallRef.current(w); }, 0);
       }
     });
     const offR = api.onJobRemoved((id) => setJobs((prev) => prev.filter((x) => x.id !== id)));
@@ -631,7 +634,7 @@ export default function App() {
         else showToast(r.categories ? `隨機換裝：${r.categories} 個角色，啟用 ${r.enabled}、停用 ${r.disabled}（遊戲內按 F10 重新載入）${skippedNote(r)}` : `沒有可以換的 MOD${skippedNote(r)}`);
       });
     }, 'random 骰子', state?.settings?.randomOnLaunch?.[scanId]?.tag ? `#${state.settings.randomOnLaunch[scanId].tag}` : undefined);
-    A('sign', '全部簽到', () => { import('./HoyoDaily.jsx').then((m) => m.signAllGames(showToast)); }, 'sign 簽到 每日');
+    A('sign', '全部簽到', () => { signAllGames(showToast); }, 'sign 簽到 每日');
     A('redeem', '兌換碼', () => setShowRedeem(true), 'redeem code 序號 兌換');
     A('undo', '復原上一個操作', () => undoLast(), 'undo ctrl+z');
     A('rescan', '重新掃描 MOD 資料夾', () => rescan(), 'rescan refresh 重新整理');

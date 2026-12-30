@@ -12,9 +12,11 @@ const api = {
   saveSettings: vi.fn(async () => ({})),
 };
 let M;
+let RedeemDialog;
 beforeAll(async () => {
   window.modhub = api;
   M = await import('../HoyoDaily.jsx');
+  ({ RedeemDialog } = await import('../RedeemDialog.jsx'));
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -54,7 +56,7 @@ describe('HoyoDaily', () => {
   });
 
   it('兌換碼：選角色、貼多個碼、顯示每個結果', async () => {
-    render(<M.RedeemDialog onClose={() => {}} showToast={() => {}} />);
+    render(<RedeemDialog onClose={() => {}} showToast={() => {}} />);
     await screen.findByDisplayValue(/開拓者/);
     fireEvent.change(screen.getByPlaceholderText(/貼上兌換碼/), { target: { value: 'abcde xyzxy' } });
     fireEvent.click(screen.getByText('兌換'));
@@ -64,7 +66,7 @@ describe('HoyoDaily', () => {
   });
 
   it('兌換碼對話框直接放在 body 底下，不會被首頁卡片蓋住', async () => {
-    const { container } = render(<div className="hoyo-bar"><M.RedeemDialog onClose={() => {}} /></div>);
+    const { container } = render(<div className="hoyo-bar"><RedeemDialog onClose={() => {}} /></div>);
     await screen.findByDisplayValue(/開拓者/);
     expect(container.querySelector('.modal-bg')).toBeNull();
     expect(document.querySelector('.modal-bg').parentElement).toBe(document.body);
@@ -75,7 +77,7 @@ describe('兌換碼對話框', () => {
   it('切到別的遊戲、角色還在讀取時不能按兌換', async () => {
     const old = window.modhub.hoyoRoles;
     window.modhub.hoyoRoles = (g) => (g === 'SRMI' ? Promise.resolve([{ uid: '800', name: '甲' }]) : new Promise(() => {}));
-    render(<M.RedeemDialog onClose={() => {}} initialGame="SRMI" />);
+    render(<RedeemDialog onClose={() => {}} initialGame="SRMI" />);
     fireEvent.change(screen.getByPlaceholderText(/貼上兌換碼/), { target: { value: 'ABCDE' } });
     await vi.waitFor(() => expect(screen.getByText('兌換').disabled).toBe(false));
     fireEvent.click(screen.getByText('原神'));
@@ -85,7 +87,7 @@ describe('兌換碼對話框', () => {
   it('只有國服角色：說明在遊戲裡輸入，不叫人去登入', async () => {
     const old = window.modhub.hoyoRoles;
     window.modhub.hoyoRoles = async () => 'cn';
-    render(<M.RedeemDialog onClose={() => {}} onOpenRecords={() => {}} />);
+    render(<RedeemDialog onClose={() => {}} onOpenRecords={() => {}} />);
     expect(await screen.findByText('國服沒有網頁兌換，請在遊戲裡輸入兌換碼')).toBeTruthy();
     expect(screen.queryByText('去登入')).toBeNull();
     window.modhub.hoyoRoles = old;
@@ -94,7 +96,7 @@ describe('兌換碼對話框', () => {
     let slow;
     api.hoyoRoles.mockImplementation((g) => (g === 'SRMI' ? new Promise((r) => { slow = r; }) : Promise.resolve([{ uid: '13', name: '繩匠' }])));
     localStorage.removeItem('modhub.redeemGame');
-    render(<M.RedeemDialog onClose={() => {}} />);
+    render(<RedeemDialog onClose={() => {}} />);
     fireEvent.click(screen.getByText('絕區零'));
     await screen.findByText(/繩匠/);
     slow([{ uid: '80', name: '開拓者' }]);

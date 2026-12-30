@@ -155,6 +155,22 @@ function changeEssence(root, instanceId, { add = [], remove = [] } = {}, { had =
   return setEssence(root, instanceId, next, { enable: enable ?? !cur.selected.length, extra });
 }
 
+/** 把基質刷取移到所有排在它前面的「消耗理智」任務前面，讓每日理智優先刷基質 */
+function prioritizeEssence(root, instanceId, extra = []) {
+  const cur = readEssence(root, instanceId, extra);
+  if (!cur.taskId || !cur.before.length) return cur;
+  mutate(root, instanceId, (inst, def) => {
+    const t = findTask(inst, def);
+    if (!t) return;
+    const from = inst.tasks.indexOf(t);
+    const to = inst.tasks.findIndex((x, i) => i < from && x?.taskName !== TASK && isOn(inst, x) && def.tasks[x.taskName]?.group.includes('sanity_sink'));
+    if (to < 0) return;
+    inst.tasks.splice(from, 1);
+    inst.tasks.splice(to, 0, t);
+  });
+  return readEssence(root, instanceId, extra);
+}
+
 /** 有沒有任何一個實例的基質刷取是「目標選擇」（清單以外的武器是全部實例共用的） */
 function anyTargeting(root) {
   const def = loadInterface(root);
@@ -164,4 +180,4 @@ function anyTargeting(root) {
 /** MaaEnd 清單裡的武器編號 */
 const listed = (root) => weaponGroups(loadInterface(root)).flatMap((g) => g.names);
 
-module.exports = { anyTargeting, listed, readEssence, setEssence, changeEssence, setEssenceEnabled };
+module.exports = { anyTargeting, listed, readEssence, setEssence, changeEssence, setEssenceEnabled, prioritizeEssence };

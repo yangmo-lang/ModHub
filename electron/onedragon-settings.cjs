@@ -82,7 +82,6 @@ function readSources(root, idx) {
 // options：[[值, 顯示]]；source：從 readSources 取；showIf：{ key, eq } 符合才顯示
 
 const opts = (list) => list.map((x) => (Array.isArray(x) ? x : [x, x]));
-const TEAM_IN_GAME = [-1, '遊戲內配隊'];
 const RESTORE_CHARGE = opts([['不使用', '不使用'], ['使用储蓄电量', '使用儲蓄電量'], ['使用以太电池', '使用以太電池'], ['同时使用储蓄电量和以太电池', '同時使用儲蓄電量和以太電池']]);
 const AGENT_TYPES = ['强攻', '击破', '支援', '防护', '异常', '命破', '锋御'];
 const DMG_TYPES = [['ELECTRIC', '電屬性'], ['ETHER', '以太屬性'], ['PHYSICAL', '物理屬性'], ['FIRE', '火屬性'], ['ICE', '冰屬性'], ['WIND', '風屬性'], ['LUMIFLUX', '流明屬性']];

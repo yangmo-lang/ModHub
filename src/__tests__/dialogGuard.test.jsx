@@ -14,7 +14,7 @@ beforeAll(async () => {
   window.modhub = api;
   TagDialog = (await import('../local/TagDialog.jsx')).default;
   Presets = (await import('../Presets.jsx')).default;
-  ({ RedeemDialog } = await import('../HoyoDaily.jsx'));
+  ({ RedeemDialog } = await import('../RedeemDialog.jsx'));
   HotkeyRecorder = (await import('../HotkeyRecorder.jsx')).default;
 });
 beforeEach(() => { ask = vi.spyOn(window, 'confirm').mockReturnValue(false); });

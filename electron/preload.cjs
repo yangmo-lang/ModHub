@@ -94,6 +94,7 @@ contextBridge.exposeInMainWorld('modhub', {
   meChangeEssence: (change) => ipcRenderer.invoke('me:changeEssence', change),
   meEssencePlaces: (ids) => ipcRenderer.invoke('me:essencePlaces', ids),
   meEssenceEnabled: (on) => ipcRenderer.invoke('me:essenceEnabled', on),
+  meEssencePrioritize: () => ipcRenderer.invoke('me:essencePrioritize'),
   meOpenTool: () => ipcRenderer.invoke('me:openTool'),
   meFailShot: (from, at) => ipcRenderer.invoke('me:failShot', from, at),
   meOpenConfigDir: () => ipcRenderer.invoke('me:openConfigDir'),

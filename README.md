@@ -503,7 +503,7 @@ XXMI Launcher、三月七小助手、OneDragon、MaaEnd 都需要系統管理員
 
 ### 終末地武器基質詞條
 
-圖鑑列出每把武器要的三個基質詞條與可刷到的重度能量淤積點（`electron/essence.cjs`）。資料來自 [MaaEnd](https://github.com/MaaEnd/MaaEnd)（AGPL-3.0）的 `data\EssenceFilter`，ModHub 不內含：執行時讀你安裝的 MaaEnd 和它 GitHub 上最新的，用比較新的那份（前瞻武器通常先出現在 GitHub），快取在 `%APPDATA%\modhub\codex\essence.json`（1 天）。還沒公布的詞條寫「未公布」。3★ 武器只有兩個詞條（第一、第三欄）。
+圖鑑列出每把武器要的三個基質詞條與可刷到的重度能量淤積點（`electron/essence.cjs`），前瞻頁的新武器卡片也會顯示詞條與目標標記，並支援依刷取地點、已裝備、養成中或基質目標篩選，以及在武器卡片上直接一鍵加入／移除基質目標、在幹員詳情頁查看目前裝備武器並一鍵設定基質。資料來自 [MaaEnd](https://github.com/MaaEnd/MaaEnd)（AGPL-3.0）的 `data\EssenceFilter`，ModHub 不內含：執行時讀你安裝的 MaaEnd 和它 GitHub 上最新的，用比較新的那份（前瞻武器通常先出現在 GitHub），快取在 `%APPDATA%\modhub\codex\essence.json`（1 天）。還沒公布的詞條寫「未公布」。3★ 武器只有兩個詞條（第一、第三欄）。
 
 ## 養成計算
 
@@ -1002,7 +1002,7 @@ MaaEnd v3.4.0 起已移除這項檢查（[MaaEnd#7619](https://github.com/MaaEnd
 
 ### 基質刷取目標
 
-可以在 ModHub 挑武器當 MaaEnd「基質刷取」任務的目標（`electron/maaend-essence.cjs`），能挑哪些以你安裝的 MaaEnd（AGPL-3.0，執行時讀取定義）為準。第一次切到指定武器時會關閉「把其他基質標記為廢棄」，要用可自己打開。MaaEnd 開著時不寫入。
+可以在 ModHub 挑武器當 MaaEnd「基質刷取」任務的目標（`electron/maaend-essence.cjs`），能挑哪些以你安裝的 MaaEnd（AGPL-3.0，執行時讀取定義）為準。除了可從戰績角色武器或養成清單武器一鍵加入，目標列與地點選擇也會提示同地點可順便鎖定的自有／養成武器，並可在理智任務排在前面時一鍵把基質刷取移到最前；自動每日的任務列下方也會直接顯示目前的基質目標與自選地點摘要。第一次切到指定武器時會關閉「把其他基質標記為廢棄」，要用可自己打開。MaaEnd 開著時不寫入。
 
 MaaEnd 的目標清單只有已收錄的五星、六星，程式也只替五星以上鎖定基質。選四星、或 MaaEnd 還沒收錄的前瞻武器時（`electron/maaend-extra.cjs`），ModHub 在 `data\EssenceFilter\weapons_output.json` 加一份那把武器的副本（自己的編號 `wpn_modhub_…`、星級至少 5；沒收錄的資料來自 MaaEnd 的 GitHub），並在 `tasks\AutoEssence\AutoEssence.json`「目標選擇」附帶的參數加上副本的編號。原本的武器資料和 MaaEnd 的設定都不改，所以更新蓋掉其中任何一個檔案時，最多是不刷這幾把。取消目標就拿掉，MaaEnd 更新後自動補回，MaaEnd 收錄之後改用它自己的清單。這些目標是全部實例共用的。
 
@@ -1144,7 +1144,7 @@ MaaEnd 的目標清單只有已收錄的五星、六星，程式也只替五星�
 | --- | --- |
 | `main.jsx`、`App.jsx` | 進入點；主畫面（遊戲欄、分頁切換、對話框、開遊戲流程） |
 | `styles.css`、`theme.js` | 樣式入口（依層疊順序匯入 `styles/`）；外觀（主題與字體大小） |
-| `styles/base.css`、`styles/online.css`、`styles/codex-planner.css`、`styles/gacha.css`、`styles/features.css`、`styles/daily.css`、`styles/local-enhancements.css`、`styles/theme-and-records.css` | 各功能區塊的樣式 |
+| `styles/base.css`、`styles/online.css`、`styles/codex-planner.css`、`styles/gacha.css`、`styles/features.css`、`styles/daily.css`、`styles/local-enhancements.css`、`styles/theme-and-records.css`、`styles/records.css`、`styles/a11y.css` | 各功能區塊的樣式 |
 | `common.jsx`、`hooks.js` | 共用元件（例如任務列的「⚙ 設定」與上移 / 下移按鈕）；提示訊息、大小與時間格式 |
 | `Welcome.jsx` | 第一次使用導引 |
 | `Overview.jsx`、`GiToday.jsx`、`HoyoDaily.jsx` | 首頁總覽；原神「今天能刷」；每日簽到、便籤與兌換碼 |
