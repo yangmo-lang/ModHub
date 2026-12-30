@@ -146,6 +146,35 @@ test('繞過 UID MOD 檢查：開關會套用與還原，執行前重新套用',
   assert.equal(h.read('resource/pipeline/nodes.json'), NODES);
 });
 
+test('繁體中文外掛：預設就裝，執行前自動補；移除後還原而且不再補，再按安裝才補', async (t) => {
+  const h = setup(t);
+  const src = '{\n    "InClues": {\n        "expected": [\n            "收集线索"\n        ]\n    }\n}\n';
+  h.w('resource/pipeline/nodes.json', src);
+  assert.deepEqual((await h.call('me:status')).zhtw, { enabled: true, installed: false });
+  await h.api.run('manual');
+  assert.match(h.read('resource/pipeline/nodes.json'), /收集\(\?:/);
+  assert.deepEqual((await h.call('me:status')).zhtw, { enabled: true, installed: true });
+  assert.deepEqual((await h.call('me:setZhtw', false)).zhtw, { enabled: false, installed: false });
+  assert.equal(h.read('resource/pipeline/nodes.json'), src);
+  await h.api.run('manual');
+  assert.equal(h.read('resource/pipeline/nodes.json'), src, '移除後執行也不補');
+  assert.equal((await h.call('me:setZhtw', true)).zhtw.installed, true);
+});
+
+test('繁體中文外掛：檔案正在使用、沒改完時說明，設定不會變成已移除', async (t) => {
+  const h = setup(t);
+  t.mock.method(console, 'warn', () => {});
+  h.w('tasks/A.json', '{\n  "InClues": {\n    "expected": [\n      "收集线索"\n    ]\n  }\n}\n');
+  await h.call('me:setZhtw', true);
+  const real = fs.renameSync;
+  const lock = t.mock.method(fs, 'renameSync', (a, b) => { if (/A\.json$/.test(String(b))) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return real(a, b); });
+  await assert.rejects(h.call('me:setZhtw', false), /沒有改完/);
+  assert.notEqual(h.settings().meZhtw, false);
+  lock.mock.restore();
+  assert.equal((await h.call('me:setZhtw', false)).zhtw.enabled, false);
+  assert.doesNotMatch(h.read('tasks/A.json'), /\(\?:/);
+});
+
 test('MaaEnd 的檢查格式變了：關得掉，開不了時設定不會變成已開', async (t) => {
   const h = setup(t);
   await h.call('me:setBypassModCheck', true);

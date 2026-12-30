@@ -94,6 +94,7 @@ contextBridge.exposeInMainWorld('modhub', {
   meOpenConfigDir: () => ipcRenderer.invoke('me:openConfigDir'),
   meTasks: (instanceId) => ipcRenderer.invoke('me:tasks', instanceId),
   meRunning: () => ipcRenderer.invoke('me:running'),
+  meSetZhtw: (on) => ipcRenderer.invoke('me:setZhtw', on),
   meSetBypassModCheck: (on) => ipcRenderer.invoke('me:setBypassModCheck', on),
   meSetTasks: (instanceId, list) => ipcRenderer.invoke('me:setTasks', instanceId, list),
   meSetOption: (instanceId, taskId, key, value) => ipcRenderer.invoke('me:setOption', instanceId, taskId, key, value),

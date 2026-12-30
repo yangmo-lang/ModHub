@@ -62,9 +62,10 @@ function register(ipcMain, ctx) {
       return autoDir;
     },
     apply: (dir) => {
-      const added = ocrfix.apply(dir);
+      const on = me.options(ctx.getSettings()).meZhtw;
+      const added = on ? ocrfix.apply(dir) : 0;
       if (me.options(ctx.getSettings()).meBypassModCheck) { try { bypass.apply(dir, true); } catch (e) { console.warn('MaaEnd 更新後重新略過 MOD 檢查失敗：', e); } }
-      return { added, left: ocrfix.status(dir).pending };
+      return { added, left: on ? ocrfix.status(dir).pending : 0 };
     },
   });
 
@@ -149,7 +150,7 @@ function register(ipcMain, ctx) {
     ctx,
     watching: () => watcher.active(),
     // 新版要是已經把那些寫法都補齊了，或開跑前就補好了，重跑也不會不一樣
-    why: (s) => (s?.finished && s.cause?.id === 'toolUpdated' && (keeper.late(s) || ocrfix.status(root()).pending > 0) ? 'MaaEnd 剛更新' : ''),
+    why: (s) => (s?.finished && s.cause?.id === 'toolUpdated' && me.options(ctx.getSettings()).meZhtw && (keeper.late(s) || ocrfix.status(root()).pending > 0) ? 'MaaEnd 剛更新' : ''),
     guard: () => {
       if (powerAfter()) return '跑完會關機或睡眠';
       if (!me.options(ctx.getSettings()).meQuit) return '沒有勾「跑完關閉 MaaEnd」';
@@ -197,7 +198,13 @@ function register(ipcMain, ctx) {
     restoreZhtw(found);
     let bypassState = 'missing';
     try { bypassState = found ? bypass.status(found) : 'missing'; } catch (e) { console.warn('MaaEnd 讀取 MOD 檢查略過狀態失敗：', e); }
-    return { ...o, found, exe: found ? me.exePath(found) : '', pages: me.PAGES, configuredButMissing: Boolean(o.meRoot && !found), ...cfg, instance, pendingUpdate: found ? me.pendingUpdate(found) : '', bypassState, launch: launchInfo(found, cfg, instance), lastResult: lastResult(found, o), catchUp: Boolean(ctx.getSettings().dailyCatchUp), openAtLogin: Boolean(ctx.getSettings().openAtLogin), nextRun: od.nextRun(new Date(), schedule(o), od.windowFor(ctx.getSettings())), takeover: ctx.takeover?.('me') || null, powerNote: ctx.powerNote?.('me') || null };
+    return { ...o, found, exe: found ? me.exePath(found) : '', pages: me.PAGES, configuredButMissing: Boolean(o.meRoot && !found), ...cfg, instance, pendingUpdate: found ? me.pendingUpdate(found) : '', bypassState, zhtw: zhtwState(found, o), launch: launchInfo(found, cfg, instance), lastResult: lastResult(found, o), catchUp: Boolean(ctx.getSettings().dailyCatchUp), openAtLogin: Boolean(ctx.getSettings().openAtLogin), nextRun: od.nextRun(new Date(), schedule(o), od.windowFor(ctx.getSettings())), takeover: ctx.takeover?.('me') || null, powerNote: ctx.powerNote?.('me') || null };
+  }
+
+  /** 繁體中文支援：installed = 規則都補好了；MaaEnd 剛更新時是 false，下次執行會自動補 */
+  function zhtwState(dir, o) {
+    if (!dir || !o.meZhtw) return { enabled: Boolean(o.meZhtw), installed: false };
+    try { const s = ocrfix.status(dir); return { enabled: true, installed: s.found && s.pending === 0 }; } catch (e) { console.warn('MaaEnd 讀取繁中支援狀態失敗：', e); return { enabled: true, installed: false }; }
   }
 
   /** 上次重跑取消的勾選還沒還原的話，啟動 MaaEnd 前先還原 */
@@ -217,7 +224,7 @@ function register(ipcMain, ctx) {
     // MaaEnd 原生支援繁中遊戲畫面（比對文字裡繁簡都有），舊版 ModHub 的 OCR 字典繁轉簡反而會讓它比對不到，有備份就還原
     restoreZhtw(found);
     // 補上繁中 OCR 常見的誤讀寫法（例如「行動手册」），MaaEnd 更新資源會蓋掉，每次執行前重新套用；失敗不影響執行
-    try { ocrfix.apply(found); } catch (e) { console.warn('MaaEnd OCR 補丁套用失敗：', e); }
+    if (o.meZhtw) try { ocrfix.apply(found); } catch (e) { console.warn('MaaEnd OCR 補丁套用失敗：', e); }
   }
 
   // ---- 匯入藍圖：在 MaaEnd 裡放一個暫時的實例只跑 ImportBluePrints，跑完拿掉。不算每日（不動 meLastRunAt 等） ----
@@ -384,11 +391,20 @@ function register(ipcMain, ctx) {
     if (on) { try { bypass.fixHudTitleMask(ctx.modsDir?.()); } catch (e) { console.warn('MaaEnd 修正 HUD 標題遮罩失敗：', e); } }
     return status();
   });
+  ipcMain.handle('me:setZhtw', (_e, on) => {
+    const dir = root();
+    if (dir) { // 先改檔案，沒改完就不存設定
+      if (on) ocrfix.apply(dir); else ocrfix.remove(dir);
+      if (on ? ocrfix.status(dir).pending : ocrfix.leftover(dir)) throw new Error('有些 MaaEnd 檔案正在使用或是唯讀，沒有改完；請關掉 MaaEnd 再試一次');
+    }
+    ctx.saveSettings({ meZhtw: Boolean(on) });
+    return status();
+  });
   /** 手動執行前：有下載好還沒裝的更新就先問（更新會蓋掉繁中補丁，那一次容易失敗）。回傳 false = 這次不跑 */
   async function askUpdate(e) {
     const dir = root();
     const v = dir ? me.pendingUpdate(dir) : '';
-    if (!v || (await processRunning(me.EXE))) return true;
+    if (!v || !me.options(ctx.getSettings()).meZhtw || (await processRunning(me.EXE))) return true;
     const r = await ctx.dialog.showMessageBox(ctx.BrowserWindow.fromWebContents(e?.sender), {
       type: 'question',
       title: 'MaaEnd 有更新還沒安裝',

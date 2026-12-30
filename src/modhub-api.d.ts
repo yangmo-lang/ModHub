@@ -167,6 +167,8 @@ interface ModhubApi {
   meTasks(instanceId?: any): Promise<any>;
   /** me:running */
   meRunning(): Promise<any>;
+  /** me:setZhtw */
+  meSetZhtw(on?: any): Promise<any>;
   /** me:setBypassModCheck */
   meSetBypassModCheck(on?: any): Promise<any>;
   /** me:setTasks */

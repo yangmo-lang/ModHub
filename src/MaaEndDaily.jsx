@@ -22,6 +22,10 @@ export default function MaaEndDaily({ showToast }) {
   const { st, setSt, msg, setMsg, busy, setBusy, progressText, stage, starting, refresh, save, run, download } = useAutomationTool(TOOL);
   if (!st) return <div className="autodaily"><div className={msg ? 'empty error-text' : 'empty'} role={msg ? 'alert' : 'status'}>{msg ? <>讀不到狀態：{msg}<br /><button className="btn" onClick={() => { setMsg(''); refresh(); }}>重試</button></> : '讀取中…'}</div></div>;
   const inst = st.instances.find((i) => i.name === st.instance);
+  const setZhtw = async (on) => {
+    setBusy(true);
+    try { setSt(await api.meSetZhtw(on)); setMsg(on ? '已安裝繁體中文支援，下次啟動 MaaEnd 生效' : '已移除繁體中文支援，下次啟動 MaaEnd 生效'); } catch (e) { setMsg(errText(e)); } finally { setBusy(false); }
+  };
   return (
     <div className="autodaily">
       <header className="toolbar">
@@ -89,6 +93,18 @@ export default function MaaEndDaily({ showToast }) {
             <input type="time" className="od-time" value={st.meScheduleTime} disabled={!st.meScheduleEnabled || Boolean(st.takeover)} onChange={(e) => e.target.value && save({ meScheduleTime: e.target.value })} />
             <ScheduleNote st={st} enabled={st.meScheduleEnabled} lastRunDate={st.meLastRunDate} save={save} />
           </div>
+          {st.found && st.zhtw && (
+            <div className="row od-zhtw">
+              <b>繁體中文遊戲畫面</b>
+              <span className="card-meta">{st.zhtw.installed
+                ? '✓ 已安裝支援外掛；遊戲文字用繁體中文即可，MaaEnd 更新後會自動補回'
+                : st.zhtw.enabled
+                  ? '下次執行時會自動裝好支援外掛'
+                  : 'MaaEnd 有些畫面只認簡體中文。遊戲文字是繁體中文時，安裝 ModHub 的支援外掛（辨識時繁體、簡體都算對）'}</span>
+              {!st.zhtw.installed && <button className="btn small" disabled={busy} onClick={() => setZhtw(true)}>安裝外掛</button>}
+              {st.zhtw.enabled && <button className="link" disabled={busy} onClick={() => setZhtw(false)}>移除</button>}
+            </div>
+          )}
           {/* MaaEnd v3.4.0 起移除了隱藏 UID 的 MOD 檢查（nodes.json 沒有這個節點）：沒勾過就不用顯示 */}
           {st.found && (st.bypassState !== 'missing' || st.meBypassModCheck) && (
             <div className="row od-zhtw">

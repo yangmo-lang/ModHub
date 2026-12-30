@@ -10,6 +10,7 @@
 // （例如協議空間的「员养成」），繁中遊戲每次都失敗，所以這些檔案另外用 TASK_FIXES 補繁體寫法（補在原本那行的前一行）。
 const fs = require('node:fs');
 const path = require('node:path');
+const OpenCC = require('opencc-js');
 const { parseJsonc } = require('./maaend.cjs');
 
 /** [原本的比對字, 要補上的誤讀寫法] */
@@ -56,9 +57,113 @@ const needsNodeFix = (text) => NODE_FIXES.some((f) => {
 /** nodes.json 的全部補丁；回傳 { text, added } */
 function patchNodes(text, fixes) {
   const a = patchText(text, fixes);
-  if (fixes !== FIXES || !needsNodeFix(a.text)) return a;
-  const b = patchTaskText(a.text, NODE_FIXES);
-  return { text: b.text, added: a.added + b.added };
+  if (fixes !== FIXES) return a;
+  const b = needsNodeFix(a.text) ? patchTaskText(a.text, NODE_FIXES) : { text: a.text, added: 0 };
+  const c = patchAuto(b.text);
+  return { text: c.text, added: a.added + b.added + c.added };
+}
+
+// ---- 繁體中文支援（像絕區零的外掛）----
+// MaaEnd 的辨識程式是編譯好的，不能像 OneDragon 那樣在辨識後把繁體轉簡體，所以改比對規則：
+// 每一條中文比對字都補一條「每個字繁體、簡體都算對」的，外面包 (?:…) 當記號，移除時認得出是 ModHub 補的。
+// 只列簡體的（v3.7 的「周年庆典月卡」「收集线索」）和 OCR 繁簡混讀的都一次解決，MaaEnd 更新後新增的也一樣。
+// 刪好友、分解基質、切換帳號會改動資料，檢查畫面設定的會影響要不要往下跑：認不出來是安全的那一邊，不補
+const AUTO_SKIP = /BatchDelete|AutoEssenceCapacity|AccountSwitch|SceneImageCheck|^Cloud/;
+const HAN = /[\u4e00-\u9fff]/;
+/** OpenCC 對照之外、兩邊都常見的寫法 */
+const SAME = ['台臺', '裡裏里', '週周', '樁椿桩', '為爲为', '衛衞卫', '戶户', '著着', '群羣', '線綫线', '啟啓启', '记記紀'].map((s) => [...s]);
+let conv = null;
+const converters = () => (conv ||= Object.fromEntries([['tw', 'cn', 'tw'], ['twp', 'cn', 'twp'], ['cn', 'tw', 'cn']].map(([k, from, to]) => [k, OpenCC.Converter({ from, to })])));
+const variantCache = new Map();
+
+/**
+ * 一條比對字要補的寫法
+ * @returns { both：繁簡都認的（沒有可換的字就是空字串）, taiwan：清單裡完全沒有繁體時才補的台灣用語 }
+ */
+function variantsOf(value) {
+  const hit = variantCache.get(value);
+  if (hit) return hit;
+  const none = { both: '', taiwan: '' };
+  let out = none;
+  if (HAN.test(value) && !/[\u3040-\u30ff]|\(\?i\)|\(\?:/.test(value)) {
+    const { tw, twp, cn } = converters();
+    const forms = [value, tw(value), cn(value)].map((s) => [...s]);
+    if (forms.some((s) => s.length !== forms[0].length)) {
+      if (forms[1].join('') !== value) out = { both: `(?:${forms[1].join('')})`, taiwan: '' };
+    } else {
+      let inClass = false; // [KkMm万] 裡面不能再放群組，直接多列幾個字
+      const text = forms[0].map((c, i) => {
+        if (c === '[' && forms[0][i - 1] !== '\\') inClass = true;
+        else if (c === ']' && forms[0][i - 1] !== '\\') inClass = false;
+        const set = new Set([c, forms[1][i], forms[2][i]]);
+        for (const g of SAME) if (g.some((y) => set.has(y))) g.forEach((y) => set.add(y));
+        const all = [...set].sort();
+        return all.length < 2 ? c : inClass ? all.join('') : `(?:${all.join('|')})`;
+      }).join('');
+      const local = twp(value);
+      // 繁中版的「点击」多半寫「點按」
+      const tap = value.includes('点击') ? tw(value).replace('點擊', '點按') : '';
+      out = {
+        both: text !== value ? `(?:${text})` : '',
+        taiwan: [tap, local !== tw(value) && local !== value ? local : ''].filter(Boolean).map((s) => `(?:${s})`)[0] || '',
+      };
+    }
+  }
+  variantCache.set(value, out);
+  return out;
+}
+const hasTrad = (s) => HAN.test(s) && !/[\u3040-\u30ff]/.test(s) && converters().cn(s) !== s;
+/** 位置在哪個節點裡：往前最近的大寫或底線開頭的名稱（參數名稱都是小寫） */
+function nodeFinder(text) {
+  const heads = [...text.matchAll(/^[ \t]*"([A-Z_][A-Za-z0-9_]*)": ?\{/gm)].map((h) => [h.index, h[1]]);
+  let i = 0;
+  return (at) => { while (i + 1 < heads.length && heads[i + 1][0] <= at) i++; return heads[i]?.[0] <= at ? heads[i][1] : ''; };
+}
+
+/** 補上繁簡都認的寫法；回傳 { text, added } */
+function patchAuto(text) {
+  const nodeAt = nodeFinder(text);
+  const inserts = [];
+  for (const items of expectedArrays(text)) {
+    if (!items.length || AUTO_SKIP.test(nodeAt(items[0].index))) continue;
+    const have = new Set(items.map((i) => i.value));
+    const trad = items.some((i) => hasTrad(i.value));
+    for (const item of items) {
+      const v = variantsOf(item.value);
+      const add = [v.both, trad ? '' : v.taiwan].filter((s) => s && !have.has(s));
+      const line = add.length && ownLine(text, item);
+      if (!line) continue;
+      add.forEach((s) => have.add(s));
+      inserts.push({ at: line.start, text: add.map((s) => `${line.indent}${JSON.stringify(s)},${line.eol}`).join(''), n: add.length });
+    }
+  }
+  return { text: insertAll(text, inserts), added: inserts.reduce((s, i) => s + i.n, 0) };
+}
+
+/** 移除自動補的；回傳 { text, removed } */
+function unpatchAuto(text) {
+  const cuts = [];
+  for (const items of expectedArrays(text)) {
+    for (let i = 1; i < items.length; i++) {
+      const mine = Object.values(variantsOf(items[i].value)).filter(Boolean);
+      for (let j = i - 1; j >= 0 && mine.includes(items[j].value); j--) {
+        const line = ownLine(text, items[j]);
+        if (line) cuts.push(line);
+      }
+    }
+  }
+  let at = 0;
+  const parts = [];
+  for (const c of cuts.sort((p, q) => p.start - q.start)) { parts.push(text.slice(at, c.start)); at = c.end; }
+  return { text: parts.join('') + text.slice(at), removed: cuts.length };
+}
+
+/** 一次組好，幾百處也不會每處都重組整個 5 MB 的字串 */
+function insertAll(text, inserts) {
+  let at = 0;
+  const parts = [];
+  for (const ins of inserts) { parts.push(text.slice(at, ins.at), ins.text); at = ins.at; }
+  return parts.join('') + text.slice(at);
 }
 
 /** MaaEnd 各控制器的資源資料夾（resource、resource_adb、resource_cloud…）裡的 nodes.json */
@@ -183,10 +288,11 @@ function unpatchTaskText(text, fixes = TASK_FIXES) {
 }
 
 /** 逐一改 tasks 檔；改完不是合法 JSONC（或讀寫失敗）的檔案跳過，繼續下一個。回傳改了幾行 */
-function rewriteTasks(root, transform) {
+function rewriteTasks(root, transform, skip = () => false) {
   let n = 0;
   for (const f of taskFiles(root)) {
     try {
+      if (skip(f)) continue;
       const r = transform(fs.readFileSync(f, 'utf8'));
       const count = r.added ?? r.removed;
       if (!count) continue;
@@ -236,14 +342,46 @@ function writeAtomic(file, text) {
   }
 }
 
+/** tasks 檔的全部補丁；回傳 { text, added } */
+function patchTask(text, fixes) {
+  const a = patchTaskText(text, fixes);
+  if (fixes !== TASK_FIXES) return a;
+  const b = patchAuto(a.text);
+  return { text: b.text, added: a.added + b.added };
+}
+
+const pendingCache = new Map(); // nodes.json 和 tasks 各有 5 MB：沒變過就不重算
+function pendingOf(f, count, cached) {
+  const st = fs.statSync(f);
+  const sig = `${st.size}:${st.mtimeMs}`;
+  const hit = pendingCache.get(f);
+  if (cached && hit?.sig === sig) return hit.n;
+  const n = count(fs.readFileSync(f, 'utf8'));
+  if (cached) pendingCache.set(f, { sig, n });
+  return n;
+}
+
+/** 上次看過、之後沒變過，而且已經補齊的檔案 */
+function isDone(f) {
+  const st = fs.statSync(f);
+  const hit = pendingCache.get(f);
+  return hit?.n === 0 && hit.sig === `${st.size}:${st.mtimeMs}`;
+}
+/** 還留著幾條 ModHub 補的規則（移除後檢查用） */
+function leftover(root) {
+  let n = 0;
+  for (const f of [...files(root), ...taskFiles(root)]) { try { n += unpatchAuto(fs.readFileSync(f, 'utf8')).removed; } catch { /* 讀不到的不算 */ } }
+  return n;
+}
+
 /** { found, pending }：pending = 還沒補上的位置數（0 表示已全部套用或沒有需要補的節點） */
 function status(root, fixes = FIXES, taskFixes = TASK_FIXES) {
   const list = files(root);
   const tasks = taskFiles(root);
   let pending = 0;
-  for (const f of list) pending += patchNodes(fs.readFileSync(f, 'utf8'), fixes).added;
+  for (const f of list) pending += pendingOf(f, (t) => patchNodes(t, fixes).added, fixes === FIXES);
   for (const f of tasks) {
-    try { pending += patchTaskText(fs.readFileSync(f, 'utf8'), taskFixes).added; } catch { /* 讀不到的檔案不算 */ }
+    try { pending += pendingOf(f, (t) => patchTask(t, taskFixes).added, taskFixes === TASK_FIXES); } catch { /* 讀不到的檔案不算 */ }
   }
   return { found: list.length > 0 || tasks.length > 0, pending };
 }
@@ -252,28 +390,35 @@ function status(root, fixes = FIXES, taskFixes = TASK_FIXES) {
 function apply(root, fixes = FIXES, taskFixes = TASK_FIXES) {
   let added = 0;
   for (const f of files(root)) {
+    if (fixes === FIXES && isDone(f)) continue;
     const r = patchNodes(fs.readFileSync(f, 'utf8'), fixes);
     if (!r.added) continue;
     JSON.parse(r.text);
     writeAtomic(f, r.text);
     added += r.added;
   }
-  return added + rewriteTasks(root, (t) => patchTaskText(t, taskFixes));
+  return added + rewriteTasks(root, (t) => patchTask(t, taskFixes), taskFixes === TASK_FIXES ? isDone : undefined);
 }
 
 /** 移除：回傳刪掉的行數 */
 function remove(root, fixes = FIXES, taskFixes = TASK_FIXES) {
   let removed = 0;
   for (const f of files(root)) {
-    const a = unpatchText(fs.readFileSync(f, 'utf8'), fixes);
+    const text = fs.readFileSync(f, 'utf8');
+    const auto = fixes === FIXES ? unpatchAuto(text) : { text, removed: 0 };
+    const a = unpatchText(auto.text, fixes);
     const b = fixes === FIXES && NODE_FIXES.some((x) => a.text.includes(x.to)) ? unpatchTaskText(a.text, NODE_FIXES) : { text: a.text, removed: 0 };
-    const r = { text: b.text, removed: a.removed + b.removed };
+    const r = { text: b.text, removed: auto.removed + a.removed + b.removed };
     if (!r.removed) continue;
     JSON.parse(r.text);
     writeAtomic(f, r.text);
     removed += r.removed;
   }
-  return removed + rewriteTasks(root, (t) => unpatchTaskText(t, taskFixes));
+  return removed + rewriteTasks(root, (t) => {
+    const auto = taskFixes === TASK_FIXES ? unpatchAuto(t) : { text: t, removed: 0 };
+    const r = unpatchTaskText(auto.text, taskFixes);
+    return { text: r.text, removed: auto.removed + r.removed };
+  });
 }
 
-module.exports = { mixed, FIXES, TASK_FIXES, NODE_FIXES, files, taskFiles, patchText, unpatchText, patchTaskText, unpatchTaskText, status, apply, remove };
+module.exports = { mixed, variantsOf, patchAuto, unpatchAuto, FIXES, TASK_FIXES, NODE_FIXES, files, taskFiles, leftover, patchText, unpatchText, patchTaskText, unpatchTaskText, status, apply, remove };
