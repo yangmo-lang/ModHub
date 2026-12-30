@@ -81,5 +81,19 @@ test('getSchedule：對應圖鑑頭像、單一來源失敗只記錯誤', async 
   assert.equal(r.activities.length, 0);
   assert.equal(r.errors.length, 1);
   assert.match(r.errors[0], /活動排程/);
-  assert.deepEqual(await schedule.getSchedule('EFMI', { fetchImpl }), { pools: [], activities: [], sources: [], errors: [] });
+  assert.deepEqual(await schedule.getSchedule('EFMI', { fetchImpl }), { pools: [], activities: [], sources: [], errors: [], failed: [] });
+  assert.deepEqual(r.failed, ['bwiki']);
+  const changed = await schedule.getSchedule('ZZMI', { fetchImpl: async () => '<html>改版了</html>', now: NOW });
+  assert.deepEqual(changed.failed, ['bannerhistory'], '讀不出任何卡池＝格式變了，不能當成沒有卡池');
+});
+
+test('沿用上次的卡池：太久以前讀到的「時間未公布」不再留，還沒結束的照留', () => {
+  const { keepFailed } = require('../electron/schedule.cjs');
+  const DAY = 86400000;
+  const now = 100 * DAY;
+  const old = { pools: [{ name: '未公布', unannounced: true, source: 'bannerhistory' }, { name: '進行中', start: now - DAY, end: now + DAY, source: 'bannerhistory' }] };
+  const next = { pools: [], activities: [], errors: ['x'], failed: ['bannerhistory'] };
+  const names = (readAt) => keepFailed(next, old, now, readAt).pools.map((p) => p.name).sort();
+  assert.deepEqual(names(now - DAY), ['未公布', '進行中'].sort());
+  assert.deepEqual(names(now - 30 * DAY), ['進行中']);
 });

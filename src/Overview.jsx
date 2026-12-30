@@ -146,8 +146,10 @@ function usePoolUpdate(load, showToast) {
       try {
         let d = await api.codexGet(g.id, false);
         // 和圖鑑分頁一樣：先拿到舊資料時再要一次，等背景更新完
-        if (d?.revalidating) d = await api.codexGet(g.id, true);
-        if (d?.stale) failed.push(`${name}：${d.error}`);
+        // 上次有卡池來源沒讀到的也再要一次
+        if (d?.revalidating || (d?.cached && d.preview?.scheduleErrors?.length)) d = await api.codexGet(g.id, true);
+        const err = d?.stale ? d.error : d?.preview?.scheduleErrors?.[0];
+        if (err) failed.push(`${name}：${err}`);
       } catch (e) {
         failed.push(`${name}：${errText(e)}`);
       }
@@ -202,22 +204,22 @@ function useDailyRun(reload, showToast) {
  * 首頁總覽：所有遊戲一頁看完（只讀快取，不連網）
  * onOpen(gameId, view, opts)：切到那個遊戲的某個分頁（opts.filter = 'update' 會直接篩出有更新的 MOD）
  */
-export default function Overview({ onOpen, showToast }) {
-  const [games, setGames] = useState(null);
-  const [gacha, setGacha] = useState({});
+export default function Overview({ onOpen, showToast, memo }) {
+  const [games, setGames] = useState(memo?.current?.games || null);
+  const [gacha, setGacha] = useState(memo?.current?.gacha || {});
   const [err, setErr] = useState('');
   const mounted = useRef(true);
   const load = () => {
     setErr('');
     return Promise.all([api.overviewGet(), api.gachaOverview().catch(() => ({}))])
-      .then(([g, gc]) => { if (mounted.current) { setGames(g); setGacha(gc || {}); } })
+      .then(([g, gc]) => { if (memo) memo.current = { games: g, gacha: gc || {} }; if (mounted.current) { setGames(g); setGacha(gc || {}); } })
       .catch((e) => { if (mounted.current) setErr(errText(e)); });
   };
   const loadRef = useRef(load);
   loadRef.current = load;
   useEffect(() => {
     mounted.current = true;
-    load();
+    loadRef.current();
     return () => { mounted.current = false; };
   }, []);
   const pools = usePoolUpdate(load, showToast);

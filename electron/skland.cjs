@@ -49,6 +49,10 @@ const EXTRACT = `(() => {
 
 let cache = null; // { at, data }
 
+const ASK_MS = 3000; // 剛好在換頁時送出的執行不會有回應：等一下就再問
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** timeoutMs 是全部加起來的上限：頁面有一張圖一直載不完，loadURL 就不會結束，所以不等它，資料出現就好 */
 async function loadWiki({ timeoutMs = 45000, maxAgeMs = 10 * 60 * 1000 } = {}) {
   if (cache && Date.now() - cache.at < maxAgeMs) return cache.data;
   const win = new BrowserWindow({
@@ -58,24 +62,28 @@ async function loadWiki({ timeoutMs = 45000, maxAgeMs = 10 * 60 * 1000 } = {}) {
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: 'skland-wiki' },
   });
   try {
-    await win.loadURL(URL);
     const t0 = Date.now();
+    const left = () => Math.max(0, timeoutMs - (Date.now() - t0));
+    let failed = null;
+    win.loadURL(URL).catch((e) => { if (e.code !== 'ERR_ABORTED') failed = e; }); // 網頁自己轉址不算失敗
     let last = null;
-    while (Date.now() - t0 < timeoutMs) {
-      const r = await win.webContents.executeJavaScript(EXTRACT, true).catch(() => null);
+    while (left()) {
+      if (failed) throw failed;
+      // webContents.executeJavaScript 會等整頁載完才執行，mainFrame 的不會
+      const r = await Promise.race([Promise.resolve().then(() => win.webContents.mainFrame.executeJavaScript(EXTRACT, true)).catch(() => null), wait(Math.min(ASK_MS, left()))]);
       // 卡池 / 活動是另外載入的，等它們也出現（最多再等幾秒）
       if (r) {
         last = r;
         // 情報資訊要在頁面上互動才會載入，不等它；有抓到就顯示
         if ((r.charPools && r.activities) || Date.now() - t0 > timeoutMs / 2) break;
       }
-      await new Promise((res) => setTimeout(res, 800));
+      await wait(Math.min(800, left()));
     }
     if (!last) throw new Error('讀取森空島 wiki 逾時');
     cache = { at: Date.now(), data: last };
     return last;
   } finally {
-    win.destroy();
+    if (!win.isDestroyed()) win.destroy();
   }
 }
 

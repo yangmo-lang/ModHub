@@ -483,6 +483,11 @@ async function syncCharacters(userDataDir, gameId, { onProgress, loadEndfield } 
     throw new Error(`${gameId} 目前沒有圖鑑來源`);
   }
   const list = result.characters;
+  // 來源改格式時常常不會出錯，只是讀不出東西：不能拿來蓋掉原本好的名單
+  const real = (l) => (l || []).filter((c) => !/^tb-/.test(c.id)).length; // tb-：自己補的主角
+  if (!real(list) || real(list) * 2 < real(loadCache(userDataDir, gameId)?.characters)) {
+    throw new Error(`來源的角色資料不完整（只讀到 ${real(list)} 位），格式可能改了；原本的名單沒有動到`);
+  }
 
   const dir = cacheDir(userDataDir, gameId);
   const avatarDir = path.join(dir, 'avatars');

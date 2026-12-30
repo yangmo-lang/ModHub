@@ -4,7 +4,7 @@ import { formatSize } from '../hooks.js';
 import ArchivePanel from './ArchivePanel.jsx';
 import { useDialog } from '../lib/useDialog.js';
 
-const KIND_LABEL = { missing: '缺少檔案', syntax: 'ini 格式', empty: '空資料夾', noini: '不會載入', shaderfix: '放錯位置', library: '缺少前置' };
+const KIND_LABEL = { missing: '缺少檔案', syntax: 'ini 格式', empty: '空資料夾', noini: '不會載入', shaderfix: '放錯位置', fixextra: '著色器修正', library: '缺少前置' };
 const GROUPS = [
   ['bad', '會出問題', '在遊戲裡沒有效果，或模型會消失、破圖'],
   ['warn', '可能不正常', '少了部分貼圖或設定：多半還能用，但看起來可能不對'],
@@ -22,7 +22,7 @@ function IssueItem({ line, issues, onApplyFix, busy }) {
           <li key={i}><span className={`hc-kind k-${it.kind}`}>{KIND_LABEL[it.kind] || it.kind}</span> {it.text}{it.file ? <small> · {it.file}{it.line ? `:${it.line}` : ''}</small> : null}</li>
         ))}
         {onApplyFix && issues.some((it) => it.canApply) && (
-          <li><button className="btn small primary" disabled={busy} onClick={onApplyFix} title="只複製著色器修正檔，不會覆蓋已經有的檔案；之後可以在這裡移除">複製到 ShaderFixes</button></li>
+          <li><button className="btn small primary" disabled={busy} onClick={onApplyFix} title="只複製著色器修正檔，不會覆蓋你自己或別的 MOD 放的檔案；之後可以在這裡移除">複製到 ShaderFixes</button></li>
         )}
         {issues.length > SHOWN && <li><button className="link" onClick={() => setAll((v) => !v)}>{all ? '收起' : `…另外 ${issues.length - SHOWN} 個`}</button></li>}
       </ul>
@@ -145,7 +145,7 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
               <>
                 <button className="link" onClick={() => setShowMinor((v) => !v)}>{showMinor ? '▾' : '▸'} 不影響使用的小問題（{minor.length} 個 MOD）</button>
                 {showMinor && <span className="card-meta">例如作者留下、但沒有任何地方用到的檔案設定。不用處理。</span>}
-                {showMinor && minor.map((m) => <IssueItem key={m.path} m={m} line={<ModLine m={m} />} issues={m.issues} />)}
+                {showMinor && minor.map((m) => <IssueItem key={m.path} m={m} line={<ModLine m={m} />} issues={m.issues} busy={busy || working} onApplyFix={() => applyFix(m)} />)}
               </>
             )}
           </div>

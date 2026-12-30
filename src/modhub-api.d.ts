@@ -305,6 +305,8 @@ interface ModhubApi {
   updatesStart(gameId?: any, modPath?: any, fileId?: any): Promise<any>;
   /** shaderfix:apply */
   shaderFixApply(gameId?: any, modPath?: any): Promise<any>;
+  /** shaderfix:leftover */
+  shaderFixLeftover(gameId?: any, known?: any): Promise<any>;
   /** shaderfix:remove */
   shaderFixRemove(gameId?: any, names?: any): Promise<any>;
   /** 事件 updates:progress；回傳取消訂閱的函式 */

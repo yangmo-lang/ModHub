@@ -77,11 +77,12 @@ test('快取剛過期時先給舊的並在背景更新，force 接上同一次�
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-codex-'));
   let calls = 0;
   let release;
-  const loadWiki = () => { calls++; return new Promise((r) => { release = () => r({ catalogs: [], tagTrees: {} }); }); };
+  const loadWiki = () => { calls++; return new Promise((r) => { release = () => r({ catalogs: [{ mainId: 1, subId: 1, sub: '干员', items: [{ id: 1, name: '甲' }] }], tagTrees: {}, charPools: [], activities: [] }); }); };
   try {
     fs.mkdirSync(path.join(dir, 'codex'));
     fs.writeFileSync(path.join(dir, 'codex', 'EFMI.json'), JSON.stringify({ fetchedAt: Date.now() - 7 * 3600 * 1000, sections: [] }));
-    const first = await getCodex(dir, 'EFMI', { loadWiki });
+    const DETAIL = () => '';
+    const first = await getCodex(dir, 'EFMI', { loadWiki, DETAIL });
     assert.equal(first.revalidating, true);
     const second = getCodex(dir, 'EFMI', { loadWiki, force: true });
     release();
@@ -100,4 +101,105 @@ test('圖鑑：斷線時的錯誤用中文說明', async (t) => {
   t.after(() => { global.fetch = realFetch; });
   global.fetch = async () => { throw new TypeError('fetch failed'); };
   await assert.rejects(nanokaDetail('SRMI', 'character', '1310', '9.9'), /連不上伺服器/);
+});
+
+/** 假的 nanoka：chars 是角色清單（{ id: 資料 }） */
+function codexDir(t, chars) {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-codex-'));
+  const realFetch = global.fetch;
+  t.after(() => { global.fetch = realFetch; fs.rmSync(dir, { recursive: true, force: true }); });
+  const src = { chars };
+  global.fetch = async (u) => new Response(JSON.stringify(/manifest/.test(u) ? { hsr: { live: '4.0', latest: '4.0' } } : src.chars));
+  fs.mkdirSync(path.join(dir, 'codex'));
+  const file = path.join(dir, 'codex', 'SRMI.json');
+  return { dir, src, write: (d) => fs.writeFileSync(file, JSON.stringify(d)), read: () => JSON.parse(fs.readFileSync(file, 'utf8')) };
+}
+const people = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [1001 + i, { zh: `角色${i}`, en: `C${i}`, rank: 'x5', release: 1 }]));
+const HOUR = 3600 * 1000;
+
+test('來源改了格式、讀不出角色：留著原本的圖鑑，半小時後再試', async (t) => {
+  const { getCodex } = require('../electron/codex.cjs');
+  const c = codexDir(t, people(10));
+  const fetchSchedule = async () => ({ pools: [], activities: [], sources: [], errors: [], failed: [] });
+  await getCodex(c.dir, 'SRMI', { fetchSchedule });
+  assert.equal(c.read().sections[0].items.length, 10);
+  for (const bad of [{ 1001: { name: { zh: '甲' } } }, people(4)]) {
+    c.src.chars = bad;
+    const d = await getCodex(c.dir, 'SRMI', { fetchSchedule, force: true });
+    assert.equal(d.sections[0].items.length, 10);
+    assert.ok(d.stale && /不完整/.test(d.error));
+    assert.equal(c.read().sections[0].items.length, 10);
+  }
+  c.src.chars = people(11);
+  assert.equal((await getCodex(c.dir, 'SRMI', { fetchSchedule })).stale, true, '半小時內不重抓，但要說是舊的');
+  c.write({ ...c.read(), retryAt: Date.now() - 1 });
+  assert.equal((await getCodex(c.dir, 'SRMI', { fetchSchedule })).revalidating, true);
+  const d = await getCodex(c.dir, 'SRMI', { fetchSchedule, force: true });
+  assert.equal(d.sections[0].items.length, 11);
+  assert.ok(!d.stale && !c.read().retryAt);
+});
+
+test('第一次就讀不出角色：丟錯，不存空的；下一次照樣會再試', async (t) => {
+  const { getCodex } = require('../electron/codex.cjs');
+  const c = codexDir(t, {});
+  const fetchSchedule = async () => ({ pools: [], activities: [], sources: [], errors: [], failed: [] });
+  await assert.rejects(getCodex(c.dir, 'SRMI', { fetchSchedule }), /不完整/);
+  assert.throws(() => c.read(), /ENOENT/);
+  c.src.chars = people(2);
+  assert.equal((await getCodex(c.dir, 'SRMI', { fetchSchedule })).sections[0].items.length, 2);
+});
+
+test('卡池來源讀不到：只沿用那個來源上次的，不當成剛更新過', async (t) => {
+  const { getCodex } = require('../electron/codex.cjs');
+  const { readCodexCache } = require('../electron/overview.cjs');
+  const c = codexDir(t, people(3));
+  const now = Date.now();
+  const pool = (name, source, end = now + HOUR) => ({ name, source, start: now - HOUR, end, items: [] });
+  const at = now - 7 * HOUR;
+  c.write({
+    fetchedAt: at, sections: [{ kind: 'character', items: [{ id: '1' }] }],
+    preview: { pools: [pool('角色', 'bannerhistory'), pool('很久以前', 'bannerhistory', now - 999 * HOUR), pool('舊光錐', 'bwiki')], activities: [{ name: '舊活動', end: now + HOUR }] },
+  });
+  const half = async () => ({ pools: [pool('新光錐', 'bwiki')], activities: [{ name: '新活動' }], sources: [], errors: ['卡池時間表：HTTP 500'], failed: ['bannerhistory'] });
+  let d = await getCodex(c.dir, 'SRMI', { fetchSchedule: half, force: true });
+  assert.deepEqual(d.preview.pools.map((p) => p.name), ['角色', '新光錐']);
+  assert.deepEqual(d.preview.activities.map((a) => a.name), ['新活動']);
+  assert.equal(readCodexCache(c.dir, 'SRMI').fetchedAt, at, '總覽看到的是卡池真正讀到的時間');
+  assert.ok(d.retryAt - Date.now() <= HOUR / 2);
+
+  d = await getCodex(c.dir, 'SRMI', { fetchSchedule: async () => { throw new Error('壞了'); }, force: true });
+  assert.deepEqual(d.preview.pools.map((p) => p.name), ['角色', '新光錐']);
+  assert.equal(d.preview.poolsAt, at);
+
+  d = await getCodex(c.dir, 'SRMI', { fetchSchedule: async () => ({ pools: [], activities: [], sources: [], errors: [], failed: [] }), force: true });
+  assert.ok(!d.retryAt && d.preview.poolsAt === undefined && d.preview.pools.length === 0);
+  assert.equal(readCodexCache(c.dir, 'SRMI').fetchedAt, d.fetchedAt);
+});
+
+test('森空島的卡池沒等到：沿用上次的，早一點再試', async (t) => {
+  const { getCodex } = require('../electron/codex.cjs');
+  const c = codexDir(t, {});
+  const loadWiki = (more) => async () => ({ catalogs: [{ mainId: 1, subId: 1, sub: '干员', items: [{ id: 1, name: '甲' }] }], tagTrees: {}, ...more });
+  const DETAIL = () => '';
+  const end = Math.floor(Date.now() / 1000) + 9999;
+  await getCodex(c.dir, 'EFMI', { DETAIL, loadWiki: loadWiki({ charPools: [{ name: '池', poolEndAtTs: end }], activities: [] }) });
+  const d = await getCodex(c.dir, 'EFMI', { DETAIL, force: true, loadWiki: loadWiki({ charPools: null, activities: [] }) });
+  assert.deepEqual(d.preview.pools.map((p) => p.name), ['池']);
+  assert.ok(d.retryAt);
+});
+
+test('詳細資料：同一版只抓一次，資料版本換了重抓；失敗不記', async () => {
+  const { createDetails } = require('../electron/codex.cjs');
+  let version = '1.0';
+  const got = [];
+  const detail = createDetails(async (g) => ({ versions: g === 'EFMI' ? null : { latest: version } }), async (...a) => { got.push(a.join()); if (got.length === 1) throw new Error('x'); return { v: a[3] }; });
+  await assert.rejects(detail('SRMI', 'character', '1'));
+  for (let i = 0; i < 2; i++) assert.equal((await detail('SRMI', 'character', '1')).v, '1.0');
+  version = '1.1';
+  assert.equal((await detail('SRMI', 'character', '1')).v, '1.1');
+  assert.equal(got.length, 3);
+  assert.equal(await detail('EFMI', 'character', '1'), null);
 });

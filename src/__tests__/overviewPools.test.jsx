@@ -76,4 +76,15 @@ describe('總覽的重新整理更新卡池', () => {
     expect(screen.getByText('上次讀取是 20 天前，當時的卡池都結束了，按「重新整理」更新')).toBeTruthy();
     expect(screen.getByText('目前沒有卡池資料')).toBeTruthy();
   });
+
+  it('上次有卡池來源沒讀到：再抓一次，還是失敗就講出來', async () => {
+    games = [game('SRMI', '星鐵', { poolsFetchedAt: Date.now() - 7 * H })];
+    const bad = { preview: { scheduleErrors: ['卡池時間表：HTTP 500'] } };
+    api.codexGet.mockImplementation(async (_id, force) => (force ? bad : { ...bad, cached: true }));
+    const toast = vi.fn();
+    await open(toast);
+    await act(async () => { fireEvent.click(button()); });
+    expect(api.codexGet.mock.calls).toEqual([['SRMI', false], ['SRMI', true]]);
+    expect(toast.mock.calls[0]).toEqual(['卡池更新失敗（星鐵：卡池時間表：HTTP 500）', 'error']);
+  });
 });

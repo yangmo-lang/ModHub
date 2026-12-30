@@ -27,7 +27,11 @@ function currentPools(preview, now = Date.now(), limit = 4) {
 
 /** 讀圖鑑快取（不存在就 null） */
 function readCodexCache(userDataDir, gameId) {
-  try { return JSON.parse(fs.readFileSync(path.join(userDataDir, 'codex', `${gameId}.json`), 'utf8')); } catch { return null; }
+  try {
+    const d = JSON.parse(fs.readFileSync(path.join(userDataDir, 'codex', `${gameId}.json`), 'utf8'));
+    // 卡池來源讀不到時留著上次的：時間以卡池真正讀到的那次為準
+    return d?.preview?.poolsAt === undefined ? d : { ...d, fetchedAt: d.preview.poolsAt };
+  } catch { return null; }
 }
 
 /** 抽卡統計 → 總覽要的保底資訊 */

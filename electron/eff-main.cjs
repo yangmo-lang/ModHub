@@ -108,6 +108,10 @@ function register(ipcMain, ctx) {
     } catch (err) {
       // 防毒把暫存區的下載檔隔離時，Windows 只回「UNKNOWN: unknown error, open ...」，換成看得懂的說明
       const why = eff.explainBlockedDownload(err, work);
+      if (err.rollback) {
+        const { left, backupDir } = err.rollback;
+        why.message = `${humanize(why)}。${left.length ? `有 ${left.length} 個檔案沒有還原（${left.join('、')}），原本的檔案在備份資料夾：${backupDir}` : '遊戲資料夾已經改回原本的樣子'}`;
+      }
       if (why.code === 'EFF_AV_BLOCKED') {
         const b = await ctx.dialog.showMessageBox(win, {
           type: 'warning',
@@ -124,7 +128,8 @@ function register(ipcMain, ctx) {
       throw why;
     } finally {
       ctx.emit('eff:progress', null);
-      installer.removeTree(work);
+      // 剛好被掃毒開著而刪不掉：不能蓋掉安裝結果，下次開 ModHub 會再清
+      try { installer.removeTree(work); } catch (e) { console.warn('清 EFF 暫存失敗，下次啟動再清：', e); }
     }
   });
 }

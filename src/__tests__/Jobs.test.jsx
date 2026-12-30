@@ -60,6 +60,17 @@ describe('JobsPanel', () => {
     expect(api.openExternal).toHaveBeenCalledWith('https://www.nexusmods.com/x');
   });
 
+  it('等待中的也可以暫停、取消；「全部暫停」包含它們', () => {
+    const list = ['downloading', 'queued', 'queued'].map((status, i) => ({ id: `q${i}`, title: `t${i}`, gameId: 'SRMI', source: 'gamebanana', status, received: 0, total: 10 }));
+    render(<JobsPanel open jobs={list} onInstall={() => {}} onDismiss={() => {}} gameNames={names} />);
+    expect(screen.getByText('t1').nextSibling.textContent).toMatch(/等待中/);
+    expect(screen.getAllByText('暫停')).toHaveLength(3);
+    expect(screen.getAllByText('取消')).toHaveLength(3);
+    api.pauseJob.mockClear();
+    fireEvent.click(screen.getByText('全部暫停'));
+    expect(api.pauseJob.mock.calls).toEqual([['q0'], ['q1'], ['q2']]);
+  });
+
   it('全部繼續、清除已完成', () => {
     const onDismiss = vi.fn();
     const list = [

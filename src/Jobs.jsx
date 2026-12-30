@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { fmtSize } from './common.jsx';
 import { useDialog } from './lib/useDialog.js';
 import { errText } from './lib/errText.js';
+import { fixesNow } from './lib/fixLeftover.js';
 
 const api = window.modhub;
 const STATUS = {
@@ -56,7 +57,7 @@ export function JobsPanel({ jobs, open, onClose, onInstall, onDismiss, onShowIns
   const [passwords, setPasswords] = useState({});
   const [bulk, setBulk] = useState({ busy: false, msg: '' });
   if (!jobs.length || !open) return null;
-  const downloading = jobs.filter((j) => j.status === 'downloading');
+  const downloading = jobs.filter((j) => ['downloading', 'queued'].includes(j.status));
   const resumable = jobs.filter(canResume);
   const finished = jobs.filter((j) => ['done', 'cancelled'].includes(j.status));
   const updates = quickUpdates(jobs);
@@ -112,7 +113,7 @@ export function JobsPanel({ jobs, open, onClose, onInstall, onDismiss, onShowIns
               )}
               <div className="job-actions">
                 {j.status === 'ready' && <button className="link" onClick={() => onInstall(j)}>安裝…</button>}
-                {j.status === 'downloading' && <button className="link" onClick={() => api.pauseJob(j.id)}>暫停</button>}
+                {['downloading', 'queued'].includes(j.status) && <button className="link" onClick={() => api.pauseJob(j.id)}>暫停</button>}
                 {j.needsLink && <button className="link" onClick={() => api.openExternal(j.pageUrl)}>開啟網頁</button>}
                 {canResume(j) && <button className="link" onClick={() => api.resumeJob(j.id)}>{j.status === 'paused' ? '繼續' : '從中斷處繼續'}</button>}
                 {j.status === 'done' && onShowInstalled && j.installedPath && j.installedLoader !== 'eff' && <button className="link" onClick={() => onShowInstalled(j.gameId, j.installedPath)}>在清單裡看</button>}
@@ -200,12 +201,13 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
     const opts = { folderName, excludeExecutables: excludeExec, replace: replacing, disableOthers: disableOthers && !toEff };
     if (replacing) opts.replacePath = old.path;
     if (variant) opts.variant = variant;
+    const fixes = opts.disableOthers ? fixesNow(job.gameId) : null;
     if (toEff) opts.loader = 'eff';
     else if (target.startsWith('char:')) opts.charId = target.slice(5);
     else if (target.startsWith('cat:')) opts.categoryName = target.slice(4);
     try {
       const p = await api.installJob(job.id, opts);
-      onDone(p);
+      onDone(p, fixes);
     } catch (e) {
       setErr(errText(e));
       setBusy(false);

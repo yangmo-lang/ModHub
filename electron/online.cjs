@@ -19,7 +19,7 @@ const backups = require('./backups.cjs');
 const store = require('./jobs-store.cjs');
 const { createCache, withFallback } = require('./offline-cache.cjs');
 
-const ALLOWED_EXTERNAL = /^https:\/\/((www\.)?gamebanana\.com|(www\.|next\.)?nexusmods\.com|users\.nexusmods\.com|(hsr|ww|zzz)\.nanoka\.cc|wiki\.skland\.com|www\.skland\.com|ef\.yituliu\.cn|cos\.yituliu\.cn|github\.com|creativecommons\.org|([a-z0-9-]+\.)?bilibili\.com|b23\.tv|(www\.|m\.)?youtube\.com|youtu\.be|bannerhistory\.app|wiki\.biligame\.com|www\.zmdmap\.com|www\.virustotal\.com|enka\.network)\//i;
+const ALLOWED_EXTERNAL = /^https:\/\/((www\.)?gamebanana\.com|(www\.|next\.)?nexusmods\.com|users\.nexusmods\.com|(hsr|ww|zzz|gi)\.nanoka\.cc|m7a\.top|maaend\.com|one-dragon\.com|blueprint\.akedata\.wiki|talospioneers\.com|endfieldtools\.dev|gamewith\.net|gamerch\.com|hongshanacademy\.com|wiki\.skland\.com|www\.skland\.com|ef\.yituliu\.cn|cos\.yituliu\.cn|github\.com|creativecommons\.org|([a-z0-9-]+\.)?bilibili\.com|b23\.tv|(www\.|m\.)?youtube\.com|youtu\.be|bannerhistory\.app|wiki\.biligame\.com|www\.zmdmap\.com|www\.virustotal\.com|enka\.network)\//i;
 
 function register(ipcMain, ctx) {
   // ctx: { getSettings, saveSettings, modsDirFor(gameId), matcherFor(gameId), toTw }
@@ -31,6 +31,21 @@ function register(ipcMain, ctx) {
   });
   const jobs = new Map();
   const controllers = new Map();
+  // 同時最多下載幾個；其他的照順序等（清單上顯示「等待中」），一次更新幾十個才不會互相搶到逾時
+  const MAX_DOWNLOADS = 3;
+  let downloads = 0;
+  const line = [];
+  /** 輪到了就回 null，不然回一個輪到才完成的 Promise（等的時候按暫停、取消會丟 AbortError） */
+  function takeTurn(signal) {
+    if (downloads < MAX_DOWNLOADS && !line.length) { downloads++; return null; }
+    return new Promise((resolve, reject) => {
+      const leave = () => { line.splice(line.indexOf(go), 1); reject(signal.reason); };
+      const go = () => { signal.removeEventListener('abort', leave); downloads++; resolve(); };
+      signal.addEventListener('abort', leave, { once: true });
+      line.push(go);
+    });
+  }
+  const endTurn = () => { downloads--; line.shift()?.(); };
   const storeFile = () => path.join(ud(), 'download-jobs.json');
   let saved = ''; // 上次寫進檔案的內容：進度回報很頻繁，內容沒變就不寫
   // 啟動時清單被占用、讀不到：上次的工作還在檔案裡，讀到之前不能寫，讀到後和這次的合在一起存，下次開啟再接回來
@@ -236,12 +251,20 @@ function register(ipcMain, ctx) {
     controllers.set(j.id, ac);
     let downloading = false;
     let linking = false;
+    let turn = false; // 占著一個下載名額
     try {
       let archive = j.localPath || j.archivePath; // 已經下載完（只是解壓沒成功）就不重抓
       if (!archive) {
-        update(j, { status: 'downloading', error: undefined, resumable: undefined, retrying: undefined });
+        const clean = { error: undefined, resumable: undefined, retrying: undefined };
+        const waitTurn = takeTurn(ac.signal);
+        if (waitTurn) {
+          update(j, { status: 'queued', ...clean });
+          await waitTurn;
+        }
+        turn = true;
+        update(j, { status: 'downloading', ...clean });
         linking = true;
-        const url = await getUrl();
+        const url = await j._getUrl(); // 等的時候可能換成新的連結（handleNxm）
         linking = false;
         archive = path.join(dirs().downloads, j.id, net.safeFileName(j.fileName));
         downloading = true;
@@ -259,6 +282,8 @@ function register(ipcMain, ctx) {
           if (got.toLowerCase() !== md5.toLowerCase()) throw new Error('檔案校驗失敗（MD5 不符），已取消安裝');
         }
         j.archivePath = archive;
+        turn = false;
+        endTurn();
       }
       update(j, { status: 'extracting', error: undefined, resumable: undefined, needPassword: undefined });
       const staging = installer.newStagingDir(dirs().staging);
@@ -306,6 +331,7 @@ function register(ipcMain, ctx) {
       }
     } finally {
       controllers.delete(j.id);
+      if (turn) endTurn();
     }
   }
 
@@ -441,8 +467,8 @@ function register(ipcMain, ctx) {
   function resume(j) {
     if (!j._getUrl || j.needsLink || controllers.has(j.id) || !(j.status === 'paused' || (j.status === 'error' && j.resumable))) return false;
     // GameBanana 的連結重新問一次：原本的可能已經失效（作者換了檔案會講清楚，而不是一直 404）。
-    // Nexus 的 _getUrl 可能帶著 nxm 的 key，要沿用
-    prepare(j, j.source === 'gamebanana' ? linkFor(j) : j._getUrl, j._opts);
+    // Nexus 免費會員的 _getUrl 帶著 nxm 的 key，要沿用；Premium 不需要，沿用過期的 key 反而一直失敗
+    prepare(j, j.source === 'gamebanana' || isPremium() ? linkFor(j) : j._getUrl, j._opts);
     return true;
   }
 
@@ -547,7 +573,11 @@ function register(ipcMain, ctx) {
   /** 處理 nxm:// 連結（免費會員從網頁按 Mod Manager Download） */
   async function handleNxm(link) {
     const n = nx.parseNxm(link);
-    if (!n) return;
+    if (!n) {
+      return dialog.showErrorBox('ModHub', /^nxm:\/\/[^/]+\/collections\//i.test(String(link))
+        ? 'ModHub 不支援 Nexus 的合集（Collection）連結。請打開合集裡各個 MOD 的頁面，再按「Mod Manager Download」。'
+        : '看不懂這個 Nexus 連結，沒有開始下載。請回到 MOD 頁面的「Files」分頁，再按一次「Mod Manager Download」。');
+    }
     const gameId = nx.gameIdForDomain(n.domain);
     const key = getNexusKey();
     if (!gameId) return dialog.showErrorBox('ModHub', `不支援的遊戲：${n.domain}`);
@@ -566,6 +596,7 @@ function register(ipcMain, ctx) {
       && (!['done', 'cancelled', 'error'].includes(x.status) || x.resumable || x.needPassword));
     if (old) {
       if (wait && inst && old.status !== 'installing') Object.assign(old, installed.replaceFields(inst, mods));
+      if (old.status === 'queued') old._getUrl = linkFor(old, n); // 還在排隊：輪到時用這次的新連結
       if (!controllers.has(old.id) && (old.status === 'paused' || (old.status === 'error' && old.resumable))) prepare(old, linkFor(old, n));
       return focusJob(old);
     }
@@ -645,6 +676,7 @@ function register(ipcMain, ctx) {
   ipcMain.handle('jobs:cancel', (_e, id) => {
     const j = jobs.get(id);
     if (!j) return false;
+    j._pausing = false; // 剛按過「暫停」、還沒停下來就按移除：以移除為準
     controllers.get(id)?.abort();
     // 排隊等重新解壓的（沒有 controller）也要移得掉
     if (['ready', 'error', 'cancelled', 'done', 'paused'].includes(j.status) || (!controllers.has(id) && j.status !== 'installing')) {
@@ -655,7 +687,7 @@ function register(ipcMain, ctx) {
 
   ipcMain.handle('jobs:pause', (_e, id) => {
     const j = jobs.get(id);
-    if (!j || j.status !== 'downloading' || !controllers.has(id)) return false;
+    if (!j || !['downloading', 'queued'].includes(j.status) || !controllers.has(id) || controllers.get(id).signal.aborted) return false;
     j._pausing = true;
     controllers.get(id).abort();
     return true;
@@ -746,7 +778,9 @@ function register(ipcMain, ctx) {
         categoryDir = root; // 不分類
         folderName = scanner.looseName(analysis.root, installer.sanitizeEntryPath(folderName || analysis.rootName).split(path.sep).pop(), scanOpts);
       }
+      const { onWarn, finish } = afterInstall(j);
       const target = installer.install({
+        onWarn,
         modsRoot: root,
         categoryDir,
         analysis,
@@ -759,15 +793,8 @@ function register(ipcMain, ctx) {
         backupNote: { gameId: j.gameId },
       });
       // 裝好了才停用其他的：先停用的話，安裝失敗時整個分類會變成全部停用
-      const note = opts.disableOthers && !scanner.isLoose(root, target) ? await disableOthers(j.gameId, target) : undefined;
-      backups.autoPrune(dirs().backups, ctx.getSettings().backupKeep, shell.trashItem).catch(() => {});
-      // 壓縮檔裡沒有圖片時，存一張線上預覽圖（使用者自己換過的預覽圖已經帶過來，不要蓋掉）
-      if (!analysis.hasImage && j.thumb && !scanner.customCover(target)) {
-        try { await saveThumb(j.thumb, target); } catch (e) { console.warn('下載預覽圖失敗：', e); }
-      }
-      cleanup(j);
-      j._plan = undefined;
-      update(j, { status: 'done', installedPath: target, note, ...replaced });
+      const note = opts.disableOthers ? await disableOthers(j.gameId, root, target) : undefined;
+      await finish(target, analysis, { note, ...replaced });
       return target;
     } catch (e) {
       j._plan = undefined;
@@ -777,9 +804,35 @@ function register(ipcMain, ctx) {
     }
   });
 
+  /**
+   * MOD 已經搬進遊戲資料夾之後的收尾。做不到的只寫在完成的項目上，不能變成「安裝失敗」：
+   * 使用者會再按一次，結果找不到檔案，或裝成兩份
+   */
+  function afterInstall(j) {
+    const failed = new Set();
+    const notes = [];
+    const finish = async (target, analysis, patch) => {
+      if (patch.note) notes.push(patch.note);
+      backups.autoPrune(dirs().backups, ctx.getSettings().backupKeep, shell.trashItem).catch(() => {});
+      // 壓縮檔裡沒有圖片時，存一張線上預覽圖（使用者自己換過的預覽圖已經帶過來，不要蓋掉）
+      try {
+        if (!analysis.hasImage && j.thumb && !scanner.customCover(target)) await saveThumb(j.thumb, target);
+      } catch (e) { console.warn('下載預覽圖失敗：', e); }
+      cleanup(j);
+      // 清掉暫存後磁碟可能有空間了，再記一次
+      if (failed.has('meta')) try { installer.writeMeta(target, j.meta); failed.delete('meta'); } catch { /* 下面會說 */ }
+      if (failed.has('meta')) notes.push('MOD 裝好了，但沒有記到線上來源，之後不會提醒更新；可以在 MOD 卡片按「連結線上來源…」補上');
+      if (failed.has('cover')) notes.push('MOD 裝好了，但裡面的 _cover 圖片沒有改名，可能會被當成分類資料夾');
+      j._plan = undefined;
+      update(j, { ...patch, status: 'done', installedPath: target, note: notes.join('；') || undefined });
+    };
+    return { onWarn: (kind) => failed.add(kind), finish };
+  }
+
   /** 停用同一個分類裡的其他 MOD（可以復原）；有沒停用到的就回傳說明，MOD 已經裝好，不算安裝失敗 */
-  async function disableOthers(gameId, target) {
+  async function disableOthers(gameId, root, target) {
     try {
+      if (scanner.isLoose(root, target)) return undefined;
       const dir = path.dirname(target);
       const others = fs.readdirSync(dir, { withFileTypes: true })
         .filter((e) => e.isDirectory() && !scanner.isDisabledName(e.name)).map((e) => path.join(dir, e.name)).filter((p) => !installed.samePath(p, target));
@@ -805,7 +858,9 @@ function register(ipcMain, ctx) {
       const folderName = installer.sanitizeEntryPath(opts.folderName || analysis.rootName).split(path.sep).pop();
       // 不取代時先挑一個在 mods 與 mods_disabled 都沒用過的名稱
       const categoryDir = p.mods;
+      const { onWarn, finish } = afterInstall(j);
       const target = installer.install({
+        onWarn,
         modsRoot: p.plugin, // 取代的舊版可能在 mods_disabled（停用中），兩邊都在 plugin 底下
         categoryDir,
         analysis,
@@ -817,13 +872,7 @@ function register(ipcMain, ctx) {
         meta: j.meta,
         backupNote: { gameId: 'EFF' },
       });
-      backups.autoPrune(dirs().backups, ctx.getSettings().backupKeep, shell.trashItem).catch(() => {});
-      if (!analysis.hasImage && j.thumb) {
-        try { await saveThumb(j.thumb, target); } catch (e) { console.warn('下載預覽圖失敗：', e); }
-      }
-      cleanup(j);
-      j._plan = undefined;
-      update(j, { status: 'done', installedPath: target, installedLoader: 'eff', ...replaced });
+      await finish(target, analysis, { installedLoader: 'eff', ...replaced });
       return target;
     } catch (e) {
       j._plan = undefined;

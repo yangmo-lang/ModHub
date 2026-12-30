@@ -262,14 +262,14 @@ function updateSetup(t, { settings = {}, ctx = {} } = {}) {
   const runs = [];
   const step = async () => { t.mock.timers.tick(30000); await flush(60); };
   /** 這一輪的紀錄：[[名稱, 'success' | 'error']] */
-  const finish = async (list) => {
+  const finish = async (list, ms = 60000) => {
     const start = Date.now();
-    runs.push({ startedAt: new Date(start).toISOString(), endedAt: new Date(start + 60000).toISOString(), tasks: [], logs: list.flatMap(([name, type], i) => [
+    runs.push({ startedAt: new Date(start).toISOString(), endedAt: new Date(start + ms).toISOString(), tasks: [], logs: list.flatMap(([name, type], i) => [
       { taskId: 200000001 + i, type: 'info', message: `任務開始: ${name}`, timestamp: new Date(start + i * 1000).toISOString() },
       { taskId: 200000001 + i, type, message: `任務結束: ${name}`, timestamp: new Date(start + i * 1000 + 500).toISOString() },
     ]) });
     h.w('history/i1.json', JSON.stringify(runs));
-    t.mock.timers.setTime(start + 60000);
+    t.mock.timers.setTime(start + ms);
     await step();
   };
   /** MaaEnd 啟動後自己裝更新：檔案全部換新，補丁不見 */
@@ -323,6 +323,24 @@ test('定時：MaaEnd 剛更新而有項目失敗 → 補丁重新套好，只�
   assert.deepEqual(h.config().instances, before);
   assert.equal(h.config().settings.secret, 'keep-me');
   assert.equal(h.settings().mePaused, null);
+});
+
+test('定時：每一項都失敗 → 關掉遊戲重開再跑一次；拖很久才失敗的不重跑', async (t) => {
+  const bad = [['🤝拜訪好友', 'error'], ['⚔️協議空間', 'error'], ['🎁基建任務', 'error'], ['關閉遊戲（PC）', 'success']];
+  for (const slow of [false, true]) {
+    await t.test(slow ? '很慢' : '很快', async (tt) => {
+      const h = updateSetup(tt);
+      await h.api.run('schedule');
+      state.running = ['Endfield.exe'];
+      state.killed = [];
+      if (slow) await h.finish(bad, 90 * 60000); else await h.finish(bad);
+      assert.equal(h.elevated.length, slow ? 1 : 2);
+      assert.equal(state.killed.length, slow ? 0 : 1);
+      if (slow) { assert.equal(h.ended.length, 1); return; }
+      await h.finish([['🤝拜訪好友', 'success'], ['⚔️協議空間', 'success'], ['🎁基建任務', 'success'], ['關閉遊戲（PC）', 'success']]);
+      assert.deepEqual([h.ended.length, h.ended[0].summary.fail, h.ended[0].summary.retried], [1, 0, '每一項都失敗']);
+    });
+  }
 });
 
 test('重跑途中 ModHub 被關掉：下次開啟時把勾選還原', async (t) => {

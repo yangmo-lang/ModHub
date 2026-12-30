@@ -177,6 +177,55 @@ function cleanShowcase(raw, now = Date.now()) {
     .map(([g, list]) => [g, asArr(list).map((p) => cleanPlayer(g, p, now)).filter(Boolean).slice(0, SHOWCASE_MAX)]));
 }
 
+const plain = (v) => v === null || leaf(v) || typeof v === 'boolean';
+/** 只留文字、數字、開關；deep 裡的欄位另外處理 */
+const flat = (o, ...deep) => Object.fromEntries(Object.entries(o).filter(([k, v]) => plain(v) || (deep.includes(k) && v)));
+const texts = (o, keys) => Object.fromEntries(keys.map((k) => [k, typeof o[k] === 'string' ? o[k] : '']));
+/** { 遊戲: 內容 } → 只留認得的遊戲代號 */
+const byGame = (raw, fn) => Object.fromEntries(Object.entries(asObj(raw)).filter(([g]) => GAME_ID.test(g)).map(([g, v]) => [g, fn(v)]));
+const eachValue = (o, fn) => Object.fromEntries(Object.entries(asObj(o)).map(([k, v]) => [k, fn(v)]).filter(([, v]) => v !== null));
+const member = (m) => ({ ...flat(m), ...(isObj(m.weapon) && { weapon: flat(m.weapon) }) });
+
+/** 戰績歷史的一期 */
+function cleanChallenge(ch) {
+  if (!isObj(ch)) return null;
+  return {
+    ...flat(ch), ...texts(ch, ['title', 'name', 'begin', 'end']),
+    summary: objects(ch.summary).map((s) => flat(s)),
+    floors: objects(ch.floors).map((f) => ({ ...flat(f), ...texts(f, ['time']), teams: objects(f.teams).map((t) => ({ ...flat(t), members: objects(t.members).map(member) })) })),
+  };
+}
+
+/**
+ * 匯入檔可能被改過：每一區先整理成各功能讀得懂的樣子，格式不對的那幾筆略過。
+ * 混進一筆壞的，整個清單就會一直顯示不出來；寫到一半才出錯，則會只匯入一部分
+ */
+function cleanData(data) {
+  const out = { ...data };
+  const fix = (key, ok, fn) => { if (ok(data[key])) out[key] = fn(data[key]); else delete out[key]; };
+  fix('presets', isObj, (v) => byGame(v, (list) => objects(list).filter((p) => p.id && leaf(p.id) && typeof p.name === 'string' && Array.isArray(p.enabled))
+    .map((p) => ({ ...flat(p), enabled: p.enabled.filter((k) => typeof k === 'string') }))));
+  fix('tags', isObj, (v) => byGame(v, (map) => eachValue(map, (x) => (isObj(x) && (x.tags === undefined || (Array.isArray(x.tags) && x.tags.every((t) => typeof t === 'string')))
+    ? { ...flat(x, 'tags'), ...texts(x, ['note']) } : null))));
+  fix('gacha', isObj, (v) => byGame(v, (list) => objects(list).filter((a) => isObj(a.account) && a.account.id && leaf(a.account.id) && Array.isArray(a.records)).map((a) => ({
+    ...flat(a, 'history'), ...(isObj(a.official) && { official: a.official }),
+    updatedAt: Number(a.updatedAt) || 0, account: flat(a.account), records: objects(a.records).filter((r) => r.id && leaf(r.id)).map((r) => flat(r)),
+  }))));
+  fix('planner', isObj, (v) => byGame(v, (p) => (isObj(p) ? {
+    ...flat(p), ...(isObj(p.farm) && { farm: p.farm }),
+    entries: objects(p.entries).filter((e) => ['key', 'id', 'kind', 'name'].every((k) => e[k] === undefined || plain(e[k]))),
+    inventory: Object.fromEntries(Object.entries(asObj(p.inventory)).filter(([, n]) => Number.isFinite(Number(n)) && leaf(n))),
+  } : {})));
+  fix('recordsHistory', isObj, (v) => byGame(v, (byUid) => eachValue(byUid, (entries) => (isObj(entries) ? eachValue(entries, cleanChallenge) : null))));
+  fix('onlineFavs', isObj, (v) => ({
+    mods: objects(v.mods).filter((m) => m.id && leaf(m.id)).map((m) => flat(m)),
+    authors: objects(v.authors).filter((a) => a.id && leaf(a.id)).map((a) => ({ ...flat(a), ...(isObj(a.seenAt) && { seenAt: flat(a.seenAt) }) })),
+  }));
+  fix('hoyoCodes', isObj, (v) => eachValue(v, (used) => (isObj(used) ? eachValue(used, (x) => (isObj(x) ? flat(x) : null)) : null)));
+  fix('bpHistory', Array.isArray, (v) => objects(v).filter((x) => x.id && leaf(x.id)).map((x) => flat(x)));
+  return out;
+}
+
 // localStorage 只有介面讀得到：匯出前介面先交過來放著。在這裡註冊是因為只有匯出會用到
 let stashedLocal = {};
 let ipcMain;
@@ -256,7 +305,8 @@ function nested(o, depth) {
 }
 
 /** 每一區有多少東西（給匯入前的確認畫面） */
-function summarize(data, { settingKeys = Object.keys(asObj(data.settings)) } = {}) {
+function summarize(raw, { settingKeys = Object.keys(asObj(raw.settings)) } = {}) {
+  const data = cleanData(raw);
   const count = (o) => Object.values(o || {}).reduce((s, v) => s + (Array.isArray(v) ? v.length : isObj(v) ? Object.keys(v).length : 0), 0);
   const gacha = Object.values(data.gacha || {}).flat();
   const plans = Object.values(data.planner || {}).reduce((s, p) => s + (Array.isArray(p?.entries) ? p.entries.length : 0), 0);
@@ -317,7 +367,7 @@ function backupBeforeImport(userDataDir, now) {
 }
 
 /**
- * 匯入（合併）：
+ * 匯入（合併）。先整理好、全部合併完才開始寫檔：
  * - 設定：只收 settingKeys 裡的鍵，覆蓋目前的值；資料夾與定時（automation）要另外勾才會匯入
  * - 預設組合：依組合 id 合併（同 id 用匯入的）
  * - 角色手動對應、MOD 標籤：依資料夾 / MOD 合併（同一個用匯入的）
@@ -331,11 +381,13 @@ function backupBeforeImport(userDataDir, now) {
  * - 藍圖收藏、抽卡規劃與配隊：這裡只回報有匯入，實際由介面寫回 localStorage
  * @returns { settings: 新設定, backupDir, done: [區塊], skipped: [這台電腦上不存在、沒有匯入的路徑設定] }
  */
-function applyImport(userDataDir, settings, data, sections, { settingKeys, defaults, now = Date.now(), pathExists = fs.existsSync } = {}) {
-  validate(data);
+function applyImport(userDataDir, settings, raw, sections, { settingKeys, defaults, now = Date.now(), pathExists = fs.existsSync } = {}) {
+  const data = cleanData(validate(raw));
   const want = new Set((sections || SECTIONS).filter((s) => SECTIONS.includes(s)));
   const f = files(userDataDir);
-  const backupDir = backupBeforeImport(userDataDir, now);
+  const staged = new Map(); // 檔案 → [內容, 縮排]
+  const read = (file, fallback) => (staged.has(file) ? staged.get(file)[0] : readJson(file, fallback));
+  const stage = (file, content, space) => staged.set(file, [content, space]);
   let next = { ...settings };
   const done = [];
 
@@ -363,24 +415,22 @@ function applyImport(userDataDir, settings, data, sections, { settingKeys, defau
     done.push('manualMap');
   }
   if (want.has('presets') && isObj(data.presets)) {
-    const all = readJson(f.presets, {}) || {};
+    const all = read(f.presets, {}) || {};
     for (const [g, list] of Object.entries(data.presets)) {
       if (!GAME_ID.test(g) || !Array.isArray(list)) continue;
       const byId = new Map((all[g] || []).map((p) => [p.id, p]));
-      for (const p of list) if (p && p.id && Array.isArray(p.enabled)) byId.set(p.id, p);
+      for (const p of list) byId.set(p.id, p);
       all[g] = [...byId.values()];
     }
-    writeJson(f.presets, all, 1);
+    stage(f.presets, all, 1);
     done.push('presets');
   }
   if (want.has('tags') && isObj(data.tags)) {
-    const all = readJson(f.tags, {}) || {};
+    const all = read(f.tags, {}) || {};
     for (const [g, map] of Object.entries(data.tags)) {
-      // 格式不對的那幾筆跳過：混進來一筆，整個遊戲的 MOD 清單就會顯示不出來
-      const ok = Object.entries(asObj(map)).filter(([, v]) => isObj(v) && (v.tags === undefined || (Array.isArray(v.tags) && v.tags.every((x) => typeof x === 'string'))));
-      if (GAME_ID.test(g) && isObj(map)) all[g] = { ...(all[g] || {}), ...Object.fromEntries(ok) };
+      if (GAME_ID.test(g) && isObj(map)) all[g] = { ...(all[g] || {}), ...map };
     }
-    writeJson(f.tags, all, 1);
+    stage(f.tags, all, 1);
     done.push('tags');
   }
   if (want.has('gacha') && isObj(data.gacha)) {
@@ -389,12 +439,12 @@ function applyImport(userDataDir, settings, data, sections, { settingKeys, defau
       for (const acc of list) {
         if (!acc?.account?.id || !Array.isArray(acc.records)) continue;
         const file = path.join(f.gacha, g, accountFile(acc.account.id));
-        const old = readJson(file, null);
+        const old = read(file, null);
         // 可能是以前的備份：兩邊都有的以比較新的為準，沒寫時間就留這台電腦的
         const [base, top] = !old || laterThan(acc.updatedAt, old.updatedAt) ? [old, acc] : [acc, old];
         const official = pickLater(old?.official, acc.official, 'fetchedAt');
         const history = lcx.mergeHistory(old?.history, acc.history);
-        writeJson(file, {
+        stage(file, {
           ...base,
           ...top,
           account: { ...base?.account, ...top.account },
@@ -408,15 +458,15 @@ function applyImport(userDataDir, settings, data, sections, { settingKeys, defau
     done.push('gacha');
   }
   if (want.has('planner') && isObj(data.planner)) {
-    const all = readJson(f.plans, {}) || {};
+    const all = read(f.plans, {}) || {};
     // 空的計畫（清空過目標後留下的 { entries: [], inventory: {} }）不要蓋掉這台電腦的計畫
     const isEmptyPlan = (p) => !(Array.isArray(p.entries) && p.entries.length) && !(isObj(p.inventory) && Object.values(p.inventory).some((n) => Number(n) > 0));
     for (const [g, plan] of Object.entries(data.planner)) if (GAME_ID.test(g) && isObj(plan) && !isEmptyPlan(plan)) all[g] = plan;
-    writeJson(f.plans, all, 1);
+    stage(f.plans, all, 1);
     done.push('planner');
   }
   if (want.has('recordsHistory') && isObj(data.recordsHistory)) {
-    const all = asObj(readJson(f.recordsHistory, {}));
+    const all = asObj(read(f.recordsHistory, {}));
     for (const [g, byUid] of Object.entries(data.recordsHistory)) {
       if (!GAME_ID.test(g) || !isObj(byUid)) continue;
       const cur = { ...asObj(all[g]) };
@@ -427,12 +477,12 @@ function applyImport(userDataDir, settings, data, sections, { settingKeys, defau
       }
       all[g] = cur;
     }
-    writeJson(f.recordsHistory, all);
+    stage(f.recordsHistory, all);
     done.push('recordsHistory');
   }
   if (want.has('showcaseSaved') && isObj(data.showcaseSaved)) {
-    const all = asObj(readJson(f.showcaseSaved, {}));
-    const recent = asObj(readJson(f.showcaseRecent, {}));
+    const all = asObj(read(f.showcaseSaved, {}));
+    const recent = asObj(read(f.showcaseRecent, {}));
     let moved = false;
     for (const [g, list] of Object.entries(cleanShowcase(data.showcaseSaved))) {
       const byUid = new Map(asArr(all[g]).filter((p) => p?.uid).map((p) => [p.uid, p]));
@@ -448,12 +498,12 @@ function applyImport(userDataDir, settings, data, sections, { settingKeys, defau
       }
       all[g] = [...byUid.values()];
     }
-    writeJson(f.showcaseSaved, all);
-    if (moved) writeJson(f.showcaseRecent, recent);
+    stage(f.showcaseSaved, all);
+    if (moved) stage(f.showcaseRecent, recent);
     done.push('showcaseSaved');
   }
   if (want.has('onlineFavs') && isObj(data.onlineFavs)) {
-    const cur = asObj(readJson(f.onlineFavs, {}));
+    const cur = asObj(read(f.onlineFavs, {}));
     const modKey = (m) => `${m.gameId}:${m.source}:${m.id}`;
     const mods = asArr(cur.mods);
     const seen = new Set(mods.map(modKey));
@@ -461,36 +511,38 @@ function applyImport(userDataDir, settings, data, sections, { settingKeys, defau
     const authors = asArr(cur.authors);
     const ids = new Set(authors.map((a) => String(a.id)));
     for (const a of asArr(data.onlineFavs.authors)) if (isObj(a) && a.id && !ids.has(String(a.id))) { authors.push(a); ids.add(String(a.id)); }
-    writeJson(f.onlineFavs, { ...cur, mods, authors }, 1);
+    stage(f.onlineFavs, { ...cur, mods, authors }, 1);
     done.push('onlineFavs');
   }
   if (want.has('hoyoCodes') && isObj(data.hoyoCodes)) {
-    const st = asObj(readJson(f.hoyo, {}));
+    const st = asObj(read(f.hoyo, {}));
     const codes = { ...asObj(st.codes) };
     for (const [k, used] of Object.entries(data.hoyoCodes)) if (isObj(used)) codes[k] = { ...asObj(codes[k]), ...used };
-    writeJson(f.hoyo, { ...st, codes });
+    stage(f.hoyo, { ...st, codes });
     done.push('hoyoCodes');
   }
   if (want.has('modUsage') && isObj(data.modUsage)) {
-    const all = asObj(readJson(f.modUsage, {}));
+    const all = asObj(read(f.modUsage, {}));
     for (const [g, map] of Object.entries(data.modUsage)) {
       if (!GAME_ID.test(g) || !isObj(map)) continue;
       const cur = { ...asObj(all[g]) };
       for (const [k, at] of Object.entries(map)) if (Number(at) > 0) cur[k] = cur[k] ? Math.min(cur[k], Number(at)) : Number(at);
       all[g] = cur;
     }
-    writeJson(f.modUsage, all);
+    stage(f.modUsage, all);
     done.push('modUsage');
   }
   if (want.has('bpHistory') && Array.isArray(data.bpHistory)) {
-    const cur = asArr(readJson(f.bpHistory, []));
+    const cur = asArr(read(f.bpHistory, []));
     const ids = new Set(cur.map((x) => x?.id));
     const merged = [...cur, ...data.bpHistory.filter((x) => isObj(x) && x.id && !ids.has(x.id))];
     merged.sort((a, b) => (Number(b?.createdAt) || 0) - (Number(a?.createdAt) || 0));
-    writeJson(f.bpHistory, merged.slice(0, 50));
+    stage(f.bpHistory, merged.slice(0, 50));
     done.push('bpHistory');
   }
   if (want.has('localData') && isObj(data.localData)) done.push('localData');
+  const backupDir = backupBeforeImport(userDataDir, now);
+  for (const [file, [content, space]] of staged) writeJson(file, content, space);
   return { settings: next, backupDir, done, skipped };
 }
 

@@ -315,6 +315,8 @@ function register(ipcMain, ctx) {
     const role = await roleOn(gameId, os, uid);
     if (!role && cn && await roleOn(gameId, cn)) throw new Error('國服的兌換碼只能在遊戲裡輸入');
     if (!role) throw new Error(await offlineMessage(gameId, os) || '還沒登入 HoYoLAB：請先到抽卡紀錄或戰績登入');
+    // roleOn 找不到會改給第一個角色：兌換碼用掉就沒了，不能送到別的帳號
+    if (role.uid !== String(uid)) throw new Error('選的角色不在目前登入的帳號裡，兌換碼沒有送出。請關掉這個視窗再打開，重新選角色');
     const key = `${gameId}|${role.uid}`;
     const fj = (url, init) => login().hoyoCookieFetchJson(url, init, hd.GAMES[gameId].biz);
     redeeming.busy = true;

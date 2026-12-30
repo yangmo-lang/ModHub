@@ -9,6 +9,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const net = require('./net.cjs');
+const { writeJsonQuiet } = require('./json-store.cjs');
 // 斷線時底層丟的是英文「fetch failed」：換成看得懂的話
 const readable = (e) => (!e.timeout && net.isTransient(e) && !e.status ? new Error(`連不上伺服器，請檢查網路後再試（${e.message}）`) : e);
 const fetchJson = (url) => net.fetchJson(url).catch((e) => { throw readable(e); });
@@ -18,6 +19,7 @@ const schedule = require('./schedule.cjs');
 const BASE = 'https://static.nanoka.cc';
 const NANOKA_GAME = { SRMI: 'hsr', WWMI: 'ww', ZZMI: 'zzz', GIMI: 'gi' };
 const TTL = 6 * 60 * 60 * 1000;
+const RETRY_MS = 30 * 60 * 1000; // 有來源讀不到、或內容明顯不完整時，隔這麼久就再試
 
 // ---- 文字清理 ----
 function cleanText(s) {
@@ -440,16 +442,35 @@ function itemFinder(sections) {
   };
 }
 
-async function addSchedule(data, gameId, fetchSchedule = schedule.getSchedule) {
-  try {
-    const s = await fetchSchedule(gameId, { findItem: itemFinder(data.sections) });
-    data.preview.pools = s.pools;
-    data.preview.activities = s.activities;
-    data.preview.scheduleSources = s.sources;
-    data.preview.scheduleErrors = s.errors;
-  } catch (e) {
-    data.preview.scheduleErrors = [e.message];
+async function addSchedule(data, gameId, fetchSchedule = schedule.getSchedule, old = null) {
+  let s;
+  try { s = await fetchSchedule(gameId, { findItem: itemFinder(data.sections) }); } catch (e) {
+    s = { pools: [], activities: [], sources: [], errors: [e.message], failed: ['bannerhistory', 'bwiki'] };
   }
+  const failed = s.failed?.length > 0;
+  if (failed) s = schedule.keepFailed(s, old?.preview, Date.now(), old?.preview?.poolsAt ?? old?.fetchedAt);
+  data.preview.pools = s.pools;
+  data.preview.activities = s.activities;
+  data.preview.scheduleSources = s.sources;
+  data.preview.scheduleErrors = s.errors;
+  if (failed) poolsMissed(data, old);
+}
+
+/** 卡池這次沒讀完整：記下真正讀到的時間，早一點再試 */
+function poolsMissed(data, old) {
+  data.preview.poolsAt = old ? old.preview?.poolsAt ?? old.fetchedAt : 0;
+  data.retryAt = Date.now() + RETRY_MS;
+}
+
+/** 森空島的卡池、活動是另外載入的，有時等不到（null）：沿用上次的 */
+function keepWikiPools(data, wiki, old) {
+  if (wiki.charPools && wiki.activities) return;
+  const kept = (list) => (list || []).filter((x) => schedule.isRecent(x));
+  // 這次讀到的武器卡池照用，只補回沒讀到的角色卡池
+  if (!wiki.charPools) data.preview.pools = [...kept(old?.preview?.pools).filter((p) => p.type === '角色卡池' || !wiki.weaponPools), ...(data.preview.pools || [])];
+  if (!wiki.activities) data.preview.activities = kept(old?.preview?.activities);
+  data.preview.scheduleErrors = ['森空島的卡池或活動這次沒讀到'];
+  poolsMissed(data, old);
 }
 
 // ---- 快取 ----
@@ -461,12 +482,25 @@ function cacheFile(userDataDir, gameId) {
   return path.join(userDataDir, 'codex', `${gameId}.json`);
 }
 
+/** 還不用更新；上次沒讀完整的（retryAt）早一點再試 */
+function isFresh(d, now = Date.now()) {
+  if (d.retryAt) return d.retryAt > now && d.retryAt - now <= RETRY_MS;
+  return now - d.fetchedAt < TTL;
+}
+
+const charCount = (d) => d?.sections?.find((s) => s.kind === 'character')?.items?.length || 0;
+/** 來源改格式時常常不會出錯，只是讀不出東西：角色是空的、或少了一半以上，就當作這次沒讀到 */
+function checkComplete(data, old) {
+  const n = charCount(data);
+  if (!n || n * 2 < charCount(old)) throw Object.assign(new Error(`來源的角色資料不完整（只讀到 ${n} 位），格式可能改了`), { incomplete: true });
+}
+
 async function getCodex(userDataDir, gameId, opts = {}) {
   const { force = false, loadWiki, DETAIL } = opts;
   const file = cacheFile(userDataDir, gameId);
   let old = null;
   try { old = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
-  if (!force && old && Date.now() - old.fetchedAt < TTL) return { ...old, cached: true };
+  if (!force && old && isFresh(old)) return { ...old, cached: true };
   if (!NANOKA_GAME[gameId] && gameId !== 'EFMI') throw new Error('這個遊戲沒有圖鑑來源');
   let job = refreshing.get(file);
   if (!job) {
@@ -484,19 +518,33 @@ async function getCodex(userDataDir, gameId, opts = {}) {
 async function refresh(file, gameId, old, { loadWiki, DETAIL, fetchSchedule }) {
   let data;
   try {
-    if (gameId === 'EFMI') data = sklandCodex(await loadWiki(), DETAIL);
-    else {
-      data = await nanokaCodex(gameId);
-      await addSchedule(data, gameId, fetchSchedule);
-    }
+    const wiki = gameId === 'EFMI' ? await loadWiki() : null;
+    data = wiki ? sklandCodex(wiki, DETAIL) : await nanokaCodex(gameId);
+    checkComplete(data, old);
+    if (wiki) keepWikiPools(data, wiki, old);
+    else await addSchedule(data, gameId, fetchSchedule, old);
   } catch (e) {
     // 離線或來源掛掉：有上次的資料就先給（養成計算的角色清單也靠它），畫面上標明是舊的
-    if (old?.sections) return { ...old, cached: true, stale: true, error: e.message };
-    throw e;
+    if (!old?.sections) throw e;
+    const kept = { ...old, stale: true, error: e.message };
+    // 內容不完整的話馬上再抓也一樣：記在快取裡，過一會兒再試（連不上的不記，網路恢復就能更新）
+    if (e.incomplete) writeJsonQuiet(file, { ...kept, retryAt: Date.now() + RETRY_MS });
+    return { ...kept, cached: true };
   }
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(data), 'utf8');
+  writeJsonQuiet(file, data); // 存不進去也照樣給畫面
   return data;
 }
 
-module.exports = { getCodex, nanokaCodex, nanokaDetail, sklandCodex, cleanText, versionNewer, itemFinder, addSchedule };
+/** 點開項目的詳細資料，記到關掉程式；資料版本換了要重抓 */
+function createDetails(getData, fetchDetail = nanokaDetail) {
+  const cache = new Map();
+  return async (gameId, kind, id) => {
+    const version = (await getData(gameId)).versions?.latest;
+    if (!version) return null; // 終末地的說明已在清單資料裡
+    const key = `${gameId}:${version}:${kind}:${id}`;
+    if (!cache.has(key)) cache.set(key, await fetchDetail(gameId, kind, id, version));
+    return cache.get(key);
+  };
+}
+
+module.exports = { getCodex, createDetails, nanokaCodex, nanokaDetail, sklandCodex, cleanText, versionNewer, itemFinder, addSchedule };

@@ -329,8 +329,37 @@ function checkMod(modDir, { index = null, importerDir = '', cache = null } = {})
   return { issues, iniCount: inis.length, fingerprint: readAny ? hash.digest('hex') : null, namespaces, needs, keys };
 }
 
+/** ShaderFixes 裡是這個 MOD 自己的舊版（ModHub 放的），可以直接換新 */
+const OLD_FIX = 'ShaderFixes 裡放的是這個 MOD 的舊版著色器修正，按「複製到 ShaderFixes」換成新的（舊的會移到資源回收筒）';
+
+/**
+ * 有 .ini 的 MOD 另外附的 ShaderFixes 資料夾：放在 Mods 裡不會載入。沒有要說的就回傳 null
+ * @param own ModHub 替這個 MOD 放過的檔案（shaderFixes.ownedBy）
+ */
+function bundledFixes(modDir, index, importerDir, own = []) {
+  const inFolder = (f) => /[\\/]shaderfixes[\\/]/i.test(f);
+  if (!importerDir || ![...index.keys()].some(inFolder)) return null;
+  const { files, extra } = shaderFixes.fixesOf(modDir);
+  if (!files.length || !files.every((f) => inFolder(`${path.sep}${path.relative(modDir, f)}`))) return null;
+  const inis = listAllInis(modDir).map((f) => { try { return decodeIni(fs.readFileSync(f)); } catch { return ''; } }).join('\n').toLowerCase();
+  if (files.some((f) => inis.includes(path.basename(f).toLowerCase()))) return null; // ini 自己會從 MOD 資料夾載入
+  const placed = (f) => path.join(shaderFixes.fixesDir(importerDir), path.basename(f));
+  const same = (f) => { try { return shaderFixes.sha1(f) === shaderFixes.sha1(placed(f)); } catch { return false; } };
+  if (files.every(same)) return null;
+  // 除了變數和資源以外還有別的區段：少了著色器修正，ini 的部分照樣有效果
+  const works = /^[ \t]*\[(?!\s*(?:constants|resource))[^\]\r\n]+\]/im.test(inis);
+  const base = works ? { kind: 'fixextra', level: 'info' } : { kind: 'shaderfix', level: 'warn' };
+  const can = !extra && shaderFixes.canPlace(files, importerDir, own);
+  if (can && files.some((f) => fs.existsSync(placed(f)) && !same(f))) return { ...base, canApply: true, text: OLD_FIX };
+  if (files.every((f) => fs.existsSync(placed(f)))) return { ...base, text: 'ShaderFixes 裡已經有同名但內容不同的著色器修正（舊版，或別的 MOD 放的），生效的是那一份' };
+  return {
+    ...base, ...(can && { canApply: true }),
+    text: works ? `另外附了 ${files.length} 個著色器修正，要放到 ShaderFixes 才有作用；不放的話，其他部分照常` : `附的 ${files.length} 個著色器修正放在 Mods 裡不會生效，要放到 ShaderFixes`,
+  };
+}
+
 /** 沒有 .ini 的資料夾：盡量說清楚是哪一種情況、該怎麼做 */
-function explainNoIni(modDir, index, importerDir) {
+function explainNoIni(modDir, index, importerDir, own = []) {
   const files = [...index.keys()].map((f) => path.relative(path.resolve(modDir).toLowerCase(), f));
   const fixes = files.filter((f) => /(^|[\\/])shaderfixes[\\/][^\\/]+\.(txt|ini)$/i.test(f) || /-(vs|ps|cs|gs|hs|ds)(_replace)?\.txt$/i.test(f));
   if (fixes.length) {
@@ -338,8 +367,9 @@ function explainNoIni(modDir, index, importerDir) {
     const done = importerDir && fixes.every((f) => fs.existsSync(placed(f)));
     // 同名但內容不同：生效的是另一份（舊版，或別的 MOD 放的）
     const other = done && fixes.find((f) => { try { return shaderFixes.sha1(path.join(modDir, f)) !== shaderFixes.sha1(placed(f)); } catch { return false; } });
-    if (other) return { kind: 'shaderfix', level: 'warn', text: `ShaderFixes 裡的 ${path.basename(other)} 內容和這個 MOD 的不同（舊版，或別的 MOD 放的），生效的是那一份` };
     const { files: ready, extra } = shaderFixes.fixesOf(modDir);
+    if (other && own.length && !extra && shaderFixes.canPlace(ready, importerDir, own)) return { kind: 'shaderfix', level: 'warn', canApply: true, text: OLD_FIX };
+    if (other) return { kind: 'shaderfix', level: 'warn', text: `ShaderFixes 裡的 ${path.basename(other)} 內容和這個 MOD 的不同（舊版，或別的 MOD 放的），生效的是那一份` };
     return done
       ? { kind: 'shaderfix', level: 'info', text: '這是著色器修正，已經放在 ShaderFixes 資料夾裡生效；Mods 裡的這份不會載入' }
       : { kind: 'shaderfix', level: 'bad', ...(importerDir && ready.length && !extra && { canApply: true }), text: `這是著色器修正，放在 Mods 裡不會生效：要把 ${path.basename(fixes[0])}${fixes.length > 1 ? ` 等 ${fixes.length} 個檔案` : ''} 放到${importerDir ? ` ${path.join(importerDir, 'ShaderFixes')}` : '遊戲的 ShaderFixes 資料夾'}` };
@@ -468,9 +498,9 @@ const worst = (issues) => LEVELS.find((l) => issues.some((i) => i.level === l)) 
 /**
  * 整理整個遊戲的結果
  * @param mods 掃描結果的 mods（path, name, category, enabled, origin）
- * @param o { onProgress?, importerDir?（XXMI 的遊戲資料夾；EFF 沒有） }
+ * @param o { onProgress?, importerDir?（XXMI 的遊戲資料夾；EFF 沒有）, ownFixes?(MOD 路徑) → ModHub 替它放進 ShaderFixes 的檔案 }
  */
-async function checkAll(mods, { onProgress, importerDir = '' } = {}) {
+async function checkAll(mods, { onProgress, importerDir = '', ownFixes = () => [] } = {}) {
   const out = [];
   let i = 0;
   for (const m of mods) {
@@ -478,7 +508,11 @@ async function checkAll(mods, { onProgress, importerDir = '' } = {}) {
     const c = checkMod(m.path, { index: st.index, importerDir });
     const issues = [...c.issues];
     if (st.files === 0) issues.unshift({ kind: 'empty', level: 'bad', text: '資料夾是空的' });
-    else if (!c.iniCount) issues.unshift(explainNoIni(m.path, st.index, importerDir));
+    else if (!c.iniCount) issues.unshift(explainNoIni(m.path, st.index, importerDir, ownFixes(m.path)));
+    else {
+      const extra = bundledFixes(m.path, st.index, importerDir, ownFixes(m.path));
+      if (extra) issues.push(extra);
+    }
     const files = crypto.createHash('sha1');
     const root = path.resolve(m.path).toLowerCase().length;
     for (const [f, n] of [...st.index].filter(([f]) => !f.endsWith('.modhub.json')).sort((a, b) => (a[0] < b[0] ? -1 : 1))) files.update(`${f.slice(root)}:${n}\n`);

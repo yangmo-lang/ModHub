@@ -135,7 +135,7 @@ async function validateKey(apiKey) {
 
 /** 取得實際下載網址；免費會員要帶 nxm 連結裡的 key / expires */
 async function downloadLink(domain, modId, fileId, apiKey, nxm) {
-  const qs = nxm ? `?key=${encodeURIComponent(nxm.key)}&expires=${encodeURIComponent(nxm.expires)}` : '';
+  const qs = nxm?.key && nxm.expires ? `?key=${encodeURIComponent(nxm.key)}&expires=${encodeURIComponent(nxm.expires)}` : '';
   const r = await fetchJson(`${V1}/games/${domain}/mods/${modId}/files/${fileId}/download_link.json${qs}`, { headers: { apikey: apiKey } });
   if (!Array.isArray(r) || !r[0]?.URI) throw new Error('Nexus 沒有回傳下載連結');
   return r[0].URI;
@@ -145,11 +145,11 @@ async function fileInfo(domain, modId, fileId, apiKey) {
   return fetchJson(`${V1}/games/${domain}/mods/${modId}/files/${fileId}.json`, { headers: { apikey: apiKey } });
 }
 
-/** nxm://<domain>/mods/<modId>/files/<fileId>?key=..&expires=.. */
+/** nxm://<domain>/mods/<modId>/files/<fileId>?key=..&expires=..（key / expires 不一定有） */
 function parseNxm(link) {
-  const m = /^nxm:\/\/([^/]+)\/mods\/(\d+)\/files\/(\d+)\?(.*)$/i.exec(String(link || '').trim());
+  const m = /^nxm:\/\/([^/]+)\/mods\/(\d+)\/files\/(\d+)\/?(?:\?(.*))?$/i.exec(String(link || '').trim());
   if (!m) return null;
-  const q = new URLSearchParams(m[4]);
+  const q = new URLSearchParams(m[4] || '');
   return { domain: m[1].toLowerCase(), modId: m[2], fileId: m[3], key: q.get('key'), expires: q.get('expires') };
 }
 

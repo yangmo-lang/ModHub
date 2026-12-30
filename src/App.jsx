@@ -5,6 +5,7 @@ import Sidebar from './local/Sidebar.jsx';
 import LocalView from './local/LocalView.jsx';
 import { allSeen, problemKeys, saveSeen } from './lib/prelaunchSeen.js';
 import { cancelNote, markRandom } from './lib/launchCancel.js';
+import { fixesNow, tellFixes } from './lib/fixLeftover.js';
 import useModInsights from './local/useModInsights.js';
 import { useUpdate, UpdateBar } from './UpdateBar.jsx';
 import PageBoundary, { lazyRetry } from './PageBoundary.jsx';
@@ -103,6 +104,7 @@ export default function App() {
   const plannerFocus = useRef(null); // 圖鑑「去調整」要選的養成目標
   const [showRedeem, setShowRedeem] = useState(false); // Ctrl+K「兌換碼」
   const onlineMemo = useRef(null); // 線上下載上次的搜尋條件（切分頁會卸載那一頁）
+  const overviewMemo = useRef(null); // 總覽上次的內容：再進去先顯示，背景重讀
   const localMemo = useRef(new Map()); // 同上：本機 MOD 每個遊戲的多選與捲動位置
   const [jobs, setJobs] = useState([]);
   const [jobsOpen, setJobsOpen] = useJobsOpen(jobs);
@@ -366,6 +368,7 @@ export default function App() {
   const act = async (fn, okMsg) => {
     setBusy(true);
     const start = Date.now() - 50;
+    const fixes = fixesNow(scanId);
     try {
       await fn();
       if (okMsg) showToast(okMsg);
@@ -376,9 +379,11 @@ export default function App() {
     }
     const top = await api.undoPeek?.(scanId).catch(() => null);
     if (top && top.at >= start) attachToast({ label: '復原', run: undoLast });
+    tellFixes(scanId, fixes, showToast);
   };
   const undoLast = async () => {
     setBusy(true);
+    const fixes = fixesNow(scanId);
     try {
       const r = await api.undoMod(scanId);
       if (!r) showToast('沒有可以復原的操作');
@@ -389,6 +394,7 @@ export default function App() {
     } finally {
       await rescan();
     }
+    tellFixes(scanId, fixes, showToast);
   };
   const undoRef = useRef(undoLast);
   undoRef.current = undoLast;
@@ -530,9 +536,10 @@ export default function App() {
     };
     // 已經在執行就先問，不要默默再開一次（開遊戲前檢查的對話框接著按的，前面已經問過）
     if (!gui && !skipCheck) {
+      setLaunching(target); // 查有沒有在執行要 0.4 秒，按下去就要有反應
       const already = await Promise.resolve(api.gameRunning?.(target)).catch(() => false);
       if (await cancelled()) return;
-      if (already && !window.confirm(`「${tg?.name}」已經在執行，還要再啟動一次嗎？`)) return;
+      if (already && !window.confirm(`「${tg?.name}」已經在執行，還要再啟動一次嗎？`)) { setLaunching(null); return; }
     }
     let rnd = randomDone;
     if (!gui && !skipCheck && state?.settings?.prelaunchCheck !== false && !isEff) {
@@ -732,7 +739,7 @@ export default function App() {
       )}
 
       <main className="main">
-        {isHome ? <PageBoundary label="首頁總覽" resetKey="home"><Overview onOpen={openFromOverview} showToast={showToast} /></PageBoundary> : (
+        {isHome ? <PageBoundary label="首頁總覽" resetKey="home"><Overview memo={overviewMemo} onOpen={openFromOverview} showToast={showToast} /></PageBoundary> : (
         <>
         <div className="viewtabs">
           <button className={view === 'local' ? 'active' : ''} onClick={() => setView('local')}>本機 MOD{insights.updateCount ? <span className="tab-badge" title="可以更新的 MOD">{insights.updateCount}</span> : null}</button>
@@ -830,9 +837,10 @@ export default function App() {
           characters={installing.gameId === data.gameId ? data.allCharacters || [] : []}
           categories={installing.gameId === data.gameId ? data.categories : []}
           onClose={() => { rememberLater(installing.id); setInstalling(null); }}
-          onDone={(p) => {
+          onDone={(p, fixes) => {
             setInstalling(null);
             showToast(`已安裝到 ${p}（遊戲內按 F10 重新載入）`);
+            tellFixes(installing.gameId, fixes, showToast);
             if (installing.gameId === gameId) rescan();
           }}
         />
@@ -869,13 +877,14 @@ export default function App() {
           mods={data.gameId === gameId ? data.mods : []}
           showToast={showToast}
           onClose={() => setShowPresets(false)}
-          onApplied={(p, r) => {
+          onApplied={(p, r, fixes) => {
             setShowPresets(false);
             const parts = [`啟用 ${r.enabled}`, `停用 ${r.disabled}`];
             if (r.missing.length) parts.push(`${r.missing.length} 個找不到`);
             if (r.errors.length) showToast(`已套用「${p.name}」，但有 ${r.errors.length} 個 MOD 失敗：${r.errors[0]}`, 'error');
             else showToast(`已套用「${p.name}」：${parts.join('、')}（遊戲內按 F10 重新載入）`);
             if (r.enabled || r.disabled) attachToast({ label: '復原', run: undoLast });
+            tellFixes(gameId, fixes, showToast);
             rescan();
           }}
         />

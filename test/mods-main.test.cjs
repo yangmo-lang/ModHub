@@ -122,6 +122,32 @@ test('mods:rename 會把標籤跟著搬到新名稱', async () => {
   assert.deepEqual(scan.mods.find((m) => m.name === 'SkinRenamed').tags, ['泳裝']);
 });
 
+test('著色器修正：改名後還認得；停用、刪除時才列為留著，別的啟用中 MOD 也在用的不列', async () => {
+  const { call, mods, xxmi } = setup();
+  const NAME = '7464afc22fbdd73e-vs_replace.txt';
+  mk(mods, `Kafka/SkinA/ShaderFixes/${NAME}`, '修正');
+  const before = await call('shaderfix:leftover', 'SRMI');
+  assert.deepEqual(before, []);
+  assert.equal((await call('shaderfix:apply', 'SRMI', path.join(mods, 'Kafka', 'SkinA'))).copied, 1);
+  assert.equal(fs.readFileSync(path.join(xxmi, 'SRMI', 'ShaderFixes', NAME), 'utf8'), '修正');
+  const { path: now } = await call('mods:rename', 'SRMI', path.join(mods, 'Kafka', 'SkinA'), 'SkinC');
+  assert.deepEqual(await call('shaderfix:leftover', 'SRMI', before), []);
+  assert.deepEqual((await call('mods:health', 'SRMI')).shaderFixes.map((f) => [f.modName, f.mod]), [['SkinC', 'on']]);
+
+  const off = await call('mods:setEnabled', 'SRMI', now, false);
+  const left = await call('shaderfix:leftover', 'SRMI', before);
+  assert.deepEqual(left, [{ name: NAME, modName: 'SkinC', mod: 'off' }]);
+  assert.deepEqual(await call('shaderfix:leftover', 'SRMI', left), [], '本來就留著的不再提');
+  assert.deepEqual(await call('shaderfix:leftover', 'EFF', []), []);
+  mk(mods, `Loose/ShaderFixes/${NAME}`, '修正');
+  assert.deepEqual(await call('shaderfix:leftover', 'SRMI', before), [], '另一個啟用中的 MOD 也附了同一份');
+  fs.rmSync(path.join(mods, 'Loose', 'ShaderFixes'), { recursive: true });
+  fs.rmSync(off, { recursive: true });
+  assert.equal((await call('shaderfix:leftover', 'SRMI', left))[0].mod, 'gone', '停用後又刪掉：再說一次');
+  assert.equal((await call('shaderfix:remove', 'SRMI', [NAME])).removed, 1);
+  assert.deepEqual(await call('shaderfix:leftover', 'SRMI'), []);
+});
+
 test('shell:open 只開 Mods 裡面的路徑', async () => {
   const { call, mods } = setup();
   opened.length = 0;

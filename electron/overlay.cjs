@@ -86,6 +86,7 @@ function createOverlay(ctx) {
   let wide = false;
   let opening = false;
   let readyWin = null; // 介面已經在聽 overlay:show 的那個視窗
+  let shown = null; // 最後一次叫出時送的內容
   const sleep = ctx.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
 
   /** 剛建立的視窗要等介面掛好才收得到事件，否則第一次叫出會停在「讀取中」；最多等 3 秒 */
@@ -123,6 +124,14 @@ function createOverlay(ctx) {
     win.setAlwaysOnTop(true, 'screen-saver');
     // 點回遊戲就收起；地圖模式例外（內嵌地圖的 <webview> 會讓視窗失去焦點），用快捷鍵或 ✕ 收起
     win.on('blur', () => { if (!wide) hide(); });
+    const w = win;
+    // 換語言、介面當掉後重新載入：面板還開著就再告訴它一次是哪個遊戲，不然會停在「讀取中…」
+    w.webContents.on('did-finish-load', async () => {
+      if (readyWin !== w) return;
+      readyWin = null;
+      await waitReady(w);
+      if (!w.isDestroyed() && w.isVisible() && shown) w.webContents.send('overlay:show', shown);
+    });
     ctx.load(win, 'overlay');
     return win;
   }
@@ -141,19 +150,35 @@ function createOverlay(ctx) {
     try { await open(); } finally { opening = false; }
   }
 
+  let turn = 0; // 第幾次叫出：偵測結果回來時已經又叫出一次的話就不用了
+
+  /** 查程序清單要 0.4 秒：面板先出來，查到的和先猜的不同才更正 */
+  async function detect(w, prefer) {
+    const mine = ++turn;
+    const names = await (ctx.listProcesses || listProcesses)();
+    if (mine !== turn || w.isDestroyed()) return;
+    const running = detectGame(names, prefer);
+    const next = { gameId: running || prefer, detected: Boolean(running) };
+    if (next.gameId === shown.gameId && next.detected === shown.detected) return;
+    shown = next;
+    if (w.isVisible()) w.webContents.send('overlay:show', { ...next, correction: true });
+  }
+
   async function open() {
     const w = ensureWindow();
     const prefer = ctx.currentGame();
-    const [names] = await Promise.all([(ctx.listProcesses || listProcesses)(), waitReady(w)]);
+    await waitReady(w);
     if (w.isDestroyed()) return;
-    const running = detectGame(names, prefer);
-    const gameId = running || prefer;
+    // 上次偵測到在玩的那一款多半還開著
+    const guess = shown?.detected ? shown.gameId : prefer;
     const { workArea } = ctx.screen.getDisplayNearestPoint(ctx.screen.getCursorScreenPoint());
     w.setBounds(boundsFor(workArea));
-    w.webContents.send('overlay:show', { gameId, detected: Boolean(running) });
+    shown = { gameId: guess, detected: Boolean(shown?.detected) };
+    w.webContents.send('overlay:show', shown);
     w.show();
     w.focus();
     w.moveTop();
+    detect(w, prefer).catch((e) => console.warn('偵測執行中的遊戲失敗：', e));
   }
 
   function toggle() {

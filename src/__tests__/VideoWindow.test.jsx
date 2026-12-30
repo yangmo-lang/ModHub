@@ -210,4 +210,27 @@ describe('攻略影片視窗', () => {
     expect(wv.loadURL).toHaveBeenLastCalledWith('https://youtu.be/a');
     expect(screen.queryByText(/網頁載入失敗/)).toBeNull();
   });
+
+  it('還沒載完就當掉（不會再有 dom-ready）：重試也能直接載入', async () => {
+    const { container } = render(<VideoWindow />);
+    await act(async () => {});
+    await act(async () => { cbs.show({ gameId: 'SRMI' }); });
+    const wv = container.querySelector('webview');
+    wv.loadURL = vi.fn(() => Promise.resolve());
+    await emit(wv, 'render-process-gone', { details: { reason: 'oom' } });
+    await act(async () => { fireEvent.click(screen.getByText('重試')); });
+    expect(wv.loadURL).toHaveBeenCalledTimes(1);
+  });
+
+  it('影片網頁當掉：講出來，重試回到剛才看到的地方', async () => {
+    const url = 'https://www.youtube.com/watch?v=abc';
+    const { wv } = await open();
+    await emit(wv, 'did-navigate', { url });
+    localStorage.setItem('modhub.video', JSON.stringify({ SRMI: { site: 'youtube', url: `${url}&t=90` } }));
+    await emit(wv, 'render-process-gone', { details: { reason: 'oom' } });
+    expect(screen.getByText(/影片網頁當掉了/)).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByText('重試')); });
+    expect(wv.loadURL).toHaveBeenLastCalledWith(`${url}&t=90`);
+    expect(screen.queryByText(/影片網頁當掉了/)).toBeNull();
+  });
 });

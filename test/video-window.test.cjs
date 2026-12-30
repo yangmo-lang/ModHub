@@ -431,3 +431,14 @@ test('按播放後網站馬上又暫停：回報原因', async () => {
   assert.equal(r.ok, false);
   assert.match(r.message, /網站暫停了播放/);
 });
+
+test('影片網頁當掉：離開只看影片、不再算播放中', async (t) => {
+  const e = setup(t);
+  await e.video.open({});
+  const { guest } = e.attach();
+  guest.fire('media-started-playing');
+  guest.fire('enter-html-full-screen');
+  guest.fire('render-process-gone', {}, { reason: 'crashed' });
+  assert.deepEqual([e.video.state().only, e.video.state().playing], [false, false]);
+  assert.equal(e.timers.size, 0);
+});

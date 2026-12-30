@@ -47,6 +47,7 @@ export default function Overlay() {
   useAppearance(look);
   const gameRef = useRef(null);
   gameRef.current = gameId;
+  const openedRef = useRef(null); // 叫出面板時主程序給的那一款
   const settingsRef = useRef({});
   useEffect(() => { setRandomTag(settingsRef.current.randomOnLaunch?.[gameId]?.tag || ''); }, [gameId, games]);
 
@@ -71,8 +72,11 @@ export default function Overlay() {
     }).catch(() => {});
     loadState();
     api.overlayGetHotkey().then((h) => setHotkey(h.hotkey || '')).catch(() => {});
-    const off = api.onOverlayShow(({ gameId: g, detected: det }) => {
+    const off = api.onOverlayShow(({ gameId: g, detected: det, correction }) => {
       setRunning(det ? g : null);
+      // 更正：同一款只要補上「遊戲中」，打到一半的搜尋不要清掉；這期間自己切到別款的也不要被切走
+      if (correction && (g === gameRef.current || gameRef.current !== openedRef.current)) return;
+      openedRef.current = g;
       setMsg(null);
       setQuery('');
       setSel(-1);

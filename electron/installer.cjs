@@ -293,7 +293,8 @@ function moveDir(src, dest) {
  * @param {object} o
  *  modsRoot, categoryDir（已建立好的分類資料夾）, analysis, folderName,
  *  excludeExecutables, replacePath（更新時要取代的舊 MOD）, backupDir, backupNote（寫進備份說明檔）, meta（寫入 .modhub.json）,
- *  onPlan（動手搬之前告知 { target, backupPath }，讓呼叫端先記下來，搬到一半關掉才接得回來）
+ *  onPlan（動手搬之前告知 { target, backupPath }，讓呼叫端先記下來，搬到一半關掉才接得回來）,
+ *  onWarn（kind, 錯誤）：MOD 已經裝好，但後面的小事沒做成。kind = 'cover' 封面沒改名 | 'meta' 來源沒記到
  */
 function install(o) {
   const { analysis, categoryDir, modsRoot } = o;
@@ -343,9 +344,22 @@ function install(o) {
     o.onPlan?.({ target });
     try { moveDir(analysis.root, target); } catch (e) { throw e.code === 'ENOSPC' ? e : require('./scanner.cjs').fsError(e, target); }
   }
-  if (loose) demoteCover(target);
-  if (o.meta) fs.writeFileSync(path.join(target, '.modhub.json'), JSON.stringify({ ...o.meta, installedAt: new Date().toISOString() }, null, 2), 'utf8');
+  // MOD 已經搬進去了：從這裡開始不能再丟錯誤，不然會說「安裝失敗」，再按一次又裝成兩份
+  const warn = (kind, e) => { console.warn('MOD 裝好了，但收尾沒做完：', kind, e); o.onWarn?.(kind, e); };
+  if (loose) try { demoteCover(target); } catch (e) { warn('cover', e); }
+  if (o.meta) try { writeMeta(target, o.meta); } catch (e) { warn('meta', e); }
   return target;
+}
+
+/** 記下線上來源（檢查更新要用）；寫到一半失敗不留下壞掉的檔案 */
+function writeMeta(modDir, meta) {
+  const file = path.join(modDir, '.modhub.json');
+  try {
+    fs.writeFileSync(file, JSON.stringify({ ...meta, installedAt: new Date().toISOString() }, null, 2), 'utf8');
+  } catch (e) {
+    try { fs.rmSync(file, { force: true }); } catch { /* 讀的時候會當成沒有來源 */ }
+    throw e;
+  }
 }
 
 /** 使用者自訂的預覽圖帶到新版：分類裡的是 _cover.*，未分類（loose）的是 preview.*（見 scanner.writeModCover） */
@@ -374,4 +388,4 @@ function md5File(file) {
   });
 }
 
-module.exports = { sevenZipPath, extractArchive, analyze, install, sanitizeEntryPath, newStagingDir, md5File, isInside, hardenTree, moveDir, copyTree, removeTree, partialPath, uniqueTarget, ARCHIVE_EXT, run7z, decodeOutput, isDiskFull };
+module.exports = { sevenZipPath, extractArchive, analyze, install, writeMeta, sanitizeEntryPath, newStagingDir, md5File, isInside, hardenTree, moveDir, copyTree, removeTree, partialPath, uniqueTarget, ARCHIVE_EXT, run7z, decodeOutput, isDiskFull };

@@ -215,8 +215,20 @@ const releaser = releaseMod.createReleaser({
     releasedWins.add(win);
     mainWin = null;
     win.destroy();
+    // 看過很多圖之後，顯示卡程序留著幾百 MB 的快取不會自己放；影片還在播就先不動它
+    if (!video?.window?.isVisible()) await freeGpuCache();
   },
 });
+
+/** 請 Chromium 放掉快取（要在視窗關掉之後才有用）。除錯協定的實驗性指令：不支援就算了 */
+async function freeGpuCache() {
+  const w = new BrowserWindow({ show: false, width: 100, height: 100 });
+  try {
+    await w.loadURL('about:blank');
+    w.webContents.debugger.attach('1.3');
+    await w.webContents.debugger.sendCommand('Memory.simulatePressureNotification', { level: 'critical' });
+  } catch (e) { logger.write('WARN', '釋放顯示卡快取失敗', e); } finally { if (!w.isDestroyed()) w.destroy(); }
+}
 
 /** 換面板的快捷鍵：影片視窗的先放掉再重新註冊，兩邊才不會互相佔住、或留著已經不成立的錯誤 */
 function setPanelHotkey(key) {
@@ -553,16 +565,8 @@ app.whenReady().then(() => {
     gameById(gameId);
     return codex.getCodex(app.getPath('userData'), gameId, { force: Boolean(force), loadWiki: () => skland.loadWiki({ maxAgeMs: force ? 0 : undefined }), DETAIL: skland.DETAIL });
   });
-  const detailCache = new Map();
-  ipcMain.handle('codex:detail', async (_e, gameId, kind, id) => {
-    const key = `${gameId}:${kind}:${id}`;
-    if (!detailCache.has(key)) {
-      const c = await codex.getCodex(app.getPath('userData'), gameId, { loadWiki: () => skland.loadWiki(), DETAIL: skland.DETAIL });
-      if (!c.versions) return null; // 終末地的說明已在清單資料裡
-      detailCache.set(key, await codex.nanokaDetail(gameId, kind, id, c.versions.latest));
-    }
-    return detailCache.get(key);
-  });
+  const codexDetail = codex.createDetails((gameId) => codex.getCodex(app.getPath('userData'), gameId, { loadWiki: () => skland.loadWiki(), DETAIL: skland.DETAIL }));
+  ipcMain.handle('codex:detail', (_e, gameId, kind, id) => codexDetail(gameId, kind, id));
 
   // ---- 養成計算機 ----
   planner.register(ipcMain, {

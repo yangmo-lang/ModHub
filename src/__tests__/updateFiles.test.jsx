@@ -162,6 +162,18 @@ describe('著色器修正', () => {
     await rtlAct(async () => { fireEvent.click(screen.getByText('移除')); });
     expect(api.shaderFixRemove).toHaveBeenCalledWith('EFMI', ['x-vs_replace.txt']);
   });
+
+  it('ini 之外另外附的：放在不影響使用的那區，一樣可以複製', async () => {
+    api.modHealth.mockResolvedValue({
+      mods: [{ path: 'B', name: '外觀', category: '功能', enabled: true, level: 'info', size: 1, issues: [{ kind: 'fixextra', level: 'info', text: '另外附了 1 個著色器修正', canApply: true }] }],
+      libraries: [], duplicates: [], categories: [], totalSize: 1, shaderFixes: [],
+    });
+    const no = () => {};
+    render(<HealthDialog scanId="EFMI" busy={false} onClose={no} onShow={no} onOpen={no} onDisable={no} onEnable={no} onTrash={no} onChanged={no} showToast={vi.fn()} />);
+    fireEvent.click(await screen.findByText(/不影響使用的小問題/));
+    await rtlAct(async () => { fireEvent.click(screen.getByText('複製到 ShaderFixes')); });
+    expect(api.shaderFixApply).toHaveBeenCalledWith('EFMI', 'B');
+  });
 });
 
 it('裝好同一頁的另一個檔案後，原本裝的那個還列著', () => {

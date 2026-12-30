@@ -58,4 +58,12 @@ describe('useToast 多則訊息', () => {
     act(() => result.current[1]('丙'));
     expect(result.current[0].map((t) => t.msg)).toEqual(['錯誤一', '乙', '丙']);
   });
+
+  it('補充同一次操作的訊息（keepUndo）：前一則的復原還留著', () => {
+    const { result } = renderHook(() => useToast());
+    act(() => result.current[1]('已停用'));
+    act(() => result.current[2]({ label: '復原', run: () => {} }));
+    act(() => result.current[1]('修正還在生效', 'info', { label: '移除', plain: true, keepUndo: true, run: () => {} }));
+    expect(result.current[0].map((t) => t.action.label)).toEqual(['復原', '移除']);
+  });
 });

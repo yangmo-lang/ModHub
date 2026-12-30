@@ -213,3 +213,27 @@ test('終末地：官方繁中用字不同的幹員，兩種寫法都對得到�
   fs.writeFileSync(path.join(chars.cacheDir(tmp, 'EFMI'), 'characters.json'), JSON.stringify({ characters: [{ id: '8', name: '洛茜', zh: '洛茜', en: 'Rossi', nameTw: '洛茜', aliases: ['洛茜', 'rossi'] }] }));
   check(chars.loadCache(tmp, 'EFMI').characters);
 });
+
+test('同步角色：來源讀不出角色、或突然少一半以上就丟錯，原本的名單不動', async (t) => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const chars = require('../electron/characters.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-chars-'));
+  const realFetch = global.fetch;
+  t.after(() => { global.fetch = realFetch; fs.rmSync(dir, { recursive: true, force: true }); });
+  let list;
+  const people = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [1100 + i, { zh: `角色${i}`, en: `C${i}` }]));
+  global.fetch = async (u) => (/manifest/.test(u) ? new Response(JSON.stringify({ zzz: { latest: '1' } })) : /character\.json/.test(u) ? new Response(JSON.stringify(list)) : new Response('', { status: 404 }));
+  list = {};
+  await assert.rejects(chars.syncCharacters(dir, 'ZZMI'), /不完整/, '只剩自己補的主角也算沒讀到');
+  list = people(10);
+  assert.equal((await chars.syncCharacters(dir, 'ZZMI')).characters.length, 12);
+  for (const bad of [{ 1100: { name: '甲' } }, people(4)]) {
+    list = bad;
+    await assert.rejects(chars.syncCharacters(dir, 'ZZMI'), /不完整/);
+    assert.equal(chars.loadCache(dir, 'ZZMI').characters.length, 12);
+  }
+  list = people(6);
+  assert.equal((await chars.syncCharacters(dir, 'ZZMI')).characters.length, 8);
+});

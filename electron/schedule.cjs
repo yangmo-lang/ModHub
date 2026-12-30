@@ -166,12 +166,31 @@ function dedupe(items) {
 
 // ---- 合併成前瞻頁面用的格式 ----
 
+/** 同一天開始的：角色卡池排在光錐前面 */
+const day = (t) => (t ? Math.floor((t + 8 * 3600000) / DAY) : Infinity);
+const byStart = (a, b) => (Boolean(a.unannounced) - Boolean(b.unannounced)) || day(a.start) - day(b.start)
+  || (a.source === 'bwiki') - (b.source === 'bwiki') || (a.start || Infinity) - (b.start || Infinity);
+
+/** 結束超過兩週的不留 */
+const isRecent = (x, now = Date.now()) => Boolean(x) && (x.end ? x.end > now - RECENT : Boolean(x.unannounced) || x.start > now - RECENT);
+
+/** 這次讀不到的來源沿用上次的卡池與活動；readAt：上次真正讀到的時間，太久以前的「時間未公布」不再留 */
+function keepFailed(next, old, now = Date.now(), readAt = now) {
+  const recent = (x) => isRecent(x, now) && !(x.unannounced && !x.end && now - (readAt || 0) > RECENT);
+  const kept = (old?.pools || []).filter((p) => next.failed.includes(p?.source) && recent(p));
+  return {
+    ...next,
+    pools: kept.length ? [...next.pools, ...kept].sort(byStart) : next.pools,
+    activities: next.failed.includes('bwiki') ? (old?.activities || []).filter(recent) : next.activities,
+  };
+}
+
 /**
  * @param findItem (name, en) => 圖鑑項目（用來換成 nanoka 的頭像、點擊開詳細資料）
- * @returns {{ pools, activities, sources, errors }}
+ * @returns {{ pools, activities, sources, errors, failed }} failed：讀不到的來源（'bannerhistory' | 'bwiki'）
  */
 async function getSchedule(gameId, { findItem = () => null, fetchImpl = fetchText, now = Date.now() } = {}) {
-  const result = { pools: [], activities: [], sources: [], errors: [] };
+  const result = { pools: [], activities: [], sources: [], errors: [], failed: [] };
   if (!BH_PAGE[gameId]) return result;
 
   const toItem = (c) => {
@@ -180,7 +199,9 @@ async function getSchedule(gameId, { findItem = () => null, fetchImpl = fetchTex
   };
 
   try {
-    const list = upcomingPools(parseBannerHistory(await fetchImpl(bhUrl(gameId))), now);
+    const all = parseBannerHistory(await fetchImpl(bhUrl(gameId)));
+    if (!all.length) throw new Error('讀不到卡池，網站的格式可能改了');
+    const list = upcomingPools(all, now);
     for (const p of list) {
       result.pools.push({
         type: KIND_LABEL[p.kind] || '角色卡池',
@@ -196,6 +217,7 @@ async function getSchedule(gameId, { findItem = () => null, fetchImpl = fetchTex
     result.sources.push({ name: 'BannerHistory', url: bhUrl(gameId) });
   } catch (e) {
     result.errors.push(`卡池時間表：${e.message}`);
+    result.failed.push('bannerhistory');
   }
 
   if (gameId === 'SRMI') {
@@ -218,16 +240,14 @@ async function getSchedule(gameId, { findItem = () => null, fetchImpl = fetchTex
           source: 'bwiki',
         });
       }
-      // 同一天開始的：角色卡池排在光錐前面
-      const day = (t) => (t ? Math.floor((t + 8 * 3600000) / DAY) : Infinity);
-      result.pools.sort((a, b) => (Boolean(a.unannounced) - Boolean(b.unannounced)) || day(a.start) - day(b.start)
-        || (a.source === 'bwiki') - (b.source === 'bwiki') || (a.start || Infinity) - (b.start || Infinity));
+      result.pools.sort(byStart);
       result.sources.push({ name: 'BWiki', url: `${BWIKI_BASE}/sr/%E9%A6%96%E9%A1%B5` });
     } catch (e) {
       result.errors.push(`活動排程：${e.message}`);
+      result.failed.push('bwiki');
     }
   }
   return result;
 }
 
-module.exports = { getSchedule, parseBannerHistory, upcomingPools, parseBwikiHome, parseCst, flightText, sliceObject, bhUrl };
+module.exports = { getSchedule, keepFailed, isRecent, parseBannerHistory, upcomingPools, parseBwikiHome, parseCst, flightText, sliceObject, bhUrl };

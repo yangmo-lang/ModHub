@@ -366,3 +366,48 @@ test('匯入以前的備份：官方統計、離愁軒摘要、戰績歷史都�
   assert.deepStrictEqual(run({ name: '本機' }, { name: '備份', at: 100 }), local, '沒寫時間就留這台電腦的');
   assert.deepStrictEqual(run({ name: '本機', at: 100 }, { name: '備份', at: 200 }), { name: '備份', official: '備份', ids: '012', lcx: { 甲: 10, 乙: 5, 丙: 7 }, stars: ['12', '30'] });
 });
+
+test('匯入：混進壞資料的檔案，壞的略過、好的照樣匯入，摘要也不會出錯', () => {
+  const O = { a: 1 };
+  const data = {
+    app: 'ModHub', format: 1,
+    presets: { SRMI: [null, 5, { id: 'x', name: O, enabled: ['a'] }, { id: 'y', name: 'Y', enabled: ['a', O, 1], extra: O }] },
+    tags: { SRMI: { 'a/b': { tags: ['t'], note: O }, 'c/d': 3 } },
+    gacha: { SRMI: [null, { account: { id: O }, records: [] }, { account: { id: '9', name: O }, updatedAt: O, records: [null, rec('1', 1), { ...rec('2', 2), name: O }, { name: '沒有 id' }], history: O }] },
+    planner: { SRMI: { entries: [null, 5, { key: O }, { key: 'k', id: '1', cur: { level: 1 } }], inventory: { 1: 2, 3: O } }, GIMI: 5 },
+    recordsHistory: { SRMI: { 1: { 'moc|1': { key: 'moc', title: O, begin: O, summary: 5, floors: [null, { name: O, teams: [{ members: [null, { id: '1', name: '甲' }] }] }] }, bad: 5 } } },
+    onlineFavs: { mods: [null, { gameId: 'SRMI', source: 'gb', id: '1', name: O, adult: true }], authors: [{ id: 7, name: O, seenAt: { SRMI: 5 } }] },
+    hoyoCodes: { 'SRMI|1': { ABC: null, DEF: { ok: true, at: 1 } }, x: 5 },
+    bpHistory: [null, { id: 'j', name: O, createdAt: 1 }],
+  };
+  const sum = dt.summarize(data);
+  assert.deepStrictEqual(['presets', 'gacha', 'planner', 'recordsHistory', 'onlineFavs', 'hoyoCodes', 'bpHistory'].map((k) => sum[k].count), [1, 1, 1, 1, 2, 1, 1]);
+  const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-bad-'));
+  dt.applyImport(dst, {}, data, null, { settingKeys: KEYS, now: 1 });
+  assert.deepStrictEqual(read(path.join(dst, 'presets.json')).SRMI, [{ id: 'y', name: 'Y', enabled: ['a'] }]);
+  assert.deepStrictEqual(read(path.join(dst, 'mod-tags.json')).SRMI, { 'a/b': { tags: ['t'], note: '' } });
+  const g = read(path.join(dst, 'gacha', 'SRMI', '9.json'));
+  assert.deepStrictEqual([g.account, g.records.map((r) => [r.id, r.name])], [{ id: '9' }, [['1', 'x'], ['2', undefined]]]);
+  assert.deepStrictEqual(read(path.join(dst, 'planner', 'plans.json')), { SRMI: { entries: [{ key: 'k', id: '1', cur: { level: 1 } }], inventory: { 1: 2 } } });
+  const moc = read(path.join(dst, 'records-history.json')).SRMI[1];
+  assert.deepStrictEqual(moc, { 'moc|1': { key: 'moc', title: '', name: '', begin: '', end: '', summary: [], floors: [{ time: '', teams: [{ members: [{ id: '1', name: '甲' }] }] }] } });
+  const favs = read(path.join(dst, 'online-favs.json'));
+  assert.deepStrictEqual(favs, { mods: [{ gameId: 'SRMI', source: 'gb', id: '1', adult: true }], authors: [{ id: 7, seenAt: { SRMI: 5 } }] });
+  assert.deepStrictEqual(read(path.join(dst, 'hoyo-daily.json')).codes, { 'SRMI|1': { DEF: { ok: true, at: 1 } } });
+  assert.deepStrictEqual(read(path.join(dst, 'blueprints', 'conversions.json')), [{ id: 'j', createdAt: 1 }]);
+});
+
+test('匯入：中途有檔案讀不到就整個不寫，不會只匯入一半', (t) => {
+  const { ud, settings } = source();
+  const data = dt.buildExport(ud, settings, { settingKeys: KEYS, now: 0 });
+  const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-half-'));
+  write(path.join(dst, 'presets.json'), { SRMI: [] });
+  write(path.join(dst, 'planner', 'plans.json'), {});
+  const real = fs.readFileSync;
+  t.after(() => { fs.readFileSync = real; });
+  fs.readFileSync = (f, ...a) => { if (String(f).endsWith('plans.json')) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); return real(f, ...a); };
+  assert.throws(() => dt.applyImport(dst, {}, data, null, { settingKeys: KEYS, now: 1 }), /暫時讀不到/);
+  fs.readFileSync = real;
+  assert.deepStrictEqual(read(path.join(dst, 'presets.json')), { SRMI: [] });
+  assert.ok(!fs.existsSync(path.join(dst, 'gacha')));
+});

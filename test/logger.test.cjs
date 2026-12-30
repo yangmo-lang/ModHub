@@ -80,3 +80,27 @@ test('IPC 錯誤只記一次：Electron 自己印的那行不再寫進紀錄', a
   assert.equal(lines.filter((l) => l.includes('other:channel')).length, 1);
   assert.equal(printed.length, 2); // 主控台照樣看得到
 });
+
+test('抽卡紀錄的檔名是 UID：寫進紀錄與診斷時遮掉，丟給畫面的訊息照舊', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const log = require('../electron/logger.cjs');
+  const { writeJson } = require('../electron/json-store.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-uid-'));
+  try {
+    log.init(path.join(dir, 'logs'));
+    const file = path.join(dir, '800123456.json');
+    fs.mkdirSync(file); // 同名資料夾：寫不進去
+    const h = {};
+    log.wrapIpc({ handle: (c, f) => { h[c] = f; } }).handle('gacha:test', () => writeJson(file, {}));
+    await assert.rejects(h['gacha:test'](), /800123456\.json/);
+    const text = log.diagnostics({ settings: {}, games: [] });
+    assert.match(text, /ipc gacha:test/);
+    assert.ok(!text.includes('800123456'), text);
+    const t0 = Date.now();
+    log.scrubSecrets('1'.repeat(4000));
+    assert.ok(Date.now() - t0 < 500, '一長串數字不會卡住主程序');
+    assert.equal(log.scrubSecrets('gryphline-1234567890.json.bak、settings.json、build-20261230'), 'gryphline-#.json.bak、settings.json、build-20261230');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

@@ -9,6 +9,7 @@ const path = require('node:path');
 const { app, BrowserWindow, session } = require('electron');
 const { UA, retryFetch, withRetry, fetchWithTimeout } = require('../net.cjs');
 const miyoushe = require('./miyoushe.cjs');
+const { t } = require('../i18n/main.cjs');
 
 const PROVIDERS = {
   // 終末地（鷹角通行證）
@@ -421,6 +422,13 @@ async function hgTokenState(provider) {
   } catch { return 'unknown'; }
 }
 
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+/** 登入頁打不開時換成這一頁：不然是一片空白，看不出是網路問題 */
+const failPage = (url, reason) => `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html><meta charset="utf-8"><title>${esc(t('連不上登入頁'))}</title>
+<body style="margin:0;height:100vh;display:grid;place-content:center;gap:16px;text-align:center;font:16px/1.6 'Microsoft JhengHei UI',sans-serif;background:#14161c;color:#e8eaf0">
+<div>${esc(t('連不上登入頁，請檢查網路連線。'))}<br><small style="color:#9aa0ae">${esc(reason)}</small></div>
+<div><a href="${esc(url)}" style="display:inline-block;padding:8px 28px;border-radius:8px;background:#3b82f6;color:#fff;text-decoration:none">${esc(t('重試'))}</a></div></body>`)}`;
+
 async function openLogin(provider, parent) {
   const p = PROVIDERS[provider];
   if (!p) throw new Error('不支援的帳號類型');
@@ -462,9 +470,17 @@ async function openLogin(provider, parent) {
         },
       };
     });
-    win.loadURL(p.loginUrl);
-    // 米游社首頁不會自己跳出登入：替使用者按一下右上角的頭像，帳密、簡訊碼、掃碼仍由使用者自己操作
-    if (p.cn) win.webContents.once('did-finish-load', () => setTimeout(() => { if (!win.isDestroyed()) win.webContents.executeJavaScript("document.querySelector('.header__avatar')?.click()").catch(() => {}); }, 1500));
+    win.webContents.on('did-fail-load', (_e, code, desc, _url, isMainFrame) => {
+      if (!isMainFrame || code === -3 || win.isDestroyed()) return; // -3 = 換頁而取消
+      win.loadURL(failPage(p.loginUrl, desc || code)).catch(() => {});
+    });
+    // 米游社首頁不會自己跳出登入：替使用者按一下右上角的頭像（只按一次），帳密、簡訊碼、掃碼仍由使用者自己操作
+    let asked = !p.cn;
+    win.webContents.on('did-finish-load', () => setTimeout(async () => {
+      if (asked || win.isDestroyed()) return;
+      asked = await win.webContents.executeJavaScript("(() => { const a = document.querySelector('.header__avatar'); a?.click(); return Boolean(a); })()").catch(() => false);
+    }, 1500));
+    win.loadURL(p.loginUrl).catch(() => {}); // 失敗走 did-fail-load
     // 輪詢是否已登入：鷹角查帳號 token 並確認能換到授權，HoYoLAB 查角色列表
     const timer = setInterval(async () => {
       if (win.isDestroyed()) return finish(false);

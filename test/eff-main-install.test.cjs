@@ -105,6 +105,44 @@ test('防毒擋住暫存檔：換成看得懂的說明，可以開 Windows 安�
   assert.deepEqual(h.staging(), []);
 });
 
+const OLD = { 'd3dcompiler_47.dll': 'old-d3d', 'vulkan-1.dll': 'old-vk', 'plugin/eff.dll': 'old-eff' };
+const now = (game) => Object.fromEntries(Object.keys(PACKAGE).map((k) => [k, fs.existsSync(path.join(game, k)) ? read(game, k) : null]));
+
+test('更新到一半有檔案寫不進去：全部改回舊版，不怪防毒', async (t) => {
+  const h = setup(t, { files: OLD });
+  const locked = path.join(h.game, 'vulkan-1.dll');
+  fs.chmodSync(locked, 0o444);
+  await assert.rejects(h.install(), (e) => /寫不進遊戲資料夾裡的 vulkan-1\.dll/.test(e.message) && /已經改回原本的樣子/.test(e.message) && !/防毒/.test(e.message));
+  fs.chmodSync(locked, 0o666);
+  assert.deepEqual(now(h.game), { ...OLD, 'plugin/eff.ini': null });
+  assert.equal(h.dialogs.length, 1, '不跳 Windows 安全性的視窗');
+});
+
+test('連還原都失敗：說出哪些檔案、備份在哪裡', async (t) => {
+  const h = setup(t, { files: OLD });
+  const copy = fs.copyFileSync;
+  t.mock.method(fs, 'copyFileSync', (from, to, ...a) => {
+    const intoGame = String(to).startsWith(h.game);
+    if (intoGame && (path.basename(to) === 'vulkan-1.dll' || String(from).includes(`${path.sep}backups${path.sep}`))) throw Object.assign(new Error('EPERM: operation not permitted, copyfile'), { code: 'EPERM', path: from, dest: to });
+    return copy(from, to, ...a);
+  });
+  let msg = '';
+  await assert.rejects(h.install(), (e) => { msg = e.message; return true; });
+  assert.match(msg, /沒有還原（.*d3dcompiler_47\.dll/);
+  assert.doesNotMatch(msg, /還原（[^）]*vulkan/, '內容沒變的不算');
+  const dir = /備份資料夾：(.+)$/.exec(msg)[1];
+  assert.equal(read(dir, 'd3dcompiler_47.dll'), 'old-d3d');
+});
+
+test('裝好了只是暫存刪不掉：照樣算成功', async (t) => {
+  const h = setup(t);
+  const real = installer.removeTree;
+  t.mock.method(installer, 'removeTree', (p) => { if (!p.includes('staging')) return real(p); throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); });
+  t.mock.method(console, 'warn', () => {});
+  assert.equal((await h.install()).installedVersion, '2.0');
+  assert.equal(read(h.game, 'plugin/eff.dll'), 'new-eff');
+});
+
 test('最新版快取：一小時內不重查，強制檢查失敗時保留上次的版本', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
   const h = setup(t);

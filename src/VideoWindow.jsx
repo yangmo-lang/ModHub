@@ -35,7 +35,7 @@ export default function VideoWindow() {
   const [src, setSrc] = useState('');
   const [text, setText] = useState('');
   const [msg, setMsg] = useState('');
-  const [failed, setFailed] = useState(null); // { reason, url }
+  const [failed, setFailed] = useState(null); // { reason, url }；網頁當掉是 { crashed, url }
   const [menu, setMenu] = useState(false);
   const [help, setHelp] = useState(false);
   const [hover, setHover] = useState(false);
@@ -106,6 +106,11 @@ export default function VideoWindow() {
     return () => { document.removeEventListener('pointerdown', away); window.removeEventListener('blur', shut); };
   }, [menu]);
 
+  /** 現在這一頁；有記到看到幾秒就從那裡開始 */
+  const resumeUrl = () => {
+    const known = readVideoMemory()[gameRef.current]?.url;
+    return known && sameVideo(known, current.current) ? known : current.current;
+  };
   const mounted = Boolean(src);
   useEffect(() => {
     const wv = web.current;
@@ -120,6 +125,11 @@ export default function VideoWindow() {
     const onStart = () => setFailed(null);
     // -3 = 被取消（換頁），不算失敗
     const onFail = (e) => { if (e.isMainFrame && e.errorCode !== -3) setFailed({ reason: e.errorDescription || `錯誤 ${e.errorCode}`, url: e.validatedURL || current.current }); };
+    const onGone = (e) => {
+      if (e.details?.reason === 'clean-exit') return;
+      ready.current = true; // 還沒載完就當掉的不會再有 dom-ready：讓「重試」直接載入
+      setFailed({ crashed: true, url: resumeUrl() });
+    };
     const onNav = (e) => {
       const site = e.isMainFrame === false ? null : siteOf(e.url);
       if (!site) return;
@@ -130,7 +140,7 @@ export default function VideoWindow() {
       saveVideoMemory(gameRef.current, isVideoPage(e.url) && !(known && sameVideo(known, e.url)) ? { site, url: e.url } : { site });
     };
     const closeMenu = () => setMenu(false); // 點到影片就收起選單
-    const events = [['dom-ready', onReady], ['did-start-loading', onStart], ['did-fail-load', onFail], ['did-navigate', onNav], ['did-navigate-in-page', onNav], ['focus', closeMenu]];
+    const events = [['dom-ready', onReady], ['did-start-loading', onStart], ['did-fail-load', onFail], ['render-process-gone', onGone], ['did-navigate', onNav], ['did-navigate-in-page', onNav], ['focus', closeMenu]];
     events.forEach(([n, f]) => wv.addEventListener(n, f));
     return () => events.forEach(([n, f]) => wv.removeEventListener(n, f));
   }, [mounted]);
@@ -188,8 +198,7 @@ export default function VideoWindow() {
     const t = setTimeout(async () => {
       await keepTime();
       if (shown.current) return; // 剛好又叫出來了
-      const known = readVideoMemory()[gameRef.current]?.url;
-      asleep.current = known && sameVideo(known, current.current) ? known : current.current;
+      asleep.current = resumeUrl();
       ready.current = false;
       pending.current = '';
       setSrc('');
@@ -290,7 +299,7 @@ export default function VideoWindow() {
               <div className="seg">{SIZES.map(([id, label]) => <button key={id} onClick={() => api.videoSize(id)}>{label}</button>)}</div>
             </div>
             <button className="vw-item" onClick={lock}>鎖定（滑鼠穿過）{key('lock') && <kbd>{key('lock')}</kbd>}</button>
-            <button className="vw-item" disabled={!src} onClick={() => { setMenu(false); api.openExternal(current.current); }}>在瀏覽器開啟</button>
+            <button className="vw-item" disabled={!src} onClick={() => { setMenu(false); Promise.resolve(api.openExternal(current.current)).catch((e) => setMsg(errText(e))); }}>在瀏覽器開啟</button>
             <button className="vw-item" aria-expanded={help} onClick={() => setHelp(!help)}>快捷鍵一覽</button>
             {help && (
               <dl className="vw-keys">
@@ -306,7 +315,7 @@ export default function VideoWindow() {
       </div>
       {failed && !st.locked && (
         <div className="warn-box vw-failed" role="alert">
-          網頁載入失敗（{failed.reason}）。請檢查網路連線。
+          {failed.crashed ? '影片網頁當掉了。' : <>網頁載入失敗（{failed.reason}）。請檢查網路連線。</>}
           <button className="btn small" onClick={() => go(failed.url)}>重試</button>
         </div>
       )}

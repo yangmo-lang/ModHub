@@ -288,3 +288,14 @@ test('便籤用戰績目前看的那個帳號，兩服都登入時標明是哪�
   fakeLogin.roles = [{ uid: 'C1', cn: true }];
   assert.equal(await h.call('hoyo:roles', 'SRMI'), 'cn');
 });
+
+test('兌換碼：選的角色不在現在登入的帳號裡就不送，不能改送到別的角色', async (t) => {
+  const h = setup();
+  t.after(() => h.api.stop());
+  fakeLogin.roles = [{ uid: '111', region: 'os', gameBiz: 'hkrpg_global' }];
+  fakeLogin.calls = [];
+  await assert.rejects(h.call('hoyo:redeem', 'SRMI', '222', 'ABCDE12345'), /沒有送出/);
+  assert.deepEqual(fakeLogin.calls, []);
+  assert.deepEqual(await h.call('hoyo:codesUsed', 'SRMI', '111'), {});
+  assert.equal((await h.call('hoyo:redeem', 'SRMI', '111', 'ABCDE12345')).uid, '111');
+});

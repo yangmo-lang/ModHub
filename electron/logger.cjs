@@ -1,6 +1,6 @@
 // 錯誤紀錄：寫到 %APPDATA%\modhub\logs\modhub.log（超過 1 MB 換成 modhub.1.log，只留一份舊的）
 // 記錄：主程序未處理的例外、IPC 丟出的錯誤、介面的錯誤、console.warn / console.error、子程序意外結束
-// 寫入前會把 authkey、ltoken、cookie_token、account_token、cred 等帳號憑證換成 ***（scrubSecrets）
+// 寫入前會把 authkey、ltoken、cookie_token、account_token、cred 等帳號憑證換成 ***，檔名裡的 UID 換成 #（scrubSecrets）
 // 「設定 → 匯出診斷資訊」把版本、系統、設定（去掉金鑰、使用者名稱換成 %USERNAME%）與最近的紀錄存成一個文字檔
 const fs = require('node:fs');
 const path = require('node:path');
@@ -52,6 +52,7 @@ function scrubSecrets(text) {
   s = s.replace(SECRET_PATTERNS[1], (_m, k) => `${k}***`);
   s = s.replace(SECRET_PATTERNS[2], (_m, k) => `${k}***`);
   s = s.replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/g, 'Bearer ***');
+  s = s.replace(/(?<!\d)\d{6,}(?!\d)(?=[\w.-]*\.json\b)/gi, '#'); // 抽卡紀錄的檔名是 UID
   return s;
 }
 

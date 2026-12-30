@@ -74,7 +74,7 @@ async function trashDir(p) {
 }
 
 // 這些只讀不改；其他通道可能動到 MOD 檔案，先丟掉「剛查過的檔案資訊」（dir-cache 的沿用）
-const READ_ONLY = new Set(['mods:scan', 'mods:conflicts', 'mods:keys', 'mods:options', 'mods:undoPeek', 'overview:get', 'presets:list', 'shots:list', 'xxmi:available', 'archive:list', 'backups:list']);
+const READ_ONLY = new Set(['mods:scan', 'mods:conflicts', 'mods:keys', 'mods:options', 'mods:undoPeek', 'overview:get', 'presets:list', 'shots:list', 'xxmi:available', 'archive:list', 'backups:list', 'shaderfix:leftover']);
 
 /**
  * @param ctx {
@@ -243,6 +243,7 @@ function register(rawIpc, ctx) {
     const twin = [base, `DISABLED_${base}`].map((n) => path.join(path.dirname(newPath), n)).filter((p) => fs.existsSync(p)).length > 1;
     try { tagStore().renameKey(gameId, from, to, { merge: twin }); } catch (e) { console.warn('改名後搬移標籤失敗：', e); }
     try { usageStore().renameKey(gameId, from, to); } catch (e) { console.warn('改名後搬移停用紀錄失敗：', e); }
+    try { shaderFixes.renameKey(app.getPath('userData'), gameId, from, to); } catch (e) { console.warn('改名後更新著色器修正的紀錄失敗：', e); }
     backups.followMove(backupRoot(), gameId, root, oldPath, newPath);
     try { return presetStore().renameKey(gameId, from, to); } catch { return 0; }
   }
@@ -739,7 +740,8 @@ ${modPath}`,
       mods = scanner.scanMods(root, scanOptions(gameId, LIGHT)).mods;
     }
     const importerDir = gameId === eff.EFF_ID ? '' : path.join(S().xxmiRoot, gameById(gameId).id);
-    const r = await health.checkAll(mods, { importerDir, onProgress: (p) => { if (!e.sender.isDestroyed()) e.sender.send('mods:healthProgress', p); } });
+    const ownFixes = (p) => (importerDir ? shaderFixes.ownedBy(app.getPath('userData'), gameId, presets.modKey(config.modsDirFor(S(), gameId), p)) : []);
+    const r = await health.checkAll(mods, { importerDir, ownFixes, onProgress: (p) => { if (!e.sender.isDestroyed()) e.sender.send('mods:healthProgress', p); } });
     for (const m of r.mods) m.categoryTw = chars.toTw(m.category);
     for (const c of r.categories) c.categoryTw = chars.toTw(c.category);
     // ModHub 放進 ShaderFixes 的：MOD 停用或刪掉後它們還在生效，在檢查裡列出來讓使用者決定
@@ -762,7 +764,20 @@ ${modPath}`,
   ipcMain.handle('shaderfix:apply', (_e, gameId, modPath) => {
     const { root, ...at } = fixesFor(gameId);
     scanner.assertInside(root, modPath);
-    return shaderFixes.apply({ ...at, modDir: modPath, modKey: presets.modKey(root, modPath), modName: nameOf(modPath) });
+    return shaderFixes.apply({ ...at, modDir: modPath, modKey: presets.modKey(root, modPath), modName: nameOf(modPath), trash: trashDir });
+  });
+  /**
+   * MOD 停用或刪掉了、修正還在生效的。known = 動作之前問到的：只回這次新出現的，而且沒有別的啟用中 MOD 也在用
+   */
+  ipcMain.handle('shaderfix:leftover', (_e, gameId, known) => {
+    if (gameId === eff.EFF_ID) return [];
+    const { root, userDataDir, gameId: id, importerDir } = fixesFor(gameId);
+    const list = shaderFixes.leftover(userDataDir, id, importerDir, root);
+    if (!Array.isArray(known)) return list;
+    const fresh = list.filter((f) => !known.some((k) => k?.name === f.name && k.mod === f.mod));
+    if (!fresh.length) return [];
+    const on = scanner.scanMods(root, scanOptions(id, LIGHT)).mods.filter((m) => m.enabled).map((m) => m.path);
+    return shaderFixes.sharedWith(fresh.map((f) => f.name), importerDir, on).then((used) => fresh.filter((f) => !used.has(f.name)));
   });
   ipcMain.handle('shaderfix:remove', (_e, gameId, names) => {
     const { root: _root, ...at } = fixesFor(gameId);

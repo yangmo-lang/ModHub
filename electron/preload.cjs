@@ -139,7 +139,11 @@ contextBridge.exposeInMainWorld('modhub', {
   setEnabled: (gameId, modPath, enabled) => ipcRenderer.invoke('mods:setEnabled', gameId, modPath, enabled),
   trashMod: (gameId, modPath) => ipcRenderer.invoke('mods:trash', gameId, modPath),
   openPath: (gameId, p) => ipcRenderer.invoke('shell:open', gameId, p),
-  openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+  // 打不開時主視窗跳提示：呼叫的地方很多，在這裡統一處理
+  openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url).catch((e) => {
+    ipcRenderer.emit('app:warn', null, { message: String(e?.message || e).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') });
+    throw e;
+  }),
   syncCharacters: (gameId) => ipcRenderer.invoke('chars:sync', gameId),
   createCategory: (gameId, charId) => ipcRenderer.invoke('chars:createCategory', gameId, charId),
   fillCovers: (gameId) => ipcRenderer.invoke('chars:fillCovers', gameId),
@@ -170,6 +174,7 @@ contextBridge.exposeInMainWorld('modhub', {
   updatesSkip: (gameId, modPath, on) => ipcRenderer.invoke('updates:skip', gameId, modPath, on),
   updatesStart: (gameId, modPath, fileId) => ipcRenderer.invoke('updates:start', gameId, modPath, fileId),
   shaderFixApply: (gameId, modPath) => ipcRenderer.invoke('shaderfix:apply', gameId, modPath),
+  shaderFixLeftover: (gameId, known) => ipcRenderer.invoke('shaderfix:leftover', gameId, known),
   shaderFixRemove: (gameId, names) => ipcRenderer.invoke('shaderfix:remove', gameId, names),
   onUpdatesProgress: on('updates:progress'),
 

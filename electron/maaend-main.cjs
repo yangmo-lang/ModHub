@@ -17,6 +17,7 @@ const bpImport = require('./maaend-import.cjs');
 
 const { processRunning } = auto;
 const TASK_NAME = 'MaaEnd';
+const WHOLE_ROUND_MS = 45 * 60000; // 平常一輪二十幾分鐘
 
 // dueNow / nextRun 用的是 od* 欄位名稱
 const schedule = (o) => auto.scheduleOf(o, 'me');
@@ -125,7 +126,7 @@ function register(ipcMain, ctx) {
   async function runUnfinished(summary, reason, opts) {
     if (!(await meClosed())) throw new Error('MaaEnd 還開著，或查不到它是不是開著；請先關閉 MaaEnd 再重跑');
     restoreTasks();
-    pauseDone(summary);
+    if (summary.cause?.id !== 'covered') pauseDone(summary); // 整輪都失敗：沒有做完的可以略過，照原本的勾選全部再跑
     // 等遊戲的這幾分鐘裡，使用者可能自己打開了 MaaEnd
     try { return await run(reason, opts, true); } catch (e) { await restoreSafely(); throw e; }
   }
@@ -145,18 +146,26 @@ function register(ipcMain, ctx) {
 
   let unfinished = null;
   // 定時或依序執行時 MaaEnd 剛好更新：它裝完馬上接著跑，ModHub 開跑前補的繁中寫法已經被蓋掉，重新補好再跑一次沒完成的
+  const toolUpdated = (s) => s.cause?.id === 'toolUpdated' && me.options(ctx.getSettings()).meZhtw && (keeper.late(s) || ocrfix.status(root()).pending > 0);
+  // 每一項都失敗：多半是遊戲剛更新、斷線，停在要重新登入的畫面，重開遊戲再跑一次通常就好。
+  // 拖很久才全部失敗的是卡在 MaaEnd 不認得的畫面，再跑也一樣，只會多占一兩個小時
+  const wholeRound = (s) => s.cause?.id === 'covered' && Date.now() - s.startedAt < WHOLE_ROUND_MS;
   const retry = dailyRetry.createRetry({
     id: 'me',
     ctx,
     watching: () => watcher.active(),
     // 新版要是已經把那些寫法都補齊了，或開跑前就補好了，重跑也不會不一樣
-    why: (s) => (s?.finished && s.cause?.id === 'toolUpdated' && me.options(ctx.getSettings()).meZhtw && (keeper.late(s) || ocrfix.status(root()).pending > 0) ? 'MaaEnd 剛更新' : ''),
+    why: (s) => (!s?.finished ? '' : toolUpdated(s) ? 'MaaEnd 剛更新' : wholeRound(s) ? '每一項都失敗' : ''),
     guard: () => {
       if (powerAfter()) return '跑完會關機或睡眠';
       if (!me.options(ctx.getSettings()).meQuit) return '沒有勾「跑完關閉 MaaEnd」';
       return ctx.chainStopping?.() ? '你按了「跑完這個就停」' : '';
     },
-    prepare: async (summary) => { unfinished = summary; await dailyRetry.waitToolExit((n) => n === me.EXE.toLowerCase(), 'MaaEnd', ctx.retryDeps); },
+    prepare: async (summary) => {
+      unfinished = summary;
+      await dailyRetry.waitToolExit((n) => n === me.EXE.toLowerCase(), 'MaaEnd', ctx.retryDeps);
+      if (summary.cause?.id === 'covered') await dailyRetry.closeGame(me.GAME_EXE, ctx.retryDeps);
+    },
     rerun: (job) => runUnfinished(unfinished, job.reason, job.opts),
     done: (summary, reason) => {
       const s = view(summary, watchedSince);

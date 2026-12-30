@@ -377,6 +377,7 @@ function checkFrameworkTree(stagingDir) {
 
 /**
  * 把框架檔案複製進遊戲資料夾：被覆蓋的舊檔先備份；已存在的 plugin/eff.ini（使用者設定）保留
+ * 中途失敗就全部改回原樣（新舊 DLL 混用會讓遊戲開不起來），錯誤帶 rollback：{ left: 沒還原成的 [rel], backupDir }
  * @returns { copied: [rel], kept: [rel], backedUp: [rel], backupDir }
  */
 function installFramework({ gameDir, sourceRoot, files, backupDir }) {
@@ -384,22 +385,41 @@ function installFramework({ gameDir, sourceRoot, files, backupDir }) {
   const copied = [];
   const kept = [];
   const backedUp = [];
-  for (const rel of files) {
-    const dest = path.join(gameDir, rel);
-    if (!isInside(gameDir, dest)) throw new Error(`路徑不在遊戲資料夾內：${rel}`);
-    if (rel.replace(/\\/g, '/').toLowerCase() === 'plugin/eff.ini' && fs.existsSync(dest)) { kept.push(rel); continue; }
-    if (fs.existsSync(dest)) {
-      const b = path.join(backupDir, rel);
-      fs.mkdirSync(path.dirname(b), { recursive: true });
-      fs.copyFileSync(dest, b);
-      backedUp.push(rel);
+  const touched = []; // 動過的檔案 { rel, dest, backup }；backup 空的 = 原本沒有
+  try {
+    for (const rel of files) {
+      const dest = path.join(gameDir, rel);
+      if (!isInside(gameDir, dest)) throw new Error(`路徑不在遊戲資料夾內：${rel}`);
+      if (rel.replace(/\\/g, '/').toLowerCase() === 'plugin/eff.ini' && fs.existsSync(dest)) { kept.push(rel); continue; }
+      let backup = '';
+      if (fs.existsSync(dest)) {
+        backup = path.join(backupDir, rel);
+        fs.mkdirSync(path.dirname(backup), { recursive: true });
+        fs.copyFileSync(dest, backup);
+        backedUp.push(rel);
+      }
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      touched.push({ rel, dest, backup });
+      fs.copyFileSync(path.join(sourceRoot, rel), dest);
+      copied.push(rel);
     }
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.copyFileSync(path.join(sourceRoot, rel), dest);
-    copied.push(rel);
+    fs.mkdirSync(effPaths(gameDir).mods, { recursive: true });
+  } catch (e) {
+    e.rollback = { left: touched.reverse().filter((t) => !putBack(t)).map((t) => t.rel), backupDir };
+    throw e;
   }
-  fs.mkdirSync(effPaths(gameDir).mods, { recursive: true });
   return { copied, kept, backedUp, backupDir };
+}
+
+/** 把一個檔案改回安裝前的樣子；寫不進去、但內容本來就沒變的也算 */
+function putBack({ dest, backup }) {
+  try {
+    if (backup) fs.copyFileSync(backup, dest);
+    else fs.rmSync(dest, { force: true });
+    return true;
+  } catch {
+    try { return Boolean(backup) && fs.readFileSync(backup).equals(fs.readFileSync(dest)); } catch { return false; }
+  }
 }
 
 /** GitHub 最新版的 DLL 套件 { version, name, url, size, sha256, page } */
@@ -422,10 +442,15 @@ function pickRelease(release) {
  * 下載 / 驗證 / 解壓時的錯誤若是暫存區裡的檔案被防毒隔離或擋住（Windows 回 UNKNOWN / EPERM / EACCES / EBUSY，
  * 或剛下載好的檔案不見了 ENOENT），換成看得懂的說明；其他錯誤原樣回傳
  */
+const readable = (f) => { try { fs.closeSync(fs.openSync(f, 'r')); return true; } catch { return false; } };
 const AV_CODES = new Set(['UNKNOWN', 'EPERM', 'EACCES', 'EBUSY', 'ENOENT']);
 function explainBlockedDownload(err, workDir) {
   const p = err?.path ? path.resolve(String(err.path)) : '';
   if (!err || !AV_CODES.has(err.code) || !p || !isInside(workDir, p)) return err;
+  // 複製進遊戲資料夾時，錯誤的 path 是來源、dest 才是寫不進去的那個：來源還讀得到就不是防毒擋下載檔
+  if (err.dest && !isInside(workDir, err.dest) && err.code !== 'UNKNOWN' && readable(p)) {
+    return Object.assign(new Error(`寫不進遊戲資料夾裡的 ${path.basename(err.dest)}。請先關閉遊戲和遊戲啟動器再試；還是不行的話，用系統管理員身分開啟 ModHub 再安裝一次`), { code: 'EFF_GAME_DIR', cause: err });
+  }
   const e = new Error(`防毒（Windows 安全性）把下載的 ${path.basename(p).replace(/\.part$/i, '')} 隔離或擋住了，無法安裝 EFF`);
   e.code = 'EFF_AV_BLOCKED';
   e.detail = [

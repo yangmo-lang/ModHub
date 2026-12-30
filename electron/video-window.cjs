@@ -363,6 +363,7 @@ function createVideoWindow(ctx) {
     g.on('enter-html-full-screen', () => { set({ only: true }); if (g === guest) { liftToolbar(); setQuiet(true); } });
     g.on('before-mouse-event', (ev, mouse) => { if (g === guest && pressed(ev, mouse)) setQuiet(only); });
     g.on('leave-html-full-screen', () => set({ only: false }));
+    g.on('render-process-gone', () => set({ only: false, playing: false }));
     g.on('did-navigate', () => { set({ only: false, playing: false }); if (g === guest) fitPage(); });
     g.on('dom-ready', () => { if (g === guest) { fitPage(); tunePage(g); } });
     g.on('destroyed', () => { if (g === guest) { set({ only: false, playing: false }); guest = null; } });

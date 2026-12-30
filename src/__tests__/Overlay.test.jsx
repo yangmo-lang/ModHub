@@ -70,6 +70,31 @@ describe('Overlay 復原', () => {
   });
 });
 
+describe('Overlay 偵測遊戲的更正', () => {
+  it('同一款只補上「遊戲中」，打到一半的搜尋留著；換了一款才重來', async () => {
+    render(<Overlay />);
+    await act(async () => { showCb({ gameId: 'SRMI', detected: false }); });
+    const search = screen.getByPlaceholderText(/搜尋/);
+    fireEvent.change(search, { target: { value: '流螢' } });
+    await act(async () => { showCb({ gameId: 'SRMI', detected: true, correction: true }); });
+    expect(search.value).toBe('流螢');
+    await act(async () => { showCb({ gameId: 'EFMI', detected: true, correction: true }); });
+    expect(screen.getByPlaceholderText(/搜尋/).value).toBe('');
+  });
+
+  it('偵測回來之前自己切到別款：不會被切走', async () => {
+    const base = await api.getState();
+    api.getState.mockResolvedValue({ ...base, games: [{ id: 'SRMI', name: '星鐵', short: '星鐵' }, { id: 'WWMI', name: '鳴潮', short: '鳴潮' }] });
+    render(<Overlay />);
+    await act(async () => { showCb({ gameId: 'SRMI', detected: false }); });
+    await act(async () => { fireEvent.click(screen.getByText('鳴潮')); });
+    const mine = [...document.querySelectorAll('button.active')].map((b) => b.textContent).join();
+    await act(async () => { showCb({ gameId: 'EFMI', detected: true, correction: true }); });
+    expect([...document.querySelectorAll('button.active')].map((b) => b.textContent).join()).toBe(mine);
+    api.getState.mockResolvedValue(base);
+  });
+});
+
 describe('Overlay 鍵盤操作', () => {
   const open = async () => {
     render(<Overlay />);

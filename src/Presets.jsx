@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useDialog } from './lib/useDialog.js';
 import { presetDiff } from './lib/localMods.js';
 import { errText } from './lib/errText.js';
+import { fixesNow } from './lib/fixLeftover.js';
 
 const api = window.modhub;
 const when = (t) => (t ? new Date(t).toLocaleString(locale()) : '');
@@ -60,9 +61,10 @@ export default function Presets({ gameId, gameName, enabledCount, mods = [], onC
   };
   const preview = (p) => run(async () => setConfirm({ preset: p, plan: await api.presetPreview(gameId, p.id) }));
   const apply = () => run(async () => {
+    const fixes = fixesNow(gameId);
     const r = await api.presetApply(gameId, confirm.preset.id);
     setConfirm(null);
-    onApplied(confirm.preset, r);
+    onApplied(confirm.preset, r, fixes);
   });
 
   const share = (p) => run(async () => {
