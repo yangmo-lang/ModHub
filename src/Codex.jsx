@@ -376,7 +376,9 @@ function ItemDetail({ gameId, it, essence, mods, onClose, onShowLocal, onFindMod
       const had = (await api.plannerGet(gameId)).entries.find(isIt);
       if (had) { setPlanMsg('已經在養成清單裡了'); setPlanKey(had.key); return; }
       let cfg = await api.plannerDefault(gameId, planKind, id);
-      if (isChar && entities) { // 有這個角色就從戰績查到的等級開始
+      const now = entities?.find((e) => e.kind === planKind && e.id === id)?.now;
+      if (now) cfg = withProgress(cfg, now);
+      else if (isChar && entities) { // 有這個角色就從戰績查到的等級開始
         const known = (await Promise.resolve(api.recordsGet?.(gameId)).catch(() => null))?.characters || [];
         cfg = withProgress(cfg, known.find((c) => matchCharacter(gameId, c, entities)?.id === id));
       }

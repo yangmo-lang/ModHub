@@ -194,3 +194,25 @@
 .pl-order button:disabled { opacity: 0.25; }
 .badge.pl-added { margin: 0; }
 .pick .pl-unowned { color: var(--muted); font-size: 11px; }
+
+/* 養成計算 → 自動每日 */
+.fl-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.fl-line:empty { display: none; }
+.fl-line .fl-btn { margin: 0; }
+.fl-ok { color: var(--on); }
+.fl-changed { color: var(--muted); }
+.fl-from { align-self: flex-start; }
+.fl-scope { align-self: flex-start; flex-wrap: wrap; }
+.fl-rows, .fl-manual ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.fl-rows li { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.fl-row-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.fl-row-head small, .fl-manual small { color: var(--muted); }
+.fl-times { margin-left: auto; color: var(--accent-2); white-space: nowrap; }
+.fl-mats { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 4px; font-size: 12px; color: var(--muted); }
+.fl-manual { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; font-size: 13px; }
+.fl-manual ul { align-self: stretch; gap: 3px; }
+.fl-manual li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
+.fl-notes { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+.fl-stock { list-style: none; margin: 0; padding: 8px 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px 24px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+.fl-stock li { display: flex; justify-content: space-between; gap: 12px; }
+.fl-essence { margin: 0; font-size: 13px; }

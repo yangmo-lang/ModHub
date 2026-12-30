@@ -771,11 +771,11 @@ export default function App() {
           <div className="map-host" style={{ display: view === 'map' ? 'flex' : 'none' }}><MapView gameId="EFMI" /></div>
         )}
         {view === 'map' && gameId === 'EFMI' ? null : view === 'daily' && gameId === 'SRMI' ? (
-          <M7aDaily key={gameId} showToast={showToast} />
+          <M7aDaily key={gameId} showToast={showToast} onOpenPlanner={() => setView('planner')} />
         ) : view === 'daily' && gameId === 'ZZMI' ? (
-          <AutoDaily showToast={showToast} />
+          <AutoDaily showToast={showToast} onOpenPlanner={() => setView('planner')} />
         ) : view === 'daily' && gameId === 'EFMI' ? (
-          <MaaEndDaily key={gameId} showToast={showToast} onPickWeapons={() => { openCodexSection('weapon'); setView('codex'); }} />
+          <MaaEndDaily key={gameId} showToast={showToast} onPickWeapons={() => { openCodexSection('weapon'); setView('codex'); }} onOpenPlanner={() => setView('planner')} />
         ) : view === 'blueprint' && gameId === 'EFMI' ? (
           <Blueprint showToast={showToast} />
         ) : view === 'records' && RECORD_GAMES.has(gameId) ? (
@@ -792,7 +792,7 @@ export default function App() {
         ) : view === 'gacha' ? (
           <Gacha gameId={gameId} gameName={game?.name || ''} showToast={showToast} planReq={gachaPlanReq} />
         ) : view === 'planner' ? (
-          <Planner gameId={gameId} gameName={game?.name || ''} showToast={showToast} focusKey={plannerFocus} />
+          <Planner gameId={gameId} gameName={game?.name || ''} showToast={showToast} focusKey={plannerFocus} onOpenDaily={() => setView('daily')} />
         ) : view === 'codex' ? (
           <Codex
             gameId={gameId}

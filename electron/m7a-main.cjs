@@ -168,9 +168,15 @@ function register(ipcMain, ctx) {
   ipcMain.handle('m7a:tasks', async () => m7aSettings.readAll(need()));
   // 查程序清單要 0.4 秒左右：和設定分開問，畫面先出來（寫入時會再擋一次）
   ipcMain.handle('m7a:running', () => processRunning(m7a.EXE));
+  const LOCKED = '三月七小助手正在執行任務中：請等任務結束或關閉視窗再修改設定';
+  // 養成計算連動（farm-main.cjs）
+  const farm = {
+    context: () => ({ found: root() }),
+    assertClosed: async () => { if (await processRunning(m7a.EXE)) throw new Error(LOCKED); },
+  };
   ipcMain.handle('m7a:setSettings', async (_e, patch) => {
     const found = need();
-    if (await processRunning(m7a.EXE)) throw new Error('三月七小助手正在執行任務中：請等任務結束或關閉視窗再修改設定');
+    if (await processRunning(m7a.EXE)) throw new Error(LOCKED);
     return { ...m7aSettings.patchSettings(found, patch), running: false };
   });
 
@@ -200,7 +206,7 @@ function register(ipcMain, ctx) {
     // 今天只跑過模擬宇宙之類的單項，不算每日做完
     covers: (r) => r?.task === m7a.options(ctx.getSettings()).m7aTask,
   };
-  return { status, run, taskEntry, stop, chain, lastResult: () => lastResult(root()) };
+  return { status, run, taskEntry, stop, chain, farm, lastResult: () => lastResult(root()) };
 }
 
 module.exports = { register, TASK_NAME };

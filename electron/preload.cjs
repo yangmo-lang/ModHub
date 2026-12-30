@@ -232,6 +232,10 @@ contextBridge.exposeInMainWorld('modhub', {
   plannerRefresh: (gameId) => ipcRenderer.invoke('planner:refresh', gameId),
   plannerHoyoSync: (gameId, plan) => ipcRenderer.invoke('planner:hoyoSync', gameId, plan),
   onPlannerProgress: on('planner:progress'),
+  // 養成計算 → 自動每日
+  farmPreview: (gameId, payload) => ipcRenderer.invoke('farm:preview', gameId, payload),
+  farmApply: (gameId, payload) => ipcRenderer.invoke('farm:apply', gameId, payload),
+  farmUndo: (gameId) => ipcRenderer.invoke('farm:undo', gameId),
 
   // 抽卡紀錄
   gachaSupported: () => ipcRenderer.invoke('gacha:supported'),

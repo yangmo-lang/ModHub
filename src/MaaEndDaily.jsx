@@ -6,6 +6,7 @@ import MaaEndTasks from './MaaEndTasks.jsx';
 import DailyResult from './DailyResult.jsx';
 import ScheduleNote from './ScheduleNote.jsx';
 import OverlayHint from './OverlayHint.jsx';
+import { FromPlanner } from './FarmLink.jsx';
 
 // MaaEnd「啟動遊戲」前置任務的伺服器（名稱與 MaaEnd 的繁中介面相同）
 const REGION_LABEL = { CN: '國服（官方啟動器）', Global: '國際服（官方啟動器）', Bilibili: 'B服', TapTap: 'TapTap', Steam: 'Steam', Epic: 'Epic' };
@@ -18,7 +19,7 @@ const TOOL = {
 };
 
 /** 主畫面「終末地 → 自動每日」：第三方工具 MaaEnd 的資料夾、要執行的實例、定時；任務清單只讀（在 MaaEnd 裡設定） */
-export default function MaaEndDaily({ showToast, onPickWeapons }) {
+export default function MaaEndDaily({ showToast, onPickWeapons, onOpenPlanner }) {
   const { st, setSt, msg, setMsg, busy, setBusy, progressText, stage, starting, refresh, save, run, download } = useAutomationTool(TOOL);
   if (!st) return <div className="autodaily"><div className={msg ? 'empty error-text' : 'empty'} role={msg ? 'alert' : 'status'}>{msg ? <>讀不到狀態：{msg}<br /><button className="btn" onClick={() => { setMsg(''); refresh(); }}>重試</button></> : '讀取中…'}</div></div>;
   const inst = st.instances.find((i) => i.name === st.instance);
@@ -139,6 +140,7 @@ export default function MaaEndDaily({ showToast, onPickWeapons }) {
 
         {st.found && (
           <div className="update-settings">
+            <FromPlanner onClick={onOpenPlanner} />
             {st.error
               ? <span className="card-meta">{st.error}</span>
               : <MaaEndTasks instanceId={inst?.id || ''} instanceName={inst?.name || ''} onPickWeapons={onPickWeapons} />}

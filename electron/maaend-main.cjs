@@ -478,6 +478,14 @@ function register(ipcMain, ctx) {
     if (!busy && !retry.active() && !watcher.active()) await restoreSafely();
     return { ...fn(dir), running: false };
   }
+  // 養成計算連動（farm-main.cjs）：同一個實例、同一把鎖
+  const farm = {
+    context: () => {
+      const { found, cfg, instance } = info();
+      return { found, instance, id: cfg.instances.find((i) => i.name === instance)?.id || '' };
+    },
+    assertClosed: async () => { if (await processRunning(me.EXE)) throw new Error(LOCKED); },
+  };
   ipcMain.handle('me:tasks', async (_e, instanceId) => meTasks.readDetail(need(), instanceId));
   // 查程序清單要 0.4 秒左右：和任務清單分開問，清單先出來（寫入時會再擋一次）
   ipcMain.handle('me:running', () => processRunning(me.EXE));
@@ -580,7 +588,7 @@ function register(ipcMain, ctx) {
       return list.length > 0 && list.every((t) => { const i = done.indexOf(daily.cleanName(t.label)); if (i < 0) return false; done.splice(i, 1); return true; });
     },
   };
-  return { status, run, taskEntry, stop, chain, lastResult: () => lastResult(root(), me.options(ctx.getSettings())) };
+  return { status, run, taskEntry, stop, chain, farm, lastResult: () => lastResult(root(), me.options(ctx.getSettings())) };
 }
 
 module.exports = { register, TASK_NAME, schedule };

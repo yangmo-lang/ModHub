@@ -183,12 +183,31 @@ function writeAppConfig(root, idx, appId, patch, sources = {}) {
   } else {
     throw new Error(`這個任務沒有可以在 ModHub 調整的設定：${appId}`);
   }
+  writeYaml(file, doc);
+  return readAppConfig(root, idx, appId);
+}
+
+/** 先寫暫存檔再改名；第一次覆寫前備份 */
+function writeYaml(file, doc) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const bak = `${file}.modhub-bak`;
   if (fs.existsSync(file) && !fs.existsSync(bak)) fs.copyFileSync(file, bak);
   fs.writeFileSync(`${file}.tmp`, yaml.dump(doc, { lineWidth: -1 }), 'utf8');
   fs.renameSync(`${file}.tmp`, file);
-  return readAppConfig(root, idx, appId);
+}
+
+/** 設定檔裡的體力計畫原文（不補預設值） */
+function readPlanList(root, idx, appId) {
+  const doc = readYaml(appFile(root, idx, appId));
+  return Array.isArray(doc?.plan_list) ? doc.plan_list.filter(Boolean) : [];
+}
+
+/** 把計畫清單原樣放回去（復原用）；原本沒有這個檔案、裡面也沒有別的東西就刪掉 */
+function writePlanList(root, idx, appId, list, { existed = true } = {}) {
+  const file = appFile(root, idx, appId);
+  const doc = { ...(readYaml(file) || {}), plan_list: list };
+  if (!existed && !list.length && Object.keys(doc).length === 1) fs.rmSync(file, { force: true });
+  else writeYaml(file, doc);
 }
 
 // 計畫細項的選項（值和 OneDragon 存的一樣）
@@ -243,4 +262,4 @@ function pickBattle(p) {
 
 const CONFIGURABLE = new Set(['random_play', 'coffee', 'daily_signin', 'charge_plan', 'notorious_hunt']);
 
-module.exports = { PLAN_CHOICES, compendiumFor, planDetail, readSignOptions, CONFIGURABLE, appFile, readTransportPoints, readCompendium, readOptions, readAppConfig, writeAppConfig, validPlan, PLAN_DEFAULTS };
+module.exports = { PLAN_CHOICES, compendiumFor, planDetail, readSignOptions, CONFIGURABLE, appFile, readTransportPoints, readCompendium, readOptions, readAppConfig, writeAppConfig, readPlanList, writePlanList, validPlan, PLAN_DEFAULTS };

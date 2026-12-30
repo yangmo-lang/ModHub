@@ -64,7 +64,7 @@ export const findTarget = (plan, entityId) => (plan?.entries || []).find((e) => 
 export function withProgress(cfg, c) {
   const level = Math.floor(Number(c?.level));
   if (!(level >= 1)) return cfg;
-  const stage = Number(/^突破 (\d+)$/.exec(c.stage || '')?.[1]);
+  const stage = typeof c.stage === 'number' ? c.stage : Number(/^突破 (\d+)$/.exec(c.stage || '')?.[1]); // 官方養成計算機給數字、戰績給文字
   return { ...cfg, cur: { ...cfg.cur, level, ...(Number.isFinite(stage) ? { stage } : {}) } };
 }
 

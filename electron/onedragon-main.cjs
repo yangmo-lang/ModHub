@@ -269,6 +269,15 @@ function register(ipcMain, ctx) {
     return odSettings.writeSettings(dir, Number(idx), String(appId), patch);
   });
 
+  // 養成計算連動（farm-main.cjs）：帳號實例和每日頁面顯示的一樣
+  const farm = {
+    context: () => {
+      const dir = root();
+      return { found: dir, idx: dir ? tasks.pickInstance(tasks.readInstances(dir), od.options(ctx.getSettings()).odInstance) : null };
+    },
+    assertClosed: async () => { if (await oneDragonRunning()) throw new Error('OneDragon 正在執行，請先關閉 OneDragon 再修改設定（否則它會蓋掉這裡的設定）'); },
+  };
+
   ipcMain.handle('od:setTasks', async (_e, idx, list) => {
     const dir = root();
     if (!dir) throw new Error('找不到 OneDragon');
@@ -326,7 +335,7 @@ function register(ipcMain, ctx) {
     powerAfter: () => od.options(ctx.getSettings()).odAfter,
     result: () => lastResult(root(), od.options(ctx.getSettings())),
   };
-  return { status, run, taskEntry, taskEntries, stop, chain, lastResult: () => lastResult(root(), od.options(ctx.getSettings())) };
+  return { status, run, taskEntry, taskEntries, stop, chain, farm, lastResult: () => lastResult(root(), od.options(ctx.getSettings())) };
 }
 
 // 舊的匯出名稱保留（工具函式已搬到 automation.cjs）

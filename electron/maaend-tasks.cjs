@@ -118,6 +118,17 @@ function loadInterface(root, lang = 'zh_tw') {
   return data;
 }
 
+/** 某個選項的原始定義（含 pipeline_override，loadInterface 會去掉） */
+function readOptionRaw(root, key) {
+  const iface = readJsonc(path.join(root, 'interface.json'));
+  let found = iface.option?.[key] || null;
+  for (const rel of iface.import || []) {
+    if (typeof rel !== 'string' || rel.includes('..')) continue;
+    try { found = readJsonc(path.join(root, rel)).option?.[key] || found; } catch {}
+  }
+  return found;
+}
+
 const applies = (list, value) => !list || !value || list.includes(value);
 
 function readConfig(root) {
@@ -344,4 +355,4 @@ function ensureLaunchPretask(root, instanceId, region) {
   return true;
 }
 
-module.exports = { applies, readConfig, writeConfig, newId, PRETASK, readLaunchPretask, ensureLaunchPretask, isHidden, defaultValue, activeCases, initValues, reachable, loadInterface, readDetail, mutate, pauseTasks, resumeTasks, setTasks, setOption, addTask, removeTask, cleanValue };
+module.exports = { isEnabled, setEnabled, readOptionRaw, applies, readConfig, writeConfig, newId, PRETASK, readLaunchPretask, ensureLaunchPretask, isHidden, defaultValue, activeCases, initValues, reachable, loadInterface, readDetail, mutate, pauseTasks, resumeTasks, setTasks, setOption, addTask, removeTask, cleanValue };

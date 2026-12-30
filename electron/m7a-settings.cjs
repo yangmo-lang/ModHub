@@ -38,6 +38,11 @@ function loadInstanceCatalog(root) {
   return catalog;
 }
 
+/** instance_names.json 原文 { 類型: { 副本: 掉落／角色 } }；讀不到回傳 null */
+function readInstanceNames(root) {
+  try { return JSON.parse(fs.readFileSync(path.join(root, 'assets', 'config', 'instance_names.json'), 'utf8')); } catch { return null; }
+}
+
 const opt = (value, label) => ({ value, label });
 
 /**
@@ -353,6 +358,7 @@ module.exports = {
   GLOBAL_FIELDS,
   REGULAR_INSTANCE_TYPES,
   loadInstanceCatalog,
+  readInstanceNames,
   readAll,
   patchSettings,
 };

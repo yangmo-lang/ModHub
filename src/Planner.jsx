@@ -1,6 +1,8 @@
 import { searchable } from './i18n/index.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import FarmDays from './FarmDays.jsx';
+import FarmLink from './FarmLink.jsx';
+import { FARM_GAMES, farmPayload } from './lib/farmPayload.js';
 import { BookDay } from './GiToday.jsx';
 import { useDialog } from './lib/useDialog.js';
 import { readPlan, savePlan } from './lib/plannerSave.js';
@@ -56,7 +58,7 @@ const live = { current: null };
 
 let lastTab = 'short'; // 右側彙總上次看的是缺口、全部還是天數（切分頁會卸載這一頁）
 
-export default function Planner({ gameId, gameName, showToast, focusKey }) {
+export default function Planner({ gameId, gameName, showToast, focusKey, onOpenDaily }) {
   const [plan, setPlan] = useState({ entries: [], inventory: {} });
   const [loadedFor, setLoadedFor] = useState(null); // 目前的 plan 是哪個遊戲的；換遊戲的那一輪 render 還拿著舊資料，不能拿來存
   const loaded = loadedFor === gameId;
@@ -180,7 +182,8 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
     adding.current.add(k);
     try {
       let cfg = await api.plannerDefault(g, ent.kind, ent.id);
-      if (ent.kind === 'character') {
+      if (ent.now) cfg = withProgress(cfg, ent.now); // 終末地：官方養成計算機的等級，武器也有
+      else if (ent.kind === 'character') {
         // 戰績查過的話，直接從現在的等級開始
         const known = (await Promise.resolve(api.recordsGet?.(g)).catch(() => null))?.characters || [];
         cfg = withProgress(cfg, known.find((c) => String(matchCharacter(g, c, entities)?.id) === String(ent.id)));
@@ -367,6 +370,17 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
   const view = showOne ? oneView : result;
   const shownMaterials = useMemo(() => (view ? view.materials.filter((m) => !result.expItemIds.includes(m.id)) : []), [view, result]);
 
+  const active = plan.entries.filter((e) => !e.off);
+  const payloadFor = (scope) => {
+    const model = plan.entries.find((e) => e.key === scope);
+    const part = scope === 'all' ? result : singleView(result, scope, models[`${model?.kind}:${model?.id}`]?.currencyId);
+    return farmPayload({ gameId, scope, view: part, result, farm: plan.farm, nameOf });
+  };
+  // 單獨帶一個目標：清單只有一個時跟全部一樣，不用選
+  const farmTargets = plan.entries.length > 1
+    ? active.filter((e) => resultByKey.get(e.key)?.off === false).map((e) => ({ key: e.key, name: nameOf(e) }))
+    : [];
+
   return (
     <div className="planner">
       {/* 左：養成目標 */}
@@ -381,13 +395,13 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
         {canHoyo && (
           <div className="pl-sync">
             <button className="btn small" disabled={syncing || !plan.entries.length} onClick={hoyoSync}
-              title={gameId === 'EFMI' ? '從 SKPORT（國服：森空島）讀取幹員等級、突破、技能和武器等級；名片沒有背包，材料數量要自己填（和戰績共用鷹角通行證登入）'
+              title={gameId === 'EFMI' ? '從 SKPORT（國服：森空島）的官方養成計算機讀取幹員與武器的進度，以及倉庫裡的材料數量（和戰績共用鷹角通行證登入）'
                 : gameId === 'SRMI' ? '從 HoYoLAB（國服：米游社）讀取目前等級、技能、行跡，以及背包裡相關材料的數量'
                 : gameId === 'GIMI' ? '從 HoYoLAB（國服：米游社）養成計算器讀取目前等級、天賦與武器等級，以及背包裡相關材料的數量（需先在養成計算器開啟同步）'
                   : '從 HoYoLAB（國服：米游社）戰績讀取目前等級、技能與音擎等級，並從養成計算器讀取背包裡相關材料的數量'}>
               {syncing ? '同步中…' : gameId === 'EFMI' ? '↻ 從 SKPORT 同步' : '↻ 從官方帳號同步'}
             </button>
-            <small>{gameId === 'EFMI' ? '只有進度' : '進度＋背包'}</small>
+            <small>{gameId === 'EFMI' ? '進度＋倉庫' : '進度＋背包'}</small>
           </div>
         )}
         {ownLogin && (
@@ -483,6 +497,10 @@ export default function Planner({ gameId, gameName, showToast, focusKey }) {
             {result.failed.map((f) => entityMap.get(`${f.kind}:${f.id}`)?.name || f.id).join('、')} 的資料讀不到（{result.failed[0].error}），下面的數字沒有算進去。
             <button className="link" onClick={retry}>重試</button>
           </div>
+        )}
+        {FARM_GAMES.has(gameId) && loaded && result && active.length > 0 && (
+          <FarmLink key={gameId} gameId={gameId} scope={showOne ? selected : 'all'} targets={farmTargets} selected={selected} payloadFor={payloadFor}
+            noInventory={!Object.keys(plan.inventory).length} showToast={showToast} onOpenDaily={onOpenDaily} />
         )}
         {result && summaryTab === 'farm' && (
           <div className="pl-sum-body">
@@ -699,6 +717,9 @@ function EntityPicker({ kind, gameId, entities, taken, onPick, onClose }) {
     return () => { alive = false; };
   }, [gameId, kind]); // eslint-disable-line react-hooks/exhaustive-deps
   const [own, setOwn] = useState(''); // '' | 'yes' | 'no'
+  // 終末地的清單自己帶著有沒有（官方養成計算機，武器也有）；其他看戰績。不知道就是 undefined
+  const hasIt = (e) => (typeof e.owned === 'boolean' ? e.owned : e.preview ? false : owned ? owned.has(String(e.id)) : undefined);
+  const canTell = Boolean(owned) || entities.some((e) => typeof e.owned === 'boolean');
   const dlg = useDialog({ onClose, label: kind === 'weapon' ? '選擇武器' : '選擇角色' });
   const [q, setQ] = useState('');
   const [rarity, setRarity] = useState('');
@@ -707,7 +728,7 @@ function EntityPicker({ kind, gameId, entities, taken, onPick, onClose }) {
   const list = entities.filter((e) => {
     const qq = q.trim().toLowerCase();
     return (!qq || searchable(e.name, e.en).includes(qq)) && (!rarity || (e.rarityLabel || String(e.rarity)) === rarity)
-      && (!own || !owned || owned.has(String(e.id)) === (own === 'yes'));
+      && (!own || hasIt(e) === undefined || hasIt(e) === (own === 'yes'));
   });
   return (
     <div className="modal-bg" onClick={onClose}>
@@ -721,9 +742,9 @@ function EntityPicker({ kind, gameId, entities, taken, onPick, onClose }) {
               {rarities.map((r) => <option key={r} value={r}>{/^\d$/.test(r) ? `${r}★` : `${r} 級`}</option>)}
             </select>
           )}
-          {owned && (
-            <select className="sel" aria-label="擁有狀態" title="依戰績查到的角色" value={own} onChange={(e) => setOwn(e.target.value)}>
-              <option value="">全部角色</option>
+          {canTell && (
+            <select className="sel" aria-label="擁有狀態" title="依戰績或官方養成計算機查到的" value={own} onChange={(e) => setOwn(e.target.value)}>
+              <option value="">全部</option>
               <option value="yes">已擁有</option>
               <option value="no">未擁有</option>
             </select>
@@ -738,7 +759,7 @@ function EntityPicker({ kind, gameId, entities, taken, onPick, onClose }) {
                 <span>{e.name}</span>
                 {count > 0 && <span className="badge pl-added">已加入{count > 1 ? ` ×${count}` : ''}</span>}
                 {e.preview && <span className="badge preview">前瞻</span>}
-                {owned && !e.preview && !owned.has(String(e.id)) && <span className="pl-unowned">未擁有</span>}
+                {!e.preview && hasIt(e) === false && <span className="pl-unowned">未擁有</span>}
               </button>
             );
           })}

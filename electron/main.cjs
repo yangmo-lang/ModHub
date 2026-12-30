@@ -56,6 +56,7 @@ const effMain = require('./eff-main.cjs');
 const onedragonMain = require('./onedragon-main.cjs');
 const maaendMain = require('./maaend-main.cjs');
 const m7aMain = require('./m7a-main.cjs');
+const farmMain = require('./farm-main.cjs');
 const dailyChainMod = require('./daily-chain.cjs');
 const elevated = require('./elevated.cjs');
 const elevatedMain = require('./elevated-main.cjs');
@@ -569,7 +570,7 @@ app.whenReady().then(() => {
   ipcMain.handle('codex:detail', (_e, gameId, kind, id) => codexDetail(gameId, kind, id));
 
   // ---- 養成計算機 ----
-  planner.register(ipcMain, {
+  const plannerApi = planner.register(ipcMain, {
     userData: () => app.getPath('userData'),
     getCodex: (gameId) => codex.getCodex(app.getPath('userData'), gameId, { loadWiki: () => skland.loadWiki(), DETAIL: skland.DETAIL }),
     loadWiki: () => skland.loadWiki(),
@@ -752,6 +753,14 @@ app.whenReady().then(() => {
     startElevated,
     emit: emitAll,
     notify,
+  });
+
+  // ---- 養成計算 → 自動每日（要刷的材料寫進各工具的設定） ----
+  farmMain.register(ipcMain, {
+    access: { EFMI: meApi.farm, SRMI: m7aApi.farm, ZZMI: odApi.farm },
+    getSettings: () => settings,
+    saveSettings: saveQuiet,
+    pools: plannerApi.pools,
   });
 
   // ---- 一鍵依序執行三套自動每日 ----

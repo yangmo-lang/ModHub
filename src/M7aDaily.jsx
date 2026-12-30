@@ -6,6 +6,7 @@ import OverlayHint from './OverlayHint.jsx';
 import ElevatedSettings from './Elevated.jsx';
 import M7aTasks from './M7aTasks.jsx';
 import DailyResult from './DailyResult.jsx';
+import { FromPlanner } from './FarmLink.jsx';
 
 const STAGE = { launching: '透過 XXMI 開遊戲…', waiting: '等遊戲開好…', m7a: '啟動三月七小助手…' };
 
@@ -15,7 +16,7 @@ const TOOL = {
 };
 
 /** 主畫面「星鐵 → 自動每日」：第三方工具 March7thAssistant 的資料夾、執行任務、定時與完整任務設定 */
-export default function M7aDaily({ showToast }) {
+export default function M7aDaily({ showToast, onOpenPlanner }) {
   const { st, setSt, msg, setMsg, busy, progressText, stage, starting, refresh, save, run, download } = useAutomationTool(TOOL);
   if (!st) return <div className="autodaily"><div className={msg ? 'empty error-text' : 'empty'} role={msg ? 'alert' : 'status'}>{msg ? <>讀不到狀態：{msg}<br /><button className="btn" onClick={() => { setMsg(''); refresh(); }}>重試</button></> : '讀取中…'}</div></div>;
 
@@ -104,6 +105,7 @@ export default function M7aDaily({ showToast }) {
 
         {st.found && (
           <div className="update-settings">
+            <FromPlanner onClick={onOpenPlanner} />
             <M7aTasks key={st.found} gameExe={st.gameExe} />
           </div>
         )}

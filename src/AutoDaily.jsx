@@ -6,6 +6,7 @@ import OneDragonTasks from './OneDragonTasks.jsx';
 import ElevatedSettings from './Elevated.jsx';
 import OneDragonSettingsForm from './OneDragonSettingsForm.jsx';
 import DailyResult from './DailyResult.jsx';
+import { FromPlanner } from './FarmLink.jsx';
 import ScheduleNote from './ScheduleNote.jsx';
 import OverlayHint from './OverlayHint.jsx';
 
@@ -331,7 +332,7 @@ function TaskDetail({ idx, appId }) {
 const STAGE = { retry: '準備自動重跑…', closing: '關閉遊戲…', launching: '透過 XXMI 開遊戲…', waiting: '等遊戲開好…', onedragon: '啟動 OneDragon…' };
 const OD_TOOL = { onStage: 'onOdStage', run: 'odRun' }; // 狀態與設定由 OneDragonSettings 自己讀
 
-export default function AutoDaily({ showToast }) {
+export default function AutoDaily({ showToast, onOpenPlanner }) {
   const { stage, starting, run } = useAutomationTool(OD_TOOL);
   const [found, setFound] = useState(''); // 換了 OneDragon 資料夾，任務清單要重讀
   return (
@@ -345,6 +346,7 @@ export default function AutoDaily({ showToast }) {
       <div className="ad-body">
         <OneDragonSettings onRun={run} onReopen={() => { api.odRerun().catch(() => { /* 主視窗會提示 */ }); }} starting={starting} onFound={setFound} />
         <div className="update-settings">
+          {found && <FromPlanner onClick={onOpenPlanner} />}
           <OneDragonTasks key={found} detail={(t, idx) => (SETTINGS_APPS.has(t.id) ? <TaskDetail idx={idx} appId={t.id} /> : null)} />
         </div>
       </div>

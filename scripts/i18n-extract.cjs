@@ -15,7 +15,7 @@ const CJK = /[\u3400-\u9fff]/;
 const EN = path.join(ROOT, 'electron', 'i18n', 'en.json');
 const T2S = path.join(ROOT, 'electron', 'i18n', 't2s.json');
 // 給別的工具用的字串（辨識文字、設定檔的鍵），不會直接顯示
-const SKIP_FILES = /maaend-ocrfix|maaend-zhtw|onedragon-zhtw|i18n[\\/]|signature\.cjs|modhub-api/;
+const SKIP_FILES = /maaend-ocrfix|maaend-zhtw|onedragon-zhtw|i18n[\\/]|signature\.cjs|farm-stages\.cjs|modhub-api/;
 
 const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
   const p = path.join(dir, e.name);

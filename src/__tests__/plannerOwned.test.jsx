@@ -81,6 +81,18 @@ describe('畫面', () => {
     await waitFor(() => expect(api.plannerSave.mock.calls.at(-1)?.[1].entries[0].id).toBe('chr_0028_wulfa'));
   });
 
+  it('武器：官方資料標出未擁有，加入時帶現在的等級和突破', async () => {
+    api.plannerEntities = vi.fn(async () => ENT.map((e) => (e.kind === 'weapon' ? { ...e, owned: e.id === 'wpn_funnel_0003', ...(e.id === 'wpn_funnel_0003' && { now: { level: 60, stage: 3 } }) } : e)));
+    render(<Planner gameId="EFMI" gameName="終末地" showToast={() => {}} />);
+    await waitFor(() => expect(screen.getByText('＋ 武器').disabled).toBe(false));
+    fireEvent.click(screen.getByText('＋ 武器'));
+    expect(picks().map((b) => b.textContent.includes('未擁有'))).toEqual([true, true, false]);
+    fireEvent.change(screen.getByLabelText('擁有狀態'), { target: { value: 'yes' } });
+    expect(picks()).toHaveLength(1);
+    fireEvent.click(picks()[0]);
+    await waitFor(() => expect(api.plannerSave.mock.calls.at(-1)?.[1].entries[0]).toMatchObject({ id: 'wpn_funnel_0003', cur: { level: 60, stage: 3 } }));
+  });
+
   it('沒查過戰績就沒有擁有篩選', async () => {
     api.recordsGet = vi.fn(async () => null);
     render(<Planner gameId="EFMI" gameName="終末地" showToast={() => {}} />);

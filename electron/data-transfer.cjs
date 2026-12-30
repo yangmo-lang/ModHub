@@ -72,6 +72,7 @@ const NOT_TRANSFERRED = {
   'bannerhistory.json': '卡池時間表快取',
   'online-list-cache.json': '線上列表快取',
   'endfield-icons.json': '終末地圖示快取',
+  'preview-endfield.json': '終末地預覽幹員快取',
   'essence.json': '武器基質詞條快取',
 };
 // 名字像 userData 存檔，但其實是讀別的程式的檔案

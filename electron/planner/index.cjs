@@ -1,11 +1,12 @@
 // 養成計算機：IPC 與資料快取
 const fs = require('node:fs');
 const path = require('node:path');
-const { readJson, writeJson, isObject } = require('../json-store.cjs');
+const { readJson, writeJson, writeJsonQuiet, isObject } = require('../json-store.cjs');
 const calc = require('./calc.cjs');
 const nanoka = require('./nanoka.cjs');
 const endfield = require('./endfield.cjs');
 const { createCache } = require('./cache.cjs');
+const efcalc = require('./efcalc.cjs');
 const { normalizeName, toCn, toTw } = require('../characters.cjs');
 
 // 官方繁中用字 → 森空島 wiki 由簡體轉出的用字（終末地圖示是用名稱對的，用字不同就沒有圖）
@@ -41,6 +42,49 @@ function register(ipcMain, ctx) {
 
   const readPlans = () => readJson(plansFile(), () => ({}), { validate: isObject });
   const writePlans = (all) => writeJson(plansFile(), all, { space: 1, backup: true });
+
+  // ---------- 終末地：官方養成計算機的預覽幹員與武器（還沒實裝，資料表沒有） ----------
+  const previewFile = () => path.join(ctx.userData(), 'planner', 'preview-endfield.json');
+  const PREVIEW_MS = 12 * 3600 * 1000;
+  let efPreviewData = null; // { at, characters, weapons, items, owned }；owned：帳號有的幹員、武器和等級
+  let efPreviewJob = null;
+  let efPreviewWait = 0;
+  const readPreview = () => {
+    if (!efPreviewData) {
+      const p = readJson(previewFile(), null, { validate: (v) => Array.isArray(v?.characters) && Array.isArray(v?.weapons) && isObject(v?.items), soft: true });
+      efPreviewData = p || { at: 0, characters: [], weapons: [], items: {} };
+    }
+    return efPreviewData;
+  };
+  const KEEP_MS = 180 * 24 * 3600 * 1000;
+  const savePreview = (p, owned) => {
+    // 官方拿掉預覽（實裝了，或先下架）之後還要留著：已經加進養成的目標靠它用名字接到正式資料
+    const now = Date.now();
+    const old = readPreview();
+    const merge = (next, prev) => [...next.map((m) => ({ ...m, seen: now })), ...prev.filter((m) => now - (m.seen || 0) < KEEP_MS && !next.some((n) => n.id === m.id))];
+    efPreviewData = { at: now, characters: merge(p.characters, old.characters), weapons: merge(p.weapons, old.weapons), items: { ...old.items, ...p.items }, owned: owned || old.owned || null };
+    writeJsonQuiet(previewFile(), efPreviewData);
+    catalogs.delete('EFMI');
+    for (const k of models.keys()) if (k.startsWith('EFMI:')) models.delete(k);
+  };
+  /** 登入過鷹角通行證才問得到；讀不到就用上次的，不影響原本的清單 */
+  function refreshPreview() {
+    if (Date.now() - readPreview().at < PREVIEW_MS || Date.now() < efPreviewWait) return Promise.resolve();
+    if (!efPreviewJob) {
+      efPreviewWait = Date.now() + 10 * 60 * 1000; // 沒登入或讀不到：十分鐘內不再試，不要每次打開都等
+      efPreviewJob = (async () => {
+        const session = await efSession().catch(() => null);
+        if (!session) return;
+        const [api, data] = [efcalc.client(session.session, session.uid), await ef()];
+        const [p, owned] = await Promise.all([efcalc.fetchPreview(api, data), efcalc.fetchUser(api, data).then((u) => efcalc.ownedOf(u, data)).catch(() => null)]);
+        savePreview(p, owned);
+      })().catch(() => {}).finally(() => { efPreviewJob = null; });
+    }
+    // 官方慢的時候不要卡住清單：這次先用舊的，下次打開就有
+    return Promise.race([efPreviewJob, new Promise((r) => { setTimeout(r, 6000).unref?.(); })]);
+  }
+  const efSession = (onProgress) => (ctx.openEndfield || (({ onProgress: p }) => require('../records-main.cjs')
+    .openEndfield({ login: require('../gacha/login.cjs'), prev: require('../overview.cjs').readRecords(ctx.userData())?.EFMI, onProgress: p })))({ onProgress });
 
   // ---------- 終末地資料 ----------
   async function ef(force = false) {
@@ -82,11 +126,20 @@ function register(ipcMain, ctx) {
   // ---------- 清單 / 模型 / 材料目錄 ----------
   async function entities(gameId) {
     if (gameId === 'EFMI') {
-      const d = await ef();
-      const icons = await efIcons();
+      const [d, icons] = [await ef(), await efIcons()];
+      await refreshPreview();
+      const known = new Set([...d.characters, ...d.weapons].flatMap((m) => [m.id, m.name]));
+      const preview = [...readPreview().characters, ...readPreview().weapons].filter((m) => !known.has(m.id) && !known.has(m.name)); // 實裝後就用資料表的
+      const { owned } = readPreview();
+      const have = (m) => {
+        const all = !m.preview && owned?.[m.kind === 'character' ? 'characters' : 'weapons'];
+        return all ? { owned: Boolean(all[m.id]), ...(all[m.id] && { now: all[m.id] }) } : {};
+      };
       // cn：國服戰績的名字是簡體，要對得到
-      const pick = (m) => ({ kind: m.kind, id: m.id, name: m.name, cn: toCn(m.name), en: m.en, rarity: m.rarity, icon: efIconFor(icons, m.name, m.id) });
-      return [...d.characters.map(pick), ...d.weapons.map(pick)];
+      const pick = (m) => ({ kind: m.kind, id: m.id, name: m.name, cn: toCn(m.name), en: m.en, rarity: m.rarity, icon: m.icon || efIconFor(icons, m.name, m.id), ...(m.preview && { preview: true }), ...have(m) });
+      // 換外觀的武器在資料表另有一筆（同名，id 是本體加後綴），養成材料一樣：只列本體
+      const weapons = d.weapons.filter((w) => !d.weapons.some((x) => x !== w && x.name === w.name && w.id.startsWith(x.id)));
+      return [...preview.map(pick), ...d.characters.map(pick), ...weapons.map(pick)];
     }
     const c = await ctx.getCodex(gameId);
     const out = [];
@@ -107,9 +160,12 @@ function register(ipcMain, ctx) {
     if (gameId === 'EFMI') {
       const d = await ef();
       const icons = await efIcons();
-      m = (kind === 'character' ? d.characters : d.weapons).find((x) => x.id === id);
+      const part = (x) => (kind === 'character' ? x.characters : x.weapons);
+      const early = part(readPreview()).find((x) => x.id === id);
+      // 預覽時加的目標，實裝後改用資料表的（官方和資料表的 id 可能不同，用名字接）
+      m = part(d).find((x) => x.id === id) || (early && part(d).find((x) => x.name === early.name)) || early;
       if (!m) throw new Error('找不到這個養成目標');
-      m = { ...m, icon: efIconFor(icons, m.name, m.id) };
+      m = { ...m, icon: m.icon || efIconFor(icons, m.name, m.id) };
     } else {
       const c = await codexOrNull(gameId);
       const section = c?.sections.find((s) => (kind === 'character' ? s.kind === 'character' : ['lightcone', 'weapon'].includes(s.kind)));
@@ -138,7 +194,7 @@ function register(ipcMain, ctx) {
     if (gameId === 'EFMI') {
       const d = await ef();
       const icons = await efIcons();
-      items = Object.fromEntries(Object.entries(d.items).map(([id, it]) => [id, { name: it.name, rarity: it.rarity, icon: efIconFor(icons, it.name, id) }]));
+      items = Object.fromEntries(Object.entries({ ...readPreview().items, ...d.items }).map(([id, it]) => [id, { name: it.name, rarity: it.rarity, icon: it.icon || efIconFor(icons, it.name, id) }]));
     } else {
       const version = (await codexOrNull(gameId))?.versions?.latest;
       try {
@@ -235,16 +291,21 @@ function register(ipcMain, ctx) {
         if (s?.error) throw new Error(`連不上${label}，請檢查網路後再試（${s.error}）`);
       }
     };
-    // 終末地：用鷹角通行證登入 SKPORT（國服森空島），讀名片的幹員與武器進度
+    // 終末地：用鷹角通行證登入 SKPORT（國服森空島），讀官方養成計算機的進度與倉庫；讀不到就用名片（只有進度）
     if (gameId === 'EFMI') {
       const records = require('../records.cjs');
-      const { openEndfield } = require('../records-main.cjs');
       const onProgress = (stage) => ctx.emit('planner:progress', { gameId, stage, done: 0, total: 1 });
       // 國際服、國服都登入時，用戰績目前看的那個角色
-      const ef = await openEndfield({ login, prev: require('../overview.cjs').readRecords(ctx.userData())?.EFMI, onProgress });
-      if (!ef) throw new Error('還沒登入鷹角通行證：請到終末地的「抽卡紀錄」或「戰績」登入');
-      const card = await records.fetchEndfield({ session: ef.session, onProgress, roleId: ef.uid, keepRaw: true });
-      return require('./efsync.cjs').efSync({ chars: card.rawChars, entries: plan.entries || [], modelOf: (e) => model(gameId, e.kind, e.id) });
+      const acc = await efSession(onProgress);
+      if (!acc) throw new Error('還沒登入鷹角通行證：請到終末地的「抽卡紀錄」或「戰績」登入');
+      const api = efcalc.client(acc.session, acc.uid);
+      const data = await ef();
+      onProgress('讀取官方養成計算機');
+      const official = await efcalc.fetchUser(api, data).catch((e) => { console.warn('[planner] 官方養成計算機讀取失敗：', e.message); return null; });
+      const owned = official && efcalc.ownedOf(official, data);
+      await efcalc.fetchPreview(api, data).catch(() => ({ characters: [], weapons: [], items: {} })).then((p) => savePreview(p, owned));
+      const chars = official?.chars.length ? official.chars : (await records.fetchEndfield({ session: acc.session, onProgress, roleId: acc.uid, keepRaw: true })).rawChars;
+      return require('./efsync.cjs').efSync({ chars, official, entries: plan.entries || [], modelOf: (e) => model(gameId, e.kind, e.id) });
     }
     const biz = { SRMI: 'hkrpg_global', ZZMI: 'nap_global', GIMI: 'hk4e_global' }[gameId];
     if (!biz) throw new Error('這個遊戲沒有 HoYoLAB 同步');
@@ -311,6 +372,7 @@ function register(ipcMain, ctx) {
     if (gameId === 'EFMI') { await ef(true); await efIcons({ refresh: true }); }
     return true;
   });
+  return { pools };
 }
 
 module.exports = { register, efIconFor };

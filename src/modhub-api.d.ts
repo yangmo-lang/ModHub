@@ -398,6 +398,12 @@ interface ModhubApi {
   plannerHoyoSync(gameId?: any, plan?: any): Promise<any>;
   /** 事件 planner:progress；回傳取消訂閱的函式 */
   onPlannerProgress(cb: (payload: any) => void): () => void;
+  /** farm:preview */
+  farmPreview(gameId?: any, payload?: any): Promise<any>;
+  /** farm:apply */
+  farmApply(gameId?: any, payload?: any): Promise<any>;
+  /** farm:undo */
+  farmUndo(gameId?: any): Promise<any>;
   /** gacha:supported */
   gachaSupported(): Promise<any>;
   /** gacha:accounts */
