@@ -4,7 +4,7 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import CommandPalette from '../CommandPalette.jsx';
 import { scoreCommand, searchCommands } from '../lib/palette.js';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); localStorage.clear(); });
 
 const cmds = (fns = {}) => [
   { id: 'v:local', group: '分頁', label: '本機 MOD', keywords: 'local', run: fns.local || vi.fn() },
@@ -60,5 +60,18 @@ describe('CommandPalette', () => {
     expect(screen.getByText(/找不到符合/)).toBeTruthy();
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('最近使用：執行過的指令下次開啟置頂且不重複', () => {
+    const upd = vi.fn();
+    render(<CommandPalette commands={cmds({ upd })} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('option', { name: /檢查 MOD 更新/ }));
+    expect(upd).toHaveBeenCalledTimes(1);
+    cleanup();
+    render(<CommandPalette commands={cmds({ upd })} onClose={() => {}} />);
+    expect(screen.getByText('最近使用')).toBeTruthy();
+    const opts = screen.getAllByRole('option');
+    expect(opts[0].textContent).toContain('檢查 MOD 更新');
+    expect(opts.filter((o) => o.textContent.includes('檢查 MOD 更新'))).toHaveLength(1);
   });
 });

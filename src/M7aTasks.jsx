@@ -11,6 +11,8 @@ export default function M7aTasks({ gameExe = '' }) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(null); // 展開 ⚙ 設定的任務 id
+  const [q, setQ] = useState('');
+  const [onlyOn, setOnlyOn] = useState(false);
 
   const load = (keepErr = false) =>
     loadWithRunning(api.m7aTasks(), api.m7aRunning, setData)
@@ -49,12 +51,20 @@ export default function M7aTasks({ gameExe = '' }) {
 
   const onCount = data.tasks.filter((t) => t.enabled).length;
   const v = data.values || {};
+  const qq = q.trim().toLowerCase();
+  const shown = data.tasks.filter((t) => (!onlyOn || t.enabled) && (!qq || `${t.name} ${t.id}`.toLowerCase().includes(qq)));
+  const setAllEnabled = (on) => {
+    const patch = {};
+    for (const t of data.tasks) if (Boolean(t.enabled) !== on) patch[t.enableKey] = on;
+    if (Object.keys(patch).length) save(patch);
+  };
 
   return (
     <div className="od-tasks">
       <div className="od-tasks-head">
         <span>完整運行任務（{onCount}/{data.tasks.length}）</span>
         <span className="spacer" />
+        <button className="link" disabled={busy} onClick={() => load()}>重新讀取</button>
         <button className="btn small" onClick={() => api.m7aOpenConfigDir()}>開啟設定檔位置</button>
       </div>
 
@@ -79,8 +89,14 @@ export default function M7aTasks({ gameExe = '' }) {
 
       {/* 任務清單 + ⚙ 展開細項 */}
       <div className="od-subhead">要執行的任務<small>勾選要跑的項目；按「⚙ 設定」調整細項</small></div>
+      <div className="od-task-tools">
+        <input className="search od-task-search" placeholder="搜尋任務…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜尋任務" />
+        <label className="check"><input type="checkbox" checked={onlyOn} onChange={(e) => setOnlyOn(e.target.checked)} />只看已啟用</label>
+        <button type="button" className="link" disabled={busy || data.running || onCount === data.tasks.length} onClick={() => setAllEnabled(true)}>全選</button>
+        <button type="button" className="link" disabled={busy || data.running || onCount === 0} onClick={() => setAllEnabled(false)}>全不選</button>
+      </div>
       <div className="od-task-list">
-        {data.tasks.map((t) => {
+        {shown.map((t) => {
           const isOpen = open === t.id;
           const visibleFields = t.fields.filter((f) => !f.showIf || v[f.showIf.key] === f.showIf.eq);
           return (
@@ -118,6 +134,7 @@ export default function M7aTasks({ gameExe = '' }) {
             </React.Fragment>
           );
         })}
+        {shown.length === 0 && <div className="card-meta">沒有符合的任務</div>}
       </div>
 
       {err && <div className="error-text">{err}</div>}

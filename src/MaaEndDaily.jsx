@@ -1,5 +1,5 @@
-import React from 'react';
-import { api, errText } from './common.jsx';
+import React, { useState } from 'react';
+import { api, errText, TimePresets } from './common.jsx';
 import useAutomationTool from './useAutomationTool.js';
 import ElevatedSettings from './Elevated.jsx';
 import MaaEndTasks from './MaaEndTasks.jsx';
@@ -18,9 +18,12 @@ const TOOL = {
   downloadedMsg: (p) => `已下載到 ${p}。請自己解壓縮到想放的資料夾（例如 C:\\MaaEnd），打開 MaaEnd 設定好任務，再回來選資料夾。`,
 };
 
+let hideMeEnv = false;
 /** 主畫面「終末地 → 自動每日」：第三方工具 MaaEnd 的資料夾、要執行的實例、定時；任務清單只讀（在 MaaEnd 裡設定） */
 export default function MaaEndDaily({ showToast, onPickWeapons, onOpenPlanner }) {
   const { st, setSt, msg, setMsg, busy, setBusy, progressText, stage, starting, refresh, save, run, download } = useAutomationTool(TOOL);
+  const [compactEnv, setCompactEnvState] = useState(hideMeEnv);
+  const toggleEnv = () => setCompactEnvState((v) => { hideMeEnv = !v; return !v; });
   if (!st) return <div className="autodaily"><div className={msg ? 'empty error-text' : 'empty'} role={msg ? 'alert' : 'status'}>{msg ? <>讀不到狀態：{msg}<br /><button className="btn" onClick={() => { setMsg(''); refresh(); }}>重試</button></> : '讀取中…'}</div></div>;
   const inst = st.instances.find((i) => i.name === st.instance);
   const setZhtw = async (on) => {
@@ -33,9 +36,13 @@ export default function MaaEndDaily({ showToast, onPickWeapons, onOpenPlanner })
         <b className="ad-title">自動每日（MaaEnd）</b>
         <div className="spacer" />
         {stage && <span className="card-meta">{STAGE[stage] || stage}</span>}
+        {st.found && (
+          <button className="btn ghost" onClick={toggleEnv}>{compactEnv ? '展開環境設定' : '收合環境設定'}</button>
+        )}
         <button className="btn primary" disabled={!st.found || !st.instance || starting} onClick={run}>{starting ? '啟動中…' : '▶ 執行 MaaEnd'}</button>
       </header>
       <div className="ad-body">
+        {(!st.found || !compactEnv) && (
         <div className="update-settings od-settings">
           <b>終末地小助手（MaaEnd）</b>
           <span className="card-meta">
@@ -92,6 +99,7 @@ export default function MaaEndDaily({ showToast, onPickWeapons, onOpenPlanner })
           <div className="row">
             <label className="check"><input type="checkbox" checked={Boolean(st.meScheduleEnabled)} disabled={Boolean(st.takeover)} onChange={(e) => save({ meScheduleEnabled: e.target.checked })} />每天定時執行</label>
             <input type="time" className="od-time" value={st.meScheduleTime} disabled={!st.meScheduleEnabled || Boolean(st.takeover)} onChange={(e) => e.target.value && save({ meScheduleTime: e.target.value })} />
+            <TimePresets value={st.meScheduleTime} disabled={!st.meScheduleEnabled || Boolean(st.takeover)} onPick={(v) => save({ meScheduleTime: v })} />
             <ScheduleNote st={st} enabled={st.meScheduleEnabled} lastRunDate={st.meLastRunDate} save={save} />
           </div>
           {st.found && st.zhtw && (
@@ -137,6 +145,7 @@ export default function MaaEndDaily({ showToast, onPickWeapons, onOpenPlanner })
           {st.found && <ElevatedSettings compact key={`${st.instance}|${st.meQuit}|${st.found}`} />}
           {msg && <div className="card-meta">{msg}</div>}
         </div>
+        )}
 
         {st.found && (
           <div className="update-settings">

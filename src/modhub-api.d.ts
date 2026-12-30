@@ -327,6 +327,10 @@ interface ModhubApi {
   storageUsage(): Promise<any>;
   /** storage:clearCache */
   storageClearCache(): Promise<any>;
+  /** storage:clearDataCache */
+  storageClearDataCache(): Promise<any>;
+  /** storage:openDir */
+  storageOpenDir(): Promise<any>;
   /** backups:list */
   backupsList(): Promise<any>;
   /** backups:remove */

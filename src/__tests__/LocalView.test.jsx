@@ -226,3 +226,17 @@ describe('LocalView 刪除與改名的說明', () => {
     expect(props.trash).not.toHaveBeenCalled();
   });
 });
+
+
+describe('LocalView 右鍵選單', () => {
+  it('卡片按右鍵彈出快速選單，點選可執行切換並關閉選單', () => {
+    const { props } = renderView();
+    const card = screen.getByText('A', { selector: '.card-title' }).closest('.card');
+    fireEvent.contextMenu(card, { clientX: 120, clientY: 160 });
+    const menu = screen.getByRole('menu');
+    expect(menu).toBeTruthy();
+    fireEvent.click(menu.querySelector('button'));
+    expect(props.toggle).toHaveBeenCalledWith(mods[0]);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+});

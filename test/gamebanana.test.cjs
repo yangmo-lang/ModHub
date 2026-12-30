@@ -21,24 +21,31 @@ const record = {
 };
 
 test('列表：排序與頁碼進網址，只留 MOD，缺欄位有預設值', async (t) => {
-  const urls = fake(t, { _aRecords: [record, { _idRow: 8, _sModelName: 'Tool' }], _aMetadata: { _bIsComplete: false, _nRecordCount: 40 } });
+  const urls = fake(t, { _aRecords: [{ ...record, _tsDateModified: 120, _tsDateUpdated: 150 }, { _idRow: 8, _sModelName: 'Tool' }], _aMetadata: { _bIsComplete: false, _nRecordCount: 40 } });
   const r = await gb.list('WWMI', { sort: 'popular', page: 2 });
-  assert.equal(urls[0].pathname, '/apiv11/Game/20357/Subfeed');
-  assert.deepEqual([urls[0].searchParams.get('_sSort'), urls[0].searchParams.get('_nPage')], ['default', '2']);
+  assert.equal(urls[0].pathname, '/apiv11/Mod/Index');
+  assert.deepEqual([urls[0].searchParams.get('_sSort'), urls[0].searchParams.get('_nPage'), urls[0].searchParams.get('_aFilters[Generic_Game]')], ['Generic_MostLiked', '2', '20357']);
   assert.deepEqual([r.hasMore, r.total, r.items.length], [true, 40, 1]);
   const [m] = r.items;
-  assert.deepEqual([m.id, m.author, m.authorId, m.thumb, m.updatedAt, m.adult, m.category], ['7', '甲', '3', 'https://i/full.jpg', 100000, true, 'Skins']);
+  assert.deepEqual([m.id, m.author, m.authorId, m.thumb, m.updatedAt, m.adult, m.category], ['7', '甲', '3', 'https://i/full.jpg', 150000, true, 'Skins']);
+  await gb.list('SRMI', { sort: 'downloads' });
+  assert.equal(urls[1].searchParams.get('_sSort'), 'Generic_MostDownloaded');
   await gb.list('SRMI', { sort: '亂填' });
-  assert.equal(urls[1].searchParams.get('_sSort'), 'new');
+  assert.equal(urls[2].searchParams.get('_sSort'), 'Generic_Newest');
 });
 
-test('搜尋：關鍵字會編碼；沒有 _aMetadata 時有結果就當還有下一頁', async (t) => {
+test('搜尋：關鍵字會編碼並帶入排序；沒有 _aMetadata 時有結果就當還有下一頁', async (t) => {
   const urls = fake(t, { _aRecords: [record] });
-  const r = await gb.list('ZZMI', { search: ' a&b #1 ', page: 3 });
+  const r = await gb.list('ZZMI', { search: ' a&b #1 ', page: 3, sort: 'popular' });
   assert.equal(urls[0].pathname, '/apiv11/Util/Search/Results');
   assert.equal(urls[0].searchParams.get('_sSearchString'), 'a&b #1');
   assert.equal(urls[0].searchParams.get('_idGameRow'), '19567');
+  assert.equal(urls[0].searchParams.get('_sOrder'), 'popularity');
   assert.deepEqual([r.hasMore, r.total], [true, null]);
+  await gb.list('ZZMI', { search: 'test', sort: 'new' });
+  assert.equal(urls[1].searchParams.get('_sOrder'), 'date');
+  await gb.list('ZZMI', { search: 'test', sort: 'match' });
+  assert.equal(urls[2].searchParams.get('_sOrder'), 'best_match');
 });
 
 test('不支援的遊戲不連網', async (t) => {

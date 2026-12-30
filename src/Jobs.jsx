@@ -60,6 +60,7 @@ export function JobsPanel({ jobs, open, onClose, onInstall, onDismiss, onShowIns
   const downloading = jobs.filter((j) => ['downloading', 'queued'].includes(j.status));
   const resumable = jobs.filter(canResume);
   const finished = jobs.filter((j) => ['done', 'cancelled'].includes(j.status));
+  const failed = jobs.filter((j) => j.status === 'error');
   const updates = quickUpdates(jobs);
   const installUpdates = async () => {
     const names = updates.slice(0, 10).map((j) => `・${j.title}\n　${fileChange(j.replaceFile, j)}`).join('\n') + (updates.length > 10 ? `\n…等 ${updates.length} 個` : '');
@@ -81,13 +82,14 @@ export function JobsPanel({ jobs, open, onClose, onInstall, onDismiss, onShowIns
       <button className="jobs-head" onClick={onClose} title="收起來（左側欄的「下載」可以再打開）">
         下載 / 安裝 {active ? `（${active}）` : ''} <span>▾</span>
       </button>
-      {(downloading.length > 1 || resumable.length > 1 || finished.length > 1 || updates.length > 1 || bulk.msg || bulk.busy) && (
+      {(downloading.length > 1 || resumable.length > 1 || finished.length > 1 || failed.length > 1 || updates.length > 1 || bulk.msg || bulk.busy) && (
         <div className="jobs-bulk">
           {updates.length > 1 && !bulk.busy && <button className="link" onClick={installUpdates}>全部安裝更新（{updates.length}）</button>}
           {bulk.busy && <span>安裝中…</span>}
           {downloading.length > 1 && <button className="link" onClick={() => downloading.forEach((j) => api.pauseJob(j.id))}>全部暫停</button>}
           {resumable.length > 1 && <button className="link" onClick={() => resumable.forEach((j) => api.resumeJob(j.id))}>全部繼續（{resumable.length}）</button>}
           {finished.length > 1 && <button className="link" onClick={() => finished.forEach((j) => onDismiss(j))}>清除已完成（{finished.length}）</button>}
+          {failed.length > 1 && <button className="link" onClick={() => failed.forEach((j) => onDismiss(j))}>清除失敗（{failed.length}）</button>}
           {bulk.msg && <span role="status">{bulk.msg}</span>}
         </div>
       )}

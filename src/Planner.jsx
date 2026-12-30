@@ -381,6 +381,25 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
     ? active.filter((e) => resultByKey.get(e.key)?.off === false).map((e) => ({ key: e.key, name: nameOf(e) }))
     : [];
 
+  const copySummary = async () => {
+    const lines = [];
+    const title = showOne && sel ? `${gameName}養成清單（${nameOf(sel)}）` : `${gameName}養成清單`;
+    lines.push(`${title} — ${summaryTab === 'short' ? '缺口' : '總需求'}`);
+    for (const x of view.exp) {
+      const val = summaryTab === 'short' ? x.shortExp : x.need;
+      if (val > 0) lines.push(`・${x.label}：${fmt(val)} EXP`);
+    }
+    for (const m of shownMaterials) {
+      const val = summaryTab === 'short' ? m.short : m.need;
+      if (val > 0) lines.push(`・${m.name} ×${fmt(val)}`);
+    }
+    if (lines.length <= 1) { showToast('目前沒有需要複製的材料'); return; }
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      showToast('已複製材料清單');
+    } catch (e) { showToast(`複製失敗：${errText(e)}`, 'error'); }
+  };
+
   return (
     <div className="planner">
       {/* 左：養成目標 */}
@@ -473,10 +492,15 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
       <aside className="pl-summary">
         <div className="pl-head">
           <b>資源彙總</b>
-          <div className="seg small">
-            <button className={summaryTab === 'short' ? 'active' : ''} onClick={() => setSummaryTab('short')}>缺口</button>
-            <button className={summaryTab === 'all' ? 'active' : ''} onClick={() => setSummaryTab('all')}>全部</button>
-            <button className={summaryTab === 'farm' ? 'active' : ''} onClick={() => setSummaryTab('farm')} title="缺的材料要刷多少體力、幾天">天數</button>
+          <div className="row">
+            {result && summaryTab !== 'farm' && (shownMaterials.length > 0 || view.exp.length > 0) && (
+              <button className="btn small ghost" title="複製材料清單到剪貼簿" onClick={copySummary}>📋 複製</button>
+            )}
+            <div className="seg small">
+              <button className={summaryTab === 'short' ? 'active' : ''} onClick={() => setSummaryTab('short')}>缺口</button>
+              <button className={summaryTab === 'all' ? 'active' : ''} onClick={() => setSummaryTab('all')}>全部</button>
+              <button className={summaryTab === 'farm' ? 'active' : ''} onClick={() => setSummaryTab('farm')} title="缺的材料要刷多少體力、幾天">天數</button>
+            </div>
           </div>
         </div>
         {plan.entries.length > 1 && result && (

@@ -30,4 +30,20 @@ describe('儲存空間', () => {
     await waitFor(() => expect(screen.getByText(/連上網路後才能清/)).toBeTruthy());
     expect(screen.getByText('清除快取').disabled).toBe(true);
   });
+
+  it('有圖鑑與養成快取時可分開清除，並可開啟資料夾', async () => {
+    Object.assign(api, {
+      storageUsage: vi.fn(async () => ({ ...usage, dataCache: 12 * 1048576, archives: 5 * 1048576, temp: 2 * 1048576 })),
+      storageClearDataCache: vi.fn(async () => ({ freed: 12 * 1048576 })),
+      storageOpenDir: vi.fn(),
+    });
+    render(<StorageSettings />);
+    await screen.findByText('圖鑑與養成資料快取');
+    expect(screen.getByText('MOD 封存')).toBeTruthy();
+    expect(screen.getByText('下載暫存')).toBeTruthy();
+    fireEvent.click(screen.getByText('清除資料快取'));
+    await waitFor(() => expect(screen.getByText(/已清出 12/)).toBeTruthy());
+    fireEvent.click(screen.getByText('開啟資料夾'));
+    expect(api.storageOpenDir).toHaveBeenCalled();
+  });
 });

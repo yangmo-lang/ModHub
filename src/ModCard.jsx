@@ -38,7 +38,7 @@ export function Icon({ name, size = 17 }) {
  */
 export default function ModCard({
   m, busy, uncategorized, suggestedName, onToggle, onMoveSuggested, onPick, onOpen, onTrash, onKeys,
-  selected = false, selecting = false, onSelect, onDragStart, focused = false, renameRequest = 0, update, onUpdate, onSkipUpdate, onLink, conflicts, onSolo, onRename, onSetPreview, onTags, onTagClick, thumbWidth = 400,
+  selected = false, selecting = false, onSelect, onDragStart, onContextMenu, focused = false, renameRequest = 0, update, onUpdate, onSkipUpdate, onLink, conflicts, onSolo, onRename, onSetPreview, onTags, onTagClick, thumbWidth = 400,
 }) {
   // 改名：雙擊名稱進入編輯，Enter 或點別處儲存、Esc 取消
   const [editing, setEditing] = useState(false);
@@ -84,7 +84,7 @@ export default function ModCard({
     }
   };
   return (
-    <article className={`card ${m.enabled ? 'on' : 'off'} ${selected ? 'selected' : ''} ${selecting ? 'selecting' : ''} ${hasUpdate ? 'has-update' : ''} ${conflicts?.length ? 'has-conflict' : ''} ${focused ? 'kb-focus' : ''}`} onClick={onCardClick} onMouseDown={onMouseDown} aria-selected={selected}
+    <article className={`card ${m.enabled ? 'on' : 'off'} ${selected ? 'selected' : ''} ${selecting ? 'selecting' : ''} ${hasUpdate ? 'has-update' : ''} ${conflicts?.length ? 'has-conflict' : ''} ${focused ? 'kb-focus' : ''}`} onClick={onCardClick} onMouseDown={onMouseDown} onContextMenu={onContextMenu} aria-selected={selected}
       draggable={Boolean(onDragStart) && !editing} onDragStart={onDragStart}>
       <div className="thumb" data-mod-path={m.path} onDoubleClick={selecting ? undefined : onToggle}
         onMouseEnter={() => setHover(true)} onMouseLeave={() => { setHover(false); }}

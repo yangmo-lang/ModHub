@@ -116,6 +116,10 @@ export default function MaaEndTasks({ instanceId, instanceName, onPickWeapons })
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(null);
   const [adding, setAdding] = useState('');
+  const [q, setQ] = useState('');
+  const [onlyOn, setOnlyOn] = useState(false);
+  const [dragId, setDragId] = useState(null);
+  const [overId, setOverId] = useState(null);
   const hasEssence = Boolean(data?.tasks?.some((t) => t.name === 'AutoEssence'));
   const ess = useEssence('EFMI', hasEssence);
 
@@ -151,7 +155,18 @@ export default function MaaEndTasks({ instanceId, instanceName, onPickWeapons })
     [next[i], next[j]] = [next[j], next[i]];
     saveList(next);
   };
+  const moveTo = (fromIdx, toIdx) => {
+    if (fromIdx < 0 || toIdx < 0 || toIdx >= data.tasks.length || fromIdx === toIdx) return;
+    const next = [...data.tasks];
+    const [item] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, item);
+    saveList(next);
+  };
+  const setAll = (onFlag) => saveList(data.tasks.map((t) => ({ ...t, enabled: onFlag })));
   const on = data.tasks.filter((t) => t.enabled).length;
+  const qq = q.trim().toLowerCase();
+  const filtering = Boolean(qq || onlyOn);
+  const shown = data.tasks.filter((t) => (!onlyOn || t.enabled) && (!qq || `${t.label} ${t.name}`.toLowerCase().includes(qq)));
   const groupLabel = Object.fromEntries((data.groups || []).map((g) => [g.name, g.label]));
   const byGroup = new Map();
   for (const a of data.available) {
@@ -169,13 +184,29 @@ export default function MaaEndTasks({ instanceId, instanceName, onPickWeapons })
         <button className="link" onClick={() => api.meOpenConfigDir().catch((e) => setErr(errText(e)))}>開啟設定檔位置</button>
       </div>
       {data.running && <div className="error-text">MaaEnd 正在執行：要調整任務請先關閉 MaaEnd（它關閉時會用自己記憶體裡的設定蓋掉這裡的修改）。關閉後回到這個視窗會自動重新讀取。</div>}
+      <div className="od-task-tools">
+        <input className="search od-task-search" placeholder="搜尋任務…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜尋任務" />
+        <label className="check"><input type="checkbox" checked={onlyOn} onChange={(e) => setOnlyOn(e.target.checked)} />只看已啟用</label>
+        <button type="button" className="link" disabled={busy || data.running || on === data.tasks.length} onClick={() => setAll(true)}>全選</button>
+        <button type="button" className="link" disabled={busy || data.running || on === 0} onClick={() => setAll(false)}>全不選</button>
+      </div>
       <div className="od-task-list">
-        {data.tasks.map((t, i) => {
+        {shown.map((t) => {
+          const i = data.tasks.findIndex((x) => x.id === t.id);
           const isOpen = open === t.id;
+          const canDrag = !busy && !data.running && !filtering;
           const ctx = { options: data.options, values: t.values, controller: data.controller, resource: data.resource, busy: busy || data.running, save: (k, v) => act(() => api.meSetOption(instanceId, t.id, k, v)) };
           return (
             <React.Fragment key={t.id}>
-              <div className={`od-task ${t.enabled ? 'on' : ''} ${isOpen ? 'open' : ''}`}>
+              <div
+                className={`od-task ${t.enabled ? 'on' : ''} ${isOpen ? 'open' : ''} ${dragId === t.id ? 'dragging' : ''} ${overId === t.id && dragId !== t.id ? 'drop-over' : ''}`}
+                draggable={canDrag}
+                onDragStart={(e) => { if (!canDrag) return; setDragId(t.id); e.dataTransfer.effectAllowed = 'move'; }}
+                onDragOver={(e) => { if (!dragId || dragId === t.id) return; e.preventDefault(); setOverId(t.id); }}
+                onDrop={(e) => { e.preventDefault(); if (dragId && dragId !== t.id) moveTo(data.tasks.findIndex((x) => x.id === dragId), i); setDragId(null); setOverId(null); }}
+                onDragEnd={() => { setDragId(null); setOverId(null); }}
+              >
+                {canDrag && <span className="drag-grip" title="拖曳調整順序" aria-hidden="true">⋮⋮</span>}
                 <label className="check" title={short(t.description) || t.name}>
                   <input type="checkbox" checked={t.enabled} disabled={busy || data.running} onChange={() => toggle(i)} />
                   {t.label}{!t.known && <small className="card-meta">（MaaEnd 已沒有這個任務）</small>}
@@ -183,7 +214,7 @@ export default function MaaEndTasks({ instanceId, instanceName, onPickWeapons })
                 <span className="od-move">
                   {t.name === 'AutoEssence' && onPickWeapons && <button className="link es-pick" onClick={onPickWeapons}>從圖鑑選武器</button>}
                   {t.option.length > 0 && <GearButton open={isOpen} onClick={() => setOpen(isOpen ? null : t.id)} />}
-                  <MoveButtons index={i} count={data.tasks.length} disabled={busy || data.running} onMove={move} />
+                  <MoveButtons index={i} count={data.tasks.length} disabled={busy || data.running} onMove={move} onTop={(idx) => moveTo(idx, 0)} />
                 </span>
               </div>
               {t.name === 'AutoEssence' && !isOpen && <MaaEndEssenceSummary ess={ess} disabled={busy || data.running} />}
@@ -199,6 +230,7 @@ export default function MaaEndTasks({ instanceId, instanceName, onPickWeapons })
             </React.Fragment>
           );
         })}
+        {shown.length === 0 && <div className="card-meta">沒有符合的任務</div>}
       </div>
       <div className="row">
         <select className="sel" value={adding} disabled={busy || data.running} onChange={(e) => setAdding(e.target.value)}>

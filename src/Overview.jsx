@@ -1,4 +1,4 @@
-import { locale } from './i18n/index.js';
+import { locale, ts } from './i18n/index.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { api, errText, img } from './common.jsx';
 import { ago } from './hooks.js';
@@ -7,6 +7,7 @@ import ChallengeBrief from './ChallengeBrief.jsx';
 import { bannerGoneDays, staleNotice } from './lib/gachaStale.js';
 import { HoyoBar, HoyoSection, signGame, useHoyoDaily } from './HoyoDaily.jsx';
 import { sameGameDay } from './lib/gameDay.js';
+import { openCodexSection } from './lib/codexSection.js';
 import GachaGap from './GachaGap.jsx';
 import DailyChain, { useDailyChain } from './DailyChain.jsx';
 
@@ -208,9 +209,11 @@ export default function Overview({ onOpen, showToast, memo }) {
   const [games, setGames] = useState(memo?.current?.games || null);
   const [gacha, setGacha] = useState(memo?.current?.gacha || {});
   const [err, setErr] = useState('');
+  const [efEssence, setEfEssence] = useState(null);
   const mounted = useRef(true);
   const load = () => {
     setErr('');
+    Promise.resolve().then(() => api.meEssence?.()).then((s) => { if (mounted.current) setEfEssence(s || null); }).catch(() => {});
     return Promise.all([api.overviewGet(), api.gachaOverview().catch(() => ({}))])
       .then(([g, gc]) => { if (memo) memo.current = { games: g, gacha: gc || {} }; if (mounted.current) { setGames(g); setGacha(gc || {}); } })
       .catch((e) => { if (mounted.current) setErr(errText(e)); });
@@ -265,7 +268,7 @@ export default function Overview({ onOpen, showToast, memo }) {
       </header>
       <TodayBar games={games} hoyo={hoyo} onOpen={onOpen} showToast={showToast} />
       <HoyoBar sign={hoyo.sign} onChanged={hoyo.reload} showToast={showToast} onOpenRecords={(g) => onOpen(g, 'records')} />
-      <DailyChain games={games} chain={chain} setChain={setChain} showToast={showToast} onChanged={reload} />
+      <DailyChain games={games} chain={chain} setChain={setChain} showToast={showToast} onChanged={reload} onOpenDaily={(g) => onOpen(g, 'daily')} />
       <div className="ov-grid">
         {games.map((g) => {
           const gc = gacha[g.id];
@@ -335,6 +338,12 @@ export default function Overview({ onOpen, showToast, memo }) {
                       <button className="link" onClick={() => onOpen(g.id, 'daily')}>設定</button></div>
                     <span className={`card-meta ${g.daily.scheduled ? 'ov-on' : ''}`}>{dailyText(g.daily)}</span>
                     {dailyResultText(g.daily.result) && <span className={dailyResultText(g.daily.result).bad ? 'error-text' : 'card-meta'}>{dailyResultText(g.daily.result).text}</span>}
+                    {g.id === 'EFMI' && efEssence?.found && efEssence.supported && efEssence.selected?.length > 0 && (
+                      <div className="ov-essence">
+                        <span className="card-meta">{ts('🎯 基質目標：{0} 把', efEssence.selected.length)}{efEssence.enabled ? '' : '（已暫停）'}</span>
+                        <button className="link" onClick={() => { openCodexSection('weapon'); onOpen('EFMI', 'codex'); }}>管理</button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

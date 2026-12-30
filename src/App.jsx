@@ -10,7 +10,7 @@ import { fixesNow, tellFixes } from './lib/fixLeftover.js';
 import useModInsights from './local/useModInsights.js';
 import { useUpdate, UpdateBar } from './UpdateBar.jsx';
 import PageBoundary, { lazyRetry } from './PageBoundary.jsx';
-import { api, img, errText } from './common.jsx';
+import { api, img, errText, fmtSize } from './common.jsx';
 import { useToast } from './hooks.js';
 import { useAppearance, BG_DEFAULTS } from './theme.js';
 import useDailyToasts from './useDailyToasts.js';
@@ -641,6 +641,13 @@ export default function App() {
     A('conflict', '只看有衝突的 MOD', () => showLocal({ filter: 'conflict' }), 'conflict 衝突');
     A('enabled', '只看啟用中的 MOD', () => showLocal({ filter: 'on' }), 'enabled on');
     A('video', '攻略影片視窗', () => api.videoOpen({ gameId }).catch((e) => showToast(errText(e), 'error')), 'video guide youtube bilibili b站 影片', game?.short);
+    A('efEssence', '終末地：基質目標', () => { openCodexSection('weapon'); setGameId('EFMI'); setView('codex'); }, 'essence 基質 武器 詞條 終末地', '終末地');
+    A('clearCache', '清除網頁與圖片快取', async () => {
+      try {
+        const r = await api.storageClearCache();
+        showToast(r.skipped ? `已清出 ${fmtSize(r.freed)}（部分開啟中視窗已略過）` : `已清出 ${fmtSize(r.freed)}`);
+      } catch (e) { showToast(errText(e), 'error'); }
+    }, 'cache clear 快取 空間 清理 瘦身');
     A('settings', '設定', () => setShowSettings(true), 'settings 主題 字體 背景');
     for (const s of SETTINGS_SECTIONS) {
       out.push({ id: `s:${s.title}`, group: '設定', label: `設定：${s.label}`, keywords: `${s.title} ${s.keywords}`, hideWhenEmpty: true, run: () => setShowSettings(s.title) });

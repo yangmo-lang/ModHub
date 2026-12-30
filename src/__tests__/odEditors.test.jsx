@@ -54,6 +54,41 @@ describe('一條龍任務清單', () => {
     fireEvent.click(email);
     await waitFor(() => expect(api.odSetTasks).toHaveBeenCalledWith(1, [{ id: 'coffee', enabled: true }, { id: 'email', enabled: false }]));
   });
+
+  it('支援搜尋、只看已啟用、全選 / 全不選與移到最前', async () => {
+    file.tasks = [
+      { id: 'email', name: '郵件', enabled: true },
+      { id: 'coffee', name: '咖啡店', enabled: false },
+      { id: 'charge', name: '體力計畫', enabled: true },
+    ];
+    render(<OneDragonTasks />);
+    await screen.findByLabelText('郵件');
+    // 只看已啟用
+    fireEvent.click(screen.getByLabelText('只看已啟用'));
+    expect(screen.queryByLabelText('咖啡店')).toBeNull();
+    expect(screen.getByLabelText('郵件')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('只看已啟用'));
+    // 搜尋
+    fireEvent.change(screen.getByPlaceholderText('搜尋任務…'), { target: { value: '咖啡' } });
+    expect(screen.queryByLabelText('郵件')).toBeNull();
+    expect(screen.getByLabelText('咖啡店')).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText('搜尋任務…'), { target: { value: '' } });
+    // 全選
+    fireEvent.click(screen.getByText('全選'));
+    await waitFor(() => expect(api.odSetTasks).toHaveBeenCalledWith(1, [
+      { id: 'email', enabled: true },
+      { id: 'coffee', enabled: true },
+      { id: 'charge', enabled: true },
+    ]));
+    // 移到最前（最後一項）
+    const topBtns = screen.getAllByRole('button', { name: '移到最前' });
+    fireEvent.click(topBtns[2]);
+    await waitFor(() => expect(api.odSetTasks).toHaveBeenLastCalledWith(1, [
+      { id: 'charge', enabled: true },
+      { id: 'email', enabled: true },
+      { id: 'coffee', enabled: true },
+    ]));
+  });
 });
 
 describe('副本計畫', () => {

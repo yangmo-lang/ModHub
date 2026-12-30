@@ -23,13 +23,27 @@ export function GearButton({ open, onClick, title = '這個任務的設定', dis
   );
 }
 
-/** 任務列的上移 / 下移按鈕 */
-export function MoveButtons({ index, count, disabled, onMove }) {
+/** 任務列的上移 / 下移 / 移到最前按鈕 */
+export function MoveButtons({ index, count, disabled, onMove, onTop }) {
   return (
     <>
+      {onTop && <button type="button" className="icon-btn" disabled={disabled || index === 0} onClick={() => onTop(index)} title="移到最前" aria-label="移到最前">⤒</button>}
       <button type="button" className="icon-btn" disabled={disabled || index === 0} onClick={() => onMove(index, -1)} title="往前" aria-label="往前">↑</button>
       <button type="button" className="icon-btn" disabled={disabled || index === count - 1} onClick={() => onMove(index, 1)} title="往後" aria-label="往後">↓</button>
     </>
+  );
+}
+
+const TIME_PRESETS = ['04:30', '08:00', '12:00', '22:00'];
+/** 常用定時時間快捷按鈕（點一下直接填入） */
+export function TimePresets({ value, disabled, onPick }) {
+  if (disabled) return null;
+  return (
+    <span className="time-presets" role="group" aria-label="常用時間">
+      {TIME_PRESETS.map((t) => (
+        <button key={t} type="button" className={`time-chip ${value === t ? 'active' : ''}`} onClick={() => onPick(t)}>{t}</button>
+      ))}
+    </span>
   );
 }
 

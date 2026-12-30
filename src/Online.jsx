@@ -9,7 +9,9 @@ const SOURCES = [['gamebanana', 'GameBanana'], ['nexus', 'Nexus Mods']];
 const AUTO_TR_KEY = 'modhub.autoTranslate';
 const HIDE_INSTALLED_KEY = 'modhub.hideInstalled';
 const LANG_NAME = { en: '英文', ja: '日文', ko: '韓文', ru: '俄文', es: '西班牙文', pt: '葡萄牙文', fr: '法文', de: '德文', vi: '越南文', th: '泰文', id: '印尼文' };
-const SORTS = [['new', '最新上傳'], ['updated', '最近更新'], ['popular', '熱門']];
+const SORTS_GB = [['new', '最新上傳'], ['updated', '最近更新'], ['popular', '熱門（最多讚）'], ['downloads', '最多下載']];
+const SORTS_GB_SEARCH = [['match', '最相符'], ['new', '最新上傳'], ['popular', '熱門']];
+const SORTS_NX = [['new', '最新上傳'], ['updated', '最近更新'], ['popular', '熱門']];
 
 // 隱藏成人內容後一頁常只剩幾個：這次載入看得到的不到 MIN_VISIBLE 個就接著抓下一頁，最多連抓 MAX_PAGES 頁
 const MIN_VISIBLE = 12;
@@ -205,7 +207,10 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
     // 換來源 / 排序 / 搜尋字時舊結果先清掉，不然會掛在新的分頁名稱底下
     if (!append) { setItems([]); setTotal(null); setStale(null); setHasMore(false); }
     try {
-      const r = await loadEnough((n) => api.onlineList(gameId, source, { sort, page: n, search: query }), p, adultRef.current);
+      const effSort = source === 'gamebanana' && query && !SORTS_GB_SEARCH.some(([k]) => k === sort) ? 'match'
+        : source === 'nexus' && !SORTS_NX.some(([k]) => k === sort) ? 'new'
+          : sort;
+      const r = await loadEnough((n) => api.onlineList(gameId, source, { sort: effSort, page: n, search: query }), p, adultRef.current);
       if (req !== reqRef.current) return;
       setItems((prev) => (append ? [...prev, ...r.items.filter((x) => !prev.some((y) => y.id === x.id))] : r.items));
       setHasMore(r.hasMore);
@@ -334,13 +339,20 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
         <form className="search-form" onSubmit={submitSearch}>
           <input ref={searchRef} className="search" placeholder="搜尋，或貼 GameBanana 網址" title="角色中文名會換成英文；按 Enter 送出（Ctrl+F）" value={search} onChange={(e) => setSearch(e.target.value)} />
         </form>
+        {(query || charId) && <button className="btn small ghost" onClick={() => { setSearch(''); setQuery(''); setCharId(''); }}>✕ 清除</button>}
         <select className="sel" value={charId} onChange={(e) => pickChar(e.target.value)} title="依角色搜尋">
           <option value="">全部角色</option>
           {characters.map((c) => <option key={c.id} value={c.id}>{c.nameTw}{c.en ? `（${c.en}）` : ''}</option>)}
         </select>
-        <select className="sel" value={sort} onChange={(e) => setSort(e.target.value)} disabled={Boolean(query) && source === 'gamebanana'} title={query && source === 'gamebanana' ? '搜尋時依相關度排序' : '排序'}>
-          {SORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </select>
+        {(() => {
+          const opts = source === 'gamebanana' ? (query ? SORTS_GB_SEARCH : SORTS_GB) : SORTS_NX;
+          const val = opts.some(([k]) => k === sort) ? sort : opts[0][0];
+          return (
+            <select className="sel" aria-label="排序" value={val} onChange={(e) => setSort(e.target.value)} title="排序">
+              {opts.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          );
+        })()}
         <label className="check" title="已安裝而且是最新版的不顯示；有更新的照樣列出"><input type="checkbox" checked={hideInstalled} onChange={(e) => setHideInstalled(e.target.checked)} />隱藏已安裝</label>
         </>}
         <label className="check"><input type="checkbox" checked={showAdult} onChange={(e) => setShowAdult(e.target.checked)} />顯示成人內容</label>
@@ -497,7 +509,7 @@ function OnlineCard({ it, fav, onFav, onOpen, onAuthor, badge }) {
   return (
     <article className="card online-card" onClick={onOpen} {...pressable(onOpen, it.name)}>
       <div className="thumb">
-        {it.thumb ? <img src={it.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <div className="noimg">無預覽圖</div>}
+        {it.thumb ? <img src={it.thumb} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" /> : <div className="noimg">無預覽圖</div>}
         {it.suggest && <span className="chip">{it.suggest.nameTw}</span>}
         {it.installed && <span className={`chip state ${it.hasUpdate ? 'update' : ''}`}>{it.hasUpdate ? '有更新' : '已安裝'}</span>}
         {badge && <span className="chip state update fav-badge">{badge}</span>}

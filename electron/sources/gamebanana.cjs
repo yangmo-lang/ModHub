@@ -3,7 +3,9 @@ const { fetchJson } = require('../net.cjs');
 
 const API = 'https://gamebanana.com/apiv11';
 const GAME_IDS = { SRMI: 18366, WWMI: 20357, ZZMI: 19567, EFMI: 21842, GIMI: 8552 };
-const SORTS = { new: 'new', updated: 'updated', popular: 'default' };
+// 瀏覽用 Mod/Index：Subfeed 的 default 是最近活躍流，並不是熱門排行
+const SORTS = { new: 'Generic_Newest', updated: 'Generic_LatestUpdated', popular: 'Generic_MostLiked', downloads: 'Generic_MostDownloaded' };
+const SEARCH_SORTS = { match: 'best_match', new: 'date', updated: 'date', popular: 'popularity', downloads: 'popularity' };
 
 function imageUrl(img, size = '530') {
   if (!img) return null;
@@ -60,7 +62,8 @@ function normalize(r) {
     addedAt: (r._tsDateAdded || 0) * 1000,
     thumb: imageUrl(imgs[0], '530') || imageUrl(imgs[0], '220'),
     url: r._sProfileUrl,
-    updatedAt: (r._tsDateModified || r._tsDateAdded || 0) * 1000,
+    // 最近更新排序看的是 _tsDateUpdated；取三者最新時間，卡片日期才會與排序一致
+    updatedAt: Math.max(r._tsDateUpdated || 0, r._tsDateModified || 0, r._tsDateAdded || 0) * 1000,
     likes: r._nLikeCount || 0,
     views: r._nViewCount || 0,
     adult: Boolean(r._bHasContentRatings) || r._sInitialVisibility === 'hide',
@@ -75,9 +78,10 @@ async function list(gameId, { sort = 'new', page = 1, search = '' } = {}) {
   if (!gid) throw new Error('GameBanana 沒有這個遊戲');
   let url;
   if (search.trim()) {
-    url = `${API}/Util/Search/Results?_sModelName=Mod&_sOrder=best_match&_idGameRow=${gid}&_sSearchString=${encodeURIComponent(search.trim())}&_nPage=${page}`;
+    const order = SEARCH_SORTS[sort] || 'best_match';
+    url = `${API}/Util/Search/Results?_sModelName=Mod&_sOrder=${order}&_idGameRow=${gid}&_sSearchString=${encodeURIComponent(search.trim())}&_nPage=${page}`;
   } else {
-    url = `${API}/Game/${gid}/Subfeed?_nPage=${page}&_sSort=${SORTS[sort] || 'new'}&_csvModelInclusions=Mod`;
+    url = `${API}/Mod/Index?_nPerpage=15&_nPage=${page}&_sSort=${SORTS[sort] || 'Generic_Newest'}&_aFilters[Generic_Game]=${gid}`;
   }
   const r = await get(url);
   const items = records(r).filter((x) => !x._sModelName || x._sModelName === 'Mod').map(normalize);
@@ -157,8 +161,8 @@ async function member(memberId) {
 
 /** 只查更新時間與版本（檢查本機 MOD 有沒有更新用，比 ProfilePage 輕很多） */
 async function info(modId) {
-  const r = await get(`${API}/Mod/${encodeURIComponent(modId)}?_csvProperties=_sName,_tsDateModified,_tsDateAdded,_sVersion`);
-  return { name: r._sName || '', updatedAt: (r._tsDateModified || r._tsDateAdded || 0) * 1000, version: r._sVersion || '' };
+  const r = await get(`${API}/Mod/${encodeURIComponent(modId)}?_csvProperties=_sName,_tsDateModified,_tsDateUpdated,_tsDateAdded,_sVersion`);
+  return { name: r._sName || '', updatedAt: Math.max(r._tsDateUpdated || 0, r._tsDateModified || 0, r._tsDateAdded || 0) * 1000, version: r._sVersion || '' };
 }
 
 module.exports = { GAME_IDS, list, details, info, byAuthor, member, normalizeMember, stripHtml };

@@ -404,7 +404,7 @@ app.whenReady().then(() => {
   const IMAGE_FILE = /\.(png|jpe?g|webp|gif|bmp|avif)$/i;
   const thumbDir = path.join(app.getPath('userData'), 'thumbs');
   const makeThumb = thumbs.nativeMakerAsync(nativeImage);
-  setTimeout(() => thumbs.prune(thumbDir), 10000);
+  setTimeout(() => { thumbs.pruneAsync(thumbDir).catch(() => {}); }, 10000);
   // modimg://banner/?v=<序號>：剛產生的角色圖（records-main.cjs）
   let bannerPng = () => null;
   protocol.handle('modimg', async (req) => {
@@ -811,7 +811,7 @@ app.whenReady().then(() => {
   // ---------- 內嵌互動地圖 ----------
   maps.setupMapWebviews({ app, session, shell, isVideoHost: (wc) => video?.window?.webContents === wc, onVideoBlocked: () => video?.note('這個連結不能在小視窗裡開') });
   setTimeout(trimCache, 60000);
-  require('./storage.cjs').register(ipcMain, { session, userData: () => app.getPath('userData'), isOnline: () => net.isOnline(), isBusy: sessionBusy });
+  require('./storage.cjs').register(ipcMain, { session, userData: () => app.getPath('userData'), isOnline: () => net.isOnline(), isBusy: sessionBusy, shell });
   setTimeout(() => chars.shrinkStoredAvatars(app.getPath('userData')), 75000); // 舊的大頭像慢慢縮小
   ipcMain.handle('maps:list', () => maps.MAPS);
   ipcMain.handle('blueprint:sites', () => maps.blueprintSites(i18n.lang()));

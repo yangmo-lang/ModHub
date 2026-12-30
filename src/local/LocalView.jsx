@@ -1,20 +1,23 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import ModCard from '../ModCard.jsx';
 import EffBar from '../EffBar.jsx';
-import HealthDialog from './HealthDialog.jsx';
-import TagDialog from './TagDialog.jsx';
-import RandomDialog from './RandomDialog.jsx';
+import { lazyRetry } from '../PageBoundary.jsx';
 import { api, errText } from '../common.jsx';
 import MoreMenu from '../MoreMenu.jsx';
 import { ago } from '../hooks.js';
 import { ALL, UNCAT, nextSelection, pruneSelection, followId, soloPlan, skippedNote } from '../lib/localMods.js';
 import { MOD_MIME, dragPaths } from '../lib/dragMods.js';
 import { moveFocus, columnsOf } from '../lib/kbNav.js';
-import ShotPicker from './ShotPicker.jsx';
-import UpdateFileDialog from './UpdateFileDialog.jsx';
-import LinkDialog from './LinkDialog.jsx';
 import { useDialog } from '../lib/useDialog.js';
 import { t } from '../i18n/index.js';
+
+// 對話框按需載入，減少啟動主包體積
+const HealthDialog = lazyRetry(() => import('./HealthDialog.jsx'));
+const TagDialog = lazyRetry(() => import('./TagDialog.jsx'));
+const RandomDialog = lazyRetry(() => import('./RandomDialog.jsx'));
+const ShotPicker = lazyRetry(() => import('./ShotPicker.jsx'));
+const UpdateFileDialog = lazyRetry(() => import('./UpdateFileDialog.jsx'));
+const LinkDialog = lazyRetry(() => import('./LinkDialog.jsx'));
 
 const DENSITY_KEY = 'modhub.cardDensity';
 // 卡片密度：大卡片（預設）、小卡片、清單；縮圖寬度跟著換
@@ -104,7 +107,17 @@ export default function LocalView({
   const [healthKey, setHealthKey] = useState(0);
   const [picks, setPicks] = useState([]); // 要使用者選檔案的更新，一個一個問
   const [linking, setLinking] = useState(null); // 連結線上來源的 MOD
-  useEffect(() => { setPicks([]); setLinking(null); }, [scanId]);
+  const [ctxMenu, setCtxMenu] = useState(null); // 卡片右鍵選單：{ mod, x, y }
+  useEffect(() => { setPicks([]); setLinking(null); setCtxMenu(null); }, [scanId]);
+  useEffect(() => {
+    if (!ctxMenu) return undefined;
+    const close = () => setCtxMenu(null);
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    window.addEventListener('click', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('click', close); window.removeEventListener('scroll', close, true); window.removeEventListener('keydown', onKey); };
+  }, [ctxMenu]);
   const [density, setDensityState] = useState(() => localStorage.getItem(DENSITY_KEY) || 'large');
   const setDensity = (d) => { setDensityState(d); localStorage.setItem(DENSITY_KEY, d); };
 
@@ -517,6 +530,14 @@ export default function LocalView({
                 e.dataTransfer.setData(MOD_MIME, JSON.stringify(paths));
                 e.dataTransfer.effectAllowed = 'move';
               }}
+              onContextMenu={(e) => {
+                if (e.target.closest('input, textarea')) return;
+                e.preventDefault();
+                setFocusId(m.id);
+                const x = Math.max(8, Math.min(e.clientX, (window.innerWidth || 1000) - 196));
+                const y = Math.max(8, Math.min(e.clientY, (window.innerHeight || 700) - 300));
+                setCtxMenu({ mod: m, x, y });
+              }}
               update={updates.get(m.path)} onUpdate={() => startUpdate(m)} onSkipUpdate={insights.skipUpdate && (() => insights.skipUpdate(m))}
               onLink={() => setLinking(m)}
               conflicts={conflictsOf(m.path)}
@@ -542,6 +563,29 @@ export default function LocalView({
         </div>
       )}
 
+      {ctxMenu && (() => {
+        const m = ctxMenu.mod;
+        const canSolo = m.category !== UNCAT && (enabledInCat.get(m.category) || 0) - (m.enabled ? 1 : 0) > 0;
+        const hasKeys = m.keyCount > 0 || m.controlCount > 0;
+        const run = (fn) => () => { setCtxMenu(null); fn(); };
+        return (
+          <div className="ctx-menu" role="menu" aria-label={m.name} style={{ left: ctxMenu.x, top: ctxMenu.y }} onClick={(e) => e.stopPropagation()}>
+            <button role="menuitem" disabled={busy} onClick={run(() => toggle(m))}>{m.enabled ? '停用 MOD' : '啟用 MOD'}</button>
+            {canSolo && <button role="menuitem" disabled={busy} onClick={run(() => solo(m))}>只啟用這個</button>}
+            <div className="ctx-sep" />
+            {!isEff && <button role="menuitem" disabled={busy} onClick={run(() => setRenameReq((r) => ({ id: m.id, n: r.n + 1 })))}>重新命名</button>}
+            <button role="menuitem" disabled={busy} onClick={run(() => setShotFor(m))}>換預覽圖…</button>
+            {!isEff && <button role="menuitem" disabled={busy} onClick={run(() => setTagging([m]))}>標籤與備註…</button>}
+            {!isEff && <button role="menuitem" disabled={busy} onClick={run(() => setPicker({ mode: 'move', mod: m }))}>移動到分類…</button>}
+            {hasKeys && <button role="menuitem" onClick={run(() => setKeysFor(m))}>按鍵說明…</button>}
+            <button role="menuitem" onClick={run(() => api.openPath(scanId, m.path))}>開啟資料夾</button>
+            <div className="ctx-sep" />
+            <button role="menuitem" className="danger" disabled={busy} onClick={run(() => trash(m))}>移到資源回收筒</button>
+          </div>
+        );
+      })()}
+
+      <Suspense fallback={null}>
       {shotFor && (
         <ShotPicker scanId={scanId} mod={shotFor} onClose={() => setShotFor(null)}
           onPick={(src) => { const m = shotFor; setShotFor(null); setPreview(m, src); }} />
@@ -590,6 +634,7 @@ export default function LocalView({
           onChanged={() => setHealthKey((k) => k + 1)}
           canArchive={!isEff} showToast={showToast} onArchived={() => { rescan({ silent: true }); setHealthKey((k) => k + 1); }} />
       )}
+      </Suspense>
 
       {showConflicts && (
         <ConflictsDialog pending={conflictsPending} pairs={conflictPairs} busy={busy} catLabel={catLabel}

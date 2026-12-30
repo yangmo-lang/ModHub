@@ -8,6 +8,17 @@
 .row input.od-time { flex: none; width: 132px; }
 .od-tasks { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .od-tasks-head { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.od-task-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; max-width: 760px; font-size: 12px; }
+.od-task-tools label.check { margin: 0; font-size: 12px; }
+.od-task-search { flex: 1 1 160px; max-width: 220px; padding: 4px 8px; font-size: 12px; }
+.drag-grip { cursor: grab; color: var(--muted); font-size: 13px; letter-spacing: -1px; user-select: none; padding-right: 2px; opacity: 0.65; }
+.drag-grip:hover { opacity: 1; color: var(--text); }
+.od-task.dragging { opacity: 0.45; }
+.od-task.drop-over { box-shadow: inset 0 2px 0 var(--accent); }
+.time-presets { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.time-chip { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px; font-size: 11px; color: var(--muted); cursor: pointer; }
+.time-chip:hover { border-color: var(--accent); color: var(--text); }
+.time-chip.active { border-color: var(--accent); color: var(--accent-2, var(--accent)); background: var(--panel); }
 .od-task-list { display: flex; flex-direction: column; gap: 2px; }
 .od-tasks.compact .od-task-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 12px; }
 .od-task { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 3px 6px; border-radius: 6px; }

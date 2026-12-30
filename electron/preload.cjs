@@ -187,6 +187,8 @@ contextBridge.exposeInMainWorld('modhub', {
   // 備份管理
   storageUsage: () => ipcRenderer.invoke('storage:usage'),
   storageClearCache: () => ipcRenderer.invoke('storage:clearCache'),
+  storageClearDataCache: () => ipcRenderer.invoke('storage:clearDataCache'),
+  storageOpenDir: () => ipcRenderer.invoke('storage:openDir'),
   backupsList: () => ipcRenderer.invoke('backups:list'),
   backupsRemove: (ids) => ipcRenderer.invoke('backups:remove', ids),
   backupsPrune: (keep) => ipcRenderer.invoke('backups:prune', keep),

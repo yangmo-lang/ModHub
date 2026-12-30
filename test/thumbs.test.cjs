@@ -28,15 +28,24 @@ test('getThumb：小圖不縮、大圖產生並快取、做不了回傳 null', (
   assert.strictEqual(thumbs.getThumb(path.join(dir, 'c'), big, 240, () => null), null);
 });
 
-test('prune 刪掉最舊的', () => {
+test('prune 刪掉最舊的（支援張數上限、大小上限與非同步清殘留 .tmp）', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbs-'));
   for (let i = 0; i < 5; i++) {
     const f = path.join(dir, `${i}.jpg`);
-    fs.writeFileSync(f, 'x');
+    fs.writeFileSync(f, Buffer.alloc(100));
     fs.utimesSync(f, 1000 + i, 1000 + i);
   }
   assert.strictEqual(thumbs.prune(dir, 3), 2);
   assert.deepStrictEqual(fs.readdirSync(dir).sort(), ['2.jpg', '3.jpg', '4.jpg']);
+  // 大小上限 250 bytes：應刪掉最舊的 2.jpg，剩 200 bytes
+  const staleTmp = path.join(dir, 'old.tmp');
+  const freshTmp = path.join(dir, 'new.tmp');
+  fs.writeFileSync(staleTmp, 'x');
+  fs.utimesSync(staleTmp, 1000, 1000);
+  fs.writeFileSync(freshTmp, 'x');
+  const removed = await thumbs.pruneAsync(dir, 10, 250, Date.now());
+  assert.strictEqual(removed, 2); // old.tmp + 2.jpg
+  assert.deepStrictEqual(fs.readdirSync(dir).sort(), ['3.jpg', '4.jpg', 'new.tmp']);
 });
 
 function png(w, h, pad = 0) {

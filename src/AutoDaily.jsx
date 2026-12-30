@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import useOdReload from './useOdReload.js';
-import { api, errText, GearButton, MoveButtons } from './common.jsx';
+import { api, errText, GearButton, MoveButtons, TimePresets } from './common.jsx';
 import useAutomationTool from './useAutomationTool.js';
 import OneDragonTasks from './OneDragonTasks.jsx';
 import ElevatedSettings from './Elevated.jsx';
@@ -80,6 +80,7 @@ export function OneDragonSettings({ onRun, onReopen = onRun, starting = false, o
       <div className="row">
         <label className="check"><input type="checkbox" checked={Boolean(st.odScheduleEnabled)} disabled={Boolean(st.takeover)} onChange={(e) => save({ odScheduleEnabled: e.target.checked })} />每天定時執行</label>
         <input type="time" className="od-time" value={st.odScheduleTime} disabled={!st.odScheduleEnabled || Boolean(st.takeover)} onChange={(e) => e.target.value && save({ odScheduleTime: e.target.value })} />
+        <TimePresets value={st.odScheduleTime} disabled={!st.odScheduleEnabled || Boolean(st.takeover)} onPick={(v) => save({ odScheduleTime: v })} />
         <ScheduleNote st={st} enabled={st.odScheduleEnabled} lastRunDate={st.odLastRunDate} save={save} />
       </div>
       {st.found && st.gamePath && (() => {
@@ -332,19 +333,25 @@ function TaskDetail({ idx, appId }) {
 const STAGE = { retry: '準備自動重跑…', closing: '關閉遊戲…', launching: '透過 XXMI 開遊戲…', waiting: '等遊戲開好…', onedragon: '啟動 OneDragon…' };
 const OD_TOOL = { onStage: 'onOdStage', run: 'odRun' }; // 狀態與設定由 OneDragonSettings 自己讀
 
+let hideOdEnv = false;
 export default function AutoDaily({ showToast, onOpenPlanner }) {
   const { stage, starting, run } = useAutomationTool(OD_TOOL);
   const [found, setFound] = useState(''); // 換了 OneDragon 資料夾，任務清單要重讀
+  const [compactEnv, setCompactEnvState] = useState(hideOdEnv);
+  const toggleEnv = () => setCompactEnvState((v) => { hideOdEnv = !v; return !v; });
   return (
     <div className="autodaily">
       <header className="toolbar">
         <b className="ad-title">自動每日（OneDragon 一條龍）</b>
         <div className="spacer" />
         {stage && <span className="card-meta">{STAGE[stage] || stage}</span>}
+        {found && <button className="btn ghost" onClick={toggleEnv}>{compactEnv ? '展開環境設定' : '收合環境設定'}</button>}
         <button className="btn primary" disabled={starting} onClick={run}>{starting ? '啟動中…' : '▶ 執行一條龍'}</button>
       </header>
       <div className="ad-body">
-        <OneDragonSettings onRun={run} onReopen={() => { api.odRerun().catch(() => { /* 主視窗會提示 */ }); }} starting={starting} onFound={setFound} />
+        <div style={found && compactEnv ? { display: 'none' } : undefined}>
+          <OneDragonSettings onRun={run} onReopen={() => { api.odRerun().catch(() => { /* 主視窗會提示 */ }); }} starting={starting} onFound={setFound} />
+        </div>
         <div className="update-settings">
           {found && <FromPlanner onClick={onOpenPlanner} />}
           <OneDragonTasks key={found} detail={(t, idx) => (SETTINGS_APPS.has(t.id) ? <TaskDetail idx={idx} appId={t.id} /> : null)} />

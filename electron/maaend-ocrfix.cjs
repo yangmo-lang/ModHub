@@ -10,7 +10,6 @@
 // （例如協議空間的「员养成」），繁中遊戲每次都失敗，所以這些檔案另外用 TASK_FIXES 補繁體寫法（補在原本那行的前一行）。
 const fs = require('node:fs');
 const path = require('node:path');
-const OpenCC = require('opencc-js');
 const { parseJsonc } = require('./maaend.cjs');
 
 /** [原本的比對字, 要補上的誤讀寫法] */
@@ -73,7 +72,7 @@ const HAN = /[\u4e00-\u9fff]/;
 /** OpenCC 對照之外、兩邊都常見的寫法 */
 const SAME = ['台臺', '裡裏里', '週周', '樁椿桩', '為爲为', '衛衞卫', '戶户', '著着', '群羣', '線綫线', '啟啓启', '记記紀'].map((s) => [...s]);
 let conv = null;
-const converters = () => (conv ||= Object.fromEntries([['tw', 'cn', 'tw'], ['twp', 'cn', 'twp'], ['cn', 'tw', 'cn']].map(([k, from, to]) => [k, OpenCC.Converter({ from, to })])));
+const converters = () => (conv ||= Object.fromEntries([['tw', 'cn', 'tw'], ['twp', 'cn', 'twp'], ['cn', 'tw', 'cn']].map(([k, from, to]) => [k, require('opencc-js').Converter({ from, to })])));
 const variantCache = new Map();
 
 /**

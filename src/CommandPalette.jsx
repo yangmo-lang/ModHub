@@ -2,8 +2,25 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { searchCommands } from './lib/palette.js';
 import { useDialog } from './lib/useDialog.js';
 
+const RECENT_KEY = 'modhub.paletteRecent';
+const MAX_RECENT = 5;
+
+function loadRecent() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(RECENT_KEY));
+    return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string').slice(0, MAX_RECENT) : [];
+  } catch { return []; }
+}
+
+function saveRecent(id) {
+  try {
+    const next = [id, ...loadRecent().filter((x) => x !== id)].slice(0, MAX_RECENT);
+    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  } catch {}
+}
+
 /**
- * Ctrl+K 指令面板：切遊戲、跳分頁、找角色或 MOD、執行常用動作
+ * Ctrl+K 指令面板：切遊戲、跳分頁、找角色或 MOD、執行常用動作（支援最近使用置頂）
  * commands: [{ id, group, label, hint?, keywords?, hideWhenEmpty?, run }]
  */
 export default function CommandPalette({ commands, onClose, note }) {
@@ -11,13 +28,24 @@ export default function CommandPalette({ commands, onClose, note }) {
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(0);
   const listRef = useRef(null);
-  const results = useMemo(() => searchCommands(commands, q), [commands, q]);
+  const [recentIds] = useState(loadRecent);
+
+  const results = useMemo(() => {
+    const base = searchCommands(commands, q);
+    if (q.trim() || !recentIds.length) return base;
+    const byId = new Map(commands.map((c) => [c.id, c]));
+    const rec = recentIds.map((id) => byId.get(id)).filter(Boolean).map((c) => ({ ...c, group: '最近使用' }));
+    if (!rec.length) return base;
+    const used = new Set(rec.map((c) => c.id));
+    return [...rec, ...base.filter((c) => !used.has(c.id))];
+  }, [commands, q, recentIds]);
+
   useEffect(() => { setSel(0); }, [q]);
   useEffect(() => {
     listRef.current?.querySelector('.pal-item.pal-on')?.scrollIntoView?.({ block: 'nearest' });
   }, [sel]);
 
-  const run = (c) => { onClose(); c.run(); };
+  const run = (c) => { saveRecent(c.id); onClose(); c.run(); };
   const onKey = (e) => {
     // 注音 / 拼音選字時的 Enter、方向鍵是給輸入法的，不能拿來執行指令
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -40,7 +68,7 @@ export default function CommandPalette({ commands, onClose, note }) {
             const head = !q.trim() && c.group !== lastGroup ? c.group : null;
             lastGroup = c.group;
             return (
-              <React.Fragment key={c.id}>
+              <React.Fragment key={`${c.group}:${c.id}`}>
                 {head && <div className="pal-group">{head}</div>}
                 <button type="button" role="option" aria-selected={i === sel} className={`pal-item ${i === sel ? 'pal-on' : ''}`}
                   onMouseMove={() => setSel(i)} onClick={() => run(c)}>

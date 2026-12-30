@@ -11,6 +11,10 @@ export default function OneDragonTasks({ compact = false, detail = null }) {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(null); // 展開設定的任務 id
+  const [q, setQ] = useState('');
+  const [onlyOn, setOnlyOn] = useState(false);
+  const [dragId, setDragId] = useState(null);
+  const [overId, setOverId] = useState(null);
 
   const seq = useRef(0); // 較早送出的讀取比較晚回來時不能蓋掉新的
   const saving = useRef(false);
@@ -49,7 +53,19 @@ export default function OneDragonTasks({ compact = false, detail = null }) {
     if (i >= 0 && next[i + d]) [next[i], next[i + d]] = [next[i + d], next[i]];
     return next;
   });
+  const moveTo = (fromId, toIndex) => change((list) => {
+    const i = list.findIndex((t) => t.id === fromId);
+    if (i < 0 || toIndex < 0 || toIndex >= list.length || i === toIndex) return list;
+    const next = [...list];
+    const [item] = next.splice(i, 1);
+    next.splice(toIndex, 0, item);
+    return next;
+  });
+  const setAll = (on) => change((list) => list.map((t) => ({ ...t, enabled: on })));
   const on = data.tasks.filter((t) => t.enabled).length;
+  const qq = q.trim().toLowerCase();
+  const filtering = Boolean(qq || onlyOn);
+  const shown = data.tasks.filter((t) => (!onlyOn || t.enabled) && (!qq || `${t.name} ${t.id}`.toLowerCase().includes(qq)));
 
   return (
     <div ref={root} className={`od-tasks ${compact ? 'compact' : ''}`}>
@@ -60,14 +76,33 @@ export default function OneDragonTasks({ compact = false, detail = null }) {
             {data.instances.map((i) => <option key={i.idx} value={i.idx}>{i.name}</option>)}
           </select>
         )}
+        {!compact && <><span className="spacer" /><button className="link" disabled={busy} onClick={() => load(data.idx)}>重新讀取</button></>}
       </div>
+      {!compact && (
+        <div className="od-task-tools">
+          <input className="search od-task-search" placeholder="搜尋任務…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜尋任務" />
+          <label className="check"><input type="checkbox" checked={onlyOn} onChange={(e) => setOnlyOn(e.target.checked)} />只看已啟用</label>
+          <button type="button" className="link" disabled={busy || on === data.tasks.length} onClick={() => setAll(true)}>全選</button>
+          <button type="button" className="link" disabled={busy || on === 0} onClick={() => setAll(false)}>全不選</button>
+        </div>
+      )}
       <div className="od-task-list">
-        {data.tasks.map((t, i) => {
+        {shown.map((t) => {
+          const i = data.tasks.findIndex((x) => x.id === t.id);
           const extra = detail && open === t.id ? detail(t, data.idx) : null;
           const hasDetail = Boolean(detail && detail(t, data.idx));
+          const canDrag = !compact && !busy && !filtering;
           return (
           <React.Fragment key={t.id}>
-          <div className={`od-task ${t.enabled ? 'on' : ''} ${open === t.id ? 'open' : ''}`}>
+          <div
+            className={`od-task ${t.enabled ? 'on' : ''} ${open === t.id ? 'open' : ''} ${dragId === t.id ? 'dragging' : ''} ${overId === t.id && dragId !== t.id ? 'drop-over' : ''}`}
+            draggable={canDrag}
+            onDragStart={(e) => { if (!canDrag) return; setDragId(t.id); e.dataTransfer.effectAllowed = 'move'; }}
+            onDragOver={(e) => { if (!dragId || dragId === t.id) return; e.preventDefault(); setOverId(t.id); }}
+            onDrop={(e) => { e.preventDefault(); if (dragId && dragId !== t.id) moveTo(dragId, i); setDragId(null); setOverId(null); }}
+            onDragEnd={() => { setDragId(null); setOverId(null); }}
+          >
+            {canDrag && <span className="drag-grip" title="拖曳調整順序" aria-hidden="true">⋮⋮</span>}
             <label className="check" title={t.id}>
               <input type="checkbox" checked={t.enabled} disabled={busy} onChange={() => toggle(t)} />
               {t.name}
@@ -75,7 +110,7 @@ export default function OneDragonTasks({ compact = false, detail = null }) {
             {!compact && (
               <span className="od-move">
                 {hasDetail && <GearButton open={open === t.id} onClick={() => setOpen(open === t.id ? null : t.id)} />}
-                <MoveButtons index={i} count={data.tasks.length} disabled={busy} onMove={(_i, d) => move(t.id, d)} />
+                <MoveButtons index={i} count={data.tasks.length} disabled={busy} onMove={(_i, d) => move(t.id, d)} onTop={() => moveTo(t.id, 0)} />
               </span>
             )}
           </div>
@@ -83,6 +118,7 @@ export default function OneDragonTasks({ compact = false, detail = null }) {
           </React.Fragment>
           );
         })}
+        {shown.length === 0 && <div className="card-meta">沒有符合的任務</div>}
       </div>
       {!data.exists && (
         <span className="card-meta">{data.migrated ? '已從 OneDragon 舊版設定讀出；' : '這個帳號實例還沒有一條龍設定；'}勾選或調整順序後 ModHub 會自動建立。</span>

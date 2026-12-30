@@ -9,6 +9,8 @@ const crypto = require('node:crypto');
 
 const WIDTHS = [160, 240, 400, 640]; // 只允許這幾種寬度，避免快取被任意參數塞爆
 const MAX_FILES = 4000;
+const MAX_BYTES = 150 * 1024 * 1024; // 縮圖總大小上限 150 MB（避免高解析縮圖撐大空間）
+const TMP_STALE_MS = 10 * 60 * 1000;
 const MAX_CONCURRENT = 2;
 const MIN_BYTES = 150 * 1024; // 原圖小於這個大小不值得縮
 
@@ -44,20 +46,61 @@ function getThumb(dir, file, width, make) {
   return out;
 }
 
-/** 快取超過上限時刪掉最舊的（啟動時跑一次） */
-function prune(dir, max = MAX_FILES) {
+/** 決定要刪哪些最舊的縮圖：同時受檔數上限與總大小上限限制 */
+function pickExpired(items, max, maxBytes) {
+  let total = items.reduce((s, x) => s + x.size, 0);
+  if (items.length <= max && total <= maxBytes) return [];
+  const sorted = [...items].sort((a, b) => a.t - b.t);
+  const drop = [];
+  let left = sorted.length;
+  for (const x of sorted) {
+    if (left <= max && total <= maxBytes) break;
+    drop.push(x);
+    left--;
+    total -= x.size;
+  }
+  return drop;
+}
+
+/** 快取超過張數或總大小上限時刪掉最舊的（同步版，保留給舊呼叫與測試） */
+function prune(dir, max = MAX_FILES, maxBytes = MAX_BYTES) {
   let files;
   try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.jpg')); } catch { return 0; }
-  if (files.length <= max) return 0;
   const withTime = files.map((f) => {
     const full = path.join(dir, f);
-    let t = 0;
-    try { t = fs.statSync(full).mtimeMs; } catch {}
-    return { full, t };
-  }).sort((a, b) => a.t - b.t);
-  const drop = withTime.slice(0, files.length - max);
+    let t = 0; let size = 0;
+    try { const st = fs.statSync(full); t = st.mtimeMs; size = st.size; } catch {}
+    return { full, t, size };
+  });
+  const drop = pickExpired(withTime, max, maxBytes);
   for (const d of drop) { try { fs.rmSync(d.full, { force: true }); } catch {} }
   return drop.length;
+}
+
+/** 非同步清理：清掉殘留 .tmp，並依張數與總大小上限刪掉最舊縮圖（不阻塞主執行緒） */
+async function pruneAsync(dir, max = MAX_FILES, maxBytes = MAX_BYTES, now = Date.now()) {
+  let entries;
+  try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return 0; }
+  const items = [];
+  let removed = 0;
+  for (const e of entries) {
+    if (!e.isFile()) continue;
+    const full = path.join(dir, e.name);
+    let st;
+    try { st = await fs.promises.stat(full); } catch { continue; }
+    if (e.name.endsWith('.tmp')) {
+      if (now - st.mtimeMs > TMP_STALE_MS) {
+        try { await fs.promises.rm(full, { force: true }); removed++; } catch {}
+      }
+      continue;
+    }
+    if (e.name.endsWith('.jpg')) items.push({ full, t: st.mtimeMs, size: st.size });
+  }
+  const drop = pickExpired(items, max, maxBytes);
+  for (const d of drop) {
+    try { await fs.promises.rm(d.full, { force: true }); removed++; } catch {}
+  }
+  return removed;
 }
 
 /** Electron nativeImage 版的縮圖函式（讀不了或原圖不比目標寬就回傳 null） */
@@ -192,4 +235,4 @@ function nativeMakerAsync(nativeImage, fallback = nativeMaker(nativeImage)) {
   };
 }
 
-module.exports = { WIDTHS, pickWidth, thumbName, getThumb, getThumbAsync, imageSize, limiter, prune, nativeMaker, nativeMakerAsync };
+module.exports = { WIDTHS, MAX_BYTES, pickWidth, thumbName, getThumb, getThumbAsync, imageSize, limiter, prune, pruneAsync, nativeMaker, nativeMakerAsync };

@@ -1,10 +1,11 @@
 // 總覽的「依序執行自動每日」：順序、關機排最後、定時、監看都在主程序（electron/daily-chain.cjs），這裡只負責設定、挑要跑哪幾套與顯示進度
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { api, errText } from './common.jsx';
+import { api, errText, TimePresets } from './common.jsx';
 import { sameGameDay } from './lib/gameDay.js';
 import { CHAIN_SETTINGS_EVENT, takeGotoChain } from './lib/gotoChain.js';
 
 const TOOL = { SRMI: 'm7a', ZZMI: 'od', EFMI: 'me' };
+const GAME_OF = { m7a: 'SRMI', od: 'ZZMI', me: 'EFMI' };
 const NAME = { m7a: '星鐵', od: '絕區零', me: '終末地' };
 
 /** 依序執行的狀態；視窗重建或重新整理後用 chainStatus 接回 */
@@ -49,7 +50,7 @@ function todayState(tool, game, chain) {
 }
 
 /** 排序、勾選、定時。cfg 來自主程序的 chain.config()；save(patch) 存設定後重讀 */
-function ChainSettings({ cfg, games, chain, save }) {
+function ChainSettings({ cfg, games, chain, save, onOpenDaily }) {
   const rows = useRef(null);
   const moved = useRef(null);
   const order = cfg.tools.map((t) => t.id);
@@ -63,7 +64,7 @@ function ChainSettings({ cfg, games, chain, save }) {
     const m = moved.current;
     if (!m) return;
     moved.current = null;
-    const buttons = [...rows.current.querySelectorAll(`[data-tool="${m.id}"] button`)];
+    const buttons = [...rows.current.querySelectorAll(`[data-tool="${m.id}"] button[data-dir]`)];
     (buttons.find((b) => b.dataset.dir === m.dir && !b.disabled) || buttons.find((b) => !b.disabled))?.focus();
   });
   const move = (i, step, dir) => {
@@ -87,6 +88,7 @@ function ChainSettings({ cfg, games, chain, save }) {
               <button type="button" className="btn small" data-dir="down" disabled={i === cfg.tools.length - 1} onClick={() => move(i, 1, 'down')} aria-label={`${t.label}往後`} title="往後">▼</button>
               <label className="check"><input type="checkbox" checked={!t.skip} onChange={(e) => toggle(t.id, e.target.checked)} />{t.label}<span className="chain-tool">{gameOf(t.id)?.daily?.tool}</span></label>
               <span className={st.bad ? 'error-text' : 'card-meta'}>{st.text}</span>
+              {onOpenDaily && GAME_OF[t.id] && <button type="button" className="link" onClick={() => onOpenDaily(GAME_OF[t.id])}>調整任務</button>}
               {!t.skip && t.power && <span className="card-meta warn-text">跑完會{t.power}：因為會{t.power}，實際排在最後</span>}
             </li>
           );
@@ -99,6 +101,7 @@ function ChainSettings({ cfg, games, chain, save }) {
       <div className="chain-time">
         <label className="check"><input type="checkbox" checked={cfg.enabled} onChange={(e) => (e.target.checked ? save({ chainScheduleEnabled: true, chainScheduleTime: cfg.time }) : save({ chainScheduleEnabled: false }))} />每天自動依序執行</label>
         <input type="time" className="od-time" aria-label="依序執行開始時間" value={cfg.time} onChange={(e) => e.target.value && save({ chainScheduleTime: e.target.value })} />
+        <TimePresets value={cfg.time} disabled={!cfg.enabled} onPick={(v) => save({ chainScheduleTime: v })} />
         {cfg.enabled && cfg.next && <span className="card-meta">下一次執行：{cfg.next.day === 'today' ? '今天' : '明天'} {cfg.next.time}</span>}
       </div>
       <p className="card-meta">{cfg.enabled ? '有勾選的工具，自己的定時先暫停（設定保留，關掉這裡就恢復）。' : '開啟後，有勾選的工具自己的定時會暫停；今天這個時間已過的話，從明天開始。'}{chain?.running ? '正在執行的這一次不受影響。' : ''}</p>
@@ -111,7 +114,7 @@ function ChainSettings({ cfg, games, chain, save }) {
   );
 }
 
-export default function DailyChain({ games, chain, setChain, showToast, onChanged }) {
+export default function DailyChain({ games, chain, setChain, showToast, onChanged, onOpenDaily }) {
   const [asking, setAsking] = useState(false);
   const [cfg, setCfg] = useState(null);
   const [open, setOpen] = useState(false);
@@ -204,7 +207,7 @@ export default function DailyChain({ games, chain, setChain, showToast, onChange
       {running
         ? chain.done.map((d) => <span key={d.id} className={d.state === 'ok' ? 'card-meta' : 'error-text'}>{d.text}</span>)
         : chain?.attention && sameGameDay(chain.at) && <span className="error-text">{chain.summary}</span>}
-      {open && cfg && <ChainSettings cfg={cfg} games={games} chain={chain} save={save} />}
+      {open && cfg && <ChainSettings cfg={cfg} games={games} chain={chain} save={save} onOpenDaily={onOpenDaily} />}
     </div>
   );
 }

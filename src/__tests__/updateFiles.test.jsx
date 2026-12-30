@@ -44,7 +44,7 @@ describe('更新', () => {
     api.updatesStart.mockResolvedValueOnce({ choose: true, known: true, gone: true, fileName: 'end_05.zip', version: '', files });
     view([mod('A')], [['A', up]]);
     await rtlAct(async () => { fireEvent.click(screen.getByLabelText('更新')); });
-    expect(screen.getByRole('dialog', { name: '選擇要更新的檔案' }).textContent).toMatch(/目前裝的：end_05\.zip。這個檔案已經不在頁面上/);
+    expect((await screen.findByRole('dialog', { name: '選擇要更新的檔案' })).textContent).toMatch(/目前裝的：end_05\.zip。這個檔案已經不在頁面上/);
     expect(screen.getAllByRole('radio').some((r) => r.checked)).toBe(false);
     expect(screen.getByText('下載這個檔案').disabled).toBe(true);
     expect(screen.getByText('Thicc with toggles')).toBeTruthy();
@@ -63,7 +63,7 @@ describe('更新', () => {
     await rtlAct(async () => { fireEvent.click(screen.getByText('更新 3 個')); });
     expect(p.showToast).toHaveBeenCalledWith('1 個 MOD 的檔案沒有變，不用更新');
     expect(p.insights.reloadUpdates).toHaveBeenCalled();
-    expect(screen.getByText('更新「B」要用哪個檔案？')).toBeTruthy();
+    expect(await screen.findByText('更新「B」要用哪個檔案？')).toBeTruthy();
     fireEvent.click(screen.getByText('跳過這個'));
     expect(screen.getByText('更新「C」要用哪個檔案？')).toBeTruthy();
     fireEvent.click(screen.getByText('取消'));

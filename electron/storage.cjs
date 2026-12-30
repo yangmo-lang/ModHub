@@ -1,11 +1,25 @@
 // 設定 →「儲存空間」：算 %APPDATA%\ModHub 用了多少、清掉可以重新產生的快取
-// 只清快取（網頁、程式碼、著色器、縮圖），登入（cookie、Local Storage、IndexedDB）、設定、紀錄、MOD 與備份都不動
+// 只清快取（網頁、程式碼、著色器、縮圖、圖鑑與養成資料快取），登入（cookie、Local Storage、IndexedDB）、設定、養成計畫、紀錄、MOD 與備份都不動
 const fs = require('node:fs');
 const path = require('node:path');
 const { folderSize, partitionNames } = require('./cache-trim.cjs');
 
 // Chromium 放快取的資料夾（主畫面在 userData 底下，分區在 Partitions\<名稱>\ 底下）
 const CHROMIUM_CACHES = ['Cache', 'Code Cache', 'GPUCache', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache'];
+
+async function fileSize(p) {
+  try { return (await fs.promises.lstat(p)).size; } catch { return 0; }
+}
+
+/** 養成資料夾裡的快取檔（只挑快取，不動使用者的 plans.json 與備份） */
+async function plannerCacheFiles(userDataDir) {
+  const dir = path.join(userDataDir, 'planner');
+  let entries;
+  try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return []; }
+  return entries
+    .filter((e) => e.isFile() && (/^endfield-.*\.json$/i.test(e.name) || e.name === 'preview-endfield.json'))
+    .map((e) => path.join(dir, e.name));
+}
 
 async function cacheSize(userDataDir) {
   let parts = [];
@@ -18,12 +32,28 @@ async function cacheSize(userDataDir) {
   return n;
 }
 
-/** @returns { backups, cache, other }（bytes） */
+/** 圖鑑、養成資料表、線上列表等可重建的資料快取 */
+async function dataCacheSize(userDataDir) {
+  let n = await folderSize(path.join(userDataDir, 'codex'));
+  n += await folderSize(path.join(userDataDir, 'planner', 'model-cache'));
+  n += await fileSize(path.join(userDataDir, 'online-list-cache.json'));
+  for (const f of await plannerCacheFiles(userDataDir)) n += await fileSize(f);
+  return n;
+}
+
+/** @returns { backups, archives, cache, dataCache, temp, other }（bytes） */
 async function usage(userDataDir) {
-  const total = await folderSize(userDataDir);
-  const backups = await folderSize(path.join(userDataDir, 'backups'));
-  const cache = await cacheSize(userDataDir);
-  return { backups, cache, other: Math.max(0, total - backups - cache) };
+  const [total, backups, archives, cache, dataCache, dl, stg] = await Promise.all([
+    folderSize(userDataDir),
+    folderSize(path.join(userDataDir, 'backups')),
+    folderSize(path.join(userDataDir, 'archives')),
+    cacheSize(userDataDir),
+    dataCacheSize(userDataDir),
+    folderSize(path.join(userDataDir, 'downloads')),
+    folderSize(path.join(userDataDir, 'staging')),
+  ]);
+  const temp = dl + stg;
+  return { backups, archives, cache, dataCache, temp, other: Math.max(0, total - backups - archives - cache - dataCache - temp) };
 }
 
 /** 縮圖都能從原圖重新產生；只刪 thumbs\ 裡自己產生的檔案 */
@@ -61,9 +91,23 @@ async function clearCache({ session, userDataDir, isOnline = () => true, isBusy 
   return { freed: Math.max(0, before - await cacheSize(userDataDir)), skipped };
 }
 
-function register(ipcMain, { session, userData, isOnline, isBusy }) {
-  ipcMain.handle('storage:usage', async () => ({ ...await usage(userData()), online: isOnline() }));
-  ipcMain.handle('storage:clearCache', () => clearCache({ session, userDataDir: userData(), isOnline, isBusy }));
+/** 清除圖鑑、養成資料表與線上列表快取（不動使用者的養成計畫、抽卡紀錄與登入） */
+async function clearDataCache({ userDataDir, isOnline = () => true }) {
+  if (!isOnline()) throw new Error('目前沒有網路，清掉資料快取後圖鑑與養成會讀不到，連上網路後再清');
+  const before = await dataCacheSize(userDataDir);
+  const rm = (p) => fs.promises.rm(p, { recursive: true, force: true }).catch(() => {});
+  await rm(path.join(userDataDir, 'codex'));
+  await rm(path.join(userDataDir, 'planner', 'model-cache'));
+  await rm(path.join(userDataDir, 'online-list-cache.json'));
+  for (const f of await plannerCacheFiles(userDataDir)) await rm(f);
+  return { freed: Math.max(0, before - await dataCacheSize(userDataDir)) };
 }
 
-module.exports = { usage, clearCache, register };
+function register(ipcMain, { session, userData, isOnline, isBusy, shell }) {
+  ipcMain.handle('storage:usage', async () => ({ ...await usage(userData()), online: isOnline() }));
+  ipcMain.handle('storage:clearCache', () => clearCache({ session, userDataDir: userData(), isOnline, isBusy }));
+  ipcMain.handle('storage:clearDataCache', () => clearDataCache({ userDataDir: userData(), isOnline }));
+  ipcMain.handle('storage:openDir', () => shell?.openPath(userData()));
+}
+
+module.exports = { usage, clearCache, clearDataCache, register };

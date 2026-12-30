@@ -40,6 +40,7 @@ const LOCAL_NOT_CARRIED = {
   'modhub.overlayView': '遊戲內面板的檢視方式',
   'modhub.overlayMode': '遊戲內面板停在 MOD 或地圖',
   'modhub.blueprint.server': '藍圖庫停在哪個伺服器',
+  'modhub.paletteRecent': '指令面板最近使用紀錄',
   'modhub.blueprint.mode': '藍圖分頁停在哪一邊',
   'modhub.blueprint.site': '藍圖分頁上次看的網站',
   'modhub.blueprint.importList': '藍圖「匯入遊戲」的暫時清單',

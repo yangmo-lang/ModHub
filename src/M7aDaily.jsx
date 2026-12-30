@@ -1,5 +1,5 @@
-import React from 'react';
-import { api, errText } from './common.jsx';
+import React, { useState } from 'react';
+import { api, errText, TimePresets } from './common.jsx';
 import useAutomationTool from './useAutomationTool.js';
 import ScheduleNote from './ScheduleNote.jsx';
 import OverlayHint from './OverlayHint.jsx';
@@ -15,9 +15,12 @@ const TOOL = {
   downloadedMsg: (p) => `已下載到 ${p}。請自行解壓縮到全英文資料夾（例如 C:\\March7thAssistant），開啟 March7th Launcher.exe 完成初次設定，再回來選資料夾。`,
 };
 
+let hideEnv = false; // 記住本次工作階段是否收合環境設定
 /** 主畫面「星鐵 → 自動每日」：第三方工具 March7thAssistant 的資料夾、執行任務、定時與完整任務設定 */
 export default function M7aDaily({ showToast, onOpenPlanner }) {
   const { st, setSt, msg, setMsg, busy, progressText, stage, starting, refresh, save, run, download } = useAutomationTool(TOOL);
+  const [compactEnv, setCompactEnvState] = useState(hideEnv);
+  const toggleEnv = () => setCompactEnvState((v) => { hideEnv = !v; return !v; });
   if (!st) return <div className="autodaily"><div className={msg ? 'empty error-text' : 'empty'} role={msg ? 'alert' : 'status'}>{msg ? <>讀不到狀態：{msg}<br /><button className="btn" onClick={() => { setMsg(''); refresh(); }}>重試</button></> : '讀取中…'}</div></div>;
 
   const openLauncher = async () => {
@@ -35,12 +38,16 @@ export default function M7aDaily({ showToast, onOpenPlanner }) {
         <b className="ad-title">自動每日（三月七小助手）</b>
         <div className="spacer" />
         {stage && <span className="card-meta">{STAGE[stage] || stage}</span>}
+        {st.found && (
+          <button className="btn ghost" onClick={toggleEnv}>{compactEnv ? '展開環境設定' : '收合環境設定'}</button>
+        )}
         {st.found && st.launcherExe && (
           <button className="btn" onClick={openLauncher} title="開啟 March7th Launcher.exe 進行完整設定">開啟啟動器</button>
         )}
         <button className="btn primary" disabled={!st.exe || starting} onClick={run}>{starting ? '啟動中…' : '▶ 執行三月七小助手'}</button>
       </header>
       <div className="ad-body">
+        {(!st.found || !compactEnv) && (
         <div className="update-settings od-settings">
           <b>崩壞：星穹鐵道小助手（March7thAssistant）</b>
           <span className="card-meta">
@@ -95,6 +102,7 @@ export default function M7aDaily({ showToast, onOpenPlanner }) {
               每天定時執行
             </label>
             <input type="time" className="od-time" value={st.m7aScheduleTime} disabled={!st.m7aScheduleEnabled || Boolean(st.takeover)} onChange={(e) => e.target.value && save({ m7aScheduleTime: e.target.value })} />
+            <TimePresets value={st.m7aScheduleTime} disabled={!st.m7aScheduleEnabled || Boolean(st.takeover)} onPick={(v) => save({ m7aScheduleTime: v })} />
             <ScheduleNote st={st} enabled={st.m7aScheduleEnabled} lastRunDate={st.m7aLastRunDate} save={save} />
           </div>
 
@@ -102,6 +110,7 @@ export default function M7aDaily({ showToast, onOpenPlanner }) {
           {st.found && st.exe && <ElevatedSettings compact key={`${st.m7aTask}|${st.found}`} />}
           {msg && <div className="card-meta">{msg}</div>}
         </div>
+        )}
 
         {st.found && (
           <div className="update-settings">

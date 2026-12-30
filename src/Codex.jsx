@@ -1,5 +1,5 @@
 import { locale, searchable, ts } from './i18n/index.js';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useFindKey } from './lib/useFindKey.js';
 import { useDialog } from './lib/useDialog.js';
 import { errText } from './lib/errText.js';
@@ -133,9 +133,10 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
     };
   };
 
+  const deferredQ = useDeferredValue(q);
   const visible = useMemo(() => {
     if (!section) return [];
-    const qq = q.trim().toLowerCase();
+    const qq = deferredQ.trim().toLowerCase();
     return section.items.filter((i) => {
       const w = essSection ? weaponFor(ess.index, i) : null;
       return (!qq || `${i.name} ${i.zh} ${i.en}`.toLowerCase().includes(qq)
@@ -149,7 +150,8 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
       && (!facet.element || i.element === facet.element)
       && (!facet.role || i.role === facet.role);
     });
-  }, [section, q, facet, essSection, termFilter, placeFilter, scopeFilter, ess.data, ess.index, ess.names, ess.selected, ownersMap, planWeaponIds]);
+  }, [section, deferredQ, facet, essSection, termFilter, placeFilter, scopeFilter, ess.data, ess.index, ess.names, ess.selected, ownersMap, planWeaponIds]);
+  const hasFilter = Boolean(q.trim() || facet.rarity || facet.element || facet.role || facet.term || facet.place || facet.scope);
 
   // 「前瞻」沒有搜尋框：Ctrl+F 先切到角色
   const searchRef = useRef(null);
@@ -209,6 +211,7 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
                 )}
               </>
             )}
+            {hasFilter && <button className="btn small ghost" onClick={() => setView({ q: '', facet: BLANK_VIEW.facet })}>✕ 清除篩選</button>}
           </>
         )}
         <div className="spacer" />
@@ -278,7 +281,7 @@ function ItemCard({ it, mods, onClick, terms, target, owners, busy, onToggleTarg
   const card = (
     <button className={`codex-card r${it.rarity || 0}`} onClick={onClick}>
       <div className="codex-icon">
-        {it.icon ? <img src={it.icon} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span>{it.name.slice(0, 1)}</span>}
+        {it.icon ? <img src={it.icon} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" /> : <span>{it.name.slice(0, 1)}</span>}
         {it.preview && <span className="badge preview abs">前瞻</span>}
         {it.up && <span className="badge up abs">UP</span>}
         {mods?.total > 0 && <span className="badge mods" title="本機 MOD 數">{mods.total}</span>}

@@ -42,15 +42,36 @@ function setup(t) {
   return { dir, session, calls };
 }
 
-test('用量分成備份、快取、其他', async (t) => {
+test('用量分成備份、封存、快取、資料快取、暫存與其他', async (t) => {
   const s = setup(t);
-  assert.deepEqual(await storage.usage(s.dir), { backups: 1000, cache: 200 + 30 + 4 + 500 + 60, other: 7 + 9 + 11 });
+  assert.deepEqual(await storage.usage(s.dir), { backups: 1000, archives: 0, cache: 200 + 30 + 4 + 500 + 60, dataCache: 0, temp: 0, other: 7 + 9 + 11 });
 });
 
 test('清除快取：只清快取，登入、設定、備份不動', async (t) => {
   const s = setup(t);
   assert.deepEqual(await storage.clearCache({ session: s.session, userDataDir: s.dir }), { freed: 794, skipped: 0 });
-  assert.deepEqual(await storage.usage(s.dir), { backups: 1000, cache: 0, other: 27 });
+  assert.deepEqual(await storage.usage(s.dir), { backups: 1000, archives: 0, cache: 0, dataCache: 0, temp: 0, other: 27 });
+});
+
+test('清除資料快取：清掉圖鑑與養成資料表快取，但保留使用者的 plans.json', async (t) => {
+  const s = setup(t);
+  const put = (rel, size) => { const f = path.join(s.dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, Buffer.alloc(size)); };
+  put('codex/hsr.json', 300);
+  put('planner/model-cache/SRMI.json', 400);
+  put('planner/endfield-1.0.json', 500);
+  put('planner/plans.json', 55);
+  put('online-list-cache.json', 100);
+  put('archives/SRMI/a.7z', 222);
+  put('downloads/j1/a.zip', 333);
+  const before = await storage.usage(s.dir);
+  assert.equal(before.dataCache, 1300);
+  assert.equal(before.archives, 222);
+  assert.equal(before.temp, 333);
+  const r = await storage.clearDataCache({ userDataDir: s.dir });
+  assert.equal(r.freed, 1300);
+  assert.equal(fs.existsSync(path.join(s.dir, 'planner/plans.json')), true);
+  assert.equal((await storage.usage(s.dir)).dataCache, 0);
+  await assert.rejects(storage.clearDataCache({ userDataDir: s.dir, isOnline: () => false }), /沒有網路/);
 });
 
 test('有視窗開著的分區跳過', async (t) => {
