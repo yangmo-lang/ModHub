@@ -299,3 +299,35 @@ test('兌換碼：選的角色不在現在登入的帳號裡就不送，不能�
   assert.deepEqual(await h.call('hoyo:codesUsed', 'SRMI', '111'), {});
   assert.equal((await h.call('hoyo:redeem', 'SRMI', '111', 'ABCDE12345')).uid, '111');
 });
+
+test('自動尋碼：連不上的遊戲 15 分鐘後只重試那幾款；沒登入的照常 6 小時', async (t) => {
+  const roles = fakeLogin.hoyoRoles;
+  t.after(() => { fakeLogin.hoyoRoles = roles; delete fakeLogin.status; });
+  const now = Date.now();
+  const h = setup({ autoRedeemCodes: true });
+  t.after(() => h.api.stop());
+  const last = () => JSON.parse(fs.readFileSync(path.join(h.ud, 'hoyo-daily.json'), 'utf8')).lastAutoRedeem;
+  const asked = [];
+  let bad = ['ZZMI'];
+  fakeLogin.hoyoRoles = async (biz) => { asked.push(biz); return null; };
+  const hd = require('../electron/hoyo-daily.cjs');
+  const bizOf = (g) => hd.GAMES[g].biz;
+  fakeLogin.status = async () => (bad.some((g) => bizOf(g) === asked.at(-1)) ? { error: 'fetch failed' } : { loggedIn: false });
+  const tick = async (min) => {
+    asked.length = 0;
+    await h.api.tick(new Date(now + min * 60000));
+    for (let i = 0; i < 50; i++) await new Promise((r) => { setImmediate(r); });
+    return [...asked];
+  };
+  assert.equal((await tick(0)).length, 3);
+  assert.match(last().games.ZZMI.error, /連不上/);
+  assert.deepEqual(last().retry, { games: ['ZZMI'], at: now + 15 * 60000 });
+  assert.deepEqual(await tick(14), []);
+  assert.deepEqual(await tick(15), [bizOf('ZZMI')]); // 只試連不上的那款
+  assert.equal(last().at, now); // 其他遊戲的 6 小時不受影響
+  bad = [];
+  assert.deepEqual(await tick(30), [bizOf('ZZMI')]);
+  assert.equal(last().retry, null);
+  assert.deepEqual(await tick(359), []);
+  assert.equal((await tick(360)).length, 3);
+});

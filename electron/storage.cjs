@@ -188,23 +188,32 @@ async function clearDataCache({ userDataDir, isOnline = () => true }) {
   return { freed: Math.max(0, before - await dataCacheSize(userDataDir)) };
 }
 
-/** 清除孤兒或失敗殘留的下載／解壓暫存（有活躍下載或安裝工作時不刪） */
-async function clearTemp({ userDataDir, hasActiveJobs = () => false }) {
+/**
+ * 清除沒有工作在用的下載／解壓暫存（有活躍下載或安裝工作時不刪）；下載清單上待安裝、暫停、可以重試的留著
+ * @param tempInUse () => { downloads, staging }（資料夾名稱的 Set），清單還沒讀回來時是 null
+ * @returns { freed, kept }：kept = 有沒有留下還要用的
+ */
+async function clearTemp({ userDataDir, hasActiveJobs = () => false, tempInUse }) {
   if (hasActiveJobs()) throw new Error('目前有正在進行的下載或安裝工作，請等完成或暫停移除後再清除暫存');
+  if (!tempInUse()) throw new Error('下載清單還沒讀好，請稍後再清除暫存');
   const dl = path.join(userDataDir, 'downloads');
   const stg = path.join(userDataDir, 'staging');
   const before = (await folderSize(dl)) + (await folderSize(stg));
-  const emptyDir = async (dir) => {
+  let kept = false;
+  const emptyDir = async (dir, kind) => {
     let entries;
     try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return; }
-    await Promise.all(entries.map((e) => fs.promises.rm(path.join(dir, e.name), { recursive: true, force: true }).catch(() => {})));
+    if (hasActiveJobs()) return; // 算大小的時候剛好開始下載或安裝：這次先不刪
+    const keep = tempInUse()[kind];
+    if (entries.some((e) => keep.has(e.name))) kept = true;
+    await Promise.all(entries.filter((e) => !keep.has(e.name)).map((e) => fs.promises.rm(path.join(dir, e.name), { recursive: true, force: true }).catch(() => {})));
   };
-  await Promise.all([emptyDir(dl), emptyDir(stg)]);
+  await Promise.all([emptyDir(dl, 'downloads'), emptyDir(stg, 'staging')]);
   const after = (await folderSize(dl)) + (await folderSize(stg));
-  return { freed: Math.max(0, before - after) };
+  return { freed: Math.max(0, before - after), kept };
 }
 
-function register(ipcMain, { session, userData, isOnline, isBusy, hasActiveJobs, shell, onDataCacheCleared }) {
+function register(ipcMain, { session, userData, isOnline, isBusy, hasActiveJobs, tempInUse, shell, onDataCacheCleared }) {
   ipcMain.handle('storage:usage', async () => ({ ...await usage(userData()), online: isOnline() }));
   ipcMain.handle('storage:clearCache', () => clearCache({ session, userDataDir: userData(), isOnline, isBusy }));
   ipcMain.handle('storage:clearDataCache', async () => {
@@ -212,7 +221,7 @@ function register(ipcMain, { session, userData, isOnline, isBusy, hasActiveJobs,
     try { onDataCacheCleared?.(); } catch {}
     return r;
   });
-  ipcMain.handle('storage:clearTemp', () => clearTemp({ userDataDir: userData(), hasActiveJobs }));
+  ipcMain.handle('storage:clearTemp', () => clearTemp({ userDataDir: userData(), hasActiveJobs, tempInUse }));
   ipcMain.handle('storage:openDir', () => shell?.openPath(userData()));
 }
 

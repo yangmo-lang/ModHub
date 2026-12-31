@@ -56,6 +56,7 @@ function register(ipcMain, ctx) {
   // 啟動時清單被占用、讀不到：上次的工作還在檔案裡，讀到之前不能寫，讀到後和這次的合在一起存，下次開啟再接回來
   let unread = false;
   let carried = [];
+  let listRead = false; // 讀回清單之前不知道哪些暫存還有用
   let retryTimer = null;
   let retryMs = 2000;
   function persist() {
@@ -1034,7 +1035,8 @@ function register(ipcMain, ctx) {
     }
     extract.reduce((chain, j) => chain.then(() => (jobs.has(j.id) ? prepare(j, j._getUrl, j._opts) : null)), Promise.resolve())
       .catch((e) => console.warn('重新解壓失敗：', e));
-    if (jobs.size) emit();
+    if (unread) persist(); // 清單被占用：排好之後重讀
+    listRead = true;
   }
   let restored = false;
   const startRestore = () => {
@@ -1045,7 +1047,16 @@ function register(ipcMain, ctx) {
   if (!ctx.deferRestore) startRestore();
 
   const hasActiveJobs = () => [...jobs.values()].some((j) => ['queued', 'downloading', 'verifying', 'extracting', 'installing'].includes(j.status));
-  return { handleNxm, hasActiveJobs, startRestore };
+  /** 清單上還要用的暫存（待安裝、暫停、可以重試的）；清單還沒讀回來就回傳 null，不能當成都沒在用 */
+  const tempInUse = () => {
+    if (!listRead || unread) return null;
+    const list = [...jobs.values()].filter(store.keepable);
+    return {
+      downloads: new Set([...list, ...carried].map((j) => j.id)),
+      staging: new Set([...list.filter((j) => j.stagingDir).map((j) => path.basename(j.stagingDir)), ...carried.map((r) => r.stagingName).filter(Boolean)]),
+    };
+  };
+  return { handleNxm, hasActiveJobs, tempInUse, startRestore };
 }
 
 module.exports = { register, ALLOWED_EXTERNAL };

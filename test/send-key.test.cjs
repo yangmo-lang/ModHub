@@ -110,3 +110,13 @@ test('Windows PowerShell 幫手可成功編譯 C# 並正確回覆 NOT_RUNNING', 
     try { child.kill(); } catch {}
   }
 });
+
+test('切不回遊戲視窗時不送按鍵：先確認最前面的視窗是遊戲的', { skip: process.platform !== 'win32' }, () => {
+  // 只問最前面的視窗是誰的，不切換視窗也不送鍵；不存在的程序一定不是
+  const code = sk.HELPER_SCRIPT.slice(0, sk.HELPER_SCRIPT.indexOf("[Console]::Out.WriteLine('READY')"));
+  const script = `${code}\n[ModHubKeySender]::WaitForeground(2147483646, 40)`;
+  const out = require('node:child_process').execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { windowsHide: true, encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'ignore'] });
+  assert.equal(out.trim(), 'False');
+  const send = sk.HELPER_SCRIPT.slice(sk.HELPER_SCRIPT.indexOf('string SendToGame'));
+  assert.ok(send.indexOf('return "NOT_FOREGROUND"') > 0 && send.indexOf('return "NOT_FOREGROUND"') < send.indexOf('SendMany('));
+});

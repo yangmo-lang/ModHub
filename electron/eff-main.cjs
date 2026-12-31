@@ -34,6 +34,7 @@ const ERROR_TTL = 60 * 1000; // 失敗的結果不要記一小時：網路恢復
  */
 function register(ipcMain, ctx) {
   let latest = null; // { at, data, error }
+  let installing = 0; // 正在下載或安裝 EFF：暫存不能清
 
   async function getLatest(force) {
     if (!force && latest && Date.now() - latest.at < (latest.error ? ERROR_TTL : LATEST_TTL)) return latest;
@@ -86,6 +87,7 @@ function register(ipcMain, ctx) {
     if (r.response !== 0) return { cancelled: true };
 
     const work = path.join(ctx.userData(), 'staging', `eff-${crypto.randomUUID()}`);
+    installing++;
     try {
       ctx.emit('eff:progress', { step: 'downloading', received: 0, total: rel.size });
       const zip = path.join(work, net.safeFileName(rel.name));
@@ -127,11 +129,13 @@ function register(ipcMain, ctx) {
       }
       throw why;
     } finally {
+      installing--;
       ctx.emit('eff:progress', null);
       // 剛好被掃毒開著而刪不掉：不能蓋掉安裝結果，下次開 ModHub 會再清
       try { installer.removeTree(work); } catch (e) { console.warn('清 EFF 暫存失敗，下次啟動再清：', e); }
     }
   });
+  return { installing: () => installing > 0 };
 }
 
 module.exports = { register };

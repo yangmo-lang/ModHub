@@ -19,6 +19,7 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['src/**/*.test.{js,jsx}'],
     setupFiles: ['src/test-setup.js'],
+    testTimeout: 15000, // 要比 test-setup.js 的等待時間長
     // npm run coverage：覆蓋率報告（文字摘要 + coverage/ui/index.html）
     coverage: {
       provider: 'v8',

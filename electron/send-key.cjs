@@ -159,6 +159,7 @@ public static class ModHubKeySender {
   [DllImport("user32.dll")] static extern uint MapVirtualKey(uint uCode, uint uMapType);
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
@@ -221,6 +222,18 @@ public static class ModHubKeySender {
     return SendInput((uint)arr.Length, arr, Marshal.SizeOf(typeof(INPUT))) == (uint)arr.Length;
   }
 
+  // SendInput always goes to the foreground window: wait until it really belongs to the game
+  public static bool WaitForeground(int pid, int ms) {
+    for (int waited = 0; ; waited += 20) {
+      uint owner = 0;
+      IntPtr fg = GetForegroundWindow();
+      if (fg != IntPtr.Zero) GetWindowThreadProcessId(fg, out owner);
+      if (owner == (uint)pid) return true;
+      if (waited >= ms) return false;
+      Thread.Sleep(20);
+    }
+  }
+
   public static string SendToGame(string[] procNames, int[] mods, int[] keys) {
     Process target = null;
     Process fallback = null;
@@ -250,6 +263,7 @@ public static class ModHubKeySender {
     } else {
       Thread.Sleep(15);
     }
+    if (!WaitForeground(target.Id, 400)) return "NOT_FOREGROUND";
 
     bool ok = true;
     if (mods != null && mods.Length > 0) {
@@ -293,6 +307,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
 const CODE_ERROR = {
   NOT_RUNNING: { reason: 'not_running', message: '找不到執行中的遊戲視窗，請先啟動遊戲' },
   UIPI: { reason: 'uipi', message: '遊戲以系統管理員權限執行中，Windows 會擋下一般權限送出的按鍵；請改以系統管理員身分開啟 ModHub，或直接按鍵盤觸發' },
+  NOT_FOREGROUND: { reason: 'not_foreground', message: '沒辦法切回遊戲視窗，按鍵沒有送出；請點一下遊戲畫面再試，或直接按鍵盤觸發' },
   BLOCKED: { reason: 'blocked', message: '無法將按鍵送進遊戲視窗，請改直接按鍵盤觸發' },
 };
 

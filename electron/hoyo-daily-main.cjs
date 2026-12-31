@@ -10,6 +10,7 @@ const miyoushe = require('./gacha/miyoushe.cjs');
 
 const CHECK_MS = 60000;
 const AUTO_REDEEM_MS = 6 * 60 * 60 * 1000; // 自動尋碼巡檢間隔：每 6 小時一次
+const REDEEM_RETRY_MS = 15 * 60000; // 連不上時多久後再試
 const EXPIRED_RETCODES = new Set([-2001, -2004, -2006, -2008]); // 過期 / 無效 / 達上限 / 伺服器不符：自動尋碼不再重複嘗試
 const SIGN_GAMES = [...hd.GAME_IDS, 'EFMI']; // 每日簽到：HoYoLAB 三款加上終末地（SKPORT）
 const EF_SIDES = [{ key: 'EFMI', provider: 'gryphline', cn: false }, { key: 'EFMI|cn', provider: 'hypergryph', cn: true }]; // 終末地：國際服、國服
@@ -313,9 +314,10 @@ function register(ipcMain, ctx) {
       }
     }
     if (s.autoRedeemCodes && !redeeming.busy) {
-      const lastAt = readState().lastAutoRedeem?.at || 0;
-      if (now.getTime() - lastAt >= AUTO_REDEEM_MS) {
-        runAutoRedeem({ reason: 'auto', now: now.getTime() }).catch((e) => console.warn('自動尋找兌換碼失敗：', e));
+      const last = readState().lastAutoRedeem;
+      const full = now.getTime() - (last?.at || 0) >= AUTO_REDEEM_MS;
+      if (full || (last?.retry?.games?.length && now.getTime() >= last.retry.at)) {
+        runAutoRedeem({ reason: 'auto', now: now.getTime(), ...(!full && { games: last.retry.games, isRetry: true }) }).catch((e) => console.warn('自動尋找兌換碼失敗：', e));
       }
     }
   }
@@ -380,7 +382,7 @@ function register(ipcMain, ctx) {
   });
 
   /** 自動搜尋網路上有效兌換碼並替所有已登入的國際服角色自動兌換新碼 */
-  async function runAutoRedeem({ games = hd.GAME_IDS, reason = 'auto', force = false, now = Date.now() } = {}) {
+  async function runAutoRedeem({ games = hd.GAME_IDS, reason = 'auto', force = false, isRetry = false, now = Date.now() } = {}) {
     if (redeeming.busy) return { busy: true, games: {}, succeeded: 0, attempted: 0 };
     redeeming.busy = true;
     const summary = {};
@@ -391,7 +393,12 @@ function register(ipcMain, ctx) {
         if (!hd.GAMES[gameId]) continue;
         const allRoles = await login().hoyoRoles(hd.GAMES[gameId].biz).catch(() => null);
         const roles = Array.isArray(allRoles) ? allRoles.filter((r) => !r.cn) : [];
-        if (!roles.length) continue;
+        if (!roles.length) {
+          // 連不上和沒登入都是空的：連不上要記下來，等一下再試，不能等 6 小時
+          const off = await offlineMessage(gameId, sidesOf(gameId)[0]).catch((e) => humanize(e));
+          if (off) summary[gameId] = { ok: [], failed: 0, error: off };
+          continue;
+        }
         let fetched;
         try {
           fetched = await hoyoCodes.fetchActiveCodes(gameId, { force });
@@ -434,11 +441,11 @@ function register(ipcMain, ctx) {
         }
         summary[gameId] = { ok: okCodes, failed, checked: fetched.codes.length };
       }
-      const vals = Object.values(summary);
-      // 若所有有登入的遊戲皆因網路抓碼失敗，不要鎖滿 6 小時，改為 15 分鐘後重試
-      const allFetchFailed = vals.length > 0 && vals.every((x) => x.error);
-      const nextAt = allFetchFailed ? now - AUTO_REDEEM_MS + 15 * 60000 : now;
-      const record = { at: nextAt, reason, succeeded: totalOk, attempted: totalAttempted, games: summary };
+      // 連不上的遊戲（讀不到角色或抓不到碼，都還沒送出任何碼）15 分鐘後只重試那幾款；其他的照常 6 小時
+      const prev = readState().lastAutoRedeem;
+      const failedGames = [...new Set([...(prev?.retry?.games || []).filter((g) => !games.includes(g)), ...Object.keys(summary).filter((g) => summary[g].error)])];
+      const retry = failedGames.length ? { games: failedGames, at: now + REDEEM_RETRY_MS } : null;
+      const record = { at: isRetry ? prev?.at || now : now, retry, reason, succeeded: totalOk, attempted: totalAttempted, games: summary };
       writeState({ lastAutoRedeem: record });
       ctx.emit('hoyo:autoRedeemed', record);
       return record;

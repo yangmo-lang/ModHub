@@ -1,3 +1,5 @@
+import { expect } from 'vitest';
+
 // Node 22 以上內建一個 localStorage（沒給 --localstorage-file 時不能用），會蓋掉 jsdom 的；測試裡換成記憶體版
 function memoryStorage() {
   const m = new Map();
@@ -18,3 +20,7 @@ if (!ok) {
   Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true });
   if (typeof window !== 'undefined' && window !== globalThis) Object.defineProperty(window, 'localStorage', { value: storage, configurable: true, writable: true });
 }
+
+// 很多畫面用到才載入：電腦忙的時候 1 秒等不到。等到了就會馬上往下，不會變慢
+// 只有元件測試（.jsx）需要，純函式的測試不用多載入這一包
+if (/\.jsx$/.test(expect.getState().testPath || '')) (await import('@testing-library/react')).configure({ asyncUtilTimeout: 4000 });

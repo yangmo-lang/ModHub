@@ -72,7 +72,7 @@ test('安裝到一半：依磁碟狀況判斷，不刪可能裝好的東西', ()
 });
 
 // ---- 整個流程：用假的 electron 啟動兩次 online.cjs ----
-function boot(userData, mods, settled = []) {
+function boot(userData, mods, settled = [], api = {}) {
   const load = Module._load;
   Module._load = function fake(req, ...rest) {
     if (req === 'electron') return { app: { getPath: () => userData, isPackaged: true, isDefaultProtocolClient: () => false }, BrowserWindow: { getAllWindows: () => [] }, shell: {}, dialog: {}, safeStorage: {} };
@@ -81,10 +81,10 @@ function boot(userData, mods, settled = []) {
   try {
     delete require.cache[require.resolve('../electron/online.cjs')];
     const handlers = new Map();
-    require('../electron/online.cjs').register({ handle: (c, fn) => handlers.set(c, fn) }, {
+    Object.assign(api, require('../electron/online.cjs').register({ handle: (c, fn) => handlers.set(c, fn) }, {
       getSettings: () => ({}), saveSettings: () => {}, modsDirFor: () => mods, scanOptions: () => ({}), matcherFor: () => ({ c: null }),
       onJobSettled: (j) => settled.push(j),
-    });
+    }));
     return (channel, ...args) => handlers.get(channel)(null, ...args);
   } finally {
     Module._load = load;
@@ -147,6 +147,23 @@ test('重開後：沒下載完的顯示已暫停、保留 .part；Nexus 免費�
   await call('jobs:cancel', gb.id);
   assert.ok(!fs.existsSync(path.join(ud, 'downloads', gb.id)));
   assert.equal((await boot(ud, path.join(d, 'Mods'))('jobs:list')).length, 1);
+});
+
+test('啟動時清單被占用：讀到之前不能清暫存；放開後自己重讀，上次的工作要留著', async (t) => {
+  const d = tmp();
+  const ud = path.join(d, 'ud');
+  const old = rec({ status: 'paused' });
+  const file = path.join(ud, 'download-jobs.json');
+  write(file, JSON.stringify({ jobs: [old] }));
+  const real = fs.readFileSync;
+  let locked = true;
+  t.mock.method(fs, 'readFileSync', (p, ...r) => { if (locked && p === file) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return real(p, ...r); });
+  const api = {};
+  boot(ud, path.join(d, 'Mods'), [], api);
+  assert.equal(api.tempInUse(), null);
+  locked = false;
+  await until(() => api.tempInUse()); // 沒有新的工作也會自己重讀
+  assert.deepEqual([...api.tempInUse().downloads], [old.id]);
 });
 
 test('啟動時清單被占用：暫存不刪；之後新增的工作和上次的合在一起存', async (t) => {

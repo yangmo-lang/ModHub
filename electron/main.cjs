@@ -841,7 +841,7 @@ app.whenReady().then(() => {
   };
 
   // ---- EFF 框架本體：狀態、一鍵安裝 / 更新 ----
-  effMain.register(ipcMain, {
+  const effApi = effMain.register(ipcMain, {
     getSettings: () => settings,
     userData: () => app.getPath('userData'),
     dialog,
@@ -866,7 +866,7 @@ app.whenReady().then(() => {
   // ---------- 內嵌互動地圖 ----------
   maps.setupMapWebviews({ app, session, shell, isVideoHost: (wc) => video?.window?.webContents === wc, onVideoBlocked: () => video?.note('這個連結不能在小視窗裡開') });
   setTimeout(trimCache, 60000);
-  require('./storage.cjs').register(ipcMain, { session, userData: () => app.getPath('userData'), isOnline: () => net.isOnline(), isBusy: sessionBusy, hasActiveJobs: () => Boolean(onlineApi?.hasActiveJobs?.()), shell, onDataCacheCleared: () => trimMainMemory() });
+  require('./storage.cjs').register(ipcMain, { session, userData: () => app.getPath('userData'), isOnline: () => net.isOnline(), isBusy: sessionBusy, hasActiveJobs: () => Boolean(onlineApi?.hasActiveJobs?.() || effApi.installing()), tempInUse: () => onlineApi.tempInUse(), shell, onDataCacheCleared: () => trimMainMemory() });
   setTimeout(() => chars.shrinkStoredAvatars(app.getPath('userData')), 75000); // 舊的大頭像慢慢縮小
   ipcMain.handle('maps:list', () => maps.MAPS);
   ipcMain.handle('blueprint:sites', () => maps.blueprintSites(i18n.lang()));

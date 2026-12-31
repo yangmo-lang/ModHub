@@ -41,9 +41,9 @@ function setup(t, { files = {}, digest = SHA, extract, release } = {}) {
     return new Response(ZIP, { status: 200, headers: { 'content-length': String(ZIP.length) } });
   });
   t.mock.method(installer, 'extractArchive', extract || (async (_zip, out) => write(out, PACKAGE)));
-  effMain.register(app.ipcMain, app.ctx);
+  const api = effMain.register(app.ipcMain, app.ctx);
   const staging = () => { try { return fs.readdirSync(path.join(userData, 'staging')); } catch { return []; } };
-  return { ...app, game, userData, net, staging, install: () => app.call('eff:installFramework') };
+  return { ...app, api, game, userData, net, staging, install: () => app.call('eff:installFramework') };
 }
 
 test('第一次安裝：放好檔案、沒有備份可留、暫存清掉、進度收尾', async (t) => {
@@ -57,6 +57,18 @@ test('第一次安裝：放好檔案、沒有備份可留、暫存清掉、進�
   assert.deepEqual(h.staging(), []);
   assert.match(h.dialogs[0].message, /安裝 EFF v2\.0/);
   assert.deepEqual(h.events.map((e) => e[1]?.step ?? null).filter((s, i, a) => s !== a[i - 1]), ['downloading', 'verifying', 'extracting', 'installing', null]);
+});
+
+test('安裝途中回報正在安裝（清除暫存要避開），裝完或失敗就結束', async (t) => {
+  let h;
+  const seen = [];
+  h = setup(t, { extract: async (_zip, out) => { seen.push(h.api.installing()); write(out, PACKAGE); } });
+  assert.equal(h.api.installing(), false);
+  await h.install();
+  assert.deepEqual([seen, h.api.installing()], [[true], false]);
+  const bad = setup(t, { extract: async () => { throw new Error('壞了'); } });
+  await assert.rejects(bad.install());
+  assert.equal(bad.api.installing(), false);
 });
 
 test('更新：舊檔先備份，eff.ini 與 MOD 不動', async (t) => {

@@ -40,7 +40,7 @@ export default function StorageSettings({ refresh, onManageBackups }) {
     setMsg(null);
     try {
       const r = await api.storageClearTemp();
-      setMsg({ kind: 'info', text: `已清出暫存 ${formatSize(r.freed)}` });
+      setMsg({ kind: 'info', text: r.kept ? `已清出暫存 ${formatSize(r.freed)}；下載清單上還沒裝好的有留著` : `已清出暫存 ${formatSize(r.freed)}` });
     } catch (e) { setMsg({ kind: 'error', text: errText(e) }); } finally { setBusy(''); load(); }
   };
   const clearAll = async () => {

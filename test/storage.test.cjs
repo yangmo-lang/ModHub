@@ -98,10 +98,21 @@ test('清除下載暫存：沒有活躍下載時清掉 downloads 與 staging；�
   put('downloads/j1/a.zip', 400);
   put('staging/s1/mod.ini', 600);
   assert.equal((await storage.usage(s.dir)).temp, 1000);
-  await assert.rejects(storage.clearTemp({ userDataDir: s.dir, hasActiveJobs: () => true }), /正在進行/);
+  const none = () => ({ downloads: new Set(), staging: new Set() });
+  await assert.rejects(storage.clearTemp({ userDataDir: s.dir, hasActiveJobs: () => true, tempInUse: none }), /正在進行/);
+  await assert.rejects(storage.clearTemp({ userDataDir: s.dir, tempInUse: () => null }), /還沒讀好/); // 剛開程式，清單還沒讀回來
   assert.equal((await storage.usage(s.dir)).temp, 1000);
-  const r = await storage.clearTemp({ userDataDir: s.dir, hasActiveJobs: () => false });
-  assert.equal(r.freed, 1000);
+  // 待安裝、暫停的還在清單上：檔案要留著
+  put('downloads/ready/b.zip', 30);
+  put('downloads/paused/c.zip.part', 20);
+  put('staging/s2/mod.ini', 10);
+  const used = () => ({ downloads: new Set(['ready', 'paused']), staging: new Set(['s2']) });
+  assert.deepEqual(await storage.clearTemp({ userDataDir: s.dir, tempInUse: used }), { freed: 1000, kept: true });
+  assert.equal((await storage.usage(s.dir)).temp, 60);
+  let asked = 0; // 檢查完才開始安裝：不能刪
+  assert.deepEqual(await storage.clearTemp({ userDataDir: s.dir, hasActiveJobs: () => asked++ > 0, tempInUse: none }), { freed: 0, kept: false });
+  const r = await storage.clearTemp({ userDataDir: s.dir, hasActiveJobs: () => false, tempInUse: none });
+  assert.deepEqual(r, { freed: 60, kept: false });
   assert.equal((await storage.usage(s.dir)).temp, 0);
   assert.equal((await storage.usage(s.dir)).backups, 1000);
 });

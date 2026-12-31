@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, within, waitFor } from '@testing-library/react';
 
 const member = (id, name, rarity = 5) => ({ id, name, icon: '', level: 80, rank: '0 魂', rarity });
 const DATA = {
@@ -85,6 +85,7 @@ describe('Records', () => {
     fireEvent.change(screen.getByPlaceholderText(/搜尋角色/), { target: { value: '鏡' } });
     fireEvent.click(screen.getByText(/角色圖/));
     expect(await screen.findByText('角色圖預覽')).toBeTruthy();
+    await waitFor(() => expect(api.recordsRenderBanner).toHaveBeenCalled());
     expect(api.recordsRenderBanner).toHaveBeenCalledWith('SRMI', ['1212'], { group: true, showName: true, showUid: true });
     expect(await screen.findByAltText('角色圖')).toBeTruthy();
     expect(screen.getByText(/3200×1200/)).toBeTruthy();
