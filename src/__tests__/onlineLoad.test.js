@@ -30,6 +30,20 @@ describe('線上清單：隱藏成人內容後不夠看就接著載入', () => {
     expect(r).toMatchObject({ page: 1, hasMore: true });
     expect(r.items).toHaveLength(15);
   });
+  it('開啟隱藏已安裝時，未安裝項目不夠看也會自動補抓下一頁（有更新的照樣算可見）', async () => {
+    const f = vi.fn(async (p) => ({
+      items: [
+        ...Array.from({ length: 4 }, (_, i) => ({ id: `${p}n${i}`, installed: null })),
+        ...Array.from({ length: 1 }, (_, i) => ({ id: `${p}u${i}`, installed: { name: 'a' }, hasUpdate: true })),
+        ...Array.from({ length: 10 }, (_, i) => ({ id: `${p}i${i}`, installed: { name: 'b' }, hasUpdate: false })),
+      ],
+      hasMore: true,
+      total: 100,
+    }));
+    const r = await loadEnough(f, 1, true, true);
+    expect(f).toHaveBeenCalledTimes(3);
+    expect(r.page).toBe(3);
+  });
 });
 
 describe('線上搜尋：角色中文名換成英文名', () => {

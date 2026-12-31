@@ -258,7 +258,23 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
         {!planning && vis && !detail && (
           <>
             <div className="g-title">
-              <h1>{vis.account.name || '我'} 的抽卡數據統計</h1>
+              <div className="g-title-row">
+                <h1>{vis.account.name || '我'} 的抽卡數據統計</h1>
+                <button type="button" className="btn small" title="複製抽卡統計與各池保底摘要" onClick={() => {
+                  const lines = [`${gameName} · ${vis.account.name || '我'} 抽卡統計`];
+                  lines.push(`總抽數：${vis.totals.pulls}${vis.totals.free ? ` (+${vis.totals.free})` : ''} ｜ ${T.top} 出率：${pct(vis.totals.topRate)} ｜ UP 不歪率：${pct(vis.totals.upWin)}`);
+                  if (vis.totals.avgUpChar) lines.push(`平均限定${T.top}角色：${vis.totals.avgUpChar.avg.toFixed(1)} 抽`);
+                  if (vis.totals.avgUpWeapon) lines.push(`平均限定${WEAPON_WORD[gameId] || '武器'}：${vis.totals.avgUpWeapon.avg.toFixed(1)} 抽`);
+                  for (const g of vis.groups) {
+                    if (!g.pulls) continue;
+                    const mk = MODELS[modelKeyFor(gameId, g.key)];
+                    const guar = mk?.guarantee && lastTopUp(g) === false ? ' [大保底]' : '';
+                    const pity = g.pityMax ? ` · 已墊 ${g.pityNow || 0}/${g.pityMax}` : '';
+                    lines.push(`- ${g.label}：${g.pulls} 抽${pity}${guar}`);
+                  }
+                  navigator.clipboard?.writeText(lines.join('\n')).then(() => showToast?.('已複製抽卡統計摘要')).catch(() => showToast?.('無法存取剪貼簿', 'error'));
+                }}>📋 複製統計</button>
+              </div>
               <div className="g-sub">
                 {groupKey === SPEND ? '花費' : group?.label || ''} — 更新於 {fmtFull(vis.updatedAt)}
                 {vis.totals.source === 'official' && <span className="g-src">含 HoYoLAB 官方統計（全部版本）</span>}
@@ -289,16 +305,28 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
             </div>
 
             <div className="g-tabs">
-              {vis.groups.map((g) => (
-                <button key={g.key} className={g.key === group?.key ? 'active' : ''} onClick={() => setGroupKey(g.key)}>
-                  {g.label}<small>{g.pulls ? g.pulls.toLocaleString() : ''}</small>
-                </button>
-              ))}
+              {vis.groups.map((g) => {
+                const mk = MODELS[modelKeyFor(gameId, g.key)];
+                const pity = g.pityNow || 0;
+                const pMax = g.pityMax || mk?.hard || 0;
+                const soft = pMax > 0 && pity > 0 && ((mk?.softStart && pity >= mk.softStart) || (pMax - pity <= 15));
+                const guar = Boolean(mk?.guarantee && lastTopUp(g) === false);
+                return (
+                  <button key={g.key} className={g.key === group?.key ? 'active' : ''} onClick={() => setGroupKey(g.key)}>
+                    {g.label}
+                    <small>{g.pulls ? g.pulls.toLocaleString() : ''}</small>
+                    {pMax > 0 && pity > 0 && (
+                      <span className={`g-tab-pity ${soft ? 'soft' : ''}`} title={soft ? '已接近或進入軟保底區間' : '目前已墊抽數'}>{pity}/{pMax}</span>
+                    )}
+                    {guar && <span className="g-tab-guar" title="下一個最高星保證為當期 UP">大保</span>}
+                  </button>
+                );
+              })}
               <button className={groupKey === SPEND ? 'active' : ''} onClick={() => setGroupKey(SPEND)} title="每月抽了幾抽、換算貨幣與台幣">💰 花費</button>
             </div>
 
             {groupKey === SPEND && <GachaSpend gameId={gameId} accountId={accountId} version={`${vis.updatedAt}|${vis.recordCount}`} T={T} />}
-            {group && groupKey !== SPEND && <GroupView key={group.key} gameId={gameId} group={group} T={T} onOpen={(banner) => setDetail({ group, banner })} />}
+            {group && groupKey !== SPEND && <GroupView key={group.key} gameId={gameId} group={group} allGroups={vis.groups} T={T} onOpen={(banner, grp) => setDetail({ group: grp || group, banner })} />}
 
             {vis.totals.source === 'records' && (
               <p className="card-meta center">{gameId === 'ZZMI' ? '提示：登入 HoYoLAB 後按「用帳號更新」，可取得官方統計（全部版本、UP 判定與每期卡池）。' : '提示：'}逐抽紀錄 API 只保留{keepText(gameId)}，請定期更新。</p>
@@ -374,25 +402,31 @@ function Intro({ gameId, gameName, T, cnOnly }) {
 }
 
 /** 一種卡池類型：最近幾期大欄位 + 過往卡池速覽 */
-function GroupView({ gameId, group, T, onOpen }) {
+function GroupView({ gameId, group, allGroups, T, onOpen }) {
   const [search, setSearch] = useState('');
+  const [onlyOff, setOnlyOff] = useState(false);
+  const [searchAll, setSearchAll] = useState(false);
   const main = group.banners.slice(0, 3);
   const past = group.banners.slice(3);
   // 跨卡池搜尋高星出貨紀錄（例如查歪了幾次常駐或上次抽到某角色）
   const needle = search.trim().toLowerCase();
+  const filtering = Boolean(needle || onlyOff);
   const hits = useMemo(() => {
-    if (!needle) return [];
+    if (!filtering) return [];
+    const scope = searchAll && allGroups?.length ? allGroups : [group];
     const out = [];
-    for (const b of group.banners) {
-      for (const e of b.entries || []) {
-        if (e.type !== 'top') continue;
-        if (String(e.name || '').toLowerCase().includes(needle) || String(b.name || '').toLowerCase().includes(needle)) {
-          out.push({ banner: b, entry: e });
+    for (const grp of scope) {
+      for (const b of grp.banners || []) {
+        for (const e of b.entries || []) {
+          if (e.type !== 'top') continue;
+          if (onlyOff && e.isUp !== false) continue;
+          if (needle && !String(e.name || '').toLowerCase().includes(needle) && !String(b.name || '').toLowerCase().includes(needle)) continue;
+          out.push({ group: grp, banner: b, entry: e });
         }
       }
     }
     return out;
-  }, [group.banners, needle]);
+  }, [group, allGroups, searchAll, needle, onlyOff, filtering]);
   // 有大保底的卡池才講；最近一隻是不是 UP 判斷不了就不講
   const lastUp = MODELS[modelKeyFor(gameId, group.key)]?.guarantee ? lastTopUp(group) : null;
   const ended = endedBannerDays(group); // 和抽卡規劃同一個判斷，兩邊才不會一個說進行中、一個說換過了
@@ -407,28 +441,34 @@ function GroupView({ gameId, group, T, onOpen }) {
             這個卡池平均 <b>{group.avgUp.avg.toFixed(1)}</b> 抽出一個 UP（{group.avgUp.ups} 個 UP、{group.avgUp.pulls} 抽，不含目前已墊）
           </p>
         )}
-        {group.banners.length > 1 && (
-          <div className="search-wrap g-search-wrap">
-            <input className="search" placeholder={`搜尋歷期 ${T.top} 或卡池…`} aria-label="搜尋歷期出貨紀錄" value={search} onChange={(e) => setSearch(e.target.value)} />
-            {search && <button type="button" className="search-clear" onClick={() => setSearch('')} aria-label="清除搜尋">✕</button>}
+        {(group.banners.length > 1 || (allGroups?.length || 0) > 1) && (
+          <div className="g-search-tools">
+            <label className="check"><input type="checkbox" checked={onlyOff} onChange={(e) => setOnlyOff(e.target.checked)} />只看歪</label>
+            {(allGroups?.length || 0) > 1 && (
+              <label className="check"><input type="checkbox" checked={searchAll} onChange={(e) => setSearchAll(e.target.checked)} />全部卡池</label>
+            )}
+            <div className="search-wrap g-search-wrap">
+              <input className="search" placeholder={`搜尋歷期 ${T.top} 或卡池…`} aria-label="搜尋歷期出貨紀錄" value={search} onChange={(e) => setSearch(e.target.value)} />
+              {search && <button type="button" className="search-clear" onClick={() => setSearch('')} aria-label="清除搜尋">✕</button>}
+            </div>
           </div>
         )}
       </div>
-      {needle && (
+      {filtering && (
         <div className="g-search-res">
           <div className="card-meta">找到 {hits.length} 筆 {T.top} 紀錄{hits.length > 0 ? '（點擊可查看該期逐抽）' : ''}</div>
           {hits.length > 0 && (
             <div className="g-hitrow">
               {hits.map((h, i) => (
-                <button type="button" key={`${h.banner.id}-${i}`} className={`g-hit small g-hit-btn ${h.entry.isUp === false ? 'off' : ''}`} onClick={() => onOpen(h.banner)} title={`${h.banner.name} · ${fmtDay(h.entry.time)}`}>
+                <button type="button" key={`${h.group.key}-${h.banner.id}-${i}`} className={`g-hit small g-hit-btn ${h.entry.isUp === false ? 'off' : ''}`} onClick={() => onOpen(h.banner, h.group)} title={`${h.banner.name} · ${fmtDay(h.entry.time)}`}>
                   <Avatar src={h.entry.icon} name={h.entry.name} size={40} />
                   <div className="g-hit-name">
                     <b>{h.entry.name}</b>
-                    <small>{h.banner.name}</small>
+                    <small>{searchAll ? `${h.group.label} · ` : ''}{h.banner.name}</small>
                     {h.entry.isUp === false && <span className="g-wai">歪</span>}
                   </div>
                   <div className="g-hit-num">
-                    <b className={luck(h.entry.pity, group.pityMax)}>{h.entry.free ? '—' : h.entry.pity}</b>
+                    <b className={luck(h.entry.pity, h.group.pityMax)}>{h.entry.free ? '—' : h.entry.pity}</b>
                     <small>{fmtShort(h.entry.time)}</small>
                   </div>
                 </button>

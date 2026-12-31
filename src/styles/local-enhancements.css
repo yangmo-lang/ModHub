@@ -358,6 +358,8 @@
 .lightbox-stage img { max-width: min(82vw, 860px); max-height: 76vh; object-fit: contain; border-radius: 8px; }
 .lightbox-nav { border: 1px solid var(--line); background: var(--panel-2); color: var(--text); width: 34px; height: 48px; border-radius: 8px; font-size: 22px; cursor: pointer; }
 .lightbox-nav:hover { background: var(--panel); }
+.thumb-btn.zoom-btn { right: 64px; }
+.thumb:not(:has(.tag-btn)) .thumb-btn.zoom-btn { right: 35px; }
 .install-cat-search { margin: 4px 0 6px; width: 100%; }
 .fav-search { max-width: 210px; height: 28px; font-size: 12px; }
 .plan-head-row { justify-content: space-between; align-items: center; gap: 8px; }

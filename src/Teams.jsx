@@ -4,6 +4,7 @@ import { useDialog } from './lib/useDialog.js';
 import { Face } from './RecordFace.jsx';
 import { MemberCard, hideBroken, useCodex } from './MemberCard.jsx';
 import { MAX_TEAMS, TEAM_SIZE, challengeTeams, charId, loadTeams, nextTeamName, saveTeams, toggleMember } from './lib/teams.js';
+import usePlanButtons from './usePlanButtons.jsx';
 
 // 配隊展示：自己挑角色組隊，只看立繪、武器和套裝
 
@@ -19,8 +20,21 @@ function Editor({ gameId, data, codex, teams, team, onSave, onClose }) {
   const [members, setMembers] = useState(team?.members || []);
   const [buddy, setBuddy] = useState(team?.buddy || null);
   const [q, setQ] = useState('');
+  const [dragIdx, setDragIdx] = useState(-1);
   const chars = data.characters || [];
   const charMap = new Map(chars.map((c) => [charId(c), c]));
+  const usedByOther = useMemo(() => {
+    const map = new Map();
+    for (const x of teams) {
+      if (x.id === team?.id) continue;
+      for (const id of x.members || []) {
+        const list = map.get(id) || [];
+        list.push(x.name);
+        map.set(id, list);
+      }
+    }
+    return map;
+  }, [teams, team]);
   const used = useMemo(() => (team ? [] : challengeTeams(data.challenges, data.characters, size)), [team, data, size]);
   const s = q.trim().toLowerCase();
   const found = s ? chars.filter((c) => searchable(c.name, c.element, c.profession, c.weapon?.name).includes(s)) : chars;
@@ -51,8 +65,11 @@ function Editor({ gameId, data, codex, teams, team, onSave, onClose }) {
             const c = charMap.get(id);
             const who = c?.name || '這個帳號沒有';
             return (
-              <div key={id} style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
-                <button type="button" className="team-slot" title="移出隊伍" aria-label={`移出隊伍：${t(who)}`} onClick={() => setMembers(toggleMember(members, id, size))}>
+              <div key={id} draggable={members.length > 1} onDragStart={() => setDragIdx(i)} onDragEnd={() => setDragIdx(-1)}
+                onDragOver={(e) => { if (dragIdx >= 0 && dragIdx !== i) e.preventDefault(); }}
+                onDrop={(e) => { e.preventDefault(); if (dragIdx >= 0 && dragIdx !== i) moveMember(dragIdx, i); setDragIdx(-1); }}
+                style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 2, opacity: dragIdx === i ? 0.5 : 1 }}>
+                <button type="button" className="team-slot" title="點擊移出（可拖曳排序）" aria-label={`移出隊伍：${t(who)}`} onClick={() => setMembers(toggleMember(members, id, size))}>
                   {c ? <Face m={c} size={56} /> : <span className="team-slot-unknown">?</span>}
                 </button>
                 {members.length > 1 && (
@@ -94,11 +111,15 @@ function Editor({ gameId, data, codex, teams, team, onSave, onClose }) {
           {found.map((c) => {
             const id = charId(c);
             const at = members.indexOf(id);
+            const otherTeams = usedByOther.get(id);
             return (
-              <button key={id} type="button" aria-pressed={at >= 0} disabled={at < 0 && members.length >= size} onClick={() => setMembers(toggleMember(members, id, size))}>
+              <button key={id} type="button" aria-pressed={at >= 0} disabled={at < 0 && members.length >= size}
+                title={otherTeams ? `已在其他配隊：${otherTeams.join('、')}` : undefined}
+                onClick={() => setMembers(toggleMember(members, id, size))}>
                 <Face m={c} size={52} />
                 <span>{c.name}</span>
                 {at >= 0 && <i>{at + 1}</i>}
+                {otherTeams && <small className="team-used-tag">他隊</small>}
               </button>
             );
           })}
@@ -112,13 +133,18 @@ function Editor({ gameId, data, codex, teams, team, onSave, onClose }) {
   );
 }
 
-export default function Teams({ gameId, data, showToast, onExport, onRelics }) {
+export default function Teams({ gameId, data, showToast, onExport, onRelics, onOpenPlanner }) {
   const [teams, setTeams] = useState(() => loadTeams(gameId));
   const [editing, setEditing] = useState(null); // null = 關閉；{ team: null } = 新增
   const [removed, setRemoved] = useState(null); // { team, index }：下一次變更前可以復原
+  const [picking, setPicking] = useState(false); // 自選多隊匯出模式
+  const [pickedIds, setPickedIds] = useState(() => new Set());
+  const [dragIndex, setDragIndex] = useState(-1);
+  const [overIndex, setOverIndex] = useState(-1);
   const codex = useCodex(gameId);
   const chars = data.characters || [];
   const charMap = useMemo(() => new Map((data.characters || []).map((c) => [charId(c), c])), [data]);
+  const planFor = usePlanButtons(gameId, Boolean(onOpenPlanner && teams.length), onOpenPlanner, showToast);
 
   const commit = (next) => {
     setTeams(next);
@@ -134,9 +160,10 @@ export default function Teams({ gameId, data, showToast, onExport, onRelics }) {
     setRemoved({ team: teams[index], index });
   };
   const moveTeam = (from, to) => {
-    if (to < 0 || to >= teams.length) return;
+    if (to < 0 || to >= teams.length || from === to) return;
     const next = [...teams];
-    [next[from], next[to]] = [next[to], next[from]];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item);
     commit(next);
   };
   const duplicate = (team, index) => {
@@ -148,33 +175,70 @@ export default function Teams({ gameId, data, showToast, onExport, onRelics }) {
   const exportTeams = (list) => onExport(list.map(({ name, members, buddy }) => ({
     name, members, buddy: gameId === 'ZZMI' && buddy ? { name: buddy.name, icon: buddy.icon } : null,
   })));
+  const togglePickTeam = (id) => setPickedIds((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const copyTeamText = (team) => {
+    const lines = [team.name];
+    for (const id of team.members) {
+      const c = charMap.get(id);
+      if (!c) continue;
+      const head = [c.name, c.level ? `Lv.${c.level}` : '', c.badge && String(c.badge) !== '0' ? `(${c.badge})` : ''].filter(Boolean).join(' ');
+      const wp = c.weapon ? `｜${c.weapon.name} Lv.${c.weapon.level}${c.weapon.refine ? ` ${c.weapon.refine}` : ''}` : '';
+      const sets = c.sets?.length ? `｜${c.sets.map((s) => `${s.name}×${s.n}`).join(' / ')}` : '';
+      lines.push(`- ${head}${wp}${sets}`);
+    }
+    if (gameId === 'ZZMI' && team.buddy) lines.push(`- 邦布：${team.buddy.name}`);
+    navigator.clipboard?.writeText(lines.join('\n')).then(() => showToast?.(`已複製「${team.name}」配隊文字`)).catch(() => showToast?.('無法存取剪貼簿', 'error'));
+  };
   const full = teams.length >= MAX_TEAMS;
   const addButton = <button type="button" className="btn primary" disabled={full || !chars.length} title={full ? `最多 ${MAX_TEAMS} 隊` : undefined} onClick={() => setEditing({ team: null })}>＋ 新增配隊</button>;
+  const pickedTeams = teams.filter((t) => pickedIds.has(t.id));
 
-  const cards = teams.map((team, index) => (
-    <section key={team.id} className="team" aria-label={team.name} translate="no">
-      <div className="team-head">
-        <h3 title={team.name} translate="no">{team.name}</h3>
-        {teams.length > 1 && <button type="button" className="btn small ghost" disabled={index === 0} title="上移" aria-label="上移配隊" onClick={() => moveTeam(index, index - 1)}>↑</button>}
-        {teams.length > 1 && <button type="button" className="btn small ghost" disabled={index === teams.length - 1} title="下移" aria-label="下移配隊" onClick={() => moveTeam(index, index + 1)}>↓</button>}
-        <button type="button" className="btn small" onClick={() => setEditing({ team })}>編輯</button>
-        {!full && <button type="button" className="btn small" onClick={() => duplicate(team, index)}>複製</button>}
-        <button type="button" className="btn small" onClick={() => exportTeams([team])}>🖼 圖片</button>
-        <button type="button" className="btn small" onClick={() => remove(index)}>刪除</button>
-      </div>
-      <div className={`team-members size-${TEAM_SIZE[gameId] || 4} ${gameId === 'ZZMI' && team.buddy ? 'with-buddy' : ''}`}>
-        {team.members.map((id) => <MemberCard key={id} c={charMap.get(id)} gameId={gameId} codex={codex} onRelics={onRelics} />)}
-        {/* 沒排滿的位置留空，每一隊的卡片才會一樣大 */}
-        {Array.from({ length: Math.max(0, (TEAM_SIZE[gameId] || 4) - team.members.length) }, (_, i) => <span key={`empty-${i}`} />)}
-        {gameId === 'ZZMI' && team.buddy && (
-          <div className="team-buddy">
-            {team.buddy.icon && <img src={team.buddy.icon} alt="" loading="lazy" referrerPolicy="no-referrer" onError={hideBroken} />}
-            <span>{team.buddy.name}</span>
-          </div>
-        )}
-      </div>
-    </section>
-  ));
+  const cards = teams.map((team, index) => {
+    const teamAddable = planFor.addMany
+      ? team.members.map((id) => charMap.get(id)).filter((c) => {
+        if (!c) return false;
+        const p = planFor(c);
+        return p && !p.key && !p.disabled;
+      })
+      : [];
+    return (
+      <section key={team.id} className={`team ${dragIndex === index ? 'dragging' : ''} ${overIndex === index && dragIndex !== index ? 'drag-over' : ''}`.trim()}
+        aria-label={team.name} translate="no"
+        draggable={teams.length > 1 && !picking}
+        onDragStart={() => setDragIndex(index)}
+        onDragEnd={() => { setDragIndex(-1); setOverIndex(-1); }}
+        onDragOver={(e) => { if (dragIndex >= 0 && dragIndex !== index) { e.preventDefault(); setOverIndex(index); } }}
+        onDrop={(e) => { e.preventDefault(); if (dragIndex >= 0 && dragIndex !== index) moveTeam(dragIndex, index); setDragIndex(-1); setOverIndex(-1); }}>
+        <div className="team-head">
+          {picking && <input type="checkbox" className="team-pick-chk" aria-label={`勾選匯出：${team.name}`} checked={pickedIds.has(team.id)} onChange={() => togglePickTeam(team.id)} />}
+          <h3 title={team.name} translate="no">{team.name}</h3>
+          {teams.length > 1 && <button type="button" className="btn small ghost" disabled={index === 0} title="上移" aria-label="上移配隊" onClick={() => moveTeam(index, index - 1)}>↑</button>}
+          {teams.length > 1 && <button type="button" className="btn small ghost" disabled={index === teams.length - 1} title="下移" aria-label="下移配隊" onClick={() => moveTeam(index, index + 1)}>↓</button>}
+          {teamAddable.length > 0 && <button type="button" className="btn small" disabled={planFor.adding} title="將這隊尚未在養成清單的角色一次加入養成" onClick={() => planFor.addMany(teamAddable)}>＋ 養成</button>}
+          <button type="button" className="btn small" onClick={() => setEditing({ team })}>編輯</button>
+          {!full && <button type="button" className="btn small" onClick={() => duplicate(team, index)}>複製</button>}
+          <button type="button" className="btn small" title="複製純文字陣容" onClick={() => copyTeamText(team)}>📋 文字</button>
+          <button type="button" className="btn small" onClick={() => exportTeams([team])}>🖼 圖片</button>
+          <button type="button" className="btn small" onClick={() => remove(index)}>刪除</button>
+        </div>
+        <div className={`team-members size-${TEAM_SIZE[gameId] || 4} ${gameId === 'ZZMI' && team.buddy ? 'with-buddy' : ''}`}>
+          {team.members.map((id) => <MemberCard key={id} c={charMap.get(id)} gameId={gameId} codex={codex} onRelics={onRelics} />)}
+          {/* 沒排滿的位置留空，每一隊的卡片才會一樣大 */}
+          {Array.from({ length: Math.max(0, (TEAM_SIZE[gameId] || 4) - team.members.length) }, (_, i) => <span key={`empty-${i}`} />)}
+          {gameId === 'ZZMI' && team.buddy && (
+            <div className="team-buddy">
+              {team.buddy.icon && <img src={team.buddy.icon} alt="" loading="lazy" referrerPolicy="no-referrer" onError={hideBroken} />}
+              <span>{team.buddy.name}</span>
+            </div>
+          )}
+        </div>
+      </section>
+    );
+  });
   if (removed) {
     cards.splice(removed.index, 0, (
       <div key="removed" className="team-removed" role="status">
@@ -190,6 +254,15 @@ export default function Teams({ gameId, data, showToast, onExport, onRelics }) {
         <div className="teams-bar">
           {addButton}
           <button type="button" className="btn" onClick={() => exportTeams(teams)}>🖼 配隊圖</button>
+          {teams.length > 1 && !picking && (
+            <button type="button" className="btn" onClick={() => { setPicking(true); setPickedIds(new Set()); }}>☑ 選擇多隊匯出</button>
+          )}
+          {picking && (
+            <>
+              <button type="button" className="btn primary" disabled={!pickedTeams.length} onClick={() => { exportTeams(pickedTeams); setPicking(false); }}>🖼 匯出所選（{pickedTeams.length} 隊）</button>
+              <button type="button" className="btn" onClick={() => setPicking(false)}>取消</button>
+            </>
+          )}
         </div>
       )}
       {chars.length > 0 && chars.every((c) => c.sets === undefined) && <p className="card-meta teams-hint">{data.setsError ? `套裝沒讀到：${data.setsError}` : '重新查詢戰績後會顯示套裝'}</p>}

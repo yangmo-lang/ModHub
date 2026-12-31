@@ -138,15 +138,25 @@ function register(rawIpc, ctx) {
   const warming = new Map(); // gameId → Promise
   function warmLater(gameId, paths) {
     if (!paths.length || warming.has(gameId)) return;
+    const targetPaths = [...paths];
+    const counts = {};
     const run = (async () => {
       await Promise.all(Array.from({ length: 4 }, async () => {
         while (paths.length) {
           const p = paths.shift();
-          try { await keybinds.warmKeyBinds(p, keyCache); } catch { /* 讀不到的當作沒有按鍵 */ }
+          try {
+            const k = await keybinds.warmKeyBinds(p, keyCache);
+            if (k) counts[p] = { keyCount: k.keys.length, controlCount: k.controls.length };
+          } catch { /* 讀不到的當作沒有按鍵 */ }
           warmed.add(p);
         }
       }));
-    })().finally(() => { warming.delete(gameId); notifyChanged(gameId); });
+    })().finally(() => {
+      warming.delete(gameId);
+      if (Object.keys(counts).length || targetPaths.length) {
+        for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('mods:keysWarmed', { gameId, counts });
+      }
+    });
     warming.set(gameId, run);
   }
 

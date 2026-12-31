@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('modhub', {
   bgStyle: (patch) => ipcRenderer.invoke('bg:style', patch),
   scan: (gameId) => ipcRenderer.invoke('mods:scan', gameId),
   onModsChanged: on('mods:changed'),
+  onKeysWarmed: on('mods:keysWarmed'),
 
   // 遊戲內疊加介面
   overlayGetHotkey: () => ipcRenderer.invoke('overlay:getHotkey'),
@@ -192,6 +193,7 @@ contextBridge.exposeInMainWorld('modhub', {
   storageUsage: () => ipcRenderer.invoke('storage:usage'),
   storageClearCache: () => ipcRenderer.invoke('storage:clearCache'),
   storageClearDataCache: () => ipcRenderer.invoke('storage:clearDataCache'),
+  storageClearTemp: () => ipcRenderer.invoke('storage:clearTemp'),
   storageOpenDir: () => ipcRenderer.invoke('storage:openDir'),
   backupsList: () => ipcRenderer.invoke('backups:list'),
   backupsRemove: (ids) => ipcRenderer.invoke('backups:remove', ids),

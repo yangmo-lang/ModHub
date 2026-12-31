@@ -6,6 +6,7 @@ import { MemberCard, hideBroken, useCodex } from './MemberCard.jsx';
 import BannerPreview from './BannerPreview.jsx';
 import usePlanButtons from './usePlanButtons.jsx';
 import ArtDialog from './ArtDialog.jsx';
+import { critKind, formatBuildSummary, summarizeRelics } from './lib/relicSummary.js';
 
 // 展示櫃：輸入任何玩家的 UID，看他公開展示的角色和裝備；不需要登入
 const SOURCE_URL = 'https://enka.network/';
@@ -30,24 +31,29 @@ const categoryOf = (gameId, c, categories) => (categories || []).find((x) => x.c
   ? [x.character.name, x.character.nameTw, x.character.en, x.name].some((n) => n && namesOf(c).includes(norm(n)))
   : baseId(x.character.id) === baseId(c.id)));
 
-function Relic({ r }) {
+function Relic({ r, cv }) {
   return (
     <section className="sc-relic">
       <div className="sc-relic-head">
         {r.icon && <img className={rarityClass(r.rarity)} src={r.icon} alt="" loading="lazy" referrerPolicy="no-referrer" onError={hideBroken} />}
         <span className="sc-slot">{r.slot}</span>
+        {cv > 0 && <span className="sc-cv" title="副詞條雙暴分（暴擊率×2 + 暴擊傷害）">{cv.toFixed(1)} CV</span>}
         {r.level != null && <b>+{r.level}</b>}
       </div>
       {r.main && <div className="sc-main"><span>{r.main.label}</span><b>{r.main.value}</b></div>}
       {r.subs?.length > 0 && (
         <ul className="sc-subs">
-          {r.subs.map((s, i) => (
-            <li key={i}>
-              <span>{s.label}</span>
-              {s.rolls > 1 && <small title={`強化 ${s.rolls - 1} 次`}>×{s.rolls - 1}</small>}
-              <b>{s.value}</b>
-            </li>
-          ))}
+          {r.subs.map((s, i) => {
+            const high = s.rolls >= 4;
+            const crit = Boolean(critKind(s.label));
+            return (
+              <li key={i} className={`${high ? 'high-roll' : ''} ${crit ? 'crit' : ''}`.trim() || undefined}>
+                <span>{s.label}</span>
+                {s.rolls > 1 && <small title={`強化 ${s.rolls - 1} 次`}>×{s.rolls - 1}</small>}
+                <b>{s.value}</b>
+              </li>
+            );
+          })}
         </ul>
       )}
       {r.setName && <div className="sc-set">{r.setName}</div>}
@@ -172,7 +178,13 @@ export default function Showcase({ gameId, ownUid, own, showToast, focus, onOwnF
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [characters, selected, result?.uid, shot, artFor]);
-  const relics = selected?.relics || [];
+  const relics = useMemo(() => selected?.relics || [], [selected]);
+  const summary = useMemo(() => summarizeRelics(relics, gameId), [relics, gameId]);
+  const copyBuild = () => {
+    const text = formatBuildSummary(selected, gameId, summary);
+    if (!text) return;
+    navigator.clipboard?.writeText(text).then(() => showToast?.('已複製配裝文字摘要')).catch(() => showToast?.('無法存取剪貼簿', 'error'));
+  };
   const borrowed = selected && !selected.image ? own?.find((c) => c.name === selected.name || selected.names?.includes(c.name))?.image : '';
   const card = borrowed ? { ...selected, image: borrowed } : selected;
 
@@ -248,6 +260,7 @@ export default function Showcase({ gameId, ownUid, own, showToast, focus, onOwnF
                     {staleText(selected) && <p className="card-meta sc-old-note">{staleText(selected)}</p>}
                     <div className="sc-acts">
                       <button type="button" className="btn small" onClick={() => setShot({ uid: String(result.uid), id: selected.id })}>🖼 配裝圖</button>
+                      <button type="button" className="btn small" onClick={copyBuild}>📋 複製配裝</button>
                       <button type="button" className="btn small" onClick={() => setArtFor(card)}>換角色圖</button>
                       {plan && <button type="button" className="btn small" disabled={plan.disabled} title={plan.title} onClick={plan.onClick}>{plan.label}</button>}
                       {local?.total > 0 && onShowLocal && <button type="button" className="btn small" onClick={() => onShowLocal(local.name)}>本機 MOD（{local.total}）</button>}
@@ -255,9 +268,21 @@ export default function Showcase({ gameId, ownUid, own, showToast, focus, onOwnF
                     </div>
                   </div>
                   <div className="sc-gear">
-                    {relics.length > 0
-                      ? <div className={`sc-relics ${relics.length <= 4 ? 'sc-four' : ''}`}>{relics.map((r, i) => <Relic key={`${selected.id}:${i}`} r={r} />)}</div>
-                      : <div className="sc-none">沒有裝備</div>}
+                    {relics.length > 0 ? (
+                      <>
+                        {summary.showCv && (
+                          <div className="sc-summary">
+                            <span className="sc-sum-cv" title={`含主詞條總雙暴分：${summary.totalCv.toFixed(1)} CV`}>雙暴分 <b>{summary.subCv.toFixed(1)} CV</b></span>
+                            <span>裝備暴率 <b>+{summary.totalCr.toFixed(1)}%</b></span>
+                            <span>裝備暴傷 <b>+{summary.totalCd.toFixed(1)}%</b></span>
+                            {summary.totalSpd > 0 && <span>速度 <b>+{summary.totalSpd.toFixed(1)}</b></span>}
+                            {summary.totalEm > 0 && <span>精通/擊破 <b>+{summary.totalEm.toFixed(1)}</b></span>}
+                            {summary.highRollCount > 0 && <span className="sc-sum-hi">✦ 高強化 <b>{summary.highRollCount}</b> 條</span>}
+                          </div>
+                        )}
+                        <div className={`sc-relics ${relics.length <= 4 ? 'sc-four' : ''}`}>{relics.map((r, i) => <Relic key={`${selected.id}:${i}`} r={r} cv={summary.showCv ? summary.perRelicCv[i] : 0} />)}</div>
+                      </>
+                    ) : <div className="sc-none">沒有裝備</div>}
                   </div>
                 </div>
               </div>

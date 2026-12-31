@@ -166,10 +166,33 @@ function register(ipcMain, ctx) {
   /** 記得線上來源的 */
   const tracked = (mods) => mods.filter((m) => m.origin?.source && m.origin.modId);
 
-  function annotate(gameId, items) {
-    const { guessCharacter } = ctx.matcherFor(gameId);
+  // 短期快取：連續抓多頁列表時不重複同步掃描 Mods/；詳細頁剛抓過再按下載直接復用，省 1–3 秒與 Nexus 額度
+  const ANNOTATE_TTL = 3000;
+  const annotateMemo = new Map(); // gameId → { at, mods, checked }
+  const DETAIL_TTL = 3 * 60000;
+  const detailCache = new Map(); // gameId:source:modId → { at, data }
+  const getDetailCached = async (gameId, source, modId, force = false) => {
+    const key = `${gameId}:${source}:${modId}`;
+    const hit = !force && detailCache.get(key);
+    if (hit && Date.now() - hit.at < DETAIL_TTL) return hit.data;
+    const d = source === 'nexus' ? await nx.details(gameId, modId) : await gb.details(modId);
+    if (detailCache.size >= 24) detailCache.delete(detailCache.keys().next().value);
+    detailCache.set(key, { at: Date.now(), data: d });
+    return d;
+  };
+  const trackedSnapshot = (gameId, fresh = false) => {
+    const hit = !fresh && annotateMemo.get(gameId);
+    if (hit && Date.now() - hit.at < ANNOTATE_TTL) return hit;
     const mods = tracked(allMods(gameId));
     const checked = modUpdates.currentResult(ud(), gameId, mods).results;
+    const entry = { at: Date.now(), mods, checked };
+    annotateMemo.set(gameId, entry);
+    return entry;
+  };
+
+  function annotate(gameId, items) {
+    const { guessCharacter } = ctx.matcherFor(gameId);
+    const { mods, checked } = trackedSnapshot(gameId);
     return items.map((it) => {
       const ch = guessCharacter ? guessCharacter(it.category) || guessCharacter(it.name) : null;
       const installs = installed.pageInstalls(mods, it, checked);
@@ -246,7 +269,8 @@ function register(ipcMain, ctx) {
   });
 
   ipcMain.handle('online:details', async (_e, gameId, source, modId) => {
-    const d = source === 'nexus' ? await nx.details(gameId, modId) : await gb.details(modId);
+    // 打開詳情頁一律抓最新資料並寫進短期快取，讓接著按「下載」直接復用、不必重複請求
+    const d = await getDetailCached(gameId, source, modId, true);
     return annotate(gameId, [d])[0];
   });
 
@@ -420,15 +444,17 @@ function register(ipcMain, ctx) {
 
   /** @param target 按「更新」時指定要取代的 MOD；沒給就只在確定是同一個時才預設取代 */
   async function startDownload(gameId, source, modId, fileId, d, target = null) {
-    d = d || (source === 'nexus' ? await nx.details(gameId, modId) : await gb.details(modId));
+    // GameBanana 復用剛抓過的詳情快取省一次請求；Nexus 下載前必須即時核對最新掃毒／隔離狀態
+    d = d || (source === 'nexus' ? await getDetailCached(gameId, source, modId, true) : await getDetailCached(gameId, source, modId));
     const f = d.files.find((x) => x.id === String(fileId));
     if (!f) throw new Error('找不到這個檔案');
     if (nx.scanBlock(f)) throw new Error(nx.scanBlock(f));
     // 同一個檔案已經在清單裡（連按兩次、批次更新又按一次）就不重抓
     const dup = [...jobs.values()].find((j) => j.gameId === gameId && j.source === source && j.modId === d.id && j.fileId === f.id
       && (!['done', 'cancelled', 'error'].includes(j.status) || j.resumable || j.needPassword));
-    const old = target || installed.defaultReplace(tracked(allMods(gameId)), d.files, { source, modId: d.id, fileId: f.id });
-    if (dup && target && dup.status !== 'installing') Object.assign(dup, installed.replaceFields(target, tracked(allMods(gameId))));
+    const trackedMods = tracked(allMods(gameId));
+    const old = target || installed.defaultReplace(trackedMods, d.files, { source, modId: d.id, fileId: f.id });
+    if (dup && target && dup.status !== 'installing') Object.assign(dup, installed.replaceFields(target, trackedMods));
     if (dup && !dup.needsLink) {
       resume(dup); // 停著的那份：使用者又按了一次下載，就是要它繼續
       emit(dup);
@@ -436,7 +462,7 @@ function register(ipcMain, ctx) {
     }
     const base = {
       gameId, source, modId: d.id, fileId: f.id, title: d.name, fileName: f.name, total: f.size,
-      thumb: d.thumb, suggest: suggestFor(gameId, d.category, d.name), ...installed.replaceFields(old, old ? tracked(allMods(gameId)) : []),
+      thumb: d.thumb, suggest: suggestFor(gameId, d.category, d.name), ...installed.replaceFields(old, old ? trackedMods : []),
       // md5：作者用同一個檔案編號換過內容時，檢查更新才認得出來
       meta: { source, modId: d.id, fileId: f.id, name: d.name, version: f.version || d.version, url: d.url, updatedAt: d.updatedAt, fileName: f.name, ...(f.md5 && { md5: f.md5 }) },
     };
@@ -1010,7 +1036,8 @@ function register(ipcMain, ctx) {
   }
   try { restore(); } catch (e) { console.warn('讀回下載清單失敗：', e); }
 
-  return { handleNxm };
+  const hasActiveJobs = () => [...jobs.values()].some((j) => ['queued', 'downloading', 'verifying', 'extracting', 'installing'].includes(j.status));
+  return { handleNxm, hasActiveJobs };
 }
 
 module.exports = { register, ALLOWED_EXTERNAL };

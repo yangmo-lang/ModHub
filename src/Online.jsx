@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, errText, fmtSize } from './common.jsx';
 import { useDialog } from './lib/useDialog.js';
 import { pressable } from './lib/a11y.js';
+import { useJobs } from './lib/jobsStore.js';
 
 const fmtDate = (t) => (t ? new Date(t).toLocaleDateString(locale()) : '');
 const SOURCES = [['gamebanana', 'GameBanana'], ['nexus', 'Nexus Mods']];
@@ -17,13 +18,14 @@ const SORTS_NX = [['new', '最新上傳'], ['updated', '最近更新'], ['popula
 const MIN_VISIBLE = 12;
 const MAX_PAGES = 4;
 /** 從第 p 頁開始抓，抓到夠看為止；fetchPage(p) → { items, hasMore, stale?… }，回傳合併後的結果與最後一頁的頁碼 */
-export async function loadEnough(fetchPage, p, showAdult) {
+export async function loadEnough(fetchPage, p, showAdult, hideInstalled = false) {
   const first = await fetchPage(p);
   let items = first.items;
   let hasMore = first.stale ? false : Boolean(first.hasMore);
   let last = p;
-  const shown = () => items.filter((x) => !x.adult).length;
-  while (!showAdult && hasMore && shown() < items.length && shown() < MIN_VISIBLE && last - p + 1 < MAX_PAGES) {
+  const isShown = (x) => (showAdult || !x.adult) && (!hideInstalled || !x.installed || x.hasUpdate);
+  const shown = () => items.filter(isShown).length;
+  while ((!showAdult || hideInstalled) && hasMore && shown() < items.length && shown() < MIN_VISIBLE && last - p + 1 < MAX_PAGES) {
     let r;
     try { r = await fetchPage(last + 1); } catch { break; } // 後面的頁抓不到就先顯示已有的，按「載入更多」可再試
     if (r.stale) break;
@@ -215,6 +217,10 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
     } catch (e) { showToast(errText(e), 'error'); }
   };
 
+  const [hideInstalled, setHideInstalledState] = useState(() => localStorage.getItem(HIDE_INSTALLED_KEY) === '1');
+  const setHideInstalled = (v) => { setHideInstalledState(v); localStorage.setItem(HIDE_INSTALLED_KEY, v ? '1' : '0'); };
+  const hideInstalledRef = useRef(hideInstalled);
+  hideInstalledRef.current = hideInstalled;
   const adultRef = useRef(showAdult); // 切換「顯示成人內容」不用重新載入
   adultRef.current = showAdult;
   const reqRef = useRef(0); // 快速換來源 / 遊戲 / 搜尋字時，晚回來的舊結果丟掉
@@ -229,7 +235,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
       const effSort = source === 'gamebanana' && query && !SORTS_GB_SEARCH.some(([k]) => k === sort) ? 'match'
         : source === 'nexus' && !SORTS_NX.some(([k]) => k === sort) ? 'new'
           : sort;
-      const r = await loadEnough((n) => api.onlineList(gameId, source, { sort: effSort, page: n, search: query }), p, adultRef.current);
+      const r = await loadEnough((n) => api.onlineList(gameId, source, { sort: effSort, page: n, search: query }), p, adultRef.current, hideInstalledRef.current);
       if (req !== reqRef.current) return;
       setItems((prev) => (append ? [...prev, ...r.items.filter((x) => !prev.some((y) => y.id === x.id))] : r.items));
       setHasMore(r.hasMore);
@@ -338,13 +344,17 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
     }
   };
 
-  const [hideInstalled, setHideInstalledState] = useState(() => localStorage.getItem(HIDE_INSTALLED_KEY) === '1');
-  const setHideInstalled = (v) => { setHideInstalledState(v); localStorage.setItem(HIDE_INSTALLED_KEY, v ? '1' : '0'); };
   const allowed = showAdult ? items : items.filter((x) => !x.adult);
   const hidden = items.length - allowed.length;
   // 有新版的還是要看得到，不然會以為沒有更新
   const visible = hideInstalled ? allowed.filter((x) => !x.installed || x.hasUpdate) : allowed;
   const hiddenInstalled = allowed.length - visible.length;
+  // 勾選「隱藏已安裝」後如果目前頁只剩幾張甚至一片空白，自動補抓下一頁
+  useEffect(() => {
+    if (view === 'browse' && hideInstalled && !loading && hasMore && !stale && items.length > 0 && visible.length < MIN_VISIBLE) {
+      load(page + 1, true);
+    }
+  }, [hideInstalled, view, loading, hasMore, stale, items.length, visible.length, page, load]);
   const favs = favState?.gameId === gameId ? favState : null; // 剛換遊戲時不能閃出上一款的收藏
   const favAllowed = favs?.list?.filter((x) => showAdult || !x.adult) || [];
   const favNeedle = favQ.trim().toLowerCase();
@@ -580,6 +590,35 @@ const SCAN = {
   quarantined: ['已被隔離', 'error-text', '沒通過 Nexus 的掃毒，要等人工檢查；不一定是病毒，但先不要下載', '已隔離'],
 };
 
+/** 詳細頁檔案列的「下載安裝」按鈕：直接反映目前佇列中的下載進度與狀態，避免誤連點 */
+function FileDownloadButton({ gameId, d, f, blocked, onDownload }) {
+  const jobs = useJobs();
+  const [sending, setSending] = useState(false);
+  const src = d.source || 'gamebanana';
+  const active = jobs.find((j) => j.gameId === gameId && j.source === src && String(j.modId) === String(d.id) && String(j.fileId) === String(f.id)
+    && !['done', 'cancelled', 'error'].includes(j.status));
+  const pct = active?.total ? Math.min(100, Math.round((active.received / active.total) * 100)) : 0;
+  let label = blocked || '下載安裝';
+  let busy = Boolean(blocked) || sending;
+  if (!blocked && active) {
+    if (active.status === 'downloading') { label = `下載中 ${pct}%`; busy = true; }
+    else if (active.status === 'queued') { label = '等待中…'; busy = true; }
+    else if (active.status === 'verifying') { label = '校驗中…'; busy = true; }
+    else if (active.status === 'extracting') { label = '解壓中…'; busy = true; }
+    else if (active.status === 'installing') { label = '安裝中…'; busy = true; }
+    else if (active.status === 'ready') { label = '待安裝（看清單）'; busy = false; }
+    else if (active.status === 'paused' && !active.needsLink) { label = `繼續下載 ${pct}%`; busy = false; }
+  } else if (sending && !blocked) {
+    label = '準備中…';
+  }
+  const click = async () => {
+    if (busy) return;
+    setSending(true);
+    try { await onDownload(d, f); } finally { setSending(false); }
+  };
+  return <button className="btn primary" disabled={busy} onClick={click}>{label}</button>;
+}
+
 /** 檔案的掃毒結果；Nexus 有報告的可以點開看 */
 function ScanTag({ file }) {
   if (!file.scan) return null;
@@ -681,7 +720,7 @@ function Detail({ gameId, detail, source, onClose, onDownload, onRetry, onShowIn
                   </small>
                   {f.description && <small className="file-desc">{t.active && t.tr.files?.[f.id] ? t.tr.files[f.id] : f.description}</small>}
                 </div>
-                <button className="btn primary" disabled={Boolean(SCAN[f.scan]?.[3])} onClick={() => onDownload(d, f)}>{SCAN[f.scan]?.[3] || '下載安裝'}</button>
+                <FileDownloadButton gameId={gameId} d={d} f={f} blocked={SCAN[f.scan]?.[3]} onDownload={onDownload} />
               </div>
               {hint?.fileId === f.id && (
                 <div className="nexus-hint" ref={hintRef}>

@@ -4,6 +4,7 @@ import FarmDays from './FarmDays.jsx';
 import FarmLink from './FarmLink.jsx';
 import { FARM_GAMES, farmPayload } from './lib/farmPayload.js';
 import { BookDay } from './GiToday.jsx';
+import { bookDays, gameWeekday } from './lib/giDomains.js';
 import { useDialog } from './lib/useDialog.js';
 import { readPlan, savePlan } from './lib/plannerSave.js';
 import { completeEntry, restoreEntry, sameSide, singleView, targetCosts } from './lib/plannerOps.js';
@@ -53,6 +54,25 @@ function NumberBox({ value, min, max, onChange }) {
   );
 }
 
+/** 背包持有數量輸入框：輸入途中維持草稿，失焦或按 Enter 才提交，避免在「缺口」分頁打到一半因缺口歸零而整列消失 */
+function InventoryBox({ value, onCommit, onFocus, onBlur, onClick }) {
+  const [v, setV] = useState(value == null ? '' : String(value));
+  useEffect(() => setV(value == null ? '' : String(value)), [value]);
+  const commit = () => {
+    const trimmed = v.trim();
+    const prev = value == null ? '' : String(value);
+    if (trimmed !== prev) onCommit(trimmed);
+  };
+  return (
+    <input className="num small" type="number" min="0" value={v} placeholder="持有"
+      onClick={onClick}
+      onFocus={onFocus}
+      onChange={(e) => setV(e.target.value)}
+      onBlur={() => { commit(); onBlur?.(); }}
+      onKeyDown={(e) => { if (e.key === 'Enter') { commit(); e.currentTarget.blur(); } }} />
+  );
+}
+
 // 目前開著的養成頁：同步很久，途中離開再回來時，結果要套用到新的這一頁，不能只寫檔（會被它的舊資料蓋回去）
 const live = { current: null };
 
@@ -74,6 +94,9 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
   const setSummaryTab = (t) => { lastTab = t; setSummaryTabState(t); };
   const [openMat, setOpenMat] = useState(null);
   const [onlyOne, setOnlyOne] = useState(false); // 右側彙總只看選取的目標
+  const [matQ, setMatQ] = useState('');
+  const [onlyToday, setOnlyToday] = useState(false);
+  const [focusedMat, setFocusedMat] = useState(null); // 正在輸入背包數量的材料：失焦前即使缺口歸 0 也先留在畫面
   const gameRef = useRef(gameId);
   gameRef.current = gameId;
   const planRef = useRef(plan);
@@ -588,8 +611,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
                     <label key={it.id} className="exp-item" title={`${it.name}：每個 ${fmt(it.exp)} EXP`}>
                       <Icon src={it.icon} name={it.name} size={28} />
                       <span className="exp-name">{it.name}</span>
-                      <input className="num small" type="number" min="0" value={plan.inventory[it.id] ?? ''} placeholder="持有"
-                        onChange={(e) => setInventory(it.id, e.target.value)} />
+                      <InventoryBox value={plan.inventory[it.id]} onCommit={(val) => setInventory(it.id, val)} />
                     </label>
                   ))}
                 </div>
@@ -600,37 +622,73 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
                 </div>
               </div>
             ))}
+            {view.materials.length > 0 && (
+              <div className="pl-mat-filter">
+                <input className="search" placeholder="搜尋材料…" aria-label="搜尋材料" value={matQ} onChange={(e) => setMatQ(e.target.value)} />
+                {gameId === 'GIMI' && (
+                  <label className="check"><input type="checkbox" checked={onlyToday} onChange={(e) => setOnlyToday(e.target.checked)} />只看今日開放</label>
+                )}
+                {Object.keys(plan.inventory).length > 0 && (
+                  <button type="button" className="btn small ghost" title="清空所有手動或同步的背包持有數量" onClick={() => {
+                    const prevInv = { ...planRef.current.inventory };
+                    setPlan((p) => ({ ...p, inventory: {} }));
+                    showToast('已清空背包持有數量', 'info', { label: '復原', plain: true, run: () => setPlan((p) => ({ ...p, inventory: prevInv })) });
+                  }}>清空背包</button>
+                )}
+              </div>
+            )}
             <div className="mat-list">
-              {shownMaterials
-                .filter((m) => summaryTab === 'all' || m.short > 0)
-                .map((m) => (
-                  <div key={m.id} className={`mat ${m.short > 0 ? 'short' : 'done'}`}>
-                    <div className="mat-row" onClick={() => setOpenMat(openMat === m.id ? null : m.id)} {...pressable(() => setOpenMat(openMat === m.id ? null : m.id))} aria-expanded={openMat === m.id} title="點擊查看用途">
-                      <Icon src={m.icon} name={m.name} size={34} className={`r${m.rarity || 0}`} />
-                      <div className="mat-text">
-                        <b>{m.name}{gameId === 'GIMI' && <BookDay name={m.name} week={m.week} />}</b>
-                        <small>需要 {fmt(m.need)}{m.short > 0 ? <> · <span className="bad">缺 {fmt(m.short)}</span></> : ' · 足夠 ✓'}</small>
+              {(() => {
+                const mq = matQ.trim().toLowerCase();
+                const wd = onlyToday ? gameWeekday() : -1;
+                const visibleMats = shownMaterials.filter((m) => {
+                  if (summaryTab !== 'all' && m.short <= 0 && focusedMat !== m.id) return false;
+                  if (mq && !searchable(m.name).includes(mq)) return false;
+                  if (onlyToday && gameId === 'GIMI') {
+                    const info = bookDays(m.name, m.week);
+                    if (!info || !info.days.includes(wd)) return false;
+                  }
+                  return true;
+                });
+                return (
+                  <>
+                    {visibleMats.map((m) => (
+                      <div key={m.id} className={`mat ${m.short > 0 ? 'short' : 'done'}`}>
+                        <div className="mat-row" onClick={() => setOpenMat(openMat === m.id ? null : m.id)} {...pressable(() => setOpenMat(openMat === m.id ? null : m.id))} aria-expanded={openMat === m.id} title="點擊查看用途">
+                          <Icon src={m.icon} name={m.name} size={34} className={`r${m.rarity || 0}`} />
+                          <div className="mat-text">
+                            <b>{m.name}{gameId === 'GIMI' && <BookDay name={m.name} week={m.week} />}</b>
+                            <small>需要 {fmt(m.need)}{m.short > 0 ? <> · <span className="bad">缺 {fmt(m.short)}</span></> : ' · 足夠 ✓'}</small>
+                          </div>
+                          <InventoryBox value={plan.inventory[m.id]}
+                            onClick={(e) => e.stopPropagation()}
+                            onFocus={() => setFocusedMat(m.id)}
+                            onBlur={() => setFocusedMat((cur) => (cur === m.id ? null : cur))}
+                            onCommit={(val) => setInventory(m.id, val)} />
+                        </div>
+                        {openMat === m.id && (
+                          <div className="mat-used">
+                            {m.usedBy.map((u, i) => {
+                              const short = resultByKey.get(u.key)?.short?.[m.id];
+                              return (
+                                <div key={i} className="used-row" {...(u.key && !u.key.startsWith('exp:') ? { onClick: () => setSelected(u.key), ...pressable(() => setSelected(u.key)) } : {})}>
+                                  <span>{u.name}</span><span>{fmt(u.count)}{short ? <span className="bad">（缺 {fmt(short)}）</span> : null}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
-                      <input className="num small" type="number" min="0" value={plan.inventory[m.id] ?? ''} placeholder="持有"
-                        onClick={(e) => e.stopPropagation()} onChange={(e) => setInventory(m.id, e.target.value)} />
-                    </div>
-                    {openMat === m.id && (
-                      <div className="mat-used">
-                        {m.usedBy.map((u, i) => {
-                          const short = resultByKey.get(u.key)?.short?.[m.id];
-                          return (
-                            <div key={i} className="used-row" {...(u.key && !u.key.startsWith('exp:') ? { onClick: () => setSelected(u.key), ...pressable(() => setSelected(u.key)) } : {})}>
-                              <span>{u.name}</span><span>{fmt(u.count)}{short ? <span className="bad">（缺 {fmt(short)}）</span> : null}</span>
-                            </div>
-                          );
-                        })}
-                      </div>
+                    ))}
+                    {summaryTab === 'short' && !mq && !onlyToday && shownMaterials.every((m) => m.short === 0) && view.materials.length > 0 && (
+                      <div className="card-meta pad">材料都夠了 🎉（切到「全部」可看總需求）</div>
                     )}
-                  </div>
-                ))}
-              {summaryTab === 'short' && shownMaterials.every((m) => m.short === 0) && view.materials.length > 0 && (
-                <div className="card-meta pad">材料都夠了 🎉（切到「全部」可看總需求）</div>
-              )}
+                    {(mq || onlyToday) && !visibleMats.length && view.materials.length > 0 && (
+                      <div className="card-meta pad">沒有符合篩選條件的材料</div>
+                    )}
+                  </>
+                );
+              })()}
             </div>
             {result.notes.length > 0 && <div className="pl-notes">{result.notes.map((n) => <div key={n}>※ {n}</div>)}</div>}
           </div>
@@ -666,7 +724,21 @@ function Editor({ gameId, model, cfg, onChange, perEntry, onBigChange, onFinish 
   const restoreTgt = (e, old) => ({ ...e, tgt: old.tgt });
   const maxAll = () => onBigChange('的目標已設成全滿', (e) => ({ ...e, tgt: { level: model.maxLevel, stage: maxStage, skills: Object.fromEntries(model.skills.map((s) => [s.id, s.maxLevel])), nodes: model.nodes.map((n) => n.id) } }), restoreTgt);
   const maxLevelOnly = () => onBigChange('的目標已設成只升滿等級', (e) => ({ ...e, tgt: { ...JSON.parse(JSON.stringify(e.cur)), level: model.maxLevel, stage: maxStage } }), restoreTgt);
+  const setSkillsPreset = (lv) => onBigChange(`的技能目標已設成全 ${lv}（已高於 ${lv} 者維持）`, (e) => ({
+    ...e,
+    tgt: {
+      ...e.tgt,
+      skills: Object.fromEntries(model.skills.map((s) => [s.id, Math.max(e.cur.skills[s.id] ?? s.minLevel, Math.min(lv, s.maxLevel))])),
+    },
+  }), restoreTgt);
   const tgtEqCur = () => onBigChange('的目標已改回目前進度', (e) => ({ ...e, tgt: JSON.parse(JSON.stringify(e.cur)) }), restoreTgt);
+  const clearTargetNodes = (group, nodes) => {
+    const ids = new Set(nodes.map((n) => n.id));
+    onBigChange(`的「${group}」目標已全清`, (e) => ({
+      ...e,
+      tgt: { ...e.tgt, nodes: e.tgt.nodes.filter((x) => !ids.has(x) || e.cur.nodes.includes(x)) },
+    }), restoreTgt);
+  };
   const clearHave = (group, nodes) => {
     const ids = new Set(nodes.map((n) => n.id));
     const had = cfg.cur.nodes.filter((x) => ids.has(x));
@@ -696,6 +768,8 @@ function Editor({ gameId, model, cfg, onChange, perEntry, onBigChange, onFinish 
           title={reached ? '目前進度已經等於目標' : '練完了按這裡：目前進度改成目標，並從背包扣掉這個目標的材料（可復原）'}>養好了</button>
         <button className="btn small" onClick={tgtEqCur} title="只把目標改成和目前一樣，不扣材料；練完了請按「養好了」">目標改回目前</button>
         {model.skills.length > 0 && <button className="btn small" onClick={maxLevelOnly} title="只拉滿等級與突破，技能與行跡維持目前進度">只升滿等級</button>}
+        {model.skills.some((s) => s.maxLevel >= 9) && <button className="btn small" onClick={() => setSkillsPreset(8)} title="把各技能目標一次設為 8 級（不超過上限、不低於目前）">技能全 8</button>}
+        {model.skills.some((s) => s.maxLevel >= 10) && <button className="btn small" onClick={() => setSkillsPreset(9)} title="把各技能目標一次設為 9 級（不超過上限、不低於目前）">技能全 9</button>}
         <button className="btn small primary" onClick={maxAll}>目標全滿</button>
       </div>
 
@@ -740,6 +814,7 @@ function Editor({ gameId, model, cfg, onChange, perEntry, onBigChange, onFinish 
           <div className="ed-group">
             <b>{group}</b>
             <button className="link" onClick={() => onChange((e) => ({ ...e, tgt: { ...e.tgt, nodes: [...new Set([...e.tgt.nodes, ...nodes.map((n) => n.id)])] } }))}>目標全選</button>
+            <button className="link" onClick={() => clearTargetNodes(group, nodes)}>目標全清</button>
             <button className="link" onClick={() => clearHave(group, nodes)}>已有全清</button>
           </div>
           <div className="node-grid">
@@ -793,11 +868,14 @@ function EntityPicker({ kind, gameId, entities, taken, onPick, onClose }) {
   const dlg = useDialog({ onClose, label: kind === 'weapon' ? '選擇武器' : '選擇角色' });
   const [q, setQ] = useState('');
   const [rarity, setRarity] = useState('');
+  const [element, setElement] = useState('');
   const [added, setAdded] = useState(0); // 這次開窗加了幾個，讓人知道有按到
   const rarities = [...new Set(entities.map((e) => e.rarityLabel || (e.rarity ? String(e.rarity) : '')).filter(Boolean))].sort().reverse();
+  const elements = [...new Set(entities.map((e) => e.element).filter(Boolean))];
   const list = entities.filter((e) => {
     const qq = q.trim().toLowerCase();
     return (!qq || searchable(e.name, e.en).includes(qq)) && (!rarity || (e.rarityLabel || String(e.rarity)) === rarity)
+      && (!element || e.element === element)
       && (!own || hasIt(e) === undefined || hasIt(e) === (own === 'yes'));
   });
   return (
@@ -810,6 +888,12 @@ function EntityPicker({ kind, gameId, entities, taken, onPick, onClose }) {
             <select className="sel" value={rarity} onChange={(e) => setRarity(e.target.value)}>
               <option value="">全部稀有度</option>
               {rarities.map((r) => <option key={r} value={r}>{/^\d$/.test(r) ? `${r}★` : `${r} 級`}</option>)}
+            </select>
+          )}
+          {elements.length > 1 && (
+            <select className="sel" aria-label="屬性篩選" value={element} onChange={(e) => setElement(e.target.value)}>
+              <option value="">全部屬性</option>
+              {elements.map((el) => <option key={el} value={el}>{el}</option>)}
             </select>
           )}
           {canTell && (

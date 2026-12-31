@@ -90,17 +90,22 @@ function ConflictsDialog({ pairs, pending, busy, modByPath, catLabel = (x) => x,
   );
 }
 
-/** 預覽圖大圖檢視（支援左右切換與設為封面） */
-function Lightbox({ mod, busy, onSetCover, onClose }) {
+/** 預覽圖大圖檢視（支援左右切換、按空白鍵直接啟用停用與設為封面） */
+function Lightbox({ mod, busy, onToggle, onSetCover, onClose }) {
   const pics = mod.previews?.length ? mod.previews : mod.preview ? [mod.preview] : [];
   const [idx, setIdx] = useState(0);
   const dlg = useDialog({ onClose, label: mod.name });
   const step = (d) => setIdx((i) => (i + d + pics.length) % pics.length);
+  const actRef = useRef({ onToggle, busy });
+  actRef.current = { onToggle, busy };
   useEffect(() => {
-    if (pics.length < 2) return undefined;
     const onKey = (e) => {
-      if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+      if (e.key === 'ArrowLeft' && pics.length > 1) { e.preventDefault(); step(-1); }
+      else if (e.key === 'ArrowRight' && pics.length > 1) { e.preventDefault(); step(1); }
+      else if ((e.key === ' ' || e.key === 'Spacebar') && actRef.current.onToggle && !actRef.current.busy && !e.target.closest?.('button, input')) {
+        e.preventDefault();
+        actRef.current.onToggle();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -114,6 +119,11 @@ function Lightbox({ mod, busy, onSetCover, onClose }) {
           <b translate="no">{mod.name}</b>
           {pics.length > 1 && <span className="card-meta">{idx + 1} / {pics.length}</span>}
           <span className="spacer" />
+          {onToggle && (
+            <button className={`btn small ${mod.enabled ? 'primary' : ''}`} disabled={busy} title="也可按空白鍵切換啟用／停用" onClick={onToggle}>
+              {mod.enabled ? '✓ 已啟用' : '啟用 MOD'}
+            </button>
+          )}
           {onSetCover && idx > 0 && <button className="btn small" disabled={busy} onClick={() => onSetCover(cur)}>設為封面</button>}
           <button className="btn small ghost" onClick={onClose}>關閉</button>
         </div>
@@ -306,6 +316,7 @@ export default function LocalView({
       else if (e.key === 'Enter') { e.preventDefault(); api.openPath(scanId, m.path); }
       else if (e.key === 'Delete') { e.preventDefault(); if (!isBusy) (sel.size > 1 && sel.has(m.id) ? doTrashSelected() : doTrash(m)); }
       else if (e.key === 'F2' && !isEff) { e.preventDefault(); setRenameReq((r) => ({ id: m.id, n: r.n + 1 })); }
+      else if (e.key.toLowerCase() === 'v' && (m.preview || m.previews?.length > 0)) { e.preventDefault(); setLightboxMod(m); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -470,6 +481,42 @@ export default function LocalView({
   if (updateCount || filter === 'update') filters.push(['update', `有更新 ${updateCount}`]);
   if (conflicts.size > 0 || filter === 'conflict') filters.push(['conflict', `衝突 ${conflicts.size}`]);
 
+  // 單一穩定的卡片動作表：避免每張 ModCard 在 render 時產生 17 個新函式而破壞 React.memo
+  const cardRef = useRef({});
+  cardRef.current = { select, selected, selectedMods, startUpdate, skipUpdate: insights.skipUpdate, solo, toggle, moveMod, setPicker, scanId, setKeysFor, trash, rename, setShotFor, setTagging, setQuery, query, setLightboxMod };
+  const cardActions = useMemo(() => ({
+    onSelect: (m, o) => { setFocusId(m.id); cardRef.current.select(m, o); },
+    onDragStart: (m, e) => {
+      const paths = dragPaths(m, cardRef.current.selected, cardRef.current.selectedMods);
+      e.dataTransfer.setData(MOD_MIME, JSON.stringify(paths));
+      e.dataTransfer.effectAllowed = 'move';
+    },
+    onContextMenu: (m, e) => {
+      if (e.target.closest('input, textarea')) return;
+      e.preventDefault();
+      setFocusId(m.id);
+      const x = Math.max(8, Math.min(e.clientX, (window.innerWidth || 1000) - 196));
+      const y = Math.max(8, Math.min(e.clientY, (window.innerHeight || 700) - 300));
+      setCtxMenu({ mod: m, x, y });
+    },
+    onUpdate: (m) => cardRef.current.startUpdate(m),
+    onSkipUpdate: (m) => cardRef.current.skipUpdate?.(m),
+    onLink: (m) => setLinking(m),
+    onSolo: (m) => cardRef.current.solo(m),
+    onToggle: (m) => cardRef.current.toggle(m),
+    onMoveSuggested: (m) => cardRef.current.moveMod(m, { charId: m.suggestedCharId }, m.suggestedCategory),
+    onPick: (m) => cardRef.current.setPicker({ mode: 'move', mod: m }),
+    onOpen: (m) => api.openPath(cardRef.current.scanId, m.path),
+    onKeys: (m) => cardRef.current.setKeysFor(m),
+    onTrash: (m) => cardRef.current.trash(m),
+    onRename: (m, name) => cardRef.current.rename(m, name),
+    onSetPreview: (m) => cardRef.current.setShotFor(m),
+    onTags: (m) => cardRef.current.setTagging([m]),
+    onTagClick: (tag) => cardRef.current.setQuery(toggleTagToken(cardRef.current.query, tag)),
+    onLightbox: (m) => cardRef.current.setLightboxMod(m),
+  }), []);
+  const liveLightboxMod = lightboxMod ? (data.mods.find((x) => x.id === lightboxMod.id) || lightboxMod) : null;
+
   return (
     <>
       <header className="toolbar">
@@ -601,35 +648,17 @@ export default function LocalView({
           {shown.map((m) => (
             <ModCard key={m.id} m={m} busy={busy} uncategorized={m.category === UNCAT}
               suggestedName={m.suggestedCategory && (charById.get(m.suggestedCharId)?.nameTw || m.suggestedCategory)}
-              selected={selected.has(m.id)} selecting={selecting} onSelect={(o) => { setFocusId(m.id); select(m, o); }}
+              selected={selected.has(m.id)} selecting={selecting}
               focused={focusId === m.id} renameRequest={renameReq.id === m.id ? renameReq.n : 0}
-              onDragStart={isEff ? null : (e) => {
-                const paths = dragPaths(m, selected, selectedMods);
-                e.dataTransfer.setData(MOD_MIME, JSON.stringify(paths));
-                e.dataTransfer.effectAllowed = 'move';
-              }}
-              onContextMenu={(e) => {
-                if (e.target.closest('input, textarea')) return;
-                e.preventDefault();
-                setFocusId(m.id);
-                const x = Math.max(8, Math.min(e.clientX, (window.innerWidth || 1000) - 196));
-                const y = Math.max(8, Math.min(e.clientY, (window.innerHeight || 700) - 300));
-                setCtxMenu({ mod: m, x, y });
-              }}
-              update={updates.get(m.path)} onUpdate={() => startUpdate(m)} onSkipUpdate={insights.skipUpdate && (() => insights.skipUpdate(m))}
-              onLink={() => setLinking(m)}
+              update={updates.get(m.path)}
               conflicts={conflictsOf(m.path)}
-              onSolo={m.category !== UNCAT && (enabledInCat.get(m.category) || 0) - (m.enabled ? 1 : 0) > 0 ? () => solo(m) : null}
-              onToggle={() => toggle(m)}
-              onMoveSuggested={() => moveMod(m, { charId: m.suggestedCharId }, m.suggestedCategory)}
-              onPick={isEff ? null : () => setPicker({ mode: 'move', mod: m })}
-              onOpen={() => api.openPath(scanId, m.path)}
-              onKeys={() => setKeysFor(m)}
-              onTrash={() => trash(m)}
-              onRename={(name) => rename(m, name)}
-              onSetPreview={() => setShotFor(m)}
-              onTags={isEff ? null : () => setTagging([m])}
-              onTagClick={(t) => setQuery(toggleTagToken(query, t))}
+              actions={cardActions}
+              canDrag={!isEff}
+              canPick={!isEff}
+              canTag={!isEff}
+              canSkipUpdate={Boolean(insights.skipUpdate)}
+              canSolo={m.category !== UNCAT && (enabledInCat.get(m.category) || 0) - (m.enabled ? 1 : 0) > 0}
+              canLightbox
               thumbWidth={thumbWidth} />
           ))}
           {shown.length < visibleMods.length && (
@@ -722,9 +751,10 @@ export default function LocalView({
           onDisable={(m) => act(() => api.setEnabled(scanId, m.path, false), `已停用：${m.name}（遊戲內按 F10 重新載入）`)} />
       )}
 
-      {lightboxMod && (
-        <Lightbox mod={lightboxMod} busy={busy}
-          onSetCover={(path) => { const m = lightboxMod; setLightboxMod(null); setPreview(m, { path }); }}
+      {liveLightboxMod && (
+        <Lightbox mod={liveLightboxMod} busy={busy}
+          onToggle={() => toggle(liveLightboxMod)}
+          onSetCover={(path) => { const m = liveLightboxMod; setLightboxMod(null); setPreview(m, { path }); }}
           onClose={() => setLightboxMod(null)} />
       )}
     </>

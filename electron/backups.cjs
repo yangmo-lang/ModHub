@@ -24,16 +24,25 @@ function dirSize(dir, depth = 0) {
   return n;
 }
 
-/** dirSize 的非同步版本（備份管理列表用，不卡主程序） */
+const STAT_BATCH = 64;
+
+/** dirSize 的非同步版本（備份管理列表用，批次併發 stat 不卡主程序） */
 async function dirSizeAsync(dir, depth = 0) {
   let entries;
   try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return 0; }
-  let n = 0;
+  const files = [];
+  const subdirs = [];
   for (const e of entries) {
     const full = path.join(dir, e.name);
-    if (e.isFile()) { try { n += (await fs.promises.stat(full)).size; } catch {} }
-    else if (e.isDirectory() && depth < 12) n += await dirSizeAsync(full, depth + 1);
+    if (e.isFile()) files.push(full);
+    else if (e.isDirectory() && depth < 12) subdirs.push(full);
   }
+  let n = 0;
+  for (let i = 0; i < files.length; i += STAT_BATCH) {
+    const sizes = await Promise.all(files.slice(i, i + STAT_BATCH).map((f) => fs.promises.stat(f).then((s) => s.size, () => 0)));
+    for (const s of sizes) n += s;
+  }
+  for (const sub of subdirs) n += await dirSizeAsync(sub, depth + 1);
   return n;
 }
 

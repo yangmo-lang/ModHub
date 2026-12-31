@@ -196,10 +196,14 @@ let restoreView = false; // 釋放過：重新建立時回到原本的遊戲與�
 const releasedWins = new WeakSet();
 const loadedWins = new WeakSet();
 
-/** 圖片快取太大就清掉（啟動後一會兒、釋放主視窗時各看一次） */
+/** 圖片快取太大就清掉（啟動後一會兒、釋放主視窗時各看一次，並同步修剪縮圖快取） */
 const sessionBusy = (ses) => require('electron').webContents.getAllWebContents().some((wc) => wc.session === ses); // 那個分區還有視窗開著
-const trimCache = () => trimCaches({ session, userDataDir: app.getPath('userData'), isOnline: () => net.isOnline(), isBusy: sessionBusy })
-  .then((n) => { if (n) logger.write('INFO', `圖片快取超過上限，已清理 ${Math.round(n / 1048576)} MB`); });
+const trimCache = () => {
+  const userDataDir = app.getPath('userData');
+  thumbs.pruneAsync(path.join(userDataDir, 'thumbs')).catch(() => {});
+  return trimCaches({ session, userDataDir, isOnline: () => net.isOnline(), isBusy: sessionBusy })
+    .then((n) => { if (n) logger.write('INFO', `圖片快取超過上限，已清理 ${Math.round(n / 1048576)} MB`); });
+};
 
 let trimMainMemory = () => {};
 const releaser = releaseMod.createReleaser({
@@ -851,7 +855,7 @@ app.whenReady().then(() => {
   // ---------- 內嵌互動地圖 ----------
   maps.setupMapWebviews({ app, session, shell, isVideoHost: (wc) => video?.window?.webContents === wc, onVideoBlocked: () => video?.note('這個連結不能在小視窗裡開') });
   setTimeout(trimCache, 60000);
-  require('./storage.cjs').register(ipcMain, { session, userData: () => app.getPath('userData'), isOnline: () => net.isOnline(), isBusy: sessionBusy, shell, onDataCacheCleared: () => trimMainMemory() });
+  require('./storage.cjs').register(ipcMain, { session, userData: () => app.getPath('userData'), isOnline: () => net.isOnline(), isBusy: sessionBusy, hasActiveJobs: () => Boolean(onlineApi?.hasActiveJobs?.()), shell, onDataCacheCleared: () => trimMainMemory() });
   setTimeout(() => chars.shrinkStoredAvatars(app.getPath('userData')), 75000); // 舊的大頭像慢慢縮小
   ipcMain.handle('maps:list', () => maps.MAPS);
   ipcMain.handle('blueprint:sites', () => maps.blueprintSites(i18n.lang()));

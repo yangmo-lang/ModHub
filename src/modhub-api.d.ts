@@ -37,6 +37,8 @@ interface ModhubApi {
   scan(gameId?: any): Promise<any>;
   /** 事件 mods:changed；回傳取消訂閱的函式 */
   onModsChanged(cb: (payload: any) => void): () => void;
+  /** 事件 mods:keysWarmed；回傳取消訂閱的函式 */
+  onKeysWarmed(cb: (payload: any) => void): () => void;
   /** overlay:getHotkey */
   overlayGetHotkey(): Promise<any>;
   /** overlay:setHotkey */
@@ -337,6 +339,8 @@ interface ModhubApi {
   storageClearCache(): Promise<any>;
   /** storage:clearDataCache */
   storageClearDataCache(): Promise<any>;
+  /** storage:clearTemp */
+  storageClearTemp(): Promise<any>;
   /** storage:openDir */
   storageOpenDir(): Promise<any>;
   /** backups:list */

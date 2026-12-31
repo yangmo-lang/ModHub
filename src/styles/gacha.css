@@ -153,3 +153,20 @@ textarea.paste { width: 100%; min-height: 90px; background: var(--bg); border: 1
 .g-light .g-gap.strong, :root[data-theme='light'] .g-gap.strong { color: #b45309; }
 .g-gap .link { font-size: 12px; }
 .gacha-body > .g-gap { justify-content: center; font-size: 13px; margin: 8px 0; }
+/* 抽卡統計複製、保底徽章、互動曲線 */
+.g-title-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.g-title-row .btn.small { margin: 0; }
+.g-tab-pity { font-size: 11px; padding: 1px 6px; border-radius: 99px; background: rgba(17, 24, 39, 0.08); color: #374151; font-variant-numeric: tabular-nums; }
+.g-tabs button.active .g-tab-pity { background: rgba(255, 255, 255, 0.16); color: #e5e7eb; }
+.g-tab-pity.soft { background: #fef3c7; color: #b45309; }
+.g-tabs button.active .g-tab-pity.soft { background: #f59e0b; color: #111827; }
+.g-tab-guar { font-size: 10px; padding: 1px 5px; border-radius: 99px; background: #fee2e2; color: #b91c1c; font-weight: 800; }
+.g-tabs button.active .g-tab-guar { background: #ef4444; color: #fff; }
+.g-search-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: auto; }
+.gplan-quick { display: inline-flex; align-items: center; gap: 4px; }
+.gplan-quick .btn.small { margin: 0; padding: 2px 7px; }
+.gplan-curve { cursor: crosshair; }
+.gplan-curve .glbl { font-size: 9px; fill: #6b7280; }
+.gplan-curve .hover-line { stroke: #6366f1; stroke-width: 1; stroke-dasharray: 2 2; }
+.gplan-curve .hover-dot { fill: #4f46e5; stroke: #fff; stroke-width: 1.5; }
+.gplan-curve .hover-tip { font-size: 10px; font-weight: 700; fill: #111827; paint-order: stroke; stroke: #fff; stroke-width: 3px; }

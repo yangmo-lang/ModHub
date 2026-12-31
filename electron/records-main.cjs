@@ -306,6 +306,11 @@ function register(ipcMain, ctx) {
   // opts.build 有給就改畫展示櫃裡一位角色的配裝圖：{ uid, id }（任何查過的玩家，不用有戰績）
   let lastBanner = null; // { png, name, title, seq }；預覽關掉就放掉
   let bannerSeq = 0; // 關掉預覽再開一張時，較慢的舊圖不能蓋掉新的，不然會存到別張
+  let activeBannerWin = null; // 連續切選項時立刻取消前一個還在載圖的離屏視窗，避免同時跑多個 Chromium 視窗
+  const cancelActiveBanner = () => {
+    if (activeBannerWin && !activeBannerWin.isDestroyed?.()) activeBannerWin.destroy();
+    activeBannerWin = null;
+  };
   /** 配裝圖：資料來自展示櫃 */
   async function buildPage(gameId, opts) {
     const { uid, id } = opts.build;
@@ -345,7 +350,9 @@ function register(ipcMain, ctx) {
   }
   ipcMain.handle('records:renderBanner', async (e, gameId, ids, opts = {}) => {
     const seq = ++bannerSeq;
+    cancelActiveBanner();
     const page = opts.build ? await buildPage(gameId, opts) : await recordsPage(gameId, ids, opts);
+    if (seq !== bannerSeq) return null;
     const { BrowserWindow } = require('electron');
     const banner = require('./records-banner.cjs');
     const { pngSize } = require('./png-stream.cjs');
@@ -354,7 +361,15 @@ function register(ipcMain, ctx) {
     const stop = () => { if (hidden && !hidden.isDestroyed()) hidden.destroy(); };
     e?.sender?.once?.('destroyed', stop);
     let out;
-    try { out = await banner.renderBanner(page.html, { BrowserWindow, onWindow: (w) => { hidden = w; } }); } finally { e?.sender?.off?.('destroyed', stop); }
+    try {
+      out = await banner.renderBanner(page.html, { BrowserWindow, onWindow: (w) => { hidden = w; activeBannerWin = w; } });
+    } catch (err) {
+      if (seq !== bannerSeq) return null;
+      throw err;
+    } finally {
+      e?.sender?.off?.('destroyed', stop);
+      if (activeBannerWin === hidden) activeBannerWin = null;
+    }
     const { png, missing } = out;
     const d = new Date();
     const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
@@ -365,6 +380,7 @@ function register(ipcMain, ctx) {
   });
   ipcMain.handle('records:releaseBanner', () => {
     bannerSeq++; // 還在產的圖也不用留
+    cancelActiveBanner();
     lastBanner = null;
     return true;
   });

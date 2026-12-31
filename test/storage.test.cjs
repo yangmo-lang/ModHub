@@ -91,3 +91,17 @@ test('離線時不清', async (t) => {
   await assert.rejects(storage.clearCache({ session: s.session, userDataDir: s.dir, isOnline: () => false }), /沒有網路/);
   assert.deepEqual(s.calls, []);
 });
+
+test('清除下載暫存：沒有活躍下載時清掉 downloads 與 staging；有活躍工作時拒絕', async (t) => {
+  const s = setup(t);
+  const put = (rel, size) => { const f = path.join(s.dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, Buffer.alloc(size)); };
+  put('downloads/j1/a.zip', 400);
+  put('staging/s1/mod.ini', 600);
+  assert.equal((await storage.usage(s.dir)).temp, 1000);
+  await assert.rejects(storage.clearTemp({ userDataDir: s.dir, hasActiveJobs: () => true }), /正在進行/);
+  assert.equal((await storage.usage(s.dir)).temp, 1000);
+  const r = await storage.clearTemp({ userDataDir: s.dir, hasActiveJobs: () => false });
+  assert.equal(r.freed, 1000);
+  assert.equal((await storage.usage(s.dir)).temp, 0);
+  assert.equal((await storage.usage(s.dir)).backups, 1000);
+});

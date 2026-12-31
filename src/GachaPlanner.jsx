@@ -117,6 +117,12 @@ export default function GachaPlanner({ gameId, group, T, alwaysOpen = false }) {
               <label key={k}>{label} <input type="number" min="0" value={res0[k]} placeholder="0" onChange={(e) => setRes(saveRes(gameId, { ...res0, [k]: e.target.value }))} /></label>
             ))}
             <label title="只用來試算，不會寫入角色圖的資源數">預計再存 <input type="number" min="0" max="9999" value={extra} placeholder="0" onChange={(e) => setExtra(e.target.value)} aria-label="預計再存抽數" /> 抽</label>
+            <span className="gplan-quick">
+              {[10, 50, 80].map((d) => (
+                <button key={d} type="button" className="btn small ghost" onClick={() => setExtra(String(Math.min(9999, addPulls + d)))}>+{d}</button>
+              ))}
+              {addPulls > 0 && <button type="button" className="btn small ghost" onClick={() => setExtra('')}>歸零</button>}
+            </span>
             <label>想要 <select value={copies} onChange={(e) => save({ copies: Number(e.target.value) })} aria-label="想要幾個">
               {[1, 2, 3, 4, 5, 6, 7].map((n) => <option key={n} value={n}>{n}</option>)}
             </select> 個 {upWord}</label>
@@ -154,25 +160,47 @@ export default function GachaPlanner({ gameId, group, T, alwaysOpen = false }) {
   );
 }
 
-/** 拿到目標的累積機率曲線，標出目前存的抽數 */
+/** 拿到目標的累積機率曲線，標出目前存的抽數；滑鼠移上去即時顯示任意抽數機率 */
 function Curve({ curve, mark, p90 }) {
+  const [hover, setHover] = useState(null);
   const n = Math.min(curve.length - 1, Math.max(mark + 20, Math.ceil((p90 || 100) * 1.25)));
   const W = 320;
-  const H = 70;
+  const H = 74;
   const x = (i) => (i / n) * W;
   const y = (v) => H - v * H;
   const pts = [];
   const step = Math.max(1, Math.floor(n / 160));
   for (let i = 0; i <= n; i += step) pts.push(`${x(i).toFixed(1)},${y(curve[i]).toFixed(1)}`);
   const mx = Math.min(mark, n);
+  const onMove = (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width) return;
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    setHover(Math.round(ratio * n));
+  };
+  const hv = hover != null ? curve[Math.min(curve.length - 1, hover)] : 0;
+  const hx = hover != null ? x(hover) : 0;
+  const hy = hover != null ? y(hv) : 0;
   return (
-    <svg className="gplan-curve" viewBox={`0 0 ${W} ${H + 14}`} role="img" aria-label="抽數與機率曲線">
+    <svg className="gplan-curve" viewBox={`0 0 ${W} ${H + 16}`} role="img" aria-label="抽數與機率曲線"
+      onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
       <line x1="0" y1={y(0.5)} x2={W} y2={y(0.5)} className="grid" />
       <line x1="0" y1={y(0.9)} x2={W} y2={y(0.9)} className="grid" />
+      <text x="2" y={y(0.5) - 2} className="glbl">50%</text>
+      <text x="2" y={y(0.9) - 2} className="glbl">90%</text>
       <polyline points={pts.join(' ')} className="line" />
       <line x1={x(mx)} y1="0" x2={x(mx)} y2={H} className="mark" />
-      <text x="0" y={H + 12}>0</text>
-      <text x={W} y={H + 12} textAnchor="end">{n} 抽</text>
+      {hover != null && (
+        <>
+          <line x1={hx} y1="0" x2={hx} y2={H} className="hover-line" />
+          <circle cx={hx} cy={hy} r="3.5" className="hover-dot" />
+          <text x={hx > W * 0.58 ? hx - 6 : hx + 6} y={Math.max(12, hy - 6)} textAnchor={hx > W * 0.58 ? 'end' : 'start'} className="hover-tip">
+            {hover} 抽 · {(hv * 100).toFixed(1)}%
+          </text>
+        </>
+      )}
+      <text x="0" y={H + 13}>0</text>
+      <text x={W} y={H + 13} textAnchor="end">{n} 抽</text>
     </svg>
   );
 }

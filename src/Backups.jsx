@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, errText } from './common.jsx';
 import { ago, formatSize } from './hooks.js';
 
@@ -12,15 +12,23 @@ const GAME_NAME = { SRMI: '星鐵', WWMI: '鳴潮', ZZMI: '絕區零', EFMI: '�
  */
 export default function BackupSettings({ keep: keepInit = 0, onSaved, openSignal, onChanged }) {
   const [list, setList] = useState(null);
+  const [seen, setSeen] = useState(typeof IntersectionObserver === 'undefined');
   const [open, setOpen] = useState(false);
   const [gameFilter, setGameFilter] = useState('');
   const [q, setQ] = useState('');
   const [keep, setKeep] = useState(Number(keepInit) || 0);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
+  const ref = useRef(null);
   const load = () => api.backupsList().then(setList).catch((e) => setMsg({ kind: 'error', text: errText(e) }));
-  useEffect(() => { load(); }, []);
-  useEffect(() => { if (openSignal) setOpen(true); }, [openSignal]);
+  useEffect(() => {
+    if (seen) return undefined;
+    const io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) setSeen(true); });
+    io.observe(ref.current);
+    return () => io.disconnect();
+  }, [seen]);
+  useEffect(() => { if (seen) load(); }, [seen]);
+  useEffect(() => { if (openSignal) { setSeen(true); setOpen(true); } }, [openSignal]);
   const total = useMemo(() => (list || []).reduce((s, b) => s + b.size, 0), [list]);
 
   const run = async (fn) => {
@@ -42,7 +50,7 @@ export default function BackupSettings({ keep: keepInit = 0, onSaved, openSignal
   };
 
   return (
-    <div className="update-settings backups">
+    <div className="update-settings backups" ref={ref}>
       <b>MOD 備份</b>
       <span className="card-meta">
         更新 MOD 時舊版會先備份，{list ? `目前 ${list.length} 份、共 ${formatSize(total)}` : '讀取中…'}。

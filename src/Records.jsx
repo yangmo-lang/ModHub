@@ -7,6 +7,7 @@ import { getRecordsTab, setRecordsTab } from './lib/recordsTab.js';
 import { LEVEL_CAP, undertrained } from './lib/undertrained.js';
 import { Face, rarityClass, shortRefine } from './RecordFace.jsx';
 import usePlanButtons from './usePlanButtons.jsx';
+import { MAX_TEAMS, TEAM_SIZE, loadTeams, nextTeamName, saveTeams } from './lib/teams.js';
 
 const Teams = lazyRetry(() => import('./Teams.jsx'));
 const Showcase = lazyRetry(() => import('./Showcase.jsx'));
@@ -30,8 +31,19 @@ const SORT_KEY = 'modhub.recordsSort';
 const savedSort = () => {
   try {
     const v = localStorage.getItem(SORT_KEY);
-    return v === 'level' || v === 'levelDesc' ? v : 'rarity';
+    return v === 'level' || v === 'levelDesc' || v === 'consDesc' ? v : 'rarity';
   } catch { return 'rarity'; }
+};
+const consOf = (c) => {
+  const b = String(c.badge || '').split('+')[0];
+  if (b !== '' && Number.isFinite(Number(b))) return Number(b);
+  const m = /\d+/.exec(String(c.rank || ''));
+  return m ? Number(m[0]) : 0;
+};
+const rarityTag = (r) => {
+  const s = String(r ?? '').toUpperCase();
+  if (!s) return '';
+  return /\d/.test(s) ? `${s}★` : `${s} 級`;
 };
 
 /** plan：null 表示這款不顯示「加入養成」；否則是按鈕的狀態 */
@@ -108,13 +120,21 @@ const ownOf = (m, char) => (char && Number(m.level) <= Number(char.level) ? char
 /** 官方的挑戰紀錄沒有武器：用角色目前裝備的 */
 const weaponOf = (m, char) => ownOf(m, char)?.weapon || null;
 
-function TeamMember({ m: raw, char, cap }) {
+function TeamMember({ m: raw, char, cap, onRelics }) {
   const m = raw.name ? raw : { ...raw, name: char?.name || '' }; // 絕區零的挑戰紀錄只給代號，沒有名字
   const w = weaponOf(m, char);
-  const badge = ownOf(m, char)?.badge;
+  const own = ownOf(m, char);
+  const badge = own?.badge;
+  const clickable = Boolean(own?.hasRelics && onRelics);
   return (
     <div className="rec-member">
-      <div title={`${m.name || ''} Lv.${m.level}${m.rank ? ` · ${m.rank}` : ''}`}><Face m={m} size={null} badge={badge === '0' ? '' : badge} level={m.level < cap} /></div>
+      {clickable ? (
+        <button type="button" className="rec-member-link" title={`${m.name || ''} Lv.${m.level}${m.rank ? ` · ${m.rank}` : ''}（點擊看詞條）`} onClick={() => onRelics(own)}>
+          <Face m={m} size={null} badge={badge === '0' ? '' : badge} level={m.level < cap} />
+        </button>
+      ) : (
+        <div title={`${m.name || ''} Lv.${m.level}${m.rank ? ` · ${m.rank}` : ''}`}><Face m={m} size={null} badge={badge === '0' ? '' : badge} level={m.level < cap} /></div>
+      )}
       <span className="rec-member-name">{m.name}</span>
       {w && (
         <span className={`rec-member-weapon ${String(badge || '').includes('+') ? 'sig' : ''}`} title={`目前裝備：${w.name} · Lv.${w.level} · ${w.refine}`}>
@@ -127,7 +147,7 @@ function TeamMember({ m: raw, char, cap }) {
 }
 
 /** 一關：左邊是關卡和結果，右邊是隊伍 */
-function Floor({ f, charMap, cap }) {
+function Floor({ f, charMap, cap, onRelics, onSaveTeam, chTitle }) {
   return (
     <div className={`rec-floor ${f.teams.length > 1 ? 'duo' : ''}`}>
       <div className="rec-floor-info">
@@ -142,11 +162,20 @@ function Floor({ f, charMap, cap }) {
       <div className="rec-teams">
         {f.teams.map((t, j) => {
           const label = String(t.label || '').replace(/^ · /, ''); // 舊紀錄的「 · 邦布 ○○」開頭多了分隔點
+          const ownIds = [...new Set((t.members || []).filter((m) => ownOf(m, charMap.get(String(m.id)))).map((m) => String(m.id)))];
           return (
             <div key={j} className="rec-team">
-              {label && <span className="rec-team-label">{label}</span>}
+              {(label || (onSaveTeam && ownIds.length > 0)) && (
+                <div className="rec-team-head">
+                  {label && <span className="rec-team-label">{label}</span>}
+                  {onSaveTeam && ownIds.length > 0 && (
+                    <button type="button" className="link rec-save-team" title="把這支通關隊伍存到配隊頁"
+                      onClick={() => onSaveTeam(ownIds, [chTitle, f.name, label].filter(Boolean).join(' '))}>＋ 存為配隊</button>
+                  )}
+                </div>
+              )}
               <div className="rec-team-faces">
-                {t.members.map((m, k) => <TeamMember key={k} m={m} char={charMap.get(String(m.id))} cap={cap} />)}
+                {t.members.map((m, k) => <TeamMember key={k} m={m} char={charMap.get(String(m.id))} cap={cap} onRelics={onRelics} />)}
               </div>
             </div>
           );
@@ -172,7 +201,7 @@ function LiteFloors({ list }) {
 }
 
 /** bare：只要關卡（歷史列表的那一列已經寫了日期和數字） */
-function Challenge({ ch, gameId, charMap, bare }) {
+function Challenge({ ch, gameId, charMap, bare, onRelics, onSaveTeam }) {
   const prog = periodProgress(ch.begin, ch.end);
   const cap = LEVEL_CAP[gameId] || 80;
   const main = ch.floors.filter((f) => f.teams.length);
@@ -197,7 +226,7 @@ function Challenge({ ch, gameId, charMap, bare }) {
       {!ch.hasData ? <div className="rec-nodata">這一期沒有挑戰紀錄</div> : (
         <>
           <div className={`rec-floors ${main.some((f) => f.teams.length > 1) ? 'wide' : ''}`}>
-            {main.map((f, i) => <Floor key={i} f={f} charMap={charMap} cap={cap} />)}
+            {main.map((f, i) => <Floor key={i} f={f} charMap={charMap} cap={cap} onRelics={onRelics} onSaveTeam={onSaveTeam} chTitle={ch.title} />)}
           </div>
           <LiteFloors list={ch.floors.filter((f) => !f.teams.length)} />
           {main.some((f) => f.teams.some((t) => t.members.some((m) => weaponOf(m, charMap.get(String(m.id)))))) && <p className="card-meta rec-weapon-note">武器是角色目前裝備的，不一定是挑戰當時用的</p>}
@@ -281,7 +310,7 @@ function Undertrained({ list, planFor }) {
 }
 
 /** 挑戰紀錄歷史：每一期一列，和前一期比較重點數字；點一列展開那一期的樓層和隊伍 */
-export function History({ gameId, uid, charMap, reloadKey }) {
+export function History({ gameId, uid, charMap, reloadKey, onRelics, onSaveTeam }) {
   const [groups, setGroups] = useState(null);
   const [key, setKey] = useState('');
   const [open, setOpen] = useState('');
@@ -322,7 +351,7 @@ export function History({ gameId, uid, charMap, reloadKey }) {
               </span>
               <span className="chev">{open === e.id ? '▾' : '▸'}</span>
             </button>
-            {open === e.id && <Challenge ch={e} gameId={gameId} charMap={charMap} bare />}
+            {open === e.id && <Challenge ch={e} gameId={gameId} charMap={charMap} bare onRelics={onRelics} onSaveTeam={onSaveTeam} />}
           </div>
         ))}
       </div>
@@ -343,6 +372,8 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner, ca
   const setTab = (t) => { setRecordsTab(t); setWantTab(t); setFocus(null); }; // 自己換分頁後不要又跳回那一位
   const [chKey, setChKey] = useState('');
   const [q, setQ] = useState('');
+  const [rarityFilter, setRarityFilter] = useState('');
+  const [elFilter, setElFilter] = useState('');
   const [onlyUnmax, setOnlyUnmax] = useState(false);
   const [bannerFor, setBannerFor] = useState(null); // null = 關閉；[] = 全部；[id…] = 搜尋結果
   const [bannerTeams, setBannerTeams] = useState(null); // 要產配隊圖的隊伍
@@ -353,7 +384,7 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner, ca
   const refreshLogins = async () => { try { setLogins(await api.gachaLoginStatus(gameId)); } catch { setLogins([]); } };
   useEffect(() => {
     let ok = true;
-    setData(null); setError(''); setLogins(null); setChKey(''); setQ(''); setOnlyUnmax(false); setBannerFor(null); setBannerTeams(null); setFocus(null); setArtFor(null);
+    setData(null); setError(''); setLogins(null); setChKey(''); setQ(''); setRarityFilter(''); setElFilter(''); setOnlyUnmax(false); setBannerFor(null); setBannerTeams(null); setFocus(null); setArtFor(null);
     api.recordsGet(gameId).then((d) => ok && setData(d)).catch(() => {});
     refreshLogins();
     if (refreshing.has(gameId)) follow(refreshing.get(gameId));
@@ -397,22 +428,54 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner, ca
 
   const ownUid = data?.role?.uid;
   const openRelics = ownUid ? (c) => { setTab('showcase'); setFocus({ uid: String(ownUid), id: String(c.id), name: c.name }); } : undefined;
+  const saveChallengeTeam = (memberIds, hintName) => {
+    const size = TEAM_SIZE[gameId] || 4;
+    const members = memberIds.slice(0, size);
+    if (!members.length) return;
+    const existing = loadTeams(gameId);
+    const sig = [...members].sort().join(',');
+    if (existing.some((x) => [...x.members].sort().join(',') === sig)) {
+      showToast?.('配隊裡已經有相同成員的隊伍了');
+      return;
+    }
+    if (existing.length >= MAX_TEAMS) {
+      showToast?.(`配隊已達上限（${MAX_TEAMS} 隊），請先刪除舊的再新增`, 'error');
+      return;
+    }
+    const cleanName = String(hintName || '').replace(/\s+/g, ' ').trim().slice(0, 20) || nextTeamName(existing);
+    const next = [...existing, { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`, name: cleanName, members, buddy: null }];
+    if (saveTeams(gameId, next)) {
+      showToast?.(`已存為配隊「${cleanName}」`, 'info', { label: '前往配隊', onClick: () => setTab('teams') });
+    } else {
+      showToast?.('配隊存不起來，請檢查本機空間', 'error');
+    }
+  };
   // 展示櫃查到自己的、或換了角色圖：重讀戰績，套裝、「看詞條」和新的圖馬上出現
   const reloadOwn = () => Promise.resolve(api.recordsGet(gameId))
     .then((d) => { if (d) setData((cur) => (cur?.fetchedAt > d.fetchedAt ? cur : d)); })
     .catch(() => {});
 
+  const filterMeta = useMemo(() => {
+    const list = data?.characters || [];
+    const rarities = [...new Set(list.map((c) => rarityTag(c.rarity)).filter(Boolean))];
+    const elements = [...new Set(list.map((c) => ELEMENT[c.element] || c.element).filter(Boolean))];
+    return { rarities, elements };
+  }, [data]);
+  const hasFilter = Boolean(q.trim() || onlyUnmax || rarityFilter || elFilter);
   const chars = useMemo(() => {
     const list = data?.characters || [];
     const s = q.trim().toLowerCase();
     const maxLv = gameId === 'ZZMI' ? 60 : gameId === 'SRMI' ? 80 : 90;
     let found = s ? list.filter((c) => searchable(c.name, c.element, c.profession, c.weapon?.name).includes(s)) : list;
+    if (rarityFilter) found = found.filter((c) => rarityTag(c.rarity) === rarityFilter);
+    if (elFilter) found = found.filter((c) => (ELEMENT[c.element] || c.element) === elFilter);
     if (onlyUnmax) found = found.filter((c) => (c.level || 0) < maxLv);
     // 原本的順序就是稀有度；同等級的照原順序（sort 是穩定的）
     if (sort === 'level') return [...found].sort((a, b) => (a.level || 0) - (b.level || 0));
     if (sort === 'levelDesc') return [...found].sort((a, b) => (b.level || 0) - (a.level || 0));
+    if (sort === 'consDesc') return [...found].sort((a, b) => consOf(b) - consOf(a));
     return found;
-  }, [data, q, sort, onlyUnmax, gameId]);
+  }, [data, q, sort, onlyUnmax, rarityFilter, elFilter, gameId]);
   const challenges = data?.challenges || [];
   const chId = (c) => `${c.key}:${c.period}`;
   const current = challenges.find((c) => chId(c) === chKey) || challenges[0];
@@ -525,28 +588,45 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner, ca
                     <option value="rarity">稀有度</option>
                     <option value="levelDesc">等級高 → 低</option>
                     <option value="level">等級低 → 高</option>
+                    <option value="consDesc">命座／星魂高 → 低</option>
                   </select>
                   <label className="check"><input type="checkbox" checked={onlyUnmax} onChange={(e) => setOnlyUnmax(e.target.checked)} />只看未滿級</label>
-                  <button className="btn" disabled={!chars.length} title={(q.trim() || onlyUnmax) ? `只用篩選後的 ${chars.length} 位` : `全部 ${chars.length} 位`}
-                    onClick={() => setBannerFor((q.trim() || onlyUnmax) ? chars.map((c) => c.id || c.name) : [])}>🖼 角色圖{(q.trim() || onlyUnmax) ? '（篩選結果）' : ''}</button>
+                  <button className="btn" disabled={!chars.length} title={hasFilter ? `只用篩選後的 ${chars.length} 位` : `全部 ${chars.length} 位`}
+                    onClick={() => setBannerFor(hasFilter ? chars.map((c) => c.id || c.name) : [])}>🖼 角色圖{hasFilter ? '（篩選結果）' : ''}</button>
                 </div>
+                {(filterMeta.rarities.length > 1 || filterMeta.elements.length > 1) && (
+                  <div className="rec-filters">
+                    {filterMeta.rarities.length > 1 && filterMeta.rarities.map((r) => (
+                      <button key={r} type="button" className={`rec-fchip ${rarityFilter === r ? 'on' : ''}`} aria-pressed={rarityFilter === r}
+                        onClick={() => setRarityFilter(rarityFilter === r ? '' : r)}>{r}</button>
+                    ))}
+                    {filterMeta.rarities.length > 1 && filterMeta.elements.length > 1 && <span className="rec-fsep" aria-hidden="true" />}
+                    {filterMeta.elements.length > 1 && filterMeta.elements.map((el) => (
+                      <button key={el} type="button" className={`rec-fchip ${elFilter === el ? 'on' : ''}`} aria-pressed={elFilter === el}
+                        onClick={() => setElFilter(elFilter === el ? '' : el)}>{el}</button>
+                    ))}
+                    {(rarityFilter || elFilter) && (
+                      <button type="button" className="link" onClick={() => { setRarityFilter(''); setElFilter(''); }}>清除篩選</button>
+                    )}
+                  </div>
+                )}
                 {chars.length ? <div className="rec-chars">{chars.map((c) => <CharCard key={c.id || c.name} c={c} plan={planFor(c)} onRelics={openRelics} onArt={setArtFor} />)}</div> : <div className="card-meta">沒有符合的{T.chars}</div>}
               </>
             )}
 
-            {tab === 'teams' && <Suspense fallback={<div className="lazy-loading">載入中…</div>}><Teams key={gameId} gameId={gameId} data={data} showToast={showToast} onExport={setBannerTeams} onRelics={openRelics} /></Suspense>}
+            {tab === 'teams' && <Suspense fallback={<div className="lazy-loading">載入中…</div>}><Teams key={gameId} gameId={gameId} data={data} showToast={showToast} onExport={setBannerTeams} onRelics={openRelics} onOpenPlanner={onOpenPlanner} /></Suspense>}
 
             {tab === 'challenges' && (
               challenges.length ? (
                 <>
                   <ChallengePicker challenges={challenges} current={current} onPick={setChKey} chId={chId} />
-                  {current && <Challenge ch={current} gameId={gameId} charMap={charMap} />}
+                  {current && <Challenge ch={current} gameId={gameId} charMap={charMap} onRelics={openRelics} onSaveTeam={saveChallengeTeam} />}
                   <Undertrained key={data.role?.uid || ''} list={under} planFor={planFor} />
                 </>
               ) : <div className="card-meta">沒有讀到挑戰紀錄</div>
             )}
 
-            {tab === 'history' && <History gameId={gameId} uid={data.role?.uid} charMap={charMap} reloadKey={data.fetchedAt} />}
+            {tab === 'history' && <History gameId={gameId} uid={data.role?.uid} charMap={charMap} reloadKey={data.fetchedAt} onRelics={openRelics} onSaveTeam={saveChallengeTeam} />}
 
             {tab === 'domains' && (
               <div className="rec-domains">

@@ -3,6 +3,7 @@ import { fmtSize } from './common.jsx';
 import { useDialog } from './lib/useDialog.js';
 import { errText } from './lib/errText.js';
 import { fixesNow } from './lib/fixLeftover.js';
+import { useJobs } from './lib/jobsStore.js';
 
 const api = window.modhub;
 const STATUS = {
@@ -46,14 +47,18 @@ export function useJobsOpen(jobs) {
 }
 
 /** 左側欄的「下載」按鈕：清單收起來時只剩它，不會浮在內容上擋住卡片的按鈕 */
-export function JobsButton({ jobs, open, onToggle }) {
+export function JobsButton({ jobs: propJobs, open, onToggle }) {
+  const storeJobs = useJobs();
+  const jobs = propJobs ?? storeJobs;
   if (!jobs.length) return null;
   const active = activeCount(jobs);
   return <button className={`game settings-btn ${open ? 'on' : ''}`} aria-expanded={open} onClick={onToggle} title="下載 / 安裝清單">⇩ 下載{active ? <span className="tab-badge">{active}</span> : null}</button>;
 }
 
 /** 下載 / 安裝佇列（右下角），收起來時不佔畫面 */
-export function JobsPanel({ jobs, open, onClose, onInstall, onDismiss, onShowInstalled, gameNames }) {
+export function JobsPanel({ jobs: propJobs, open, onClose, onInstall, onDismiss, onShowInstalled, gameNames }) {
+  const storeJobs = useJobs();
+  const jobs = propJobs ?? storeJobs;
   const [passwords, setPasswords] = useState({});
   const [bulk, setBulk] = useState({ busy: false, msg: '' });
   if (!jobs.length || !open) return null;

@@ -10,16 +10,25 @@ const LOGIN_LIMIT = 25 * MB; // 登入視窗一年開不了幾次，留著快取
 const PARTITION_LIMIT = 50 * MB; // 地圖、藍圖、影片網站各自一份
 const BROWSE_PARTITIONS = new Set(['zmdmap', 'modhub-blueprints', 'modhub-video']);
 
-/** 資料夾裡所有檔案的總大小；不跟著捷徑 / junction 走，讀不到的當 0 */
+const STAT_BATCH = 64;
+
+/** 資料夾裡所有檔案的總大小；不跟著捷徑 / junction 走，讀不到的當 0（批次併發 lstat） */
 async function folderSize(dir, depth = 0) {
   let entries;
   try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return 0; }
-  let n = 0;
+  const files = [];
+  const subdirs = [];
   for (const e of entries) {
     const full = path.join(dir, e.name);
-    if (e.isFile()) { try { n += (await fs.promises.lstat(full)).size; } catch { /* 剛好被刪掉 */ } }
-    else if (e.isDirectory() && depth < 12) n += await folderSize(full, depth + 1);
+    if (e.isFile()) files.push(full);
+    else if (e.isDirectory() && depth < 12) subdirs.push(full);
   }
+  let n = 0;
+  for (let i = 0; i < files.length; i += STAT_BATCH) {
+    const sizes = await Promise.all(files.slice(i, i + STAT_BATCH).map((f) => fs.promises.lstat(f).then((s) => s.size, () => 0)));
+    for (const s of sizes) n += s;
+  }
+  for (const sub of subdirs) n += await folderSize(sub, depth + 1);
   return n;
 }
 

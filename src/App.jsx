@@ -1,5 +1,6 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { JobsButton, JobsPanel, InstallDialog, quickUpdates, useJobsOpen } from './Jobs.jsx';
+import { JobsButton, JobsPanel, InstallDialog, quickUpdates } from './Jobs.jsx';
+import { getJobs, removeJobById, setJobsList, upsertJob } from './lib/jobsStore.js';
 import Sidebar from './local/Sidebar.jsx';
 import LocalView from './local/LocalView.jsx';
 import { allSeen, problemKeys, saveSeen } from './lib/prelaunchSeen.js';
@@ -109,8 +110,8 @@ export default function App() {
   const onlineMemo = useRef(null); // 線上下載上次的搜尋條件（切分頁會卸載那一頁）
   const overviewMemo = useRef(null); // 總覽上次的內容：再進去先顯示，背景重讀
   const localMemo = useRef(new Map()); // 同上：本機 MOD 每個遊戲的多選與捲動位置
-  const [jobs, setJobs] = useState([]);
-  const [jobsOpen, setJobsOpen] = useJobsOpen(jobs);
+  const [jobsOpen, setJobsOpen] = useState(false);
+  const seenJobsRef = useRef(new Set());
   const [installing, setInstalling] = useState(null); // job
   const [dragOver, setDragOver] = useState(false);
   const [showAdult, setShowAdultState] = useState(false);
@@ -122,7 +123,6 @@ export default function App() {
     setInstalling(j);
   };
   const jobsRef = useRef([]);
-  jobsRef.current = jobs;
   /**
    * 解壓完自動跳出安裝確認；下面的情況只提示，讓使用者自己按下載清單的「安裝…」：
    * - 正開著別的對話框（例如在設定裡打字）：安裝視窗會搶走焦點，還會把背後的遊戲切走
@@ -150,8 +150,12 @@ export default function App() {
   const installingRef = useRef(null);
   installingRef.current = installing;
   useEffect(() => {
+    const isActive = (j) => !['done', 'cancelled'].includes(j.status);
     api.listJobs().then((list) => {
-      setJobs(list);
+      setJobsList(list);
+      jobsRef.current = getJobs();
+      seenJobsRef.current = new Set(list.map((x) => x.id));
+      if (list.some(isActive)) setJobsOpen(true);
       // 視窗被釋放期間解壓好、還沒看過的：照平常一樣跳出安裝確認。按過「稍後」的、上次留到現在的只提示，
       // 不然每次打開都跳一次，還會把還原好的遊戲與分頁切走
       const ready = list.filter((j) => j.status === 'ready' && !j.error);
@@ -159,13 +163,15 @@ export default function App() {
       const fresh = window.location.hash === '#restore' ? ready.find((j) => !later.includes(j.id)) : null;
       if (fresh) autoInstallRef.current(fresh);
       else if (ready.length) showToast(`有 ${ready.length} 個下載好的 MOD 還沒安裝，在左邊的「下載」清單`);
-      jobsRef.current = list;
     });
     const offU = api.onJobUpdate((j) => {
-      const put = (list) => (list.some((x) => x.id === j.id) ? list.map((x) => (x.id === j.id ? j : x)) : [j, ...list]);
       const was = jobsRef.current.find((x) => x.id === j.id)?.status;
-      jobsRef.current = put(jobsRef.current); // 不等畫面更新：下面判斷「還有沒有在下載的」要看最新狀態
-      setJobs(put);
+      upsertJob(j);
+      jobsRef.current = getJobs();
+      if (!seenJobsRef.current.has(j.id)) {
+        seenJobsRef.current.add(j.id);
+        if (isActive(j)) setJobsOpen(true);
+      }
       // 剛解壓完 → 自動跳出安裝確認
       if (j.status === 'ready' && was !== 'ready' && !j.error) setTimeout(() => autoInstallRef.current(j), 0);
       if (j.status === 'error' && was !== 'error') {
@@ -175,8 +181,9 @@ export default function App() {
       }
     });
     const offR = api.onJobRemoved((id) => {
-      jobsRef.current = jobsRef.current.filter((x) => x.id !== id);
-      setJobs((prev) => prev.filter((x) => x.id !== id));
+      removeJobById(id);
+      jobsRef.current = getJobs();
+      seenJobsRef.current.delete(id);
     });
     const offF = api.onJobFocus(() => setView('online'));
     return () => { offU(); offR(); offF(); };
@@ -239,6 +246,25 @@ export default function App() {
   useEffect(
     () => api.onModsChanged(({ gameId: g }) => { if (g === scanRef.current) rescan({ silent: true }); }),
     [rescan],
+  );
+
+  // 冷啟動背景按鍵預熱完成：原地補齊各 MOD 的按鍵數，避免觸發第二次完整重掃與衝突/更新檢查
+  useEffect(
+    () => api.onKeysWarmed?.(({ gameId: g, counts }) => {
+      if (g !== scanRef.current || !counts) return;
+      setData((cur) => {
+        if (cur.scanId !== g) return cur;
+        let changed = false;
+        const mods = cur.mods.map((m) => {
+          const c = counts[m.path];
+          if (!c || (m.keyCount === c.keyCount && m.controlCount === c.controlCount)) return m;
+          changed = true;
+          return { ...m, keyCount: c.keyCount, controlCount: c.controlCount };
+        });
+        return changed ? { ...cur, mods } : cur;
+      });
+    }),
+    [],
   );
 
   // Mods 資料夾還不存在時，去 XXMI 開完遊戲回來就重看一次
@@ -528,7 +554,23 @@ export default function App() {
     if (gid === 'EFMI') setLoader('xxmi');
     openFromOverview(gid, 'local', { category });
   };
-  const dismissJob = (j) => api.cancelJob(j.id);
+  // 穩定化 Sidebar 的回呼，讓 Sidebar 的 React.memo 確實生效
+  const sbRef = useRef({});
+  sbRef.current = { selectCategory, syncChars, fillCovers, createCat, findOnline, installFiles, act, gameId, showToast };
+  const sbSetCategory = useCallback((name) => sbRef.current.selectCategory(name), []);
+  const sbSyncChars = useCallback(() => sbRef.current.syncChars(), []);
+  const sbFillCovers = useCallback(() => sbRef.current.fillCovers(), []);
+  const sbCreateCat = useCallback((id) => sbRef.current.createCat(id), []);
+  const sbEditCategory = useCallback((c) => setPicker({ mode: 'map', category: c }), []);
+  const sbPickMissing = useCallback((c) => sbRef.current.findOnline(c), []);
+  const sbDropFiles = useCallback((target, paths) => sbRef.current.installFiles(paths, target), []);
+  const sbDropMods = useCallback((target, label, paths) => sbRef.current.act(async () => {
+    const r = await api.moveMany(sbRef.current.gameId, paths, target);
+    if (r.errors.length) sbRef.current.showToast(`移入「${label}」${r.done} 個，${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
+    else sbRef.current.showToast(`已將 ${r.done} 個 MOD 移入「${label}」`);
+  }), []);
+  const toggleJobsOpen = useCallback(() => setJobsOpen((v) => !v), []);
+  const closeJobsPanel = useCallback(() => setJobsOpen(false), []);
   // 開遊戲前先檢查（設定 prelaunchCheck 可以關掉）；XXMI 視窗（gui）不檢查
   const [prelaunch, setPrelaunch] = useState(null);
   // 「先處理」要 LocalView 打開哪個視窗：{ n, gameId, open }，處理過就清掉，切分頁回來才不會又跳出來
@@ -753,7 +795,7 @@ export default function App() {
           </button>
         ))}
         <div className="spacer" />
-        <JobsButton jobs={jobs} open={jobsOpen} onToggle={() => setJobsOpen((v) => !v)} />
+        <JobsButton open={jobsOpen} onToggle={toggleJobsOpen} />
         <button className="game settings-btn" onClick={() => setShowPalette(true)} title="指令面板：切遊戲、跳分頁、找角色或 MOD、執行動作（Ctrl+K）">🔍 搜尋</button>
         <button className="game settings-btn" onClick={() => setShowSettings(true)}>⚙ 設定</button>
       </nav>
@@ -761,19 +803,15 @@ export default function App() {
       {!isHome && (
         <Sidebar
           game={game} gameId={gameId} isEff={isEff} setLoader={setLoader} data={data} totalOn={totalOn} visibleCount={allCount}
-          syncing={syncing} busy={busy} coversToFill={coversToFill} syncChars={syncChars} fillCovers={fillCovers}
+          syncing={syncing} busy={busy} coversToFill={coversToFill} syncChars={sbSyncChars} fillCovers={sbFillCovers}
           sort={sort} setSort={setSort} facet={facet} setFacet={setFacet} facetOptions={facetOptions} facetActive={facetActive}
-          category={category} setCategory={selectCategory} charCats={charCats} otherCats={otherCats}
-          missingChars={missingChars} showMissing={showMissing} setShowMissing={setShowMissing} createCat={createCat}
-          onEditCategory={(c) => setPicker({ mode: 'map', category: c })}
+          category={category} setCategory={sbSetCategory} charCats={charCats} otherCats={otherCats}
+          missingChars={missingChars} showMissing={showMissing} setShowMissing={setShowMissing} createCat={sbCreateCat}
+          onEditCategory={sbEditCategory}
           conflictsByCat={insights.conflictsByCat}
-          onPickMissing={view === 'online' ? findOnline : null}
-          onDropFiles={isEff ? null : (target, paths) => installFiles(paths, target)}
-          onDropMods={isEff ? null : (target, label, paths) => act(async () => {
-            const r = await api.moveMany(gameId, paths, target);
-            if (r.errors.length) showToast(`移入「${label}」${r.done} 個，${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
-            else showToast(`已將 ${r.done} 個 MOD 移入「${label}」`);
-          })}
+          onPickMissing={view === 'online' ? sbPickMissing : null}
+          onDropFiles={isEff ? null : sbDropFiles}
+          onDropMods={isEff ? null : sbDropMods}
         />
       )}
 
@@ -865,7 +903,7 @@ export default function App() {
         )}
       </main>
 
-      <JobsPanel jobs={jobs} open={jobsOpen} onClose={() => setJobsOpen(false)} gameNames={gameNames} onInstall={openInstall} onDismiss={dismissJob} onShowInstalled={showInstalled} />
+      <JobsPanel open={jobsOpen} onClose={closeJobsPanel} gameNames={gameNames} onInstall={openInstall} onDismiss={(j) => api.cancelJob(j.id)} onShowInstalled={showInstalled} />
 
       <PageBoundary label="對話框" floating resetKey={dialogKey}
         onClose={() => { setInstalling(null); setKeysFor(null); setPicker(null); setShowPresets(false); setShowSettings(false); setPrelaunch(null); setWelcome(false); setShowPalette(false); setShowRedeem(false); }}>

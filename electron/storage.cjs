@@ -53,19 +53,89 @@ async function dataCacheSize(userDataDir) {
   return n;
 }
 
-/** @returns { backups, archives, cache, dataCache, temp, other }（bytes） */
+const DATA_CACHE_SET = new Set(DATA_CACHE_FILES);
+const CHROMIUM_CACHE_SET = new Set(CHROMIUM_CACHES);
+const ROOT_CACHE_DIRS = new Set([...CHROMIUM_CACHES, 'thumbs', 'ShaderCache', 'GrShaderCache']);
+const isPlannerCacheName = (name) => /^endfield-.*\.json$/i.test(name) || name === 'preview-endfield.json';
+
+/**
+ * 單次分類遍歷 userDataDir，避免先算總量再重複掃描各子資料夾造成雙倍磁碟 I/O
+ * @returns { backups, archives, cache, dataCache, temp, other }（bytes）
+ */
 async function usage(userDataDir) {
-  const [total, backups, archives, cache, dataCache, dl, stg] = await Promise.all([
-    folderSize(userDataDir),
-    folderSize(path.join(userDataDir, 'backups')),
-    folderSize(path.join(userDataDir, 'archive')),
-    cacheSize(userDataDir),
-    dataCacheSize(userDataDir),
-    folderSize(path.join(userDataDir, 'downloads')),
-    folderSize(path.join(userDataDir, 'staging')),
-  ]);
-  const temp = dl + stg;
-  return { backups, archives, cache, dataCache, temp, other: Math.max(0, total - backups - archives - cache - dataCache - temp) };
+  const out = { backups: 0, archives: 0, cache: 0, dataCache: 0, temp: 0, other: 0 };
+  let top;
+  try { top = await fs.promises.readdir(userDataDir, { withFileTypes: true }); } catch { return out; }
+
+  const jobs = [];
+  const addDir = (bucket, dir) => jobs.push(folderSize(dir).then((n) => { out[bucket] += n; }));
+  const addFile = (bucket, file) => jobs.push(fileSize(file).then((n) => { out[bucket] += n; }));
+
+  for (const e of top) {
+    const full = path.join(userDataDir, e.name);
+    if (e.isFile()) {
+      addFile(DATA_CACHE_SET.has(e.name) ? 'dataCache' : 'other', full);
+      continue;
+    }
+    if (!e.isDirectory()) continue;
+    if (e.name === 'backups') addDir('backups', full);
+    else if (e.name === 'archive') addDir('archives', full);
+    else if (e.name === 'downloads' || e.name === 'staging') addDir('temp', full);
+    else if (ROOT_CACHE_DIRS.has(e.name)) addDir('cache', full);
+    else if (e.name === 'codex' || e.name === 'showcase') addDir('dataCache', full);
+    else if (e.name === 'planner') {
+      jobs.push((async () => {
+        let sub;
+        try { sub = await fs.promises.readdir(full, { withFileTypes: true }); } catch { return; }
+        await Promise.all(sub.map((x) => {
+          const p = path.join(full, x.name);
+          if (x.isFile()) return fileSize(p).then((n) => { out[isPlannerCacheName(x.name) ? 'dataCache' : 'other'] += n; });
+          if (x.isDirectory()) return folderSize(p).then((n) => { out[x.name === 'model-cache' ? 'dataCache' : 'other'] += n; });
+          return Promise.resolve();
+        }));
+      })());
+    } else if (e.name === 'gacha') {
+      jobs.push((async () => {
+        let games;
+        try { games = await fs.promises.readdir(full, { withFileTypes: true }); } catch { return; }
+        await Promise.all(games.map(async (g) => {
+          const gp = path.join(full, g.name);
+          if (g.isFile()) { out.other += await fileSize(gp); return; }
+          if (!g.isDirectory()) return;
+          let items;
+          try { items = await fs.promises.readdir(gp, { withFileTypes: true }); } catch { return; }
+          await Promise.all(items.map((x) => {
+            const xp = path.join(gp, x.name);
+            if (x.isFile()) return fileSize(xp).then((n) => { out.other += n; });
+            if (x.isDirectory()) return folderSize(xp).then((n) => { out[x.name === '_meta' ? 'dataCache' : 'other'] += n; });
+            return Promise.resolve();
+          }));
+        }));
+      })());
+    } else if (e.name === 'Partitions') {
+      jobs.push((async () => {
+        let parts;
+        try { parts = await fs.promises.readdir(full, { withFileTypes: true }); } catch { return; }
+        await Promise.all(parts.map(async (pt) => {
+          const pp = path.join(full, pt.name);
+          if (pt.isFile()) { out.other += await fileSize(pp); return; }
+          if (!pt.isDirectory()) return;
+          let items;
+          try { items = await fs.promises.readdir(pp, { withFileTypes: true }); } catch { return; }
+          await Promise.all(items.map((x) => {
+            const xp = path.join(pp, x.name);
+            if (x.isFile()) return fileSize(xp).then((n) => { out.other += n; });
+            if (x.isDirectory()) return folderSize(xp).then((n) => { out[CHROMIUM_CACHE_SET.has(x.name) ? 'cache' : 'other'] += n; });
+            return Promise.resolve();
+          }));
+        }));
+      })());
+    } else {
+      addDir('other', full);
+    }
+  }
+  await Promise.all(jobs);
+  return out;
 }
 
 /** 縮圖都能從原圖重新產生；只刪 thumbs\ 裡自己產生的檔案 */
@@ -117,7 +187,23 @@ async function clearDataCache({ userDataDir, isOnline = () => true }) {
   return { freed: Math.max(0, before - await dataCacheSize(userDataDir)) };
 }
 
-function register(ipcMain, { session, userData, isOnline, isBusy, shell, onDataCacheCleared }) {
+/** 清除孤兒或失敗殘留的下載／解壓暫存（有活躍下載或安裝工作時不刪） */
+async function clearTemp({ userDataDir, hasActiveJobs = () => false }) {
+  if (hasActiveJobs()) throw new Error('目前有正在進行的下載或安裝工作，請等完成或暫停移除後再清除暫存');
+  const dl = path.join(userDataDir, 'downloads');
+  const stg = path.join(userDataDir, 'staging');
+  const before = (await folderSize(dl)) + (await folderSize(stg));
+  const emptyDir = async (dir) => {
+    let entries;
+    try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return; }
+    await Promise.all(entries.map((e) => fs.promises.rm(path.join(dir, e.name), { recursive: true, force: true }).catch(() => {})));
+  };
+  await Promise.all([emptyDir(dl), emptyDir(stg)]);
+  const after = (await folderSize(dl)) + (await folderSize(stg));
+  return { freed: Math.max(0, before - after) };
+}
+
+function register(ipcMain, { session, userData, isOnline, isBusy, hasActiveJobs, shell, onDataCacheCleared }) {
   ipcMain.handle('storage:usage', async () => ({ ...await usage(userData()), online: isOnline() }));
   ipcMain.handle('storage:clearCache', () => clearCache({ session, userDataDir: userData(), isOnline, isBusy }));
   ipcMain.handle('storage:clearDataCache', async () => {
@@ -125,7 +211,8 @@ function register(ipcMain, { session, userData, isOnline, isBusy, shell, onDataC
     try { onDataCacheCleared?.(); } catch {}
     return r;
   });
+  ipcMain.handle('storage:clearTemp', () => clearTemp({ userDataDir: userData(), hasActiveJobs }));
   ipcMain.handle('storage:openDir', () => shell?.openPath(userData()));
 }
 
-module.exports = { usage, clearCache, clearDataCache, register };
+module.exports = { usage, clearCache, clearDataCache, clearTemp, register };

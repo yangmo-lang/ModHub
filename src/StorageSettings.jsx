@@ -35,6 +35,14 @@ export default function StorageSettings({ refresh, onManageBackups }) {
       setMsg({ kind: 'info', text: `已清出 ${formatSize(r.freed)}（圖鑑與養成資料下次打開時重新下載）` });
     } catch (e) { setMsg({ kind: 'error', text: errText(e) }); } finally { setBusy(''); load(); }
   };
+  const clearTemp = async () => {
+    setBusy('temp');
+    setMsg(null);
+    try {
+      const r = await api.storageClearTemp();
+      setMsg({ kind: 'info', text: `已清出暫存 ${formatSize(r.freed)}` });
+    } catch (e) { setMsg({ kind: 'error', text: errText(e) }); } finally { setBusy(''); load(); }
+  };
   const size = (k) => (info ? formatSize(info[k] || 0) : '計算中…');
   const offline = info?.online === false;
 
@@ -56,7 +64,11 @@ export default function StorageSettings({ refresh, onManageBackups }) {
         </div>
       )}
       {info?.temp > 0 && (
-        <div className="storage-row"><span>下載暫存</span><span className="storage-size">{size('temp')}</span></div>
+        <div className="storage-row"><span>下載暫存</span><span className="storage-size">{size('temp')}</span>
+          {api.storageClearTemp && (
+            <button className="btn small" disabled={Boolean(busy) || !info} onClick={clearTemp}>{busy === 'temp' ? '清除中…' : '清除暫存'}</button>
+          )}
+        </div>
       )}
       <div className="storage-row"><span>其他資料</span><span className="storage-size">{size('other')}</span>
         {api.storageOpenDir && <button className="btn small" onClick={() => api.storageOpenDir()}>開啟資料夾</button>}
