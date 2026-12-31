@@ -1,6 +1,6 @@
 import { locale } from '../i18n/index.js';
 import React, { useState } from 'react';
-import { errText, fmtSize } from '../common.jsx';
+import { api, errText, fmtSize } from '../common.jsx';
 import { useDialog } from '../lib/useDialog.js';
 
 const day = (ms) => (ms ? new Date(ms).toLocaleDateString(locale()) : '');
@@ -28,8 +28,11 @@ export default function UpdateFileDialog({ pick, rest = 0, onPick, onClose }) {
   const [busy, setBusy] = useState(false);
   const dlg = useDialog({ onClose: busy ? null : onClose, label: '選擇要更新的檔案' });
   const [fileId, setFileId] = useState('');
+  const [q, setQ] = useState('');
   const [err, setErr] = useState('');
   const { mod, files, fileName, version, known, gone, unsure } = pick;
+  const s = q.trim().toLowerCase();
+  const shown = s ? files.filter((f) => `${f.name || ''} ${f.description || ''} ${f.version || ''}`.toLowerCase().includes(s)) : files;
   const go = async () => {
     setBusy(true);
     setErr('');
@@ -42,13 +45,19 @@ export default function UpdateFileDialog({ pick, rest = 0, onPick, onClose }) {
         <div className="card-meta">
           {unsure ? '連結來源時不確定裝的是哪個檔案。' : known && fileName ? `目前裝的：${fileName}${version ? `（v${String(version).replace(/^v/i, '')}）` : ''}。${gone ? '這個檔案已經不在頁面上。' : '有好幾個名稱相近的新檔案。'}` : '安裝時沒有記下是哪個檔案。'}
           同一頁常放不同造型，請看說明再選。
+          {mod.origin?.url && <> <button type="button" className="link" onClick={() => api.openExternal(mod.origin.url)}>在網站查看</button></>}
         </div>
-        <div className="file-picks"><FileList files={files} value={fileId} onChange={setFileId} name="update-file" /></div>
+        {files.length > 6 && (
+          <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜尋檔名或說明…" aria-label="搜尋檔案" />
+        )}
+        <div className="file-picks">
+          {shown.length > 0 ? <FileList files={shown} value={fileId} onChange={setFileId} name="update-file" /> : <div className="empty small">沒有符合的檔案</div>}
+        </div>
         {err && <div className="error-text">{err}</div>}
         <div className="row end">
           {rest > 0 && <span className="card-meta">後面還有 {rest} 個要選</span>}
           <button className="btn ghost" disabled={busy} onClick={onClose}>{rest > 0 ? '跳過這個' : '取消'}</button>
-          <button className="btn primary" disabled={busy || !fileId} onClick={go}>{busy ? '處理中…' : '下載這個檔案'}</button>
+          <button className="btn primary" disabled={busy || !fileId || !shown.some((f) => f.id === fileId)} onClick={go}>{busy ? '處理中…' : '下載這個檔案'}</button>
         </div>
       </div>
     </div>

@@ -13,7 +13,7 @@ const when = (ms) => {
  * refreshOnFocus：切回視窗時也重讀（所在頁面沒有自己做這件事時）
  * onRerun：只重跑沒完成的項目（一條龍會自己略過已成功的，MaaEnd 由 ModHub 暫時取消勾選），有失敗或沒執行時顯示「重跑」
  */
-export default function DailyResult({ tool, result, onRefresh, onRerun, rerunDisabled = false, refreshOnFocus = false }) {
+export default function DailyResult({ tool, result, onRefresh, onRerun, onReordered, rerunDisabled = false, refreshOnFocus = false }) {
   const refresh = useRef(onRefresh);
   refresh.current = onRefresh;
   useEffect(() => {
@@ -64,7 +64,7 @@ export default function DailyResult({ tool, result, onRefresh, onRerun, rerunDis
       {tool === 'od' && !cause && result.fail > 0 && result.ok === 0 && <span className="error-text">全部失敗通常是遊戲停在登入、更新或公告畫面，請手動開一次遊戲確認</span>}
       {warnings.map((w) => <span key={w} className="card-meta">提醒：{w}</span>)}
       {tool === 'me' && result.reorder && !busy && (
-        <div className="row"><button type="button" className="btn small" onClick={() => tell(async () => { await api.meRewardLast(); return '已把領獎勵移到後面，下次執行就會照新的順序'; })}>幫我調整順序</button></div>
+        <div className="row"><button type="button" className="btn small" onClick={() => tell(async () => { await api.meRewardLast(); onReordered?.(); return '已把領獎勵移到後面，下次執行就會照新的順序'; })}>幫我調整順序</button></div>
       )}
       {result.retried && !busy && <span className="card-meta">第一次因為「{result.retried}」沒跑完，已自動重跑一次</span>}
       {result.retryNote && !busy && <span className="card-meta">沒有自動重跑：{result.retryNote}</span>}

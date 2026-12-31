@@ -1,4 +1,17 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, protocol, net, globalShortcut, screen, Tray, Menu, session, nativeImage } = require('electron');
+
+// 冒煙測試（scripts/smoke.cjs）用另一個資料夾當 userData，不碰使用者真正的設定；要在單一實例鎖之前設定
+if (!app.isPackaged && process.env.MODHUB_USER_DATA) app.setPath('userData', process.env.MODHUB_USER_DATA);
+// 只允許一個 ModHub；第二次啟動（例如點 nxm:// 連結）在載入其餘模組前立即退出，省下數百毫秒
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  main();
+}
+
+function main() {
+
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -8,7 +21,6 @@ const config = require('./config.cjs');
 const store = require('./json-store.cjs');
 const chars = require('./characters.cjs');
 const skland = require('./skland.cjs');
-const dataTransfer = require('./data-transfer.cjs');
 
 const charCache = new Map(); // gameId → { data, index }
 function getChars(gameId) {
@@ -69,8 +81,6 @@ const { restrictAllSessions } = require('./permissions.cjs');
 const i18n = require('./i18n/main.cjs');
 
 const isDev = process.argv.includes('--dev');
-// 冒煙測試（scripts/smoke.cjs）用另一個資料夾當 userData，不碰使用者真正的設定；要在單一實例鎖之前設定
-if (!app.isPackaged && process.env.MODHUB_USER_DATA) app.setPath('userData', process.env.MODHUB_USER_DATA);
 const logger = require('./logger.cjs');
 const startup = require('./startup.cjs');
 const crashGuard = require('./crash-guard.cjs');
@@ -80,29 +90,26 @@ logger.captureConsole();
 logger.wrapIpc(ipcMain);
 // 用內建顯示卡畫：不然縮在系統匣時也一直佔著獨立顯示卡的記憶體，那是遊戲要用的
 app.commandLine.appendSwitch('force_low_power_gpu');
-restrictAllSessions(app);
+const INDEX_FILE = path.join(__dirname, '..', 'dist', 'index.html');
+const isAppUrl = navGuard.appUrlMatcher({ isDev, indexFile: INDEX_FILE });
+restrictAllSessions(app, { isAppUrl });
 i18n.install({ dialog, Menu });
 let settings;
 
-// 只允許一個 ModHub；第二次啟動（例如點 nxm:// 連結）把參數交給既有視窗
+// 第二次啟動（例如點 nxm:// 連結）把參數交給既有視窗
 let handleNxm = null;
 let mainWin = null;
 let overlay = null;
 let video = null; // 攻略影片視窗
 const pendingNxm = [];
 const nxmFromArgv = (argv) => argv.filter((a) => /^nxm:\/\//i.test(a));
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
-  app.quit();
-} else {
-  pendingNxm.push(...nxmFromArgv(process.argv));
-  app.on('second-instance', (_e, argv) => {
-    // ModHub.exe --toggle-overlay：叫出 / 收起疊加介面（可綁到搖桿或其他快捷鍵工具）
-    if (argv.includes('--toggle-overlay')) { overlay?.toggle(); return; }
-    showMain();
-    for (const l of nxmFromArgv(argv)) (handleNxm ? handleNxm(l) : pendingNxm.push(l));
-  });
-}
+pendingNxm.push(...nxmFromArgv(process.argv));
+app.on('second-instance', (_e, argv) => {
+  // ModHub.exe --toggle-overlay：叫出 / 收起疊加介面（可綁到搖桿或其他快捷鍵工具）
+  if (argv.includes('--toggle-overlay')) { overlay?.toggle(); return; }
+  showMain();
+  for (const l of nxmFromArgv(argv)) (handleNxm ? handleNxm(l) : pendingNxm.push(l));
+});
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'modimg', privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -149,13 +156,12 @@ function isInsideAnyRoot(p) {
 }
 
 // 主視窗與疊加介面共用同一份前端，疊加介面用 #overlay
-const INDEX_FILE = path.join(__dirname, '..', 'dist', 'index.html');
 const guardedWindows = new WeakSet();
 function loadRenderer(win, hash) {
   if (!guardedWindows.has(win)) {
     guardedWindows.add(win);
     navGuard.guard(win.webContents, {
-      isAppUrl: navGuard.appUrlMatcher({ isDev, indexFile: INDEX_FILE }),
+      isAppUrl,
       allowExternal: (url) => online.ALLOWED_EXTERNAL.test(String(url)),
       openExternal: (url) => shell.openExternal(url).catch(() => {}),
       log: (msg) => logger.write('WARN', msg),
@@ -501,13 +507,21 @@ app.whenReady().then(() => {
     return publicSettings();
   });
 
-  // 設定與資料的匯出 / 匯入（換電腦、重灌用）
-  // 介面可改的設定 + 背景樣式 + 三月七小助手設定；不帶「上次執行」這類每台電腦自己的狀態
-  const TRANSFER_KEYS = [...RENDERER_KEYS, 'bgDim', 'bgBlur', 'overlayHotkey', ...Object.keys(require('./m7a.cjs').DEFAULTS)]
-    .filter((k) => !/Last(RunDate|RunAt|ScheduleKey)$/.test(k));
-  const transferDefaults = Object.assign({}, ...['./config.cjs', './m7a.cjs', './onedragon.cjs', './maaend.cjs', './daily-chain.cjs'].map((f) => { const m = require(f); return m.DEFAULT_SETTINGS || m.DEFAULTS; }));
+  // 設定與資料的匯出 / 匯入（換電腦、重灌用；首次觸發才載入模組，加快啟動）
   let pendingImport = null;
+  let dtCache = null;
+  const getDataTransfer = () => {
+    if (!dtCache) {
+      const dataTransfer = require('./data-transfer.cjs');
+      const TRANSFER_KEYS = [...RENDERER_KEYS, 'bgDim', 'bgBlur', 'overlayHotkey', ...Object.keys(require('./m7a.cjs').DEFAULTS)]
+        .filter((k) => !/Last(RunDate|RunAt|ScheduleKey)$/.test(k));
+      const transferDefaults = Object.assign({}, ...['./config.cjs', './m7a.cjs', './onedragon.cjs', './maaend.cjs', './daily-chain.cjs'].map((f) => { const m = require(f); return m.DEFAULT_SETTINGS || m.DEFAULTS; }));
+      dtCache = { dataTransfer, TRANSFER_KEYS, transferDefaults };
+    }
+    return dtCache;
+  };
   ipcMain.handle('data:export', async () => {
+    const { dataTransfer, TRANSFER_KEYS } = getDataTransfer();
     const d = new Date();
     const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
     const r = await dialog.showSaveDialog(mainWin, {
@@ -521,6 +535,7 @@ app.whenReady().then(() => {
     return { file: r.filePath, summary: dataTransfer.summarize(data) };
   });
   ipcMain.handle('data:importPick', async () => {
+    const { dataTransfer, TRANSFER_KEYS } = getDataTransfer();
     const r = await dialog.showOpenDialog(mainWin, {
       title: '選擇 ModHub 匯出的資料檔',
       properties: ['openFile'],
@@ -534,6 +549,7 @@ app.whenReady().then(() => {
     return { file: r.filePaths[0], version: data.version, exportedAt: data.exportedAt, summary: dataTransfer.summarize(data, { settingKeys: TRANSFER_KEYS }) };
   });
   ipcMain.handle('data:importApply', (_e, sections) => {
+    const { dataTransfer, TRANSFER_KEYS, transferDefaults } = getDataTransfer();
     if (!pendingImport) throw new Error('請先選擇要匯入的檔案');
     const r = dataTransfer.applyImport(app.getPath('userData'), settings, pendingImport, sections, { settingKeys: TRANSFER_KEYS, defaults: transferDefaults });
     pendingImport = null;
@@ -547,8 +563,10 @@ app.whenReady().then(() => {
       try { startup.applyLoginItem(app, settings.openAtLogin); } catch (e) { logger.write('WARN', '開機啟動設定失敗', e); }
     }
     if (before.overlayHotkey !== settings.overlayHotkey && settings.overlayHotkey !== undefined) {
-      try { setPanelHotkey(settings.overlayHotkey); tray?.refreshMenu(); } catch (e) { logger.write('WARN', '匯入的面板快捷鍵無法使用', e); }
+      try { setPanelHotkey(settings.overlayHotkey); } catch (e) { logger.write('WARN', '匯入的面板快捷鍵無法使用', e); }
     }
+    tray?.refreshMenu();
+    trimMainMemory();
     return { done: r.done, backupDir: r.backupDir, skipped: r.skipped };
   });
 
@@ -600,7 +618,7 @@ app.whenReady().then(() => {
   });
 
   // ---- 抽卡紀錄 ----
-  gacha.register(ipcMain, {
+  const gachaApi = gacha.register(ipcMain, {
     userData: () => app.getPath('userData'),
     appVersion: () => app.getVersion(),
     xxmiRoot: () => settings.xxmiRoot,
@@ -616,6 +634,15 @@ app.whenReady().then(() => {
     getCodex: (gameId) => codex.getCodex(app.getPath('userData'), gameId, { loadWiki: () => skland.loadWiki(), DETAIL: skland.DETAIL }),
     ownUid: (gameId) => recordsMain.ownUid(app.getPath('userData'), gameId),
   });
+
+  // ---- 戰績（角色狀況與深淵類挑戰） ----
+  const recordsApi = recordsMain.register(ipcMain, {
+    userData: () => app.getPath('userData'),
+    getShowcase: (gameId, uid) => showcase.saved(gameId, uid),
+    getCodex: (gameId) => codex.getCodex(app.getPath('userData'), gameId, { loadWiki: () => skland.loadWiki(), DETAIL: skland.DETAIL }),
+    emit: emitAll,
+  });
+  ({ bannerPng } = recordsApi);
   trimMainMemory = () => {
     charCache.clear();
     codexDetail?.clear?.();
@@ -623,15 +650,9 @@ app.whenReady().then(() => {
     plannerApi?.trimMemory?.();
     showcase?.trimMemory?.();
     modsApi?.trimMemory?.();
+    gachaApi?.trimMemory?.();
+    recordsApi?.trimMemory?.();
   };
-
-  // ---- 戰績（角色狀況與深淵類挑戰） ----
-  ({ bannerPng } = recordsMain.register(ipcMain, {
-    userData: () => app.getPath('userData'),
-    getShowcase: (gameId, uid) => showcase.saved(gameId, uid),
-    getCodex: (gameId) => codex.getCodex(app.getPath('userData'), gameId, { loadWiki: () => skland.loadWiki(), DETAIL: skland.DETAIL }),
-    emit: emitAll,
-  }));
 
   // ---- HoYoLAB 每日：即時便籤、每日簽到（可定時）、兌換碼 ----
   hoyoDailyMain.register(ipcMain, {
@@ -830,7 +851,7 @@ app.whenReady().then(() => {
   // ---------- 內嵌互動地圖 ----------
   maps.setupMapWebviews({ app, session, shell, isVideoHost: (wc) => video?.window?.webContents === wc, onVideoBlocked: () => video?.note('這個連結不能在小視窗裡開') });
   setTimeout(trimCache, 60000);
-  require('./storage.cjs').register(ipcMain, { session, userData: () => app.getPath('userData'), isOnline: () => net.isOnline(), isBusy: sessionBusy, shell });
+  require('./storage.cjs').register(ipcMain, { session, userData: () => app.getPath('userData'), isOnline: () => net.isOnline(), isBusy: sessionBusy, shell, onDataCacheCleared: () => trimMainMemory() });
   setTimeout(() => chars.shrinkStoredAvatars(app.getPath('userData')), 75000); // 舊的大頭像慢慢縮小
   ipcMain.handle('maps:list', () => maps.MAPS);
   ipcMain.handle('blueprint:sites', () => maps.blueprintSites(i18n.lang()));
@@ -849,7 +870,7 @@ app.whenReady().then(() => {
   try { overlay.setHotkey(savedHotkey); } catch (e) { hotkeyError = e.message; }
   ipcMain.handle('daily:others', (_e, id) => dailyOthers(String(id)));
   ipcMain.handle('game:running', (_e, gameId) => overlayMod.isGameRunning(gameById(gameId).id));
-  ipcMain.handle('overlay:getHotkey', () => ({ hotkey: overlay.hotkey, saved: savedHotkey, default: overlayMod.DEFAULT_HOTKEY, error: hotkeyError }));
+  ipcMain.handle('overlay:getHotkey', () => ({ hotkey: overlay.hotkey, saved: settings.overlayHotkey ?? overlayMod.DEFAULT_HOTKEY, default: overlayMod.DEFAULT_HOTKEY, error: hotkeyError }));
   ipcMain.handle('overlay:setHotkey', (_e, key) => {
     const hotkey = setPanelHotkey(String(key ?? ''));
     hotkeyError = '';
@@ -883,7 +904,7 @@ app.whenReady().then(() => {
   ipcMain.handle('video:hide', () => video.hide());
   ipcMain.handle('video:close', () => video.close());
   ipcMain.handle('video:state', () => video.state());
-  ipcMain.handle('video:set', (_e, patch) => video.set({ opacity: Number(patch?.opacity ?? NaN), danmaku: patch?.danmaku }));
+  ipcMain.handle('video:set', (_e, patch) => video.set({ opacity: Number(patch?.opacity ?? NaN), danmaku: patch?.danmaku, muted: patch?.muted }));
   ipcMain.handle('video:size', (_e, size) => video.size(String(size)));
   ipcMain.handle('video:lock', (_e, on) => video.lock(Boolean(on)));
   ipcMain.handle('video:control', (_e, action) => video.control(String(action)));
@@ -905,7 +926,10 @@ app.whenReady().then(() => {
     onLaunch: (gameId, opts) => launchXxmi(gameId, { gui: Boolean(opts?.gui) }),
     getPresets: () => modsApi.presetMenu(),
     onApplyPreset: (gameId, id) => modsApi.applyPreset(gameId, id),
-    onRandomize: (gameId) => modsApi.randomize(gameId),
+    onRandomize: (gameId) => {
+      const r = settings.randomOnLaunch?.[gameId] || {};
+      return modsApi.randomize(gameId, { tag: r.tag || '', excludeTag: r.excludeTag || '', onlyActive: Boolean(r.onlyActive) });
+    },
     onOverlay: () => overlay?.show(),
     canQuit: confirmQuit,
     onQuit: () => app.quit(), // quitting 在 before-quit 確認過才設
@@ -944,3 +968,4 @@ app.on('before-quit', (e) => {
   const login = require('./gacha/login.cjs');
   Promise.race([login.flushAll(), new Promise((r) => setTimeout(r, 2000))]).finally(() => app.quit());
 });
+}

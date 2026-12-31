@@ -24,12 +24,17 @@ function register(ipcMain, ctx) {
 
   // 執行後監看三月七小助手的執行紀錄；沒有紀錄就不回報（見 daily-result.cjs summarizeM7a）
   let watchedSince = 0;
+  let leftoverSince = 0; // 本次工作階段由 ModHub 啟動且已跑完但視窗仍開著的那一次；關掉後即清零
   const report = daily.reporter(ctx, 'm7a', () => watchedSince);
   const watcher = daily.createWatcher({
     read: (since) => daily.summarizeM7a(root(), { since }),
     check: daily.processCheck((n) => n === m7a.EXE.toLowerCase(), auto.runningSet),
     isComplete: (s) => Boolean(s?.finished),
-    onEnd: (summary, reason) => { ctx.onRunEnd?.({ tool: 'm7a', summary, reason }); if (summary) report(summary, reason); else { ctx.saveSettings({ m7aReportedAt: watchedSince }); ctx.emit('daily:changed'); } }, // 沒有紀錄不通知，但總覽的「執行中」要解除
+    onEnd: (summary, reason) => {
+      if (reason === 'complete' && watchedSince > 0) leftoverSince = watchedSince;
+      ctx.onRunEnd?.({ tool: 'm7a', summary, reason });
+      if (summary) report(summary, reason); else { ctx.saveSettings({ m7aReportedAt: watchedSince }); ctx.emit('daily:changed'); }
+    }, // 沒有紀錄不通知，但總覽的「執行中」要解除
   });
 
   auto.resumeWatch({
@@ -55,12 +60,13 @@ function register(ipcMain, ctx) {
     }
   }
 
-  // 小助手跑完後視窗常停在「按 Enter 關閉」：這次的紀錄已經結束就不讓其他定時排隊空等
+  // 小助手跑完後視窗常停在「按 Enter 關閉」：僅在本次工作階段由 ModHub 啟動且跑完的殘留視窗，才不讓其他定時排隊空等
   const finishedLast = () => {
     const since = Number(m7a.options(ctx.getSettings()).m7aLastRunAt) || 0;
-    return since > 0 && Boolean(daily.summarizeM7a(root(), { since })?.finished);
+    return leftoverSince > 0 && leftoverSince === since && Boolean(daily.summarizeM7a(root(), { since })?.finished);
   };
   queue.setFinishedCheck('m7a', finishedLast);
+  queue.setGoneHandler?.('m7a', () => { leftoverSince = 0; });
 
   function status() {
     const o = m7a.options(ctx.getSettings());
@@ -103,22 +109,23 @@ function register(ipcMain, ctx) {
     if (!fs.existsSync(exe)) throw new Error('這個資料夾裡找不到 March7th Assistant.exe（只有啟動器無法從命令列自動執行）');
     const args = m7a.launchArgs(o);
     if (busy) throw new Error('三月七小助手正在準備中');
-    if (await processRunning(m7a.EXE)) {
-      // 開了「完成後暫停視窗」時，跑完的視窗會留著：定時與依序執行先正常關掉它（不強制），關不掉才放棄
-      const left = dailyRetry.AUTO.has(reason) && finishedLast();
-      try { if (left) await dailyRetry.closeGame(m7a.EXE, ctx.retryDeps); } catch { /* 下面會說 */ }
-      if (!left || await processRunning(m7a.EXE)) throw new Error('三月七小助手正在執行中，請等目前任務完成或先關閉視窗');
-    }
-
-    // config.yaml 若還沒填 game_path，從 XXMI 自動補上（不覆蓋使用者既有設定）
-    try {
-      const gameExe = m7a.findGameExe(ctx.xxmiRoot?.() || '');
-      if (gameExe) m7a.ensureGamePath(found, gameExe);
-    } catch (e) { console.warn('三月七小助手自動填入遊戲路徑失敗：', e); }
-
     busy = true;
     let since = 0;
     try {
+      if (await processRunning(m7a.EXE)) {
+        // 開了「完成後暫停視窗」時，跑完的視窗會留著：定時與依序執行先正常關掉它（不強制），關不掉才放棄
+        const left = dailyRetry.AUTO.has(reason) && finishedLast();
+        try { if (left) await dailyRetry.closeGame(m7a.EXE, ctx.retryDeps); } catch { /* 下面會說 */ }
+        if (!left || await processRunning(m7a.EXE)) throw new Error('三月七小助手正在執行中，請等目前任務完成或先關閉視窗');
+      }
+      leftoverSince = 0;
+
+      // config.yaml 若還沒填 game_path，從 XXMI 自動補上（不覆蓋使用者既有設定）
+      try {
+        const gameExe = m7a.findGameExe(ctx.xxmiRoot?.() || '');
+        if (gameExe) m7a.ensureGamePath(found, gameExe);
+      } catch (e) { console.warn('三月七小助手自動填入遊戲路徑失敗：', e); }
+
       // 等遊戲視窗出現再交給三月七小助手，避免它重複開一個未載入 MOD 的遊戲
       if (o.m7aLaunchVia === 'xxmi') {
         await auto.launchGameAndWait({ ctx, prefix: 'm7a', gameExe: m7a.GAME_EXE, titles: m7a.GAME_TITLES, gameName: '星穹鐵道', toolName: '三月七小助手' });
@@ -149,7 +156,11 @@ function register(ipcMain, ctx) {
     return dir;
   };
 
-  ipcMain.handle('m7a:status', () => auto.withRunning(status(), m7a.EXE.toLowerCase()));
+  ipcMain.handle('m7a:status', async () => {
+    const r = await auto.withRunning(status(), m7a.EXE.toLowerCase());
+    if (!r.running) leftoverSince = 0;
+    return r;
+  });
   ipcMain.handle('m7a:run', async () => {
     try { await auto.assertFree(ctx, 'm7a'); return await run('manual'); } catch (err) { ctx.emit('m7a:error', { message: err.message, reason: 'manual' }); ctx.notify?.({ title: '三月七小助手：沒有啟動', body: err.message, level: 'error', gameId: 'SRMI' }); throw err; }
   });
@@ -175,7 +186,11 @@ function register(ipcMain, ctx) {
   });
   ipcMain.handle('m7a:tasks', async () => m7aSettings.readAll(need()));
   // 查程序清單要 0.4 秒左右：和設定分開問，畫面先出來（寫入時會再擋一次）
-  ipcMain.handle('m7a:running', () => processRunning(m7a.EXE));
+  ipcMain.handle('m7a:running', async () => {
+    const on = await processRunning(m7a.EXE);
+    if (!on) leftoverSince = 0;
+    return on;
+  });
   const LOCKED = '三月七小助手正在執行任務中：請等任務結束或關閉視窗再修改設定';
   // 養成計算連動（farm-main.cjs）
   const farm = {

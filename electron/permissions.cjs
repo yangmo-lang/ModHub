@@ -6,14 +6,18 @@ const DENY = new Set([
   'fileSystem', 'hid', 'serial', 'usb', 'bluetooth',
 ]);
 
-const allowed = (permission) => !DENY.has(permission);
+const allowed = (permission, wc, isAppUrl) => (
+  permission === 'clipboard-read' && isAppUrl?.(wc?.getURL?.())
+    ? true
+    : !DENY.has(permission)
+);
 
-function restrict(ses) {
-  ses.setPermissionRequestHandler((_wc, permission, cb) => cb(allowed(permission)));
-  ses.setPermissionCheckHandler((_wc, permission) => allowed(permission));
+function restrict(ses, { isAppUrl } = {}) {
+  ses.setPermissionRequestHandler((wc, permission, cb) => cb(allowed(permission, wc, isAppUrl)));
+  ses.setPermissionCheckHandler((wc, permission) => allowed(permission, wc, isAppUrl));
 }
 
 /** 要在 app ready 之前呼叫：之後建立的每個分區（含預設的）都會套用；地圖另外設成全部拒絕 */
-const restrictAllSessions = (app) => app.on('session-created', restrict);
+const restrictAllSessions = (app, opts) => app.on('session-created', (ses) => restrict(ses, opts));
 
 module.exports = { allowed, restrict, restrictAllSessions };

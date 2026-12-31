@@ -49,7 +49,7 @@ export function startFromGroup(group, now = Date.now()) {
   let last = null;
   for (const b of group?.banners || []) {
     for (const e of b.entries || []) {
-      if (e.type === 'top' && !e.free && e.isUp != null && (!last || (e.time || 0) > (last.time || 0))) last = e;
+      if (e.type === 'top' && !e.free && (!last || (e.time || 0) > (last.time || 0))) last = e;
     }
   }
   const ended = endedBannerDays(group, now) > 0;

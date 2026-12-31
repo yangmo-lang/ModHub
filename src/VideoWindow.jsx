@@ -2,15 +2,16 @@ import React, { useEffect, useRef, useState } from 'react';
 import { api, errText } from './common.jsx';
 import { useAppearance } from './theme.js';
 import { lang } from './i18n/index.js';
-import { guideQuery, isVideoPage, parseVideoInput, readVideoMemory, sameVideo, saveVideoMemory, searchUrl, siteOf, VIDEO_HOTKEYS, withTime } from './lib/videoUrl.js';
+import { guideQuery, isVideoPage, parseVideoInput, pushRecentVideo, readRecentVideos, readVideoMemory, sameVideo, saveVideoMemory, searchUrl, siteOf, VIDEO_HOTKEYS, withTime } from './lib/videoUrl.js';
 
 const PARTITION = 'persist:modhub-video';
 const SHORT = { SRMI: '星鐵', ZZMI: '絕區零', WWMI: '鳴潮', EFMI: '終末地', GIMI: '原神' };
 const SIZES = [['s', '小'], ['m', '中'], ['l', '大']];
+const RATES = [1, 1.25, 1.5, 2];
 // 在影片網頁裡讀目前看到幾秒；廣告中不算
 const READ_TIME = `(() => {
   if (document.querySelector('#movie_player.ad-showing')) return null;
-  const v = [...document.querySelectorAll('video')].filter((x) => x.clientWidth > 0).sort((a, b) => b.clientWidth - a.clientWidth)[0];
+  const v = [...document.querySelectorAll('video, bwp-video')].filter((x) => x.clientWidth > 0).sort((a, b) => b.clientWidth - a.clientWidth)[0];
   return v ? [location.href, v.currentTime, v.duration] : null;
 })()`;
 const SLEEP_MS = 10 * 60 * 1000;
@@ -38,7 +39,10 @@ export default function VideoWindow() {
   const [failed, setFailed] = useState(null); // { reason, url }；網頁當掉是 { crashed, url }
   const [menu, setMenu] = useState(false);
   const [help, setHelp] = useState(false);
+  const [rate, setRate] = useState(1);
+  const [recent, setRecent] = useState([]);
   const [hover, setHover] = useState(false);
+  const muted = Boolean(st.muted);
   const [typing, setTyping] = useState(false);
   const [flash, setFlash] = useState(false); // 剛進「只看影片」：工具列和提示先露出 2 秒
   const [lockHint, setLockHint] = useState(false);
@@ -52,6 +56,8 @@ export default function VideoWindow() {
   const current = useRef(''); // webview 目前的網址
   const gameRef = useRef(null);
   gameRef.current = game;
+  const rateRef = useRef(1);
+  rateRef.current = rate;
   const shown = useRef(true);
   shown.current = st.visible !== false;
 
@@ -89,6 +95,7 @@ export default function VideoWindow() {
     gameRef.current = gameId;
     setGame(gameId);
     setSiteId(site.id);
+    setRecent(readRecentVideos(gameId));
     saveVideoMemory(gameId, { site: site.id });
     go(mem.url && siteOf(mem.url) === site.id ? mem.url : searchUrl(site, guideQuery(gameId, site.id, lang())));
   };
@@ -118,9 +125,20 @@ export default function VideoWindow() {
     // 只看影片時外層不接滑鼠（見 .vw:fullscreen），裡面真正放影片的 iframe 要自己接
     const frame = wv.shadowRoot?.querySelector('iframe');
     if (frame) frame.style.pointerEvents = 'auto';
+    const applyRate = (r) => {
+      if (!ready.current || r === 1) return;
+      wv.executeJavaScript(`document.querySelectorAll('video, bwp-video').forEach((v)=>{v.playbackRate=${Number(r) || 1};})`).catch(() => {});
+    };
     const onReady = () => {
       ready.current = true;
       if (pending.current) { wv.loadURL(pending.current)?.catch?.(() => {}); pending.current = ''; }
+      applyRate(rateRef.current);
+    };
+    const onTitle = (e) => {
+      const url = current.current;
+      if (gameRef.current && isVideoPage(url) && e?.title) {
+        setRecent(pushRecentVideo(gameRef.current, url, e.title));
+      }
     };
     const onStart = () => setFailed(null);
     // -3 = 被取消（換頁），不算失敗
@@ -138,9 +156,12 @@ export default function VideoWindow() {
       // 同一支影片只是網址變了（網站把 t 拿掉）：留著記住的秒數
       const known = readVideoMemory()[gameRef.current]?.url;
       saveVideoMemory(gameRef.current, isVideoPage(e.url) && !(known && sameVideo(known, e.url)) ? { site, url: e.url } : { site });
+      // 不拿此時尚未更新的 wv.getTitle()，先用既有標題或網址，由 page-title-updated 補上新標題
+      if (isVideoPage(e.url) && gameRef.current) setRecent(pushRecentVideo(gameRef.current, e.url, ''));
+      applyRate(rateRef.current);
     };
     const closeMenu = () => setMenu(false); // 點到影片就收起選單
-    const events = [['dom-ready', onReady], ['did-start-loading', onStart], ['did-fail-load', onFail], ['render-process-gone', onGone], ['did-navigate', onNav], ['did-navigate-in-page', onNav], ['focus', closeMenu]];
+    const events = [['dom-ready', onReady], ['did-start-loading', onStart], ['did-fail-load', onFail], ['render-process-gone', onGone], ['did-navigate', onNav], ['did-navigate-in-page', onNav], ['page-title-updated', onTitle], ['focus', closeMenu]];
     events.forEach(([n, f]) => wv.addEventListener(n, f));
     return () => events.forEach(([n, f]) => wv.removeEventListener(n, f));
   }, [mounted]);
@@ -185,6 +206,9 @@ export default function VideoWindow() {
   };
   useEffect(() => {
     if (!st.playing) return undefined;
+    if (ready.current && rateRef.current !== 1) {
+      web.current?.executeJavaScript?.(`document.querySelectorAll('video, bwp-video').forEach((v)=>{v.playbackRate=${Number(rateRef.current) || 1};})`).catch(() => {});
+    }
     const t = setInterval(keepTime, 15000);
     return () => { clearInterval(t); keepTime(); }; // 暫停、收起時也記一次
   }, [st.playing]);
@@ -236,6 +260,21 @@ export default function VideoWindow() {
   const control = (cmd) => api.videoControl(cmd).then((r) => { if (r && !r.ok) setMsg(r.message || '這一頁沒有可以控制的影片'); }).catch((e) => setMsg(errText(e)));
   const lock = () => { setMenu(false); Promise.resolve(api.videoLock(true)).catch((e) => setMsg(errText(e))); };
   const opacity = (v) => { setSt((s) => ({ ...s, opacity: v / 100 })); api.videoSet({ opacity: v / 100 }); };
+  const toggleMute = () => {
+    const next = !muted;
+    setSt((s) => ({ ...s, muted: next }));
+    api.videoSet({ muted: next });
+  };
+  const pickRate = (r) => {
+    setRate(r);
+    if (ready.current) web.current?.executeJavaScript?.(`document.querySelectorAll('video, bwp-video').forEach((v)=>{v.playbackRate=${r};})`).catch(() => {});
+  };
+  const copyUrl = () => {
+    const u = current.current;
+    if (!u) return;
+    navigator.clipboard?.writeText(u).then(() => setMsg('已複製網址')).catch(() => setMsg('無法複製網址'));
+    setMenu(false);
+  };
   const toggleMenu = () => { setMenu((v) => !v); setHelp(false); };
   const key = (name) => (st.hotkeyErrors?.[name] ? '' : st.hotkeys[name] || ''); // 沒註冊成功的不要顯示成能用
   const tip = (label, name) => (key(name) ? `${label}（${key(name)}）` : label);
@@ -295,10 +334,24 @@ export default function VideoWindow() {
                 <input type="checkbox" checked={Boolean(st.danmaku)} onChange={(e) => api.videoSet({ danmaku: e.target.checked })} />顯示彈幕（較吃效能）
               </label>
             )}
+            <div className="vw-row">倍速
+              <div className="seg">{RATES.map((r) => <button key={r} className={rate === r ? 'active' : ''} onClick={() => pickRate(r)}>{r}x</button>)}</div>
+            </div>
             <div className="vw-row">大小
               <div className="seg">{SIZES.map(([id, label]) => <button key={id} onClick={() => api.videoSize(id)}>{label}</button>)}</div>
+              <button className={`vw-btn ${muted ? 'active' : ''}`} aria-pressed={muted} onClick={toggleMute} title={muted ? '取消靜音' : '靜音'}>{muted ? '🔇' : '🔊'}</button>
             </div>
+            {recent.length > 0 && (
+              <div className="vw-recent">
+                <small className="muted">最近觀看</small>
+                {recent.map((r) => (
+                  <button key={r.url} className="vw-item" title={r.title} onClick={() => { setMenu(false); go(r.url); }}>{r.title}</button>
+                ))}
+              </div>
+            )}
             <button className="vw-item" onClick={lock}>鎖定（滑鼠穿過）{key('lock') && <kbd>{key('lock')}</kbd>}</button>
+            <button className="vw-item" disabled={!src} onClick={() => { setMenu(false); web.current?.reload?.(); }}>↻ 重新整理</button>
+            <button className="vw-item" disabled={!src} onClick={copyUrl}>📋 複製網址</button>
             <button className="vw-item" disabled={!src} onClick={() => { setMenu(false); Promise.resolve(api.openExternal(current.current)).catch((e) => setMsg(errText(e))); }}>在瀏覽器開啟</button>
             <button className="vw-item" aria-expanded={help} onClick={() => setHelp(!help)}>快捷鍵一覽</button>
             {help && (

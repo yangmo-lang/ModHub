@@ -23,8 +23,13 @@ function describe(v) {
 /** 把使用者資料夾換成 %USERNAME%，避免診斷資訊帶出真名 */
 function redact(text, home = os.homedir(), user = os.userInfo?.().username) {
   let s = String(text);
-  if (home) s = s.split(home).join('%USERPROFILE%');
-  if (user && user.length > 2) s = s.replace(new RegExp(user.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '%USERNAME%');
+  const esc = (v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (home) {
+    // 涵蓋一般路徑、JSON.stringify 產生的雙反斜線路徑，以及正斜線路徑（Windows 不分大小寫）
+    const forms = [...new Set([home, home.replace(/\\/g, '\\\\'), home.replace(/\\/g, '/')])];
+    for (const form of forms) s = s.replace(new RegExp(esc(form), 'gi'), '%USERPROFILE%');
+  }
+  if (user && user.length > 2) s = s.replace(new RegExp(esc(user), 'gi'), '%USERNAME%');
   return s;
 }
 

@@ -92,8 +92,11 @@ export default function Welcome({ onDone, onClose, reload = () => window.locatio
                     在常見位置找不到 XXMI Launcher。還沒裝的話：①<button className="link" onClick={() => api.openExternal(XXMI_DOWNLOAD)}>到官方 GitHub 下載</button>安裝 ②在 XXMI 裡選遊戲，啟動一次 ③回來按「重新尋找」。裝在別的地方的話按「選擇資料夾…」。
                   </div>
                 )}
-                {root && !options.some((o) => o.root === root) && (
-                  <div className="wl-root on"><span><b>{root}</b><small>自己選的資料夾（要選裡面有 Resources 和 SRMI、WWMI 等子資料夾的那一層）</small></span></div>
+                {picked?.root && !options.some((o) => o.root === picked.root) && (
+                  <label className={`wl-root ${root === picked.root ? 'on' : ''}`}>
+                    <input type="radio" name="xxmi" checked={root === picked.root} onChange={() => setRoot(picked.root)} />
+                    <span><b>{picked.root}</b><small>自己選的資料夾（要選裡面有 Resources 和 SRMI、WWMI 等子資料夾的那一層）</small></span>
+                  </label>
                 )}
                 {picked?.root === root && !picked.ok && (
                   <div className="warn-box" role="alert">這個資料夾裡沒有 XXMI Launcher，選錯的話 ModHub 會找不到 MOD。請選裡面有 Resources 和 SRMI、WWMI 等子資料夾的那一層。</div>

@@ -244,8 +244,9 @@ function register(ipcMain, ctx) {
     const uid = String(result?.role?.uid || '');
     if (!uid || !result.challenges?.length) return;
     // 歷史暫時讀不到就先不存：蓋掉的話，官方已經查不到的舊期數就沒了
-    try { readHist(); } catch (e) { console.warn('戰績歷史沒有存到：', e); return; }
-    writeJsonQuiet(histFile(), history.merge(readHist(), gameId, uid, result.challenges, result.fetchedAt), { backup: true });
+    let prev;
+    try { prev = readHist(); } catch (e) { console.warn('戰績歷史沒有存到：', e); return; }
+    writeJsonQuiet(histFile(), history.merge(prev, gameId, uid, result.challenges, result.fetchedAt), { backup: true });
   };
 
   async function refresh(gameId, opts = {}) {
@@ -392,7 +393,8 @@ function register(ipcMain, ctx) {
     if (!running.has(gameId)) running.set(gameId, refresh(gameId, opts).catch((e) => { throw networkText(e); }).finally(() => running.delete(gameId)));
     return running.get(gameId);
   });
-  return { bannerPng: (v) => (lastBanner && String(lastBanner.seq) === v ? lastBanner.png : null) };
+  const trimMemory = () => { lastBanner = null; };
+  return { bannerPng: (v) => (lastBanner && String(lastBanner.seq) === v ? lastBanner.png : null), trimMemory };
 }
 
 module.exports = { register, httpJson, openEndfield, keepPrevious, keepSets, toTwDeep, resolveTeams, ownUid, linkShowcase };

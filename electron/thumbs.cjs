@@ -153,13 +153,22 @@ function imageSize(buf) {
   return null;
 }
 
-/** 讀檔案開頭的 bytes（JPEG 的 SOF 可能在 EXIF 後面，所以讀 256 KB） */
-async function readHead(file, n = 256 * 1024) {
+/** 讀檔案開頭的尺寸：PNG/GIF/BMP/WebP 全在前 64 bytes，只有 JPEG 找不到 SOF 時才讀 256 KB */
+async function readImageSize(file) {
   const fh = await fs.promises.open(file, 'r');
   try {
-    const buf = Buffer.alloc(n);
-    const { bytesRead } = await fh.read(buf, 0, n, 0);
-    return buf.subarray(0, bytesRead);
+    const small = Buffer.alloc(64);
+    const { bytesRead } = await fh.read(small, 0, 64, 0);
+    const head = small.subarray(0, bytesRead);
+    const s = imageSize(head);
+    if (s) return s;
+    // 只有 JPEG（0xFF 0xD8）的 SOF 可能排在 EXIF 之後
+    if (bytesRead >= 2 && head[0] === 0xff && head[1] === 0xd8) {
+      const big = Buffer.alloc(256 * 1024);
+      const r = await fh.read(big, 0, big.length, 0);
+      return imageSize(big.subarray(0, r.bytesRead));
+    }
+    return null;
   } finally {
     await fh.close();
   }
@@ -182,6 +191,13 @@ function limiter(max) {
 
 const defaultLimit = limiter(MAX_CONCURRENT);
 const inflight = new Map(); // 同一張縮圖同時被要很多次時只做一次
+const decisionCache = new Map(); // `${dir}|${file}|${st.size}|${st.mtimeMs}|${w}` → out | null
+const MAX_DECISIONS = 2000;
+function rememberDecision(key, val) {
+  if (decisionCache.size >= MAX_DECISIONS) decisionCache.clear();
+  decisionCache.set(key, val);
+  return val;
+}
 
 /**
  * getThumb 的非同步版本（主程序用這個）
@@ -193,14 +209,20 @@ async function getThumbAsync(dir, file, width, make, { limit = defaultLimit } = 
   let st;
   try { st = await fs.promises.stat(file); } catch { return null; }
   if (st.size < MIN_BYTES) return null;
+  const dKey = `${dir}|${file}|${st.size}|${st.mtimeMs}|${w}`;
+  if (decisionCache.has(dKey)) {
+    const cached = decisionCache.get(dKey);
+    if (cached === null) return null;
+    try { await fs.promises.access(cached); return cached; } catch { decisionCache.delete(dKey); }
+  }
   const out = path.join(dir, thumbName(file, st, w));
-  try { await fs.promises.access(out); return out; } catch {}
+  try { await fs.promises.access(out); return rememberDecision(dKey, out); } catch {}
   if (inflight.has(out)) return inflight.get(out);
   const job = limit(async () => {
-    try { await fs.promises.access(out); return out; } catch {}
+    try { await fs.promises.access(out); return rememberDecision(dKey, out); } catch {}
     let size = null;
-    try { size = imageSize(await readHead(file)); } catch {}
-    if (size && size.width <= w * 1.2) return null; // 原圖不比目標寬，直接用原圖
+    try { size = await readImageSize(file); } catch {}
+    if (size && size.width <= w * 1.2) return rememberDecision(dKey, null); // 原圖不比目標寬，直接用原圖
     let buf = null;
     try { buf = await make(file, w, size); } catch { buf = null; }
     if (!buf || !buf.length) return null;
@@ -208,7 +230,7 @@ async function getThumbAsync(dir, file, width, make, { limit = defaultLimit } = 
     const tmp = `${out}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
     await fs.promises.writeFile(tmp, buf);
     await fs.promises.rename(tmp, out);
-    return out;
+    return rememberDecision(dKey, out);
   }).finally(() => inflight.delete(out));
   inflight.set(out, job);
   return job;

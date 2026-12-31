@@ -63,7 +63,7 @@ function CatRow({ c, active, showEdit, onSelect, onEdit, conflictCount, onDropMo
 }
 
 /** 本機 MOD 左側：遊戲名稱、圖鑑同步、篩選、分類清單、尚未建立資料夾的角色 */
-export default function Sidebar({
+const Sidebar = React.memo(function Sidebar({
   game, gameId, isEff, setLoader, data, totalOn, visibleCount, syncing, busy, coversToFill,
   syncChars, fillCovers, sort, setSort, facet, setFacet, facetOptions, facetActive,
   category, setCategory, charCats, otherCats, missingChars, showMissing, setShowMissing, createCat, onEditCategory,
@@ -142,7 +142,9 @@ export default function Sidebar({
       </div>
     </aside>
   );
-}
+});
+
+export default Sidebar;
 
 /** 尚未建立資料夾的角色：按 ＋ 建立；也可以把 MOD 拖進來（建立資料夾並移入） */
 function MissingRow({ c, busy, createCat, onDropMods, onDropFiles, onPick }) {

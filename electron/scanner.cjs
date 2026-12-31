@@ -104,7 +104,7 @@ function findPreviewDeep(dir, depth = 0, assets = false) {
 function findPreviews(dir, cover, max = 8) {
   const out = [];
   const walk = (d, depth, assets) => {
-    const entries = safeReaddir(d).sort((a, b) => a.name.localeCompare(b.name));
+    const entries = safeReaddir(d).sort((a, b) => nameOrder.compare(a.name, b.name));
     for (const e of previewImages(entries, assets)) {
       if (out.length >= max * 2) return;
       out.push(path.join(d, e.name));
@@ -117,13 +117,31 @@ function findPreviews(dir, cover, max = 8) {
   return list.length > 1 ? list.slice(0, max) : undefined;
 }
 
-function countIni(dir, depth = 0) {
-  let n = 0;
-  for (const e of safeReaddir(dir)) {
-    if (e.isFile() && e.name.toLowerCase().endsWith('.ini')) n++;
-    else if (e.isDirectory() && depth < 6) n += countIni(path.join(dir, e.name), depth + 1);
-  }
-  return n;
+/** 單次遍歷 MOD 資料夾同時取得封面、多張預覽圖、ini 數與是否有 .modhub.json，避免掃描重複走三次目錄樹 */
+function inspectModDir(dir, max = 8) {
+  let preview = null;
+  let iniCount = 0;
+  let hasOrigin = false;
+  const out = [];
+  const walk = (d, depth, assets) => {
+    const raw = safeReaddir(d);
+    if (depth === 0) hasOrigin = raw.some((e) => e.isFile() && e.name.toLowerCase() === '.modhub.json');
+    const entries = depth <= 2 ? raw.sort((a, b) => nameOrder.compare(a.name, b.name)) : raw;
+    if (!preview && depth <= 3) preview = findCover(d, entries, assets);
+    if (depth <= 2 && out.length < max * 2) {
+      for (const e of previewImages(entries, assets)) {
+        if (out.length >= max * 2) break;
+        out.push(path.join(d, e.name));
+      }
+    }
+    for (const e of entries) {
+      if (e.isFile() && e.name.toLowerCase().endsWith('.ini')) iniCount++;
+      else if (e.isDirectory() && depth < 6) walk(path.join(d, e.name), depth + 1, assets || ASSET_DIR_RE.test(e.name));
+    }
+  };
+  walk(dir, 0, false);
+  const list = preview ? [preview, ...out.filter((p) => p !== preview)] : out;
+  return { preview, previews: list.length > 1 ? list.slice(0, max) : undefined, iniCount, hasOrigin };
 }
 
 const originCache = new Map(); // filePath → { sig, value }
@@ -158,9 +176,23 @@ function makeMod(fullPath, category, light = false) {
   const name = path.basename(fullPath);
   let mtime = 0;
   try { mtime = dirCache.stat(fullPath).mtimeMs; } catch {}
-  const hasOrigin = safeReaddir(fullPath).some((e) => e.isFile() && e.name.toLowerCase() === '.modhub.json');
-  const origin = hasOrigin ? readOrigin(fullPath) : null;
-  const preview = light ? null : findPreviewDeep(fullPath);
+  if (light) {
+    const hasOrigin = safeReaddir(fullPath).some((e) => e.isFile() && e.name.toLowerCase() === '.modhub.json');
+    return {
+      id: fullPath,
+      path: fullPath,
+      folderName: name,
+      name: cleanName(name),
+      enabled: !isDisabledName(name),
+      category,
+      preview: null,
+      previews: undefined,
+      iniCount: undefined,
+      mtime,
+      origin: hasOrigin ? readOrigin(fullPath) : null,
+    };
+  }
+  const info = inspectModDir(fullPath);
   return {
     id: fullPath,
     path: fullPath,
@@ -168,11 +200,11 @@ function makeMod(fullPath, category, light = false) {
     name: cleanName(name),
     enabled: !isDisabledName(name),
     category,
-    preview,
-    previews: light ? undefined : findPreviews(fullPath, preview),
-    iniCount: light ? undefined : countIni(fullPath),
+    preview: info.preview,
+    previews: info.previews,
+    iniCount: info.iniCount,
     mtime,
-    origin,
+    origin: info.hasOrigin ? readOrigin(fullPath) : null,
   };
 }
 
@@ -347,13 +379,26 @@ function moveModToCategory(modsRoot, modPath, categoryName, avatar) {
     if (rel) throw new Error('目標分類位在這個 MOD 裡面，無法移動');
     const temp = path.join(path.dirname(modPath), `.modhub-move-${Date.now()}`);
     renameDir(modPath, temp);
+    let createdCat = null;
     try {
       const catDir = createCategory(modsRoot, categoryName, avatar);
+      createdCat = catDir;
       const target = path.join(catDir, path.basename(modPath));
       fs.renameSync(temp, target);
       return target;
     } catch (e) {
-      if (fs.existsSync(temp) && !fs.existsSync(modPath)) fs.renameSync(temp, modPath); // 失敗就還原
+      if (createdCat && fs.existsSync(createdCat)) {
+        try {
+          const rest = fs.readdirSync(createdCat, { withFileTypes: true });
+          if (rest.every((f) => f.isFile() && /^_cover\.[a-z0-9]+$/i.test(f.name))) {
+            for (const f of rest) fs.rmSync(path.join(createdCat, f.name), { force: true });
+            fs.rmdirSync(createdCat);
+          }
+        } catch {}
+      }
+      if (fs.existsSync(temp) && !fs.existsSync(modPath)) {
+        try { fs.renameSync(temp, modPath); } catch {} // 失敗就還原
+      }
       throw e;
     }
   }
@@ -431,7 +476,12 @@ function renameMod(modsRoot, modPath, newName) {
     // Windows 不分大小寫：先改成暫時名稱再改回來
     const temp = path.join(dir, `.modhub-rename-${Date.now()}`);
     renameDir(modPath, temp);
-    renameDir(temp, target);
+    try {
+      renameDir(temp, target);
+    } catch (e) {
+      try { if (fs.existsSync(temp) && !fs.existsSync(modPath)) fs.renameSync(temp, modPath); } catch {}
+      throw e;
+    }
   } else {
     renameDir(modPath, target);
   }

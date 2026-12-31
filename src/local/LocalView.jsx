@@ -411,12 +411,17 @@ export default function LocalView({
   // 角色 id → 名稱對照（避免每張 MOD 卡片線性搜尋 allCharacters）
   const charById = useMemo(() => new Map((data.allCharacters || []).map((c) => [c.id, c])), [data.allCharacters]);
 
-  // 衝突清單顯示分類的繁中名稱
+  // 衝突清單顯示分類的繁中名稱（預先 memo 避免每次 render 產生新陣列破壞 ModCard React.memo）
   const catLabel = useMemo(() => {
     const m = new Map((data.categories || []).map((c) => [c.name, c.displayName || c.name]));
     return (name) => m.get(name) || name;
   }, [data.categories]);
-  const conflictsOf = (p) => conflicts.get(p)?.map((c) => ({ ...c, category: catLabel(c.category) }));
+  const conflictsByPath = useMemo(() => {
+    const out = new Map();
+    for (const [p, list] of conflicts.entries()) out.set(p, list.map((c) => ({ ...c, category: catLabel(c.category) })));
+    return out;
+  }, [conflicts, catLabel]);
+  const conflictsOf = (p) => conflictsByPath.get(p);
 
   const rename = (m, name) => act(async () => {
     const r = await api.renameMod(scanId, m.path, name);
@@ -430,24 +435,27 @@ export default function LocalView({
     if (f) showToast(`已更換「${m.name}」的預覽圖（舊的預覽圖在資源回收筒）`);
   });
 
-  // 選取一張卡片（或鍵盤焦點在卡片上）時按 Ctrl+V：剪貼簿裡的圖片當預覽圖
+  // 選取一張卡片（或鍵盤焦點在卡片上）時按 Ctrl+V：剪貼簿裡的圖片當預覽圖（透過 ref 避免每次 render 重掛監聽器）
+  const pasteRef = useRef(null);
+  pasteRef.current = { selectedMods, focusId, visibleMods, setPreview, showToast };
   useEffect(() => {
     const onPaste = (e) => {
       if (e.target.closest?.('input, textarea')) return;
-      const target = selectedMods.length === 1 ? selectedMods[0] : (!selectedMods.length && focusId ? visibleMods.find((m) => m.id === focusId) : null);
+      const { selectedMods: sm, focusId: fid, visibleMods: vm, setPreview: sp, showToast: toast } = pasteRef.current;
+      const target = sm.length === 1 ? sm[0] : (!sm.length && fid ? vm.find((m) => m.id === fid) : null);
       if (!target) return;
       const item = [...(e.clipboardData?.items || [])].find((x) => x.type.startsWith('image/'));
       if (!item) return;
       e.preventDefault();
       const file = item.getAsFile();
       const reader = new FileReader();
-      reader.onload = () => setPreview(target, { dataUrl: String(reader.result) });
-      reader.onerror = () => showToast(`讀取剪貼簿圖片失敗：${errText(reader.error)}`, 'error');
+      reader.onload = () => sp(target, { dataUrl: String(reader.result) });
+      reader.onerror = () => toast(`讀取剪貼簿圖片失敗：${errText(reader.error)}`, 'error');
       reader.readAsDataURL(file);
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  });
+  }, []);
 
   const modByPath = useMemo(() => new Map((data.mods || []).map((m) => [m.path, m])), [data.mods]);
 

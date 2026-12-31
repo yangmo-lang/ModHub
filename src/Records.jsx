@@ -27,7 +27,12 @@ const LOWER_BETTER = /排名|時間|最快/;
 const ELEMENT = { physical: '物理', fire: '火', ice: '冰', lightning: '雷', wind: '風', quantum: '量子', imaginary: '虛數' }; // 舊的星鐵紀錄存的是英文
 const refreshing = new Map(); // 遊戲 → 進行中的查詢：切走再回來時接上，結果不會不見
 const SORT_KEY = 'modhub.recordsSort';
-const savedSort = () => { try { return localStorage.getItem(SORT_KEY) === 'level' ? 'level' : 'rarity'; } catch { return 'rarity'; } };
+const savedSort = () => {
+  try {
+    const v = localStorage.getItem(SORT_KEY);
+    return v === 'level' || v === 'levelDesc' ? v : 'rarity';
+  } catch { return 'rarity'; }
+};
 
 /** plan：null 表示這款不顯示「加入養成」；否則是按鈕的狀態 */
 function CharCard({ c, plan, onRelics, onArt }) {
@@ -347,12 +352,13 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner, ca
 
   const refreshLogins = async () => { try { setLogins(await api.gachaLoginStatus(gameId)); } catch { setLogins([]); } };
   useEffect(() => {
-    setData(null); setError(''); setLogins(null); setChKey(''); setQ(''); setBannerFor(null); setBannerTeams(null); setFocus(null); setArtFor(null);
-    api.recordsGet(gameId).then(setData).catch(() => {});
+    let ok = true;
+    setData(null); setError(''); setLogins(null); setChKey(''); setQ(''); setOnlyUnmax(false); setBannerFor(null); setBannerTeams(null); setFocus(null); setArtFor(null);
+    api.recordsGet(gameId).then((d) => ok && setData(d)).catch(() => {});
     refreshLogins();
     if (refreshing.has(gameId)) follow(refreshing.get(gameId));
     const off = api.onRecordsProgress?.((p) => { if (p.gameId === gameId) setStage(p.stage); });
-    return () => { off?.(); alive.current = false; };
+    return () => { ok = false; off?.(); alive.current = false; };
   }, [gameId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 連不上而無法確認時也讓查詢可以按：按了會說明是連線問題
@@ -386,7 +392,7 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner, ca
   };
   const doLogout = async (provider) => {
     setLoginBusy(provider);
-    try { await api.gachaLogout(gameId, provider); showToast('已登出'); await refreshLogins(); } finally { setLoginBusy(''); }
+    try { await api.gachaLogout(gameId, provider); showToast('已登出'); await refreshLogins(); } catch (e) { showToast(errText(e), 'error'); } finally { setLoginBusy(''); }
   };
 
   const ownUid = data?.role?.uid;
@@ -521,8 +527,8 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner, ca
                     <option value="level">等級低 → 高</option>
                   </select>
                   <label className="check"><input type="checkbox" checked={onlyUnmax} onChange={(e) => setOnlyUnmax(e.target.checked)} />只看未滿級</label>
-                  <button className="btn" disabled={!chars.length} title={q ? `只用搜尋到的 ${chars.length} 位` : `全部 ${chars.length} 位`}
-                    onClick={() => setBannerFor(q ? chars.map((c) => c.id || c.name) : [])}>🖼 角色圖{q ? '（搜尋結果）' : ''}</button>
+                  <button className="btn" disabled={!chars.length} title={(q.trim() || onlyUnmax) ? `只用篩選後的 ${chars.length} 位` : `全部 ${chars.length} 位`}
+                    onClick={() => setBannerFor((q.trim() || onlyUnmax) ? chars.map((c) => c.id || c.name) : [])}>🖼 角色圖{(q.trim() || onlyUnmax) ? '（篩選結果）' : ''}</button>
                 </div>
                 {chars.length ? <div className="rec-chars">{chars.map((c) => <CharCard key={c.id || c.name} c={c} plan={planFor(c)} onRelics={openRelics} onArt={setArtFor} />)}</div> : <div className="card-meta">沒有符合的{T.chars}</div>}
               </>

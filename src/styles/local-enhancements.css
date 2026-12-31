@@ -96,7 +96,8 @@
 .ps-now { color: var(--on); font-weight: 600; }
 :root[data-theme='light'] .ps-now { color: #15803d; }
 .search-wrap { position: relative; display: flex; min-width: 110px; flex: 1 1 110px; }
-.toolbar .search-wrap .search { min-width: 0; width: 100%; padding-right: 32px; }
+.search-wrap .search, .row .search-wrap .search { min-width: 0; width: 100%; padding-right: 32px; }
+.bp-bar { align-items: center; }
 .search-clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); background: none; border: 0; border-radius: 6px; padding: 2px 7px; color: var(--muted); cursor: pointer; }
 .search-clear:hover, .search-clear:focus-visible { color: var(--text); background: var(--panel-2); }
 .pl-remember { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
@@ -110,7 +111,7 @@
 .g-grid .g-cell { content-visibility: auto; contain-intrinsic-size: auto 62px; }
 .codex-grid .codex-card, .codex-grid .codex-card-wrap { content-visibility: auto; contain-intrinsic-size: auto 180px; }
 .rec-char { content-visibility: auto; contain-intrinsic-size: auto 96px; }
-.g-detail-back { position: sticky; top: 0; z-index: 4; padding: 4px 0 8px; background: var(--bg); }
+.g-detail-back { position: sticky; top: 0; z-index: 4; padding: 4px 0 8px; background: #f3f4f6; }
 .grid.density-small { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
 .grid.density-small .card { contain-intrinsic-size: auto 230px; }
 .grid.density-small .card-body { padding: 8px; }
@@ -129,6 +130,7 @@
 .grid.density-list .card-title, .grid.density-list .card-title-input { flex: 1; min-width: 0; }
 .grid.density-list .card-meta { flex: 0 1 300px; min-width: 0; } /* 可以折行：裡面有「線上頁面」「連結線上來源」要按得到 */
 .grid.density-list { container-type: inline-size; }
+.grid.density-list .card-actions { margin: 0; padding: 0; border: 0; flex: none; }
 @container (max-width: 880px) {
   /* 視窗小時標題自己一行，說明和按鈕排第二行 */
   .grid.density-list .card-body { flex-wrap: wrap; gap: 4px 12px; }
@@ -136,7 +138,6 @@
   .grid.density-list .card-meta { flex: 1 1 150px; }
   .grid.density-list .card-actions { margin-left: auto; }
 }
-.grid.density-list .card-actions { margin: 0; padding: 0; border: 0; flex: none; }
 .grid.density-list .mc-tools { min-width: 170px; justify-content: flex-end; } /* 按鈕數不同時，開關仍對齊 */
 .grid.density-list .sel-box { left: 4px; top: 4px; }
 /* 有背景圖時工具列和卡片都有 backdrop-filter，各自成一層：打開選單時把工具列墊高，不然會被後面的卡片蓋住 */
@@ -242,9 +243,9 @@
 .tag-filter { padding-top: 2px; }
 /* 開遊戲前檢查 */
 .modal.prelaunch { width: min(560px, 94vw); display: flex; flex-direction: column; gap: 10px; }
-.pl-list { display: flex; flex-direction: column; gap: 10px; max-height: 50vh; overflow: auto; }
-.pl-list section { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
-.pl-list ul { margin: 4px 0 0; padding-left: 18px; font-size: 13px; }
+.prelaunch .pl-list { display: flex; flex-direction: column; gap: 10px; max-height: 50vh; overflow: auto; }
+.prelaunch .pl-list section { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.prelaunch .pl-list ul { margin: 4px 0 0; padding-left: 18px; font-size: 13px; }
 .prelaunch .row.end .spacer { flex: 1; }
 .modal.random-dialog { width: min(480px, 94vw); display: flex; flex-direction: column; gap: 10px; }
 
@@ -346,9 +347,9 @@
 .cf-info { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .ps-item.expanded { flex-direction: column; align-items: stretch; gap: 8px; }
 .ps-row-top { display: flex; align-items: center; gap: 10px; width: 100%; }
-.ps-keys { list-style: none; margin: 0; padding: 8px 10px; border-top: 1px dashed var(--line); display: flex; flex-wrap: wrap; gap: 6px; max-height: 150px; overflow: auto; }
-.ps-keys li { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--panel-2); }
-.ps-keys li.missing { color: var(--muted); text-decoration: line-through; }
+.ps-item > ul.ps-keys { list-style: none; margin: 0; padding: 8px 10px; border-top: 1px dashed var(--line); display: flex; flex-wrap: wrap; gap: 6px; max-height: 150px; overflow: auto; }
+.ps-item > ul.ps-keys li { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--panel-2); }
+.ps-item > ul.ps-keys li.missing { color: var(--muted); text-decoration: line-through; }
 .bk-filter { gap: 8px; margin-bottom: 6px; }
 .bk-filter .search { flex: 1; min-width: 140px; }
 .lightbox { max-width: min(92vw, 960px); width: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
@@ -363,11 +364,12 @@
 .plan-prog { margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 11px; background: var(--panel-2); color: var(--muted); font-variant-numeric: tabular-nums; }
 .plan-prog.done { background: rgba(74, 222, 128, 0.16); color: var(--on); }
 .step-btns { display: inline-flex; align-items: center; gap: 4px; }
-.settings-footer { position: sticky; bottom: -18px; margin: 10px -20px -18px; padding: 12px 20px; background: var(--panel); border-top: 1px solid var(--line); z-index: 6; }
+.modal > .row.end.settings-footer { position: sticky; bottom: -20px; margin: 10px -20px -20px; padding: 12px 20px; background: var(--panel); border-top: 1px solid var(--line); z-index: 6; }
 .g-search-bar { justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
 .g-search-bar .g-avg { margin: 0; }
 .g-search-wrap { max-width: 260px; flex: 0 1 260px; }
-.g-search-res { margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
-.g-hit-btn { border: 1px solid var(--line); background: var(--panel-2); color: var(--text); text-align: left; cursor: pointer; }
-.g-hit-btn:hover { border-color: var(--accent); }
+.g-search-res { margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: #fff; border: 1px solid #e5e7eb; color: #1f2328; display: flex; flex-direction: column; gap: 8px; }
+.g-hit-btn { border: 1px solid #e5e7eb; border-left: 4px solid #f59e0b; background: #fff; color: #1f2328; text-align: left; cursor: pointer; }
+.g-hit-btn.off { border-left-color: #ef4444; }
+.g-hit-btn:hover { border-color: var(--accent); border-left-color: var(--accent); }
 .pl-bulk { padding: 0 12px; gap: 12px; font-size: 12px; }

@@ -30,12 +30,17 @@ const GI_SIGNATURES = {
   10000149: ['15517'], 10000150: ['11520'],
 };
 // 終末地 6★ 幹員 → 專武（戰績沒有武器 id，用名稱對）。限定幹員依同期的特許尋訪與武器申領對照；
-// 常駐五位依五個常駐申領的主打武器，類型與屬性一致
-const EF_SIGNATURES = new Map([
+// 常駐五位依五個常駐申領的主打武器，類型與屬性一致（首次查詢 EFMI 時才建 Map，避免啟動期觸發 OpenCC）
+const EF_SIGNATURE_PAIRS = [
   ['萊萬汀', '熔鑄火焰'], ['伊馮', '藝術暴君'], ['潔爾佩塔', '使命必達'], ['湯湯', '落草'], ['洛西', '狼之緋'], ['洛茜', '狼之緋'], ['莊方宜', '孤舟'],
   ['弭弗', '赤纓'], ['卡繆', '鍍紅祝福'], ['訣', '四二式·肅陣'], ['梨諾', '曜夜的首演'], ['提弗洛斯', '寒夜幽影'], ['祀', '玉中身'], ['明河', '喚月'], ['小刻', '甜美交易'],
   ['管理員', '宏願'], ['別禮', '赫拉芬格'], ['艾爾黛拉', '滄溟星夢'], ['駿衛', '不知歸'], ['黎風', '負山'], ['餘燼', '大雷斑'],
-].map((pair) => pair.map(efKey)));
+];
+let efSigMap = null;
+function getEfSignatures() {
+  if (!efSigMap) efSigMap = new Map(EF_SIGNATURE_PAIRS.map((pair) => pair.map(efKey)));
+  return efSigMap;
+}
 /** 國服（森空島）回簡體、國際服回繁體：都轉成簡體再比 */
 function efKey(name) { return toCn(normalizeName(name)); }
 // 星鐵常駐 5★ 角色與各自的光錐（姬子、克拉拉、布洛妮婭、瓦爾特、傑帕德、彥卿、白露），nanoka 連不上時也認得
@@ -59,7 +64,7 @@ function isSignature(gameId, char, weapon, hsrSig = {}) {
   const cid = String(char.id ?? '');
   const wid = String(weapon.id ?? '');
   if (gameId === 'GIMI') return Boolean(GI_SIGNATURES[cid]?.includes(wid));
-  if (gameId === 'EFMI') return Boolean(weapon.name) && EF_SIGNATURES.get(efKey(char.name)) === efKey(weapon.name);
+  if (gameId === 'EFMI') return Boolean(weapon.name) && getEfSignatures().get(efKey(char.name)) === efKey(weapon.name);
   if (!wid) return true; // 舊的快取沒有武器 id：只能看稀有度
   if (gameId === 'ZZMI') return wid === zzzSignatureId(cid);
   if (gameId === 'SRMI') {

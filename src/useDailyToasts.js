@@ -12,13 +12,15 @@ export default function useDailyToasts(toast, openDaily) {
   const see = (gameId) => (gameId && openRef.current ? { label: '看結果', plain: true, run: () => openRef.current(gameId) } : null);
   // 視窗隱藏時累積的系統通知：打開（含從縮小、系統匣叫回）後依序顯示，一次只有一則提示，所以錯開時間
   useEffect(() => {
+    let alive = true;
     const timers = new Set();
     const take = () => {
-      if (document.hidden) return;
+      if (document.hidden || !alive) return;
       api.noticesTake?.()
         .then((list) => {
+          if (!alive) return;
           (Array.isArray(list) ? list : []).forEach((n, i) => {
-            const t = setTimeout(() => { timers.delete(t); toast(`${n.at ? `${new Date(n.at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', hour12: false })} ` : ''}${n.title}：${n.body}`, n.level === 'error' ? 'error' : undefined, see(n.gameId)); }, i * 3600);
+            const t = setTimeout(() => { timers.delete(t); if (alive) toast(`${n.at ? `${new Date(n.at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', hour12: false })} ` : ''}${n.title}：${n.body}`, n.level === 'error' ? 'error' : undefined, see(n.gameId)); }, i * 3600);
             timers.add(t);
           });
         })
@@ -26,7 +28,7 @@ export default function useDailyToasts(toast, openDaily) {
     };
     take();
     window.addEventListener('focus', take);
-    return () => { window.removeEventListener('focus', take); for (const t of timers) clearTimeout(t); };
+    return () => { alive = false; window.removeEventListener('focus', take); for (const t of timers) clearTimeout(t); };
   }, [toast]);
 
   // 絕區零一條龍（定時或疊加介面啟動）的結果
@@ -66,9 +68,12 @@ export default function useDailyToasts(toast, openDaily) {
       const parts = [r.fail && `${r.fail} 項失敗（${r.failed.slice(0, 3).join('、')}${r.failed.length > 3 ? '…' : ''}）`, notrun && `${notrun} 項沒有執行`].filter(Boolean);
       showToast(`${tool}：${parts.join('、')}${r.cause ? `；${r.cause.text}` : ''}`, 'error', go);
     });
-    // 依序執行全部結束：和系統通知同一段文字
+    // 依序執行全部結束：和系統通知同一段文字（主視窗從系統匣釋放重建時先讀目前狀態，避免漏掉完成通知）
     let chainRunning = false;
+    let sawChainEvent = false;
+    Promise.resolve(api.dailyChainStatus?.()).then((s) => { if (!sawChainEvent && s) chainRunning = Boolean(s.running); }).catch(() => {});
     const offChain = api.onDailyChain?.((s) => {
+      sawChainEvent = true;
       if (chainRunning && !s.running && s.summary) showToast(s.summary, s.bad ? 'error' : undefined);
       chainRunning = Boolean(s.running);
     });

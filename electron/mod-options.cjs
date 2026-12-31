@@ -205,7 +205,7 @@ function syncUserIni(importerDir, ini, text, values) {
     found = true;
     if (m[4] !== v) { lines[i] = `${m[1]}${m[2]}${m[3]}${v}${m[5]}`; changed = true; }
   }
-  if (changed) fs.writeFileSync(uf, Buffer.from(lines.join(''), 'latin1'));
+  if (changed) replaceIni(uf, Buffer.from(lines.join(''), 'latin1'));
   return found;
 }
 

@@ -110,7 +110,7 @@ function OptionField({ k, ctx, depth = 0 }) {
  * 終末地 MaaEnd 的任務清單（讀寫 MaaEnd 的 config\mxu-MaaEnd.json）：勾選、排序、新增 / 移除任務、每個任務的選項
  * 啟動遊戲的前置任務與切換帳號不顯示
  */
-export default function MaaEndTasks({ instanceId, instanceName, onPickWeapons }) {
+export default function MaaEndTasks({ instanceId, instanceName, onPickWeapons, reloadKey = 0 }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -135,6 +135,10 @@ export default function MaaEndTasks({ instanceId, instanceName, onPickWeapons })
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [instanceId, load, reloadEss]);
+
+  useEffect(() => {
+    if (instanceId && reloadKey > 0) load(true);
+  }, [reloadKey, instanceId, load]);
 
   if (!instanceId) return <span className="card-meta">MaaEnd 裡還沒有實例：請先打開 MaaEnd，建立實例（分頁）。</span>;
   if (!data) return err ? <div className="error-text">{err}</div> : <div className="card-meta">讀取 MaaEnd 任務…</div>;

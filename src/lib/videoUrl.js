@@ -1,5 +1,6 @@
 // 攻略影片視窗：網址判斷、搜尋字、記住上次看的網頁（只認 YouTube 與 Bilibili）
 export const VIDEO_KEY = 'modhub.video';
+export const VIDEO_RECENT_KEY = 'modhub.videoRecent';
 export const VIDEO_HOTKEYS = [['toggle', '顯示／隱藏'], ['play', '播放／暫停'], ['back', '退 5 秒'], ['forward', '進 5 秒'], ['lock', '鎖定／解除']];
 const HOSTS = { youtube: ['youtube.com', 'youtu.be'], bilibili: ['bilibili.com', 'b23.tv'] };
 const SITE_IDS = Object.keys(HOSTS);
@@ -91,4 +92,31 @@ export function saveVideoMemory(gameId, patch) {
   const all = readVideoMemory();
   all[gameId] = { ...all[gameId], ...patch };
   try { localStorage.setItem(VIDEO_KEY, JSON.stringify(all)); } catch { /* 存不進去就算了 */ }
+}
+
+/** 讀取最近看過的攻略影片（每個遊戲最多保留 5 支） */
+export function readRecentVideos(gameId) {
+  if (!gameId) return [];
+  try {
+    const raw = JSON.parse(localStorage.getItem(VIDEO_RECENT_KEY));
+    const list = raw?.[gameId];
+    if (!Array.isArray(list)) return [];
+    return list.filter((x) => typeof x?.url === 'string' && siteOf(x.url)).slice(0, 5)
+      .map((x) => ({ url: toHttps(x.url), title: String(x.title || '').slice(0, 80) }));
+  } catch { return []; }
+}
+
+/** 記錄最近看過的攻略影片（每個遊戲最多保留 5 支，同一支影片更新標題與順序） */
+export function pushRecentVideo(gameId, url, title = '') {
+  if (!gameId || !isVideoPage(url)) return [];
+  const cleanUrl = toHttps(url);
+  const cleanTitle = String(title || '').replace(/\s*[-–_—]\s*(YouTube|哔哩哔哩.*|bilibili.*)$/i, '').trim().slice(0, 80);
+  let all = {};
+  try { const raw = JSON.parse(localStorage.getItem(VIDEO_RECENT_KEY)); if (raw && typeof raw === 'object') all = raw; } catch {}
+  const prev = readRecentVideos(gameId);
+  const existing = prev.find((x) => sameVideo(x.url, cleanUrl));
+  const next = [{ url: cleanUrl, title: cleanTitle || existing?.title || cleanUrl }, ...prev.filter((x) => !sameVideo(x.url, cleanUrl))].slice(0, 5);
+  all[gameId] = next;
+  try { localStorage.setItem(VIDEO_RECENT_KEY, JSON.stringify(all)); } catch { /* 存不進去就算了 */ }
+  return next;
 }

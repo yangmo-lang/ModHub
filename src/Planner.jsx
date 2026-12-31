@@ -98,7 +98,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
   // 換遊戲：讀存檔與清單
   useEffect(() => {
     let alive = true;
-    setLoadedFor(null); setPlan({ entries: [], inventory: {} }); setEntities(null); setEntErr(''); setModels({}); setSelected(null); setResult(null); setProgress(null); setOnlyOne(false);
+    setLoadedFor(null); setPlan({ entries: [], inventory: {} }); setEntities(null); setEntErr(''); setModels({}); setSelected(null); setResult(null); setProgress(null); setOnlyOne(false); setPicker(null); setOpenMat(null);
     readPlan(api, gameId).then((p) => { if (alive) { setPlan(p); 
       // 從圖鑑「去調整」過來：選剛加的那個；用過就清掉，下次進來照舊選第一個
       const want = focusKey?.current;
@@ -320,11 +320,12 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
       showToast(`登出失敗：${errText(e)}`, 'error');
     }
   };
-  const [syncing, setSyncing] = useState(false);
+  const [syncingGame, setSyncingGame] = useState(null);
+  const syncing = syncingGame === gameId;
   const hoyoSync = async () => {
     if (!plan.entries.length) { showToast('先加入要養成的角色或武器，再同步', 'error'); return; }
-    setSyncing(true);
     const g = gameId;
+    setSyncingGame(g);
     try {
       const r = await api.plannerHoyoSync(g, plan);
       const byKey = new Map(r.results.filter((x) => x.status === 'ok').map((x) => [x.key, x.cfg]));
@@ -338,16 +339,19 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
           ...Object.fromEntries(Object.entries(r.inventory).map(([id, n]) => [id, atLeast.has(id) ? Math.max(n, Number(p.inventory[id]) || 0) : n])),
         },
       });
-      // 同步很久，期間可能已經切到別的遊戲或分頁：只能寫回發起同步的那個遊戲
-      if (mounted.current && g === gameRef.current) setPlan(apply);
-      else if (live.current?.gameId === g) live.current.apply(apply);
-      else await savePlan(api, g, apply(await readPlan(api, g)));
+      // 同步很久，期間可能已經切到別的遊戲或分頁（或正切回還在讀檔）：只能寫回已載入完成的那個遊戲
+      if (live.current?.gameId === g) live.current.apply(apply);
+      else {
+        const stored = await readPlan(api, g);
+        if (live.current?.gameId === g) live.current.apply(apply);
+        else await savePlan(api, g, apply(stored));
+      }
       const notOwned = r.results.filter((x) => x.status === 'not-owned').length;
       const unknown = r.results.filter((x) => x.status === 'unknown').length;
       const inv = Object.keys(r.inventory).length;
       showToast([
         `已同步 ${byKey.size} 個目標的目前進度`,
-        inv ? `背包 ${inv} 種材料` : gameId === 'EFMI' ? r.inventoryError : r.inventoryError ? `背包抓取失敗：${r.inventoryError}` : '（未抓到背包材料，可能目標未實裝或已滿級）',
+        inv ? `背包 ${inv} 種材料` : g === 'EFMI' ? r.inventoryError : r.inventoryError ? `背包抓取失敗：${r.inventoryError}` : '（未抓到背包材料，可能目標未實裝或已滿級）',
         inv && r.inventoryError ? `部分背包抓取失敗：${r.inventoryError}` : '',
         notOwned ? `${notOwned} 個尚未擁有` : '',
         unknown ? `${unknown} 個查不到（未裝備的武器）` : '',
@@ -356,7 +360,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
     } catch (e) {
       showToast(`同步失敗：${errText(e)}`, 'error');
     } finally {
-      setSyncing(false);
+      setSyncingGame((cur) => (cur === g ? null : cur));
     }
   };
 
@@ -449,9 +453,27 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
                     <button type="button" className="link" onClick={() => setPlan((p) => ({ ...p, entries: p.entries.map((e) => ({ ...e, off: allOn })) }))}>{allOn ? '全不選' : '全選'}</button>
                     {doneKeys.length > 0 && (
                       <button type="button" className="link" onClick={() => {
+                        const g = gameId;
                         const rm = new Set(doneKeys);
+                        const removed = plan.entries.map((e, idx) => (rm.has(e.key) ? { entry: e, idx } : null)).filter(Boolean);
                         setPlan((p) => ({ ...p, entries: p.entries.filter((e) => !rm.has(e.key)) }));
-                        showToast(`已清理 ${doneKeys.length} 個已達目標的項目`);
+                        const restoreAll = (p) => {
+                          const next = [...(p.entries || [])];
+                          for (const { entry, idx } of removed) {
+                            if (!next.some((x) => x.key === entry.key)) next.splice(Math.min(idx, next.length), 0, entry);
+                          }
+                          return { ...p, entries: next };
+                        };
+                        showToast(`已清理 ${doneKeys.length} 個已達目標的項目`, 'info', {
+                          label: '復原',
+                          plain: true,
+                          run: async () => {
+                            try {
+                              if (live.current?.gameId === g) live.current.apply(restoreAll);
+                              else await savePlan(api, g, restoreAll(await readPlan(api, g)));
+                            } catch (e) { showToast(`復原失敗：${errText(e)}`, 'error'); }
+                          },
+                        });
                       }}>清理已達標（{doneKeys.length}）</button>
                     )}
                   </>

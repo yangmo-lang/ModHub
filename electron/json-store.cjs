@@ -100,10 +100,9 @@ function readJson(file, fallback = null, { validate, soft = false, tries = soft 
 function renameWithRetry(from, to, tries = 5) {
   for (let i = 0; ; i++) {
     try { fs.renameSync(from, to); return; } catch (e) {
-      // Windows 上防毒或索引程式暫時鎖住檔案時會 EPERM / EBUSY，稍等再試
+      // Windows 上防毒或索引程式暫時鎖住檔案時會 EPERM / EBUSY，稍等再試（用 Atomics.wait 避免 CPU 忙等）
       if (i >= tries - 1 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e;
-      const until = Date.now() + 20 * (i + 1);
-      while (Date.now() < until) { /* 短暫等待 */ }
+      pause(20 * (i + 1));
     }
   }
 }

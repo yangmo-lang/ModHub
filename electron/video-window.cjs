@@ -173,6 +173,7 @@ function createVideoWindow(ctx) {
   let suspended = false;
   let hoverTimer = null;
   let hoverTop = false;
+  let userMuted = false; // 使用者手動開的靜音：隱藏再叫出時要維持靜音
   let saveTimer = null;
   let readyWin = null;
   let gameId = null; // 最後一次打開時的遊戲（介面重新載入後要再告訴它一次）
@@ -207,7 +208,7 @@ function createVideoWindow(ctx) {
 
   function state() {
     const p = prefs();
-    return { visible: visible(), opacity: p.opacity, danmaku: p.danmaku, locked, only, playing, hotkeys: { ...p.hotkeys }, hotkeyErrors: { ...errors }, sites: VIDEO_SITES };
+    return { visible: visible(), opacity: p.opacity, danmaku: p.danmaku, muted: userMuted, locked, only, playing, hotkeys: { ...p.hotkeys }, hotkeyErrors: { ...errors }, sites: VIDEO_SITES };
   }
 
   // ---------- 快捷鍵 ----------
@@ -340,8 +341,8 @@ function createVideoWindow(ctx) {
     tuneDanmaku();
   }
 
-  /** 收起時連網頁一起靜音：還在載入的網頁要等載完才暫停得了 */
-  const mute = (on) => { if (guest && !guest.isDestroyed()) guest.setAudioMuted(on); };
+  /** 收起時連網頁一起靜音：還在載入的網頁要等載完才暫停得了；使用者自己開的靜音不因重新顯示而被解除 */
+  const mute = (on) => { if (guest && !guest.isDestroyed()) guest.setAudioMuted(Boolean(on || userMuted)); };
 
   /** 介面整個跟著進全螢幕：只有影片全螢幕的話，工具列看得到但點不到（Chromium 會讓全螢幕以外的東西失效）。要帶使用者手勢，所以從這裡叫 */
   const liftToolbar = () => { if (alive()) win.webContents.executeJavaScript("void document.querySelector('.vw')?.requestFullscreen?.().catch(() => {})", true).catch(() => {}); };
@@ -374,7 +375,7 @@ function createVideoWindow(ctx) {
     win = null;
     guest = null;
     readyWin = null;
-    locked = only = playing = quiet = false;
+    locked = only = playing = quiet = userMuted = false;
     if (hoverTimer) stopEvery(hoverTimer);
     hoverTimer = null;
     hoverTop = false;
@@ -509,7 +510,12 @@ function createVideoWindow(ctx) {
     return locked;
   }
 
-  function set({ opacity, danmaku } = {}) {
+  function set({ opacity, danmaku, muted } = {}) {
+    if (typeof muted === 'boolean' && muted !== userMuted) {
+      userMuted = muted;
+      mute(!visible());
+      changed();
+    }
     if (typeof danmaku === 'boolean' && danmaku !== prefs().danmaku) {
       prefs().danmaku = danmaku;
       tuneDanmaku();

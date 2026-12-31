@@ -391,7 +391,7 @@ function refineEndfieldUps(vis, { standard = [], order = new Map(), poolInfo = {
   let known = 0;
   let wins = 0;
   for (const grp of vis.groups) {
-    if (!/Special|^weapon$|Joint/.test(grp.key)) continue;
+    if (!/Special|^weapon$|Joint|Rerun/.test(grp.key)) continue;
     for (const b of grp.banners) for (const e of b.entries) {
       if (e.type === 'top' && !e.free && e.isUp != null) { known++; if (e.isUp) wins++; }
     }
@@ -401,7 +401,7 @@ function refineEndfieldUps(vis, { standard = [], order = new Map(), poolInfo = {
 }
 
 // 限定角色 / 限定武器（光錐、音擎）的群組
-const CHAR_LIMITED = new Set(['char:E_CharacterGachaPoolType_Special', 'GACHA_TYPE_CHARACTER_UP', 'GACHA_TYPE_CHARACTER_RETURN', 'zzz:2', 'hsr:11', 'hsr:21', 'gi:301']);
+const CHAR_LIMITED = new Set(['char:E_CharacterGachaPoolType_Special', 'char:E_CharacterGachaPoolType_Rerun', 'GACHA_TYPE_CHARACTER_UP', 'GACHA_TYPE_CHARACTER_RETURN', 'zzz:2', 'hsr:11', 'hsr:21', 'gi:301']);
 const WEAPON_LIMITED = new Set(['weapon', 'GACHA_TYPE_WEAPON_UP', 'GACHA_TYPE_WEAPON_RETURN', 'zzz:3', 'hsr:12', 'hsr:22', 'gi:302']);
 
 /**
@@ -710,9 +710,9 @@ const HSR_POOLS = [
   { key: 'hsr:1', label: '群星躍遷', pityMax: 90 },
   { key: 'hsr:2', label: '始發躍遷', pityMax: 50 },
 ];
-// 常駐 5★（拿來判斷「歪」）：群星躍遷出過的 + 已知常駐角色 / 光錐
+// 常駐 5★（拿來判斷「歪」）：群星躍遷出過的 + 已知常駐角色 / 光錐（已為繁中字面，避免模組載入時觸發 OpenCC）
 const HSR_STANDARD_5 = ['姬子', '瓦爾特', '布洛妮婭', '傑帕德', '克拉拉', '彥卿', '白露',
-  '銀河鐵道之夜', '以世界之名', '但戰鬥還未結束', '制勝的瞬間', '如泥酣眠', '時節不居', '無可取代的東西'].map((n) => toTw(n));
+  '銀河鐵道之夜', '以世界之名', '但戰鬥還未結束', '制勝的瞬間', '如泥酣眠', '時節不居', '無可取代的東西'];
 
 /**
  * 星鐵的逐抽紀錄每筆都有 gacha_id（卡池 id），所以限定池直接依 gacha_id 分期；
@@ -751,13 +751,24 @@ function learnStandardSince(records, limitedPools, isBaseStd) {
  * pool.upByTime：isStd 已經是依出貨時間對照卡池（原神的角色池）
  */
 function hsrBanners(pool, list, isStd, icons, bhPools) {
+  // 同一保底池的多期同期卡池（例如同期 UP 與復刻）共用保底：必須先照完整時間順序逐抽算保底，再分期顯示
+  const pityAt = new Map();
+  const pityAfter = new Map();
+  let sharedPity = 0;
+  for (const r of list) {
+    sharedPity++;
+    if (r.tier === 'top') {
+      pityAt.set(r, sharedPity);
+      sharedPity = 0;
+    }
+    pityAfter.set(r, sharedPity);
+  }
   const byId = new Map();
   for (const r of list) {
     const k = pool.limited ? r.bannerId || 'unknown' : pool.key;
     if (!byId.has(k)) byId.set(k, []);
     byId.get(k).push(r);
   }
-  let pity = 0;
   const banners = [...byId.entries()]
     .sort((a, b) => a[1][0].time - b[1][0].time)
     .map(([gid, recs]) => {
@@ -767,10 +778,8 @@ function hsrBanners(pool, list, isStd, icons, bhPools) {
       // 這一隻出的時候對不到開放中的卡池（沒有資料、或資料只到更早）：是照常駐名單猜的
       const guessed = (t) => pool.limited && !((judge || pool.upByTime) && activeUps(bhPools, t).size);
       recs.forEach((r, i) => {
-        pity++;
         if (r.tier === 'top') {
-          entries.push({ type: 'top', name: r.name, icon: iconOf(icons, r.name), pity, isUp: pool.limited ? (judge ? judge(r.name) : !isStd(r.name, r.time)) : null, ...(guessed(r.time) && { upGuess: true }), free: false, time: r.time, nth: i + 1, rarity: r.rarity });
-          pity = 0;
+          entries.push({ type: 'top', name: r.name, icon: iconOf(icons, r.name), pity: pityAt.get(r), isUp: pool.limited ? (judge ? judge(r.name) : !isStd(r.name, r.time)) : null, ...(guessed(r.time) && { upGuess: true }), free: false, time: r.time, nth: i + 1, rarity: r.rarity });
         }
       });
       const ups = [...new Set(entries.filter((e) => e.isUp).map((e) => e.name))];
@@ -789,10 +798,10 @@ function hsrBanners(pool, list, isStd, icons, bhPools) {
         upList: ups.map((n) => ({ name: n, icon: iconOf(icons, n) })),
         entries: rev,
         tops: summarizeTops(rev),
-        pad: pity,
+        pad: pityAfter.get(recs[recs.length - 1]) || 0,
       };
     });
-  const lastB = banners[banners.length - 1];
+  const lastB = banners.reduce((a, b) => (!a || b.end > a.end ? b : a), null);
   if (lastB && pool.limited && Date.now() - lastB.end < PHASE_SPAN) lastB.current = true;
   return banners.reverse();
 }

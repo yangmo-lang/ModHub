@@ -9,14 +9,14 @@ const api = window.modhub;
 const when = (t) => (t ? new Date(t).toLocaleString(locale()) : '');
 
 /** 預覽清單：最多列 12 個，其餘收合 */
-function KeyList({ title, keys, kind }) {
+function KeyList({ title, keys, kind, labelOf }) {
   const [open, setOpen] = useState(false);
   if (!keys.length) return null;
   const shown = open ? keys : keys.slice(0, 12);
   return (
     <div className={`ps-keys ${kind}`}>
       <b>{title}（{keys.length}）</b>
-      <ul>{shown.map((k) => <li key={k}>{k}</li>)}</ul>
+      <ul>{shown.map((k) => <li key={k} title={k} translate="no">{labelOf ? labelOf(k) : k}</li>)}</ul>
       {keys.length > 12 && <button className="link" onClick={() => setOpen((v) => !v)}>{open ? '收起' : `顯示全部 ${keys.length} 個`}</button>}
     </div>
   );
@@ -103,6 +103,14 @@ export default function Presets({ gameId, gameName, enabledCount, mods = [], onC
     return d.diff ? <span className="card-meta"> · 和目前差 {d.diff} 個{gone}</span> : <span className="ps-now"> · ✓ 目前{gone}</span>;
   };
   const nothingToDo = confirm && !confirm.plan.toEnable.length && !confirm.plan.toDisable.length;
+  const modByKey = new Map((mods || []).map((m) => [m.key, m]));
+  const labelOf = (k) => {
+    const m = modByKey.get(k);
+    if (!m) return k;
+    const cat = m.categoryTw || m.category;
+    return cat && cat !== '未分類' ? `${cat} / ${m.name}` : m.name;
+  };
+  const isEnter = (e) => e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229;
 
   return (
     <div className="modal-bg" onClick={onClose}>
@@ -118,11 +126,11 @@ export default function Presets({ gameId, gameName, enabledCount, mods = [], onC
               <div className="empty small">目前狀態已經和這個組合相同</div>
             ) : (
               <div className="ps-plan">
-                <KeyList title="會啟用" keys={confirm.plan.toEnable} kind="on" />
-                <KeyList title="會停用" keys={confirm.plan.toDisable} kind="off" />
+                <KeyList title="會啟用" keys={confirm.plan.toEnable} kind="on" labelOf={labelOf} />
+                <KeyList title="會停用" keys={confirm.plan.toDisable} kind="off" labelOf={labelOf} />
               </div>
             )}
-            <KeyList title="找不到（已刪除或改名，會略過）" keys={confirm.plan.missing} kind="missing" />
+            <KeyList title="找不到（已刪除或改名，會略過）" keys={confirm.plan.missing} kind="missing" labelOf={labelOf} />
             {!nothingToDo && !confirm.preset.auto && <small className="card-meta">套用前會自動記下目前狀態，存成「套用前的狀態」（目前就是某個存好的組合時不另外記）。</small>}
             {err && <div className="error-text">{err}</div>}
             <div className="row end">
@@ -135,7 +143,7 @@ export default function Presets({ gameId, gameName, enabledCount, mods = [], onC
             <p className="ps-hint">把目前「哪些 MOD 啟用」存成組合，之後一鍵切換。套用後到遊戲內按 F10 重新載入。</p>
             <div className="row">
               <input placeholder="組合名稱，例如：日常、拍照用" value={name} maxLength={60}
-                onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && name.trim() && !busy) create(); }} />
+                onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (isEnter(e) && name.trim() && !busy) create(); }} />
               <button className="btn primary" onClick={create} disabled={busy || !name.trim()}>儲存目前狀態（{enabledCount} 個啟用）</button>
             </div>
             {err && <div className="error-text">{err}</div>}
@@ -144,7 +152,6 @@ export default function Presets({ gameId, gameName, enabledCount, mods = [], onC
                 : list.length === 0 ? <div className="empty small">還沒有組合</div>
                   : list.map((p) => {
                     const isOpen = expanded === p.id;
-                    const modKeySet = isOpen ? new Set((mods || []).map((m) => m.key)) : null;
                     return (
                     <div key={p.id} className={`ps-item ${p.auto ? 'auto' : ''} ${isOpen ? 'expanded' : ''}`}>
                       <div className="ps-row-top">
@@ -152,7 +159,7 @@ export default function Presets({ gameId, gameName, enabledCount, mods = [], onC
                           {renaming?.id === p.id ? (
                             <div className="row">
                               <input autoFocus value={renaming.name} maxLength={60} onChange={(e) => setRenaming({ ...renaming, name: e.target.value })}
-                                onKeyDown={(e) => { if (e.key === 'Enter') rename(); if (e.key === 'Escape') { e.preventDefault(); setRenaming(null); } }} />
+                                onKeyDown={(e) => { if (isEnter(e) && renaming.name.trim() && !busy) rename(); if (e.key === 'Escape') { e.preventDefault(); setRenaming(null); } }} />
                               <button className="btn small" onClick={rename} disabled={busy || !renaming.name.trim()}>確定</button>
                               <button className="link" onClick={() => setRenaming(null)}>取消</button>
                             </div>
@@ -173,8 +180,8 @@ export default function Presets({ gameId, gameName, enabledCount, mods = [], onC
                       {isOpen && (
                         <ul className="ps-keys">
                           {p.keys.map((k) => (
-                            <li key={k} className={modKeySet.has(k) ? '' : 'missing'} translate="no">
-                              {k}{!modKeySet.has(k) && <small>（找不到）</small>}
+                            <li key={k} className={modByKey.has(k) ? '' : 'missing'} title={k} translate="no">
+                              {labelOf(k)}{!modByKey.has(k) && <small>（找不到）</small>}
                             </li>
                           ))}
                         </ul>

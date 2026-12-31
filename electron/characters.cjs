@@ -12,12 +12,16 @@ const endfieldEn = require('./endfield-en.cjs');
 
 const BASE = 'https://static.nanoka.cc';
 const net = require('./net.cjs');
-// OpenCC 詞庫超過 1 MB：首次用到才載入與建立轉換器，加快冷啟動並減少常駐記憶體
+// OpenCC 詞庫超過 1 MB：首次用到才載入與建立轉換器，純 ASCII 字串直接略過，加快冷啟動與掃描
+const HAS_CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
 let _toTw = null;
 let _toCn = null;
-const toTwText = (s) => (_toTw ||= require('opencc-js').Converter({ from: 'cn', to: 'tw' }))(s);
+const toTwText = (s) => {
+  const str = String(s ?? '');
+  return HAS_CJK.test(str) ? (_toTw ||= require('opencc-js').Converter({ from: 'cn', to: 'tw' }))(str) : str;
+};
 // 人名 / 物品名：OpenCC 會把「里」轉成「裡」（例如 賽維里安 → 賽維裡安），名稱裡幾乎不會用「裡」，轉回來
-const toTw = (s) => toTwText(String(s ?? '')).replace(/裡/g, '里');
+const toTw = (s) => toTwText(s).replace(/裡/g, '里');
 
 // XXMI 代號 → 圖鑑來源
 const SOURCES = { SRMI: 'hsr', WWMI: 'ww', ZZMI: 'zzz', EFMI: 'endfield', GIMI: 'gi' };
@@ -76,7 +80,10 @@ function normalizeName(s) {
     .replace(/[\s•·・‧\-_.「」『』"'&＆()（）:：★]/g, '');
 }
 
-const toCn = (s) => (_toCn ||= require('opencc-js').Converter({ from: 'tw', to: 'cn' }))(s);
+const toCn = (s) => {
+  const str = String(s ?? '');
+  return HAS_CJK.test(str) ? (_toCn ||= require('opencc-js').Converter({ from: 'tw', to: 'cn' }))(str) : str;
+};
 /** 正規化後再轉成簡體，讓繁體資料夾名稱也對得上 */
 function matchKey(s) {
   return toCn(normalizeName(s));

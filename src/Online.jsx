@@ -84,6 +84,9 @@ function useInstalledJobs(gameId, apply) {
   }), [gameId]);
 }
 
+const NEXUS_DOMAINS = { SRMI: 'honkaistarrail', WWMI: 'wutheringwaves', ZZMI: 'zenlesszonezero', EFMI: 'arknightendfield', GIMI: 'genshinimpact' };
+const NEXUS_GAME_NAME = { honkaistarrail: '星鐵', wutheringwaves: '鳴潮', zenlesszonezero: '絕區零', arknightendfield: '終末地', genshinimpact: '原神' };
+
 /** GameBanana 的 MOD 網址 → 編號；不是網址就回空字串 */
 export const modLinkId = (text) => /^(?:https?:\/\/)?(?:www\.)?gamebanana\.com\/mods\/(?:download\/)?(\d+)/i.exec(String(text).trim())?.[1] || '';
 
@@ -92,7 +95,7 @@ export function modLinkInfo(text) {
   const s = String(text || '').trim();
   const gb = modLinkId(s);
   if (gb) return { source: 'gamebanana', id: gb };
-  const nx = /^(?:https?:\/\/)?(?:www\.)?nexusmods\.com\/([^/?#]+)\/mods\/(\d+)/i.exec(s);
+  const nx = /^(?:https?:\/\/)?(?:www\.|next\.)?nexusmods\.com\/(?:games\/)?([a-z0-9]+)\/mods\/(\d+)/i.exec(s);
   if (nx) return { source: 'nexus', id: nx[2], domain: nx[1].toLowerCase() };
   return null;
 }
@@ -135,7 +138,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
   const [feed, setFeed] = useState(null);
   const [author, setAuthor] = useState(null); // 正在看的作者 { id, name, avatar }
   const openAuthor = (a) => { if (a?.id) { setDetail(null); setAuthor({ id: String(a.id), name: a.name || '', avatar: a.avatar || '' }); } };
-  useEffect(() => { setAuthor(null); }, [gameId]);
+  useEffect(() => { setAuthor(null); setFavQ(''); setFavOnlyNew(false); setFavOnlyUninstalled(false); }, [gameId]);
   useInstalledJobs(gameId, (mark) => {
     setItems((l) => l.map(mark));
     setFeed((f) => (f ? { ...f, items: f.items.map(mark) } : f));
@@ -289,8 +292,13 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
   };
 
   /** 搜尋框貼的是 GameBanana / Nexus 網址：直接開那個 MOD；別款遊戲的擋下來，不然會裝進目前這一款 */
-  const openLink = async ({ source: src, id }) => {
+  const openLink = async ({ source: src, id, domain }) => {
     const g = gameId;
+    if (src === 'nexus' && domain && NEXUS_DOMAINS[g] && domain !== NEXUS_DOMAINS[g]) {
+      const other = NEXUS_GAME_NAME[domain];
+      showToast(`這是${other ? `「${other}」` : '其他遊戲'}的 Nexus MOD，不是目前這款。${other ? '請先切到那款遊戲再貼一次' : 'ModHub 不支援這款遊戲'}`, 'error');
+      return;
+    }
     const req = ++linkRef.current;
     showToast(src === 'nexus' ? '讀取這個 Nexus 連結…' : '讀取這個 GameBanana 連結…');
     try {
@@ -492,28 +500,32 @@ function useTranslation(gameId, d) {
   const [auto, setAutoState] = useState(() => localStorage.getItem(AUTO_TR_KEY) !== '0');
   const [tr, setTr] = useState(null); // { loading, error, desc, files, engine, lang }
   const [showOriginal, setShowOriginal] = useState(false);
+  const reqRef = useRef(0);
   const setAuto = (v) => { setAutoState(v); localStorage.setItem(AUTO_TR_KEY, v ? '1' : '0'); };
   const run = useCallback(async () => {
     if (!d) return;
     const files = (d.files || []).filter((f) => f.description);
     const texts = [d.description || '', ...files.map((f) => f.description)];
     if (!texts.some((t) => t.trim())) return;
+    const seq = ++reqRef.current;
     setTr({ loading: true });
     setShowOriginal(false);
     try {
       const r = await api.onlineTranslate(gameId, texts, { charId: d.suggest?.charId ?? null });
+      if (seq !== reqRef.current) return;
       const google = r.find((x) => x.engine === 'google');
       setTr({
-        desc: r[0].text,
-        files: Object.fromEntries(files.map((f, i) => [f.id, r[i + 1].text])),
+        desc: r[0]?.text ?? (d.description || ''),
+        files: Object.fromEntries(files.map((f, i) => [f.id, r[i + 1]?.text ?? f.description])),
         engine: google ? 'google' : 'opencc',
         lang: google?.lang || '',
       });
     } catch (e) {
+      if (seq !== reqRef.current) return;
       setTr({ error: errText(e) });
     }
   }, [gameId, d]);
-  useEffect(() => { setTr(null); if (d && auto) run(); }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { reqRef.current++; setTr(null); if (d && auto) run(); }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
   const active = tr && !tr.loading && !tr.error && !showOriginal;
   return { auto, setAuto, tr, run, showOriginal, setShowOriginal, active };
 }
@@ -578,7 +590,7 @@ function ScanTag({ file }) {
 }
 
 function Detail({ gameId, detail, source, onClose, onDownload, onRetry, onShowInstalled, fav, onFav, following = [], onFollow, onAuthor, onOpenSettings }) {
-  const dlg = useDialog({ onClose, label: detail?.name || 'MOD 詳細資料' });
+  const dlg = useDialog({ onClose, label: (detail.data || detail.item)?.name || 'MOD 詳細資料' });
   const d = detail.data;
   const [img, setImg] = useState(0);
   const t = useTranslation(gameId, d);
@@ -731,23 +743,29 @@ function AuthorPage({ gameId, author, showAdult, onBack, following, onFollow, is
   useInstalledJobs(gameId, (mark) => setItems((l) => l.map(mark)));
   const adultRef = useRef(showAdult);
   adultRef.current = showAdult;
+  const reqRef = useRef(0);
   const load = useCallback(async (p) => {
+    const req = ++reqRef.current;
     setLoading(true);
     setError('');
     try {
       const r = await loadEnough((n) => api.authorPage(gameId, author.id, n), p, adultRef.current);
+      if (req !== reqRef.current) return;
       if (p === 1 && r.profile) setProfile(r.profile);
       setItems((prev) => (p === 1 ? r.items : [...prev, ...r.items.filter((x) => !prev.some((y) => y.id === x.id))]));
       setHasMore(Boolean(r.hasMore));
       if (r.total != null) setTotal(r.total);
       setPage(r.page);
     } catch (e) {
-      setError(errText(e));
+      if (req === reqRef.current) setError(errText(e));
     } finally {
-      setLoading(false);
+      if (req === reqRef.current) setLoading(false);
     }
   }, [gameId, author.id]);
-  useEffect(() => { setProfile(null); setItems([]); setTotal(null); load(1); }, [load]);
+  useEffect(() => {
+    setProfile(null); setItems([]); setTotal(null); load(1);
+    return () => { reqRef.current += 1; };
+  }, [load]);
 
   const name = profile?.name || author.name;
   const avatar = profile?.avatar || author.avatar;
@@ -780,7 +798,7 @@ function AuthorPage({ gameId, author, showAdult, onBack, following, onFollow, is
           <button className="btn" onClick={() => api.openExternal(url)}>在 GameBanana 開啟</button>
         </div>
       </div>
-      {error && <div className="empty">讀取失敗：{error}</div>}
+      {error && <div className="empty">讀取失敗：{error} <button className="btn small" onClick={() => load(items.length ? page + 1 : 1)}>↻ 重試</button></div>}
       {hidden > 0 && <div className="online-meta"><span>（已隱藏 {hidden} 個成人內容）</span></div>}
       <div className="grid">
         {visible.map((it) => <OnlineCard key={it.id} it={it} fav={isFav(it)} onFav={() => onFav(it)} onOpen={() => onOpen(it)} />)}

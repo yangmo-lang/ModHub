@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import BlueprintConvert, { loadRoute } from './BlueprintConvert.jsx';
 import { convertQueue } from './lib/convertQueue.js';
 import BlueprintImport from './BlueprintImport.jsx';
-import { addToList, loadList, subscribeImportList } from './lib/importList.js';
+import { addToList, loadList, saveList, subscribeImportList } from './lib/importList.js';
 import BlueprintSites from './BlueprintSites.jsx';
 import { useFindKey } from './lib/useFindKey.js';
 import { errText } from './lib/errText.js';
@@ -155,9 +155,12 @@ function BlueprintLibrary({ showToast, modeSwitch, onConvert }) {
               const items = shown.filter((e) => e.type !== 'section');
               const addable = items.filter((e) => !inImport.has(e.code));
               return (
-              <div className="row">
-                <input ref={searchRef} className="search" title="Ctrl+F" placeholder="搜尋藍圖名稱或分類" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜尋藍圖" />
-                <label><input type="checkbox" checked={onlyFav} onChange={(e) => setOnlyFav(e.target.checked)} /> 只看收藏</label>
+              <div className="row bp-bar">
+                <div className="search-wrap">
+                  <input ref={searchRef} className="search" title="Ctrl+F" placeholder="搜尋藍圖名稱或分類" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜尋藍圖" />
+                  {q && <button type="button" className="search-clear" onClick={() => setQ('')} title="清除搜尋" aria-label="清除搜尋">✕</button>}
+                </div>
+                <label className="check"><input type="checkbox" checked={onlyFav} onChange={(e) => setOnlyFav(e.target.checked)} /> 只看收藏</label>
                 {addable.length > 1 && (
                   <button className="btn small" onClick={() => addToList(showToast, addable.map((e) => ({ code: e.code, label: e.label })))}>
                     全部加入匯入（{addable.length}）
@@ -179,7 +182,16 @@ function BlueprintLibrary({ showToast, modeSwitch, onConvert }) {
                         <button className="btn small" onClick={() => toggleFav(e.code)} aria-pressed={favs.has(e.code)} aria-label={`收藏 ${e.label}`} title={favs.has(e.code) ? '取消收藏' : '收藏'}>{favs.has(e.code) ? '★' : '☆'}</button>
                         {['cn', 'asia', 'eu-us'].includes(region.key) && <button className="btn small" onClick={() => onConvert(e.code, region.key)} title="轉成其他伺服器的藍圖碼">轉換</button>}
                         <button className={`btn small ${copied === e.code ? 'primary' : ''}`} onClick={() => copy(e.code, e.label)}>{copied === e.code ? '已複製' : '複製'}</button>
-                        <button className={`btn small ${inImport.has(e.code) ? 'ghost' : ''}`} onClick={() => addToList(showToast, [e.code], e.label)} title="加到「匯入遊戲」的清單">
+                        <button className={`btn small ${inImport.has(e.code) ? 'ghost' : ''}`}
+                          onClick={() => {
+                            if (inImport.has(e.code)) {
+                              saveList(loadList().filter((x) => x.code !== e.code));
+                              showToast('已從匯入清單移除');
+                            } else {
+                              addToList(showToast, [e.code], e.label);
+                            }
+                          }}
+                          title={inImport.has(e.code) ? '從「匯入遊戲」清單移除' : '加到「匯入遊戲」的清單'}>
                           {inImport.has(e.code) ? '✓ 已加入' : '＋匯入'}
                         </button>
                       </span>

@@ -156,7 +156,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
   };
   const doLogout = async (provider) => {
     setLoginBusy(provider);
-    try { await api.gachaLogout(gameId, provider); showToast('已登出'); await refreshLogins(); } finally { setLoginBusy(''); }
+    try { await api.gachaLogout(gameId, provider); showToast('已登出'); await refreshLogins(); } catch (e) { showToast(errText(e), 'error'); } finally { setLoginBusy(''); }
   };
 
   if (supported && !supported.includes(gameId)) {
@@ -298,7 +298,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
             </div>
 
             {groupKey === SPEND && <GachaSpend gameId={gameId} accountId={accountId} version={`${vis.updatedAt}|${vis.recordCount}`} T={T} />}
-            {group && groupKey !== SPEND && <GroupView gameId={gameId} group={group} T={T} onOpen={(banner) => setDetail({ group, banner })} />}
+            {group && groupKey !== SPEND && <GroupView key={group.key} gameId={gameId} group={group} T={T} onOpen={(banner) => setDetail({ group, banner })} />}
 
             {vis.totals.source === 'records' && (
               <p className="card-meta center">{gameId === 'ZZMI' ? '提示：登入 HoYoLAB 後按「用帳號更新」，可取得官方統計（全部版本、UP 判定與每期卡池）。' : '提示：'}逐抽紀錄 API 只保留{keepText(gameId)}，請定期更新。</p>
@@ -526,9 +526,11 @@ function GroupView({ gameId, group, T, onOpen }) {
 /** 單一卡池：出貨紀錄 + 逐抽格子 */
 function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack }) {
   const [grid, setGrid] = useState(null);
+  const [gridErr, setGridErr] = useState('');
   const [tier, setTier] = useState('');
   useEffect(() => {
     let alive = true;
+    setGridErr('');
     if (banner.history) { setGrid([]); return () => {}; }
     const opts = gameId === 'EFMI'
       ? (group.key === 'weapon' ? { isWeaponGroup: true, bannerId: banner.id } : { pool: group.key, bannerId: banner.id })
@@ -538,9 +540,9 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack }) {
       if (!alive) return;
       // 絕區零：官方卡池沒有 id 對應，依時間區間篩選（有時間的話）
       let list = g;
-      if ((gameId === 'ZZMI' || gameId === 'GIMI') && banner.start && banner.end && banner.start < banner.end) list = g.filter((x) => x.time >= banner.start - 3600000 && x.time <= banner.end + 3600000);
+      if ((gameId === 'ZZMI' || gameId === 'GIMI') && banner.start && banner.end && banner.start <= banner.end) list = g.filter((x) => x.time >= banner.start - 3600000 && x.time <= banner.end + 3600000);
       setGrid(list);
-    });
+    }).catch((e) => { if (alive) { setGridErr(errText(e)); setGrid([]); } });
     return () => { alive = false; };
   }, [gameId, accountId, group, banner]);
   const shown = useMemo(() => (grid || []).filter((x) => !tier || x.tier === tier), [grid, tier]);
@@ -614,6 +616,7 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack }) {
           </div>
         ))}
       </div>
+      {gridErr && <div className="warn-box">讀取逐抽明細失敗：{gridErr}</div>}
       {limit < shown.length && (
         <div ref={moreRef} className="more-mods">
           <button className="btn" onClick={() => setLimit((n) => n + 150)}>顯示更多（還有 {shown.length - limit} 抽）</button>
@@ -637,7 +640,7 @@ function PasteDialog({ busy, onClose, onSubmit, error, T }) {
     } catch {}
   };
   return (
-    <div className="modal-bg" onClick={onClose}>
+    <div className="modal-bg" onClick={busy ? undefined : onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>貼上紀錄網址</h3>
         <p className="card-meta">貼上含 {T.token}=… 的{T.page}網址（若含前後文字會自動擷取網址）。網址只用來這次下載，不會被保存。請勿把網址分享給別人。</p>
@@ -646,7 +649,7 @@ function PasteDialog({ busy, onClose, onSubmit, error, T }) {
         <div className="row end">
           {navigator.clipboard?.readText && <button type="button" className="btn" disabled={busy} onClick={pasteClip}>從剪貼簿貼上</button>}
           <span className="spacer" />
-          <button className="btn ghost" onClick={onClose}>取消</button>
+          <button className="btn ghost" disabled={busy} onClick={onClose}>取消</button>
           <button className="btn primary" disabled={busy || !url.trim()} onClick={() => onSubmit(extractUrl(url))}>{busy ? '下載中…' : '下載紀錄'}</button>
         </div>
       </div>

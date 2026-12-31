@@ -19,7 +19,7 @@ const backups = require('./backups.cjs');
 const store = require('./jobs-store.cjs');
 const { createCache, withFallback } = require('./offline-cache.cjs');
 
-const ALLOWED_EXTERNAL = /^https:\/\/((www\.)?gamebanana\.com|(www\.|next\.)?nexusmods\.com|users\.nexusmods\.com|(hsr|ww|zzz|gi)\.nanoka\.cc|m7a\.top|maaend\.com|one-dragon\.com|blueprint\.akedata\.wiki|talospioneers\.com|endfieldtools\.dev|gamewith\.net|gamerch\.com|hongshanacademy\.com|wiki\.skland\.com|wiki\.skport\.com|www\.skland\.com|ef\.yituliu\.cn|cos\.yituliu\.cn|github\.com|creativecommons\.org|([a-z0-9-]+\.)?bilibili\.com|b23\.tv|(www\.|m\.)?youtube\.com|youtu\.be|bannerhistory\.app|wiki\.biligame\.com|www\.zmdmap\.com|www\.virustotal\.com|enka\.network)\//i;
+const ALLOWED_EXTERNAL = /^https:\/\/((www\.)?gamebanana\.com|(www\.|next\.)?nexusmods\.com|users\.nexusmods\.com|(hsr|ww|zzz|gi)\.nanoka\.cc|m7a\.top|maaend\.com|one-dragon\.com|blueprint\.akedata\.wiki|([a-z0-9-]+\.)*(talospioneers\.com|endfieldtools\.dev|gamewith\.net|gamerch\.com|hongshanacademy\.com|zmdmap\.com)|wiki\.skland\.com|wiki\.skport\.com|www\.skland\.com|ef\.yituliu\.cn|cos\.yituliu\.cn|github\.com|creativecommons\.org|([a-z0-9-]+\.)?bilibili\.com|b23\.tv|(www\.|m\.)?youtube\.com|youtu\.be|bannerhistory\.app|wiki\.biligame\.com|www\.virustotal\.com|enka\.network)\//i;
 
 function register(ipcMain, ctx) {
   // ctx: { getSettings, saveSettings, modsDirFor(gameId), matcherFor(gameId), toTw }
@@ -152,10 +152,12 @@ function register(ipcMain, ctx) {
   /** @param afterScan 介面剛掃描完接著問的：沿用那份清單，不重新查整個 Mods */
   function allMods(gameId, afterScan = false) {
     const root = ctx.modsDirFor(gameId);
-    if (!fs.existsSync(root)) return [];
-    const recent = afterScan ? ctx.recentScan?.(gameId, root) : null;
-    const list = recent ? [...recent] : scanner.scanMods(root, { ...(ctx.scanOptions?.(gameId) || {}), light: true }).mods;
-    // 終末地：裝在 EFF 的 MOD 也算已安裝（更新時取代那一份）
+    const list = [];
+    if (fs.existsSync(root)) {
+      const recent = afterScan ? ctx.recentScan?.(gameId, root) : null;
+      list.push(...(recent || scanner.scanMods(root, { ...(ctx.scanOptions?.(gameId) || {}), light: true }).mods));
+    }
+    // 終末地：裝在 EFF 的 MOD 也算已安裝（更新時取代那一份；即使沒建 XXMI Mods 也要掃）
     const effDir = gameId === 'EFMI' ? ctx.effGameDir?.() : '';
     if (effDir) list.push(...eff.scanEff(effDir).mods);
     return list;

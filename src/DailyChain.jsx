@@ -127,7 +127,15 @@ export default function DailyChain({ games, chain, setChain, showToast, onChange
   const place = (g) => (cfg ? cfg.tools.findIndex((t) => t.id === TOOL[g.id]) : 0);
   const ready = all.filter((g) => !info(g)?.skip).sort((a, b) => place(a) - place(b));
 
-  const loadCfg = useCallback(() => Promise.resolve(api.dailyChainConfig?.()).then((c) => { if (c?.tools) setCfg(c); }).catch((e) => showToast?.(errText(e), 'error')), [showToast]);
+  const mounted = useRef(true);
+  const cfgSeq = useRef(0);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const loadCfg = useCallback(() => {
+    const seq = ++cfgSeq.current;
+    return Promise.resolve(api.dailyChainConfig?.())
+      .then((c) => { if (mounted.current && seq === cfgSeq.current && c?.tools) setCfg(c); })
+      .catch((e) => { if (mounted.current && seq === cfgSeq.current) showToast?.(errText(e), 'error'); });
+  }, [showToast]);
   useEffect(() => { loadCfg(); }, [games, running, loadCfg]);
   useEffect(() => {
     const show = () => { takeGotoChain(); setOpen(true); wantFocus.current = true; };

@@ -24,10 +24,15 @@ function unnest(from, to) {
     for (const e of leftovers) fs.rmSync(path.join(parent, e.name), { force: true });
     fs.rmdirSync(parent);
   } catch (e) {
-    fs.renameSync(temp, to); // 刪不掉外層就搬回去
+    try { fs.renameSync(temp, to); } catch {} // 刪不掉外層就搬回去
     throw e;
   }
-  fs.renameSync(temp, from);
+  try {
+    fs.renameSync(temp, from);
+  } catch (e) {
+    try { fs.mkdirSync(parent, { recursive: true }); fs.renameSync(temp, to); } catch {}
+    throw e;
+  }
 }
 
 function createUndo({ max = MAX, now = () => Date.now() } = {}) {
@@ -87,7 +92,12 @@ function createUndo({ max = MAX, now = () => Date.now() } = {}) {
         if (caseOnly) {
           const temp = path.join(path.dirname(s.to), `.modhub-undo-${Date.now()}`);
           fs.renameSync(s.to, temp);
-          fs.renameSync(temp, s.from);
+          try {
+            fs.renameSync(temp, s.from);
+          } catch (e) {
+            try { if (fs.existsSync(temp) && !fs.existsSync(s.to)) fs.renameSync(temp, s.to); } catch {}
+            throw e;
+          }
         } else {
           fs.renameSync(s.to, s.from);
         }

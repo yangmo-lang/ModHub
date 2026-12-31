@@ -101,7 +101,7 @@ function parseJsonc(text) {
       i = end < 0 ? src.length : end + 1;
     } else out += c;
   }
-  return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1'));
+  return JSON.parse(out.replace(/"(?:[^"\\]|\\.)*"|,(\s*[}\]])/g, (m, tail) => (tail !== undefined ? tail : m)));
 }
 
 const readJsonc = (file) => parseJsonc(fs.readFileSync(file, 'utf8'));

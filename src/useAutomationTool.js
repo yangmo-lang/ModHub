@@ -42,18 +42,24 @@ export default function useAutomationTool(tool) {
 
   const save = async (patch) => {
     setSt((s) => ({ ...s, ...patch }));
-    await api.saveSettings(patch);
-    refresh();
+    try {
+      await api.saveSettings(patch);
+    } catch (e) {
+      if (mounted.current) setMsg(errText(e));
+    } finally {
+      refresh();
+    }
   };
 
   // 錯誤由主視窗的 <prefix>:error 提示，這裡只管按鈕狀態
-  const run = async () => {
+  const runAction = async (fn) => {
     setRunning(true);
-    try { await api[tool.run](); } catch { /* 主視窗會提示 */ } finally {
+    try { await fn(); } catch { /* 主視窗會提示 */ } finally {
       clearTimeout(runTimer.current);
       runTimer.current = setTimeout(() => { if (mounted.current) setRunning(false); }, 3000);
     }
   };
+  const run = () => runAction(() => api[tool.run]());
 
   const download = async () => {
     setBusy(true);
@@ -71,5 +77,5 @@ export default function useAutomationTool(tool) {
   const starting = running || Boolean(stage);
   const progressText = busy ? (progress?.total ? `下載中 ${Math.round((progress.received / progress.total) * 100)}%` : '下載中…') : '';
 
-  return { st, setSt, msg, setMsg, busy, setBusy, progress, progressText, stage, running, starting, refresh, save, run, download };
+  return { st, setSt, msg, setMsg, busy, setBusy, progress, progressText, stage, running, starting, refresh, save, run, runAction, download };
 }

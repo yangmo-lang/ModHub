@@ -425,7 +425,7 @@ function sklandCodex(w, DETAIL, old = null) {
   const poolItems = (arr) => (arr || []).map((p) => {
     const id = ENTRY_ID(p.pcLink);
     const ref = id && byId.get(id);
-    return { id: ref?.id || null, name: ref?.name || toTw(p.name || ''), icon: p.pic || ref?.icon || null, rarity: Number(/(\d)/.exec(p.rarity || '')?.[1]) || ref?.rarity || null, up: p.dotType === 'label_type_up' || undefined, url: p.pcLink }; // 沒標的也是卡池主打（例如復刻），不是「不是 UP」
+    return { id: ref?.id || null, kind: ref?.kind || null, name: ref?.name || toTw(p.name || ''), icon: p.pic || ref?.icon || null, rarity: Number(/(\d)/.exec(p.rarity || '')?.[1]) || ref?.rarity || null, up: p.dotType === 'label_type_up' || undefined, url: p.pcLink }; // 沒標的也是卡池主打（例如復刻），不是「不是 UP」
   });
   const now = wikiEvents(w, old);
   const pools = [

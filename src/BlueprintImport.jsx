@@ -9,7 +9,11 @@ const NOT_DONE = 'MaaEnd 沒有跑完匯入，請到遊戲的共享藍圖確認�
 /** 把清單裡的藍圖碼交給 MaaEnd 貼進遊戲 */
 export default function BlueprintImport({ showToast, modeSwitch, onConvert, onConvertAll }) {
   const [list, setList] = useState(loadList);
-  const [cleared, setCleared] = useState(null); // 清空前的備份，誤點可一鍵復原
+  const [cleared, setCleared] = useState(null);
+  const [copied, setCopied] = useState('');
+  const copyCode = (code) => {
+    navigator.clipboard?.writeText(code).then(() => { setCopied(code); setTimeout(() => setCopied((c) => (c === code ? '' : c)), 1500); }).catch(() => {});
+  }; // 清空前的備份，誤點可一鍵復原
   const [text, setText] = useState('');
   const [state, setState] = useState(null); // { running, region, ready, reason, last }
   const [result, setResult] = useState(null); // { state, count }
@@ -75,7 +79,9 @@ export default function BlueprintImport({ showToast, modeSwitch, onConvert, onCo
       <div className="blueprint-body">
         <h2 className="bp-title">匯入遊戲</h2>
         <p className="card-meta">貼上藍圖碼或整段攻略文字，ModHub 會挑出藍圖碼，交給 MaaEnd 逐一貼進遊戲、存到共享藍圖</p>
-        <textarea className="paste" rows={4} value={text} onChange={(e) => setText(e.target.value)} aria-label="藍圖碼或攻略文字" spellCheck={false} />
+        <textarea className="paste" rows={4} value={text} onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && text.trim()) { e.preventDefault(); add(); } }}
+          placeholder="貼上藍圖碼或整段攻略文字（Ctrl+Enter 加入清單）" aria-label="藍圖碼或攻略文字" spellCheck={false} />
         <div className="row">
           <button className="btn" onClick={add} disabled={!text.trim()}>加入清單</button>
           {navigator.clipboard?.readText && <button className="btn" onClick={addFromClip}>從剪貼簿加入</button>}
@@ -96,6 +102,7 @@ export default function BlueprintImport({ showToast, modeSwitch, onConvert, onCo
               <span className="bp-label">{x.label || '（沒有名稱）'}</span>
               <code className="bp-code">{x.code}</code>
               <span className="bp-acts">
+                <button className={`btn small ${copied === x.code ? 'primary' : ''}`} onClick={() => copyCode(x.code)}>{copied === x.code ? '已複製' : '複製'}</button>
                 {isWrong(x.code) && <button className="btn small" onClick={() => onConvert(x.code, x.code.startsWith('EF01') ? 'cn' : 'asia')}>轉換</button>}
                 <button className="btn small" onClick={() => remove(x.code)}>移除</button>
               </span>

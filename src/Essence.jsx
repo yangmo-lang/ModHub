@@ -150,6 +150,7 @@ export function EssenceBar({ ess, items, onOpenDaily }) {
   const { data, me, selected, records, planEntries, busy, msg } = ess;
   const [all, setAll] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [clearedIds, setClearedIds] = useState(null);
   const cands = useMemo(() => candidateWeapons(data, me, records, planEntries, items), [data, me, records, planEntries, items]);
   if (!data || !me) return null;
   const shown = all || selected.length <= FEW + 2 ? selected : selected.slice(0, FEW);
@@ -169,12 +170,24 @@ export function EssenceBar({ ess, items, onOpenDaily }) {
   const bonus = bonusAtPlaces(data, selected, cands.all, chosen);
   const bonusByPlace = weaponsByPlace(data, cands.all.filter((w) => !selected.includes(w.id)));
 
+  const ownNew = cands.own.filter((w) => !selected.includes(w.id));
+  const planNew = cands.plan.filter((w) => !selected.includes(w.id));
   const addList = (list) => {
     const ids = list.filter((w) => !selected.includes(w.id)).map((w) => w.id);
     if (ids.length) ess.addMany(ids);
     else ess.say('沒有新的可加入');
   };
   const hasPlan = planWeapons(data, planEntries, items).length > 0;
+  const clearAll = () => {
+    setClearedIds([...selected]);
+    ess.remove(...selected);
+  };
+  const restoreAll = () => {
+    if (!clearedIds?.length) return;
+    const ids = clearedIds;
+    setClearedIds(null);
+    ess.addMany(ids);
+  };
 
   return (
     <div className="es-bar">
@@ -186,14 +199,21 @@ export function EssenceBar({ ess, items, onOpenDaily }) {
             <button title="移除" aria-label={ts('移除 {0}', nameOf(id))} disabled={busy} onClick={() => ess.remove(id)}>✕</button>
           </span>
         ))}
-        {shown.length < selected.length && <button className="link" onClick={() => setAll(true)}>{ts('還有 {0} 把', selected.length - shown.length)}</button>}
-        {selected.length > 2 && <button className="link" disabled={busy} onClick={() => ess.remove(...selected)}>全部移除</button>}
+        {selected.length > FEW + 2 && (
+          <button className="link" onClick={() => setAll((v) => !v)}>{all ? '收起' : ts('還有 {0} 把', selected.length - shown.length)}</button>
+        )}
+        {selected.length > 2 && <button className="link" disabled={busy} onClick={clearAll}>全部移除</button>}
+        {!selected.length && clearedIds?.length > 0 && <button className="link" disabled={busy} onClick={restoreAll}>復原已移除（{clearedIds.length}）</button>}
         {!selected.length && <span className="card-meta">點武器加入目標，自動每日就會去刷它的基質</span>}
       </div>
       <div className="es-row">
         <label className="check"><input type="checkbox" checked={Boolean(me.enabled)} disabled={busy || (!me.enabled && !selected.length)} onChange={(e) => ess.setEnabled(e.target.checked)} />每日刷取</label>
-        {records?.characters?.length > 0 && <button className="btn small" disabled={busy} onClick={() => addList(cands.own)}>＋ 我角色的武器</button>}
-        {hasPlan && <button className="btn small" disabled={busy} onClick={() => addList(cands.plan)}>＋ 養成中的武器</button>}
+        {records?.characters?.length > 0 && (
+          <button className="btn small" disabled={busy} title={ownNew.length ? `可加入 ${ownNew.length} 把新武器` : '角色的武器都已在目標裡'} onClick={() => addList(cands.own)}>＋ 我角色的武器</button>
+        )}
+        {hasPlan && (
+          <button className="btn small" disabled={busy} title={planNew.length ? `可加入 ${planNew.length} 把新武器` : '養成中的武器都已在目標裡'} onClick={() => addList(cands.plan)}>＋ 養成中的武器</button>
+        )}
         {selected.length > 0 && data.places[0]?.id && (
           <button className="btn small" disabled={busy} onClick={() => setPicking(true)}>
             📍 {!chosen.length ? '地點：自動' : chosen.length > 2 ? ts('{0} 個地點', chosen.length) : chosen.map(placeName).join('、')}
@@ -287,7 +307,9 @@ export function MaaEndEssenceSummary({ ess, disabled }) {
                 <button title="移除" aria-label={ts('移除 {0}', nameOf(id))} disabled={locked} onClick={() => ess.remove(id)}>✕</button>
               </span>
             ))}
-            {shown.length < selected.length && <button className="link" onClick={() => setAll(true)}>{ts('還有 {0} 把', selected.length - shown.length)}</button>}
+            {selected.length > limit + 2 && (
+              <button className="link" onClick={() => setAll((v) => !v)}>{all ? '收起' : ts('還有 {0} 把', selected.length - shown.length)}</button>
+            )}
           </>
         ) : (
           <span className="card-meta">{me.mode === 'Target' ? '尚未指定目標武器' : '目前不是指定武器模式（從圖鑑加入武器就會切換）'}</span>

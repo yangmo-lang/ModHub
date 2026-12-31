@@ -21,7 +21,7 @@ const timesOf = (rows) => Object.fromEntries(rows.map((r) => [r.key, r.times]));
  */
 const samePlan = (rec, rows, left) => rows.every((r) => rec.rows.includes(r.key) && !(r.times > (rec.times?.[r.key] ?? Infinity)))
   && left.every((k) => rows.some((r) => r.key === k));
-const shown = (r) => ({ key: r.key, label: r.label, sub: r.sub, materials: r.materials, times: r.times });
+const shown = (r) => ({ key: r.key, label: r.label, sub: r.sub, materials: r.materials, times: r.times, ...(r.limit !== undefined && { limit: r.limit }) });
 
 // ---------- 終末地（MaaEnd） ----------
 const TASK = 'ProtocolSpace';

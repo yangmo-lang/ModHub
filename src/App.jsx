@@ -1,6 +1,4 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Overview from './Overview.jsx';
-import { signAllGames } from './HoyoDaily.jsx';
 import { JobsButton, JobsPanel, InstallDialog, quickUpdates, useJobsOpen } from './Jobs.jsx';
 import Sidebar from './local/Sidebar.jsx';
 import LocalView from './local/LocalView.jsx';
@@ -8,7 +6,7 @@ import { allSeen, problemKeys, saveSeen } from './lib/prelaunchSeen.js';
 import { cancelNote, markRandom } from './lib/launchCancel.js';
 import { fixesNow, tellFixes } from './lib/fixLeftover.js';
 import useModInsights from './local/useModInsights.js';
-import { useUpdate, UpdateBar } from './UpdateBar.jsx';
+import { AutoUpdateBar } from './UpdateBar.jsx';
 import PageBoundary, { lazyRetry } from './PageBoundary.jsx';
 import { api, img, errText, fmtSize } from './common.jsx';
 import { useToast } from './hooks.js';
@@ -21,6 +19,7 @@ import { openCodexSection } from './lib/codexSection.js';
 import { ALL, UNCAT, EMPTY_FACET, loadSidebarPrefs, saveSidebarPrefs, loadModSort, saveModSort, sortMods, facetIsActive, facetOptionsOf, splitCategories, missingCharsOf, filterMods, skippedNote } from './lib/localMods.js';
 
 // 分頁：切到才載入
+const Overview = lazyRetry(() => import('./Overview.jsx'));
 const Online = lazyRetry(() => import('./Online.jsx'));
 const Codex = lazyRetry(() => import('./Codex.jsx'));
 const Blueprint = lazyRetry(() => import('./Blueprint.jsx'));
@@ -116,8 +115,6 @@ export default function App() {
   const [dragOver, setDragOver] = useState(false);
   const [showAdult, setShowAdultState] = useState(false);
   const [toasts, showToast, attachToast, dismissToast] = useToast();
-  const update = useUpdate();
-  const [updateHidden, setUpdateHidden] = useState(false);
 
   // 下載 / 安裝佇列
   const openInstall = (j) => {
@@ -234,7 +231,7 @@ export default function App() {
     } catch (e) {
       if (s === scanRef.current && seq === scanSeqRef.current && !silent) showToast(errText(e), 'error');
     } finally {
-      if (s === scanRef.current && seq === scanSeqRef.current && !silent) setBusy(false);
+      if (s === scanRef.current && seq === scanSeqRef.current) setBusy(false);
     }
   }, [showToast]);
 
@@ -482,9 +479,14 @@ export default function App() {
   };
   const pickArchives = async () => {
     const place = currentPlace(); // 選檔視窗開著時可能切走，先記下現在看的是哪個角色
-    const r = await api.pickArchives(gameId);
-    rememberPlace(r, place);
-    return r;
+    try {
+      const r = await api.pickArchives(gameId);
+      rememberPlace(r, place);
+      return r;
+    } catch (e) {
+      showToast(errText(e), 'error');
+      return [];
+    }
   };
   const onDrop = (e) => {
     e.preventDefault();
@@ -553,7 +555,7 @@ export default function App() {
       if (already && !window.confirm(`「${tg?.name}」已經在執行，還要再啟動一次嗎？`)) { setLaunching(null); return; }
     }
     let rnd = randomDone;
-    if (!gui && !skipCheck && state?.settings?.prelaunchCheck !== false && !isEff) {
+    if (!gui && !skipCheck && state?.settings?.prelaunchCheck !== false && !(target === 'EFMI' && loader === 'eff')) {
       setLaunching(target);
       // 設定成「每次啟動前自動換」的遊戲：先換好再檢查，檢查的才是這次真的會載入的 MOD（換過就不在啟動時再換）
       const auto = state?.settings?.randomOnLaunch?.[target];
@@ -653,14 +655,14 @@ export default function App() {
       }
     }
     if (!isEff) A('random', '隨機換裝', () => {
-      const tag = state?.settings?.randomOnLaunch?.[scanId]?.tag || '';
+      const rnd = state?.settings?.randomOnLaunch?.[scanId] || {};
       act(async () => {
-        const r = await api.randomOutfit(scanId, { tag });
+        const r = await api.randomOutfit(scanId, { tag: rnd.tag || '', excludeTag: rnd.excludeTag || '', onlyActive: Boolean(rnd.onlyActive) });
         if (r.errors.length) showToast(`換了 ${r.categories} 個角色，${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
         else showToast(r.categories ? `隨機換裝：${r.categories} 個角色，啟用 ${r.enabled}、停用 ${r.disabled}（遊戲內按 F10 重新載入）${skippedNote(r)}` : `沒有可以換的 MOD${skippedNote(r)}`);
       });
     }, 'random 骰子', state?.settings?.randomOnLaunch?.[scanId]?.tag ? `#${state.settings.randomOnLaunch[scanId].tag}` : undefined);
-    A('sign', '全部簽到', () => { signAllGames(showToast); }, 'sign 簽到 每日');
+    A('sign', '全部簽到', () => { import('./HoyoDaily.jsx').then((m) => m.signAllGames(showToast)).catch((e) => showToast(errText(e), 'error')); }, 'sign 簽到 每日');
     A('redeem', '兌換碼', () => setShowRedeem(true), 'redeem code 序號 兌換');
     A('undo', '復原上一個操作', () => undoLast(), 'undo ctrl+z');
     A('rescan', '重新掃描 MOD 資料夾', () => rescan(), 'rescan refresh 重新整理');
@@ -776,7 +778,7 @@ export default function App() {
       )}
 
       <main className="main">
-        {isHome ? <PageBoundary label="首頁總覽" resetKey="home"><Overview memo={overviewMemo} onOpen={openFromOverview} showToast={showToast} xxmiOk={xxmiOk} launching={launching} onLaunch={(gid) => launchGame(false, { target: gid, fromOverview: true })} /></PageBoundary> : (
+        {isHome ? <PageBoundary label="首頁總覽" resetKey="home"><Suspense fallback={<div className="lazy-loading">載入中…</div>}><Overview memo={overviewMemo} onOpen={openFromOverview} showToast={showToast} xxmiOk={xxmiOk} launching={launching} onLaunch={(gid) => launchGame(false, { target: gid, fromOverview: true })} /></Suspense></PageBoundary> : (
         <>
         <div className="viewtabs">
           <button className={view === 'local' ? 'active' : ''} onClick={() => setView('local')}>本機 MOD{insights.updateCount ? <span className="tab-badge" title="可以更新的 MOD">{insights.updateCount}</span> : null}</button>
@@ -987,7 +989,7 @@ export default function App() {
       </Suspense>
       </PageBoundary>
 
-      {!updateHidden && <UpdateBar update={update} onHide={() => setUpdateHidden(true)} />}
+      <AutoUpdateBar />
 
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => (

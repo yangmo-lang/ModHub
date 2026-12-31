@@ -37,7 +37,7 @@ function fakeApp(settings, extra = {}) {
     saveSettings: (p) => { s = { ...s, ...p }; },
     emit: (ch, p) => events.push([ch, p]),
     notify: (n) => notices.push(n),
-    dialog: { answer: 1, showMessageBox: async (_w, o) => { dialogs.push(o); return { response: ctx.dialog.answer }; } },
+    dialog: { answer: 1, showMessageBox: async (w, o) => { dialogs.push(o || w); return { response: ctx.dialog.answer }; } },
     shell: {
       trashItem: async (p) => shellCalls.push(['trash', p]),
       showItemInFolder: (p) => shellCalls.push(['show', p]),

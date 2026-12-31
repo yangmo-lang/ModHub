@@ -61,13 +61,21 @@ function recentScan(gameId, root) {
   return r && r.root === root && Date.now() - r.at < RECENT_MS ? r.mods : null;
 }
 
+const searchTextCache = new Map();
+const MAX_SEARCH_CACHE = 2000;
+
 /**
  * 介面搜尋用的額外文字：角色的中英文名，加上名稱 / 標籤 / 備註的繁簡兩種寫法
  * （資料夾常是簡體或英文，介面沒有 OpenCC，只能在這裡先轉好）
  */
 function searchText(m, ch) {
   const base = [m.name, m.category, ch?.name, ch?.nameTw, ch?.en, ...(m.tags || []).map((t) => `#${t}`), m.note].filter(Boolean).join(' ');
-  return [...new Set([base, chars.toTw(base), toCn(base)])].join(' ').toLowerCase();
+  const hit = searchTextCache.get(base);
+  if (hit !== undefined) return hit;
+  const val = [...new Set([base, chars.toTw(base), toCn(base)])].join(' ').toLowerCase();
+  if (searchTextCache.size >= MAX_SEARCH_CACHE) searchTextCache.clear();
+  searchTextCache.set(base, val);
+  return val;
 }
 
 /** 移到資源回收筒；失敗時的系統訊息是英文且看不出原因，換成可以照著處理的說明 */
@@ -90,7 +98,7 @@ const READ_ONLY = new Set(['mods:scan', 'mods:conflicts', 'mods:keys', 'mods:opt
  * @returns { scanOptions }
  */
 function register(rawIpc, ctx) {
-  const ipcMain = { handle: (ch, fn) => rawIpc.handle(ch, READ_ONLY.has(ch) ? fn : (...args) => { dirCache.forget(); return fn(...args); }) };
+  const ipcMain = { handle: (ch, fn) => rawIpc.handle(ch, READ_ONLY.has(ch) ? fn : (...args) => { dirCache.forget(); lastScan.clear(); return fn(...args); }) };
   const { gameById, gameLogo, effGameDir, effRoots, matcherFor, getChars, launchXxmi } = ctx;
   // settings 會被其他地方換掉（儲存設定），每次都重新取
   const S = () => ctx.getSettings();
@@ -237,8 +245,8 @@ function register(rawIpc, ctx) {
     return true;
   });
 
-  ipcMain.handle('mods:moveToCategory', (_e, gameId, modPath, target) => {
-    const to = moveOne(gameId, modPath, target);
+  ipcMain.handle('mods:moveToCategory', (e, gameId, modPath, target) => {
+    const to = moveOne(gameId, modPath, target, e.sender?.id);
     undo.record(gameId, `移動「${nameOf(modPath)}」`, [{ from: modPath, to }]);
     return to;
   });
@@ -273,24 +281,29 @@ function register(rawIpc, ctx) {
     return tagStore().update(gameId, keys, patch || {});
   });
 
-  function moveOne(gameId, modPath, target) {
+  function moveOne(gameId, modPath, target, who) {
     const root = config.modsDirFor(S(), gameById(gameId).id);
-    const to = moveRaw(gameId, root, modPath, target);
+    const to = moveRaw(gameId, root, modPath, target, who);
     followPresets(gameId, root, modPath, to);
     return to;
   }
-  function moveRaw(gameId, root, modPath, target) {
+  function moveRaw(gameId, root, modPath, target, who) {
     dirCache.forget();
+    lastScan.delete(gameId);
     // target: { charId } 移到角色資料夾；或 { categoryName } 移到既有分類
+    let to;
     if (target.charId) {
       const { c, byId } = matcherFor(gameId);
       const ch = c && byId.get(String(target.charId));
       if (!ch) throw new Error('找不到角色資料，請先同步圖鑑');
       // 若已有對應這個角色的資料夾（例如英文名），就用那個
-      return scanner.moveModToCategory(root, modPath, scanner.characterFolder(root, ch, scanOptions(gameId, LIGHT), modPath), ch.avatar);
+      to = scanner.moveModToCategory(root, modPath, scanner.characterFolder(root, ch, scanOptions(gameId, LIGHT), modPath), ch.avatar);
+    } else {
+      scanner.assertCategory(root, target.categoryName, scanOptions(gameId, LIGHT), modPath);
+      to = scanner.moveModToCategory(root, modPath, target.categoryName, null);
     }
-    scanner.assertCategory(root, target.categoryName, scanOptions(gameId, LIGHT), modPath);
-    return scanner.moveModToCategory(root, modPath, target.categoryName, null);
+    watcherOf(gameId).own([modPath, to], who);
+    return to;
   }
 
   ipcMain.handle('chars:createCategory', (_e, gameId, charId) => {
@@ -325,7 +338,12 @@ function register(rawIpc, ctx) {
   /** @param who 做這件事的視窗（webContents id）：它自己會重新掃描，監看不用再通知它；系統匣做的不給 */
   const setEnabledRaw = (gameId, modPath, enabled, who, usage) => {
     dirCache.forget(); // 系統匣、啟動遊戲前也走這裡
-    if (gameId === eff.EFF_ID) return eff.setEnabled(effGameDir(), modPath, Boolean(enabled));
+    lastScan.delete(gameId);
+    if (gameId === eff.EFF_ID) {
+      const to = eff.setEnabled(effGameDir(), modPath, Boolean(enabled));
+      watcherOf(gameId).own([modPath, to], who);
+      return to;
+    }
     const root = config.modsDirFor(S(), gameById(gameId).id);
     const to = scanner.setModEnabled(root, modPath, enabled);
     watcherOf(gameId).own([modPath, to], who);
@@ -507,12 +525,13 @@ ${modPath}`,
       noLink: true,
     });
     if (r.response !== 0) return false;
+    watcherOf(gameId).own([modPath], e.sender?.id);
     await trashDir(modPath);
     return true;
   });
 
   // ---------- 改名與自訂預覽圖 ----------
-  ipcMain.handle('mods:rename', (_e, gameId, modPath, newName) => {
+  ipcMain.handle('mods:rename', (e, gameId, modPath, newName) => {
     if (gameId === eff.EFF_ID) {
       const loc = eff.locate(effGameDir(), modPath);
       const clean = scanner.sanitizeFolderName(newName);
@@ -521,6 +540,7 @@ ${modPath}`,
       if (fs.existsSync(target) && target.toLowerCase() !== modPath.toLowerCase()) throw new Error(`已有同名資料夾：${clean}`);
       if (fs.existsSync(path.join(loc.other, path.relative(loc.root, target)))) throw new Error(`${loc.enabled ? 'mods_disabled' : 'mods'} 裡已有同名資料夾：${clean}`);
       scanner.renameDir(modPath, target);
+      watcherOf(gameId).own([modPath, target], e.sender?.id);
       undo.record(gameId, `改名「${nameOf(modPath)}」`, [{ from: modPath, to: target }]);
       return { path: target, presets: 0 };
     }
@@ -529,6 +549,7 @@ ${modPath}`,
       throw new Error(`「${String(newName).trim()}」是角色或分類的名稱，未分類的 MOD 叫這個名字會被當成分類資料夾。請換一個名稱，或先把它移到角色分類裡`);
     }
     const target = scanner.renameMod(root, modPath, newName);
+    watcherOf(gameId).own([modPath, target], e.sender?.id);
     undo.record(gameId, `改名「${nameOf(modPath)}」`, [{ from: modPath, to: target }]);
     return { path: target, presets: followPresets(gameId, root, modPath, target) };
   });
@@ -563,6 +584,7 @@ ${modPath}`,
     }
     if (buf.length > 30 * 1024 * 1024) throw new Error('圖片太大（上限 30 MB）');
     // 舊的預覽圖移到資源回收筒，再寫新的；這個磁碟沒有回收筒的話就改名留著
+    watcherOf(gameId).own([modPath], e.sender?.id);
     const loose = gameId !== eff.EFF_ID && scanner.isLoose(root, modPath);
     for (const old of scanner.modCoverFiles(modPath, loose)) await shell.trashItem(old).catch(() => fs.renameSync(old, `${old}.modhub-old-${Date.now()}`));
     return scanner.writeModCover(gameId === eff.EFF_ID ? path.dirname(root) : root, modPath, buf, ext);
@@ -612,10 +634,10 @@ ${modPath}`,
     undo.record(gameId, label, steps);
     return r;
   };
-  ipcMain.handle('mods:moveMany', async (_e, gameId, paths, target, opts = {}) => {
+  ipcMain.handle('mods:moveMany', async (e, gameId, paths, target, opts = {}) => {
     const root = config.modsDirFor(S(), gameById(gameId).id);
     const steps = [];
-    const r = await eachMod(paths, (p) => steps.push({ from: p, to: moveRaw(gameId, root, p, target) }));
+    const r = await eachMod(paths, (p) => steps.push({ from: p, to: moveRaw(gameId, root, p, target, e.sender?.id) }));
     followPresetsMany(gameId, root, steps);
     undo.record(gameId, opts.label || `移動 ${steps.length} 個 MOD`, steps, opts.group);
     return r;
@@ -628,8 +650,8 @@ ${modPath}`,
     const moved = [];
     const root = gameId === eff.EFF_ID ? null : config.modsDirFor(S(), gameById(gameId).id);
     const r = undo.undo(gameId, (from, to, step) => {
-      if (gameId === eff.EFF_ID) return;
       watcherOf(gameId).own([from, to], e.sender?.id);
+      if (gameId === eff.EFF_ID) return;
       moved.push({ from, to });
       if (scanner.isLoose(root, to) && !scanner.isLoose(root, from)) scanner.demoteCover(to); // 在分類裡換過預覽圖，搬回最外層會被當成分類
       const on = !scanner.isDisabledName(path.basename(to));
@@ -659,7 +681,7 @@ ${modPath}`,
       noLink: true,
     });
     if (r.response !== 0) return { done: 0, errors: [], cancelled: true };
-    return eachMod(list, trashDir);
+    return eachMod(list, (p) => { watcherOf(gameId).own([p], e.sender?.id); return trashDir(p); });
   });
 
   // ---------- MOD 衝突偵測（ini 的 TextureOverride hash） ----------
@@ -925,6 +947,7 @@ ${modPath}`,
     healthCaches.clear();
     lastScan.clear();
     coreCache.clear();
+    searchTextCache.clear();
     capCaches();
     if (warmed.size > MAX_INI_CACHE) warmed.clear();
   };

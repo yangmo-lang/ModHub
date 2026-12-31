@@ -117,10 +117,14 @@ async function clearDataCache({ userDataDir, isOnline = () => true }) {
   return { freed: Math.max(0, before - await dataCacheSize(userDataDir)) };
 }
 
-function register(ipcMain, { session, userData, isOnline, isBusy, shell }) {
+function register(ipcMain, { session, userData, isOnline, isBusy, shell, onDataCacheCleared }) {
   ipcMain.handle('storage:usage', async () => ({ ...await usage(userData()), online: isOnline() }));
   ipcMain.handle('storage:clearCache', () => clearCache({ session, userDataDir: userData(), isOnline, isBusy }));
-  ipcMain.handle('storage:clearDataCache', () => clearDataCache({ userDataDir: userData(), isOnline }));
+  ipcMain.handle('storage:clearDataCache', async () => {
+    const r = await clearDataCache({ userDataDir: userData(), isOnline });
+    try { onDataCacheCleared?.(); } catch {}
+    return r;
+  });
   ipcMain.handle('storage:openDir', () => shell?.openPath(userData()));
 }
 

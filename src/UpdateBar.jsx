@@ -12,6 +12,17 @@ export function useUpdate() {
   return s;
 }
 
+/** 自行管理自動更新訂閱與隱藏狀態，下載進度跳動時不會重繪整個 App */
+export function AutoUpdateBar() {
+  const update = useUpdate();
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    if (update?.status === 'downloaded' || update?.downloadFailed) setHidden(false);
+  }, [update?.status, update?.downloadFailed]);
+  if (hidden) return null;
+  return <UpdateBar update={update} onHide={() => setHidden(true)} />;
+}
+
 /** 有新版時畫面右下角的提示 */
 export function UpdateBar({ update, onHide }) {
   const failed = update?.status === 'error' && update.downloadFailed; // 按了下載卻失敗：不能讓提示默默消失
@@ -35,7 +46,12 @@ export function UpdateBar({ update, onHide }) {
           <button className="link" onClick={onHide}>稍後</button>
         </>
       )}
-      {update.status === 'downloading' && <span>正在下載 v{update.latest}… {update.percent || 0}%</span>}
+      {update.status === 'downloading' && (
+        <>
+          <span>正在下載 v{update.latest}… {update.percent || 0}%</span>
+          <button className="link" onClick={onHide} title="在背景繼續下載，下載完成會再提醒">背景下載</button>
+        </>
+      )}
       {update.status === 'downloaded' && (
         <>
           <span>v{update.latest} 已下載完成</span>

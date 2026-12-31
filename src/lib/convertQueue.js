@@ -87,9 +87,12 @@ export function createQueue({ api = () => window.modhub, wait = (ms) => new Prom
     let submitErrors = 0;
     try {
       for (let i = 0; i < batch.length && !stopping && !halt; i++) {
-        if (i > 0 && !(await rest(PAUSE_MS))) break;
         const code = batch[i];
-        const { jobId } = item(code);
+        if (!item(code)) continue;
+        if (i > 0 && !(await rest(PAUSE_MS))) break;
+        const cur = item(code);
+        if (!cur) continue;
+        const { jobId } = cur;
         patchItem(code, { status: 'running', error: '', progress: '' });
         let job;
         if (jobId) job = { id: jobId, status: 'running' };

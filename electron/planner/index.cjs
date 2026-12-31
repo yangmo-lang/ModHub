@@ -237,10 +237,23 @@ function register(ipcMain, ctx) {
   });
   ipcMain.handle('planner:default', async (_e, gameId, kind, id) => calc.defaultConfig(await model(gameId, kind, id), `${kind}:${id}:${Date.now().toString(36)}`));
   ipcMain.handle('planner:calc', async (_e, gameId, plan) => {
+    const entries = plan.entries || [];
+    const results = new Array(entries.length);
+    let nextIdx = 0;
+    const CONCURRENCY = Math.min(4, Math.max(1, entries.length));
+    const worker = async () => {
+      while (nextIdx < entries.length) {
+        const i = nextIdx++;
+        const cfg = entries[i];
+        try { results[i] = { ok: true, model: await model(gameId, cfg.kind, cfg.id), cfg }; } catch (e) { results[i] = { ok: false, cfg, error: e.message }; }
+      }
+    };
+    await Promise.all(Array.from({ length: CONCURRENCY }, worker));
     const list = [];
     const failed = []; // 讀不到的目標要告訴介面，否則總量少算了也看不出來
-    for (const cfg of plan.entries || []) {
-      try { list.push({ model: await model(gameId, cfg.kind, cfg.id), cfg }); } catch (e) { if (!cfg.off) failed.push({ key: cfg.key, kind: cfg.kind, id: cfg.id, error: e.message }); }
+    for (const r of results) {
+      if (r.ok) list.push({ model: r.model, cfg: r.cfg });
+      else if (!r.cfg.off) failed.push({ key: r.cfg.key, kind: r.cfg.kind, id: r.cfg.id, error: r.error });
     }
     const p = await pools(gameId);
     const result = calc.summarize(list, p, plan.inventory || {});
@@ -375,6 +388,7 @@ function register(ipcMain, ctx) {
   const trimMemory = () => {
     models.clear();
     catalogs.clear();
+    disk.clear();
     efData = null;
     efPreviewData = null;
   };

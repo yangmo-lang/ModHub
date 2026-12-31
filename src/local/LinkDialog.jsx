@@ -19,10 +19,29 @@ export default function LinkDialog({ gameId, mod, onClose, onDone, showToast }) 
     setErr('');
     try { await fn(); } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
   };
+  const lookup = (targetUrl) => {
+    const u = String(targetUrl || '').trim();
+    if (!u) return;
+    run(async () => {
+      setPage(null);
+      setFileId('');
+      const r = await api.linkLookup(gameId, u);
+      setPage(r);
+      const samePage = mod.origin?.fileId && r.source === mod.origin.source && String(r.modId) === String(mod.origin.modId);
+      const cur = samePage ? [...(r.files || []), ...(r.archived || [])].find((f) => String(f.id) === String(mod.origin.fileId)) : null;
+      if (cur) setFileId(cur.id);
+      else if (r.files?.length === 1 && !r.archived?.length) setFileId(r.files[0].id);
+    });
+  };
   const read = (e) => {
     e.preventDefault();
-    if (!url.trim()) return;
-    run(async () => { setPage(null); setFileId(''); setPage(await api.linkLookup(gameId, url)); });
+    lookup(url);
+  };
+  const pasteUrl = async () => {
+    try {
+      const txt = (await navigator.clipboard?.readText?.())?.trim();
+      if (txt) setUrl(txt);
+    } catch {}
   };
   const save = () => run(async () => {
     const r = await api.linkSet(gameId, mod.path, { source: page.source, modId: page.modId, fileId: fileId === UNSURE ? null : fileId, preview });
@@ -41,7 +60,8 @@ export default function LinkDialog({ gameId, mod, onClose, onDone, showToast }) 
         <h3>連結線上來源：{mod.name}</h3>
         <div className="card-meta">連結後可以檢查更新、開啟線上頁面。只會在 MOD 資料夾加一個紀錄檔，不會動到 MOD。</div>
         <form className="row" onSubmit={read}>
-          <input className="search" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="MOD 頁面網址" placeholder="貼上 GameBanana 或 Nexus 的 MOD 網址" />
+          <input className="search" autoFocus value={url} onChange={(e) => setUrl(e.target.value)} aria-label="MOD 頁面網址" placeholder="貼上 GameBanana 或 Nexus 的 MOD 網址" />
+          {navigator.clipboard?.readText && <button type="button" className="btn ghost" disabled={busy} onClick={pasteUrl} title="從剪貼簿貼上網址">📋 貼上</button>}
           <button type="submit" className={`btn ${page ? '' : 'primary'}`} disabled={busy || !url.trim()}>{busy && !page ? '讀取中…' : '讀取'}</button>
         </form>
         {page && (

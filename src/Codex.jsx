@@ -364,7 +364,7 @@ function PreviewPage({ codex, modCount, onSelect, cardEssProps }) {
                   </div>
                   <div className="pool-items">
                     {pool.items.map((x, j) => {
-                      const ref = x.id && itemById.get(`${x.kind}:${x.id}`);
+                      const ref = x.id && (itemById.get(`${x.kind}:${x.id}`) || (!x.kind && (itemById.get(`character:${x.id}`) || itemById.get(`weapon:${x.id}`))));
                       return (
                         <button key={j} className="pool-item" onClick={() => (ref ? onSelect(ref) : x.url && api.openExternal(x.url))} title={x.name}>
                           {x.icon && <img src={x.icon} alt="" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.display = 'none'; }} />}

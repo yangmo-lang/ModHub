@@ -225,7 +225,7 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
   const submit = async () => {
     setBusy(true);
     setErr('');
-    const opts = { folderName, excludeExecutables: excludeExec, replace: replacing, disableOthers: disableOthers && !toEff };
+    const opts = { folderName, excludeExecutables: excludeExec, replace: replacing, disableOthers: Boolean(disableOthers && !toEff && !replacing && target) };
     if (replacing) opts.replacePath = old.path;
     if (variant) opts.variant = variant;
     const fixes = opts.disableOthers ? fixesNow(job.gameId) : null;
@@ -325,7 +325,7 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
             </select>
           </label>
         )}
-        {target && !toEff && (
+        {target && !toEff && !replacing && (
           <label className="check"><input type="checkbox" checked={disableOthers} onChange={(e) => setDisableOthers(e.target.checked)} />停用同分類的其他 MOD（一角一皮）</label>
         )}
         {err && <div className="error-text">{err}</div>}

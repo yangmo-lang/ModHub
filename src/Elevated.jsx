@@ -8,14 +8,24 @@ export default function ElevatedSettings({ compact = false }) {
   const [st, setSt] = useState(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
-  const refresh = () => api.elevStatus().then(setSt).catch((e) => setMsg(errText(e)));
+  const refresh = () => { setMsg(''); return api.elevStatus().then(setSt).catch((e) => setMsg(errText(e))); };
   useEffect(() => { refresh(); }, []);
   const act = async (fn, done) => {
     setBusy(true);
     setMsg('');
     try { setSt(await fn()); setMsg(done); } catch (e) { setMsg(errText(e)); } finally { setBusy(false); }
   };
-  if (!st) return compact ? null : <div className="update-settings"><b>免確認啟動</b><span className="card-meta">讀取工作排程中…</span></div>;
+  if (!st) {
+    if (compact) return null;
+    return (
+      <div className="update-settings">
+        <b>免確認啟動</b>
+        {msg
+          ? <div className="row"><span className="error-text">讀取失敗：{msg}</span><button className="btn small" onClick={refresh}>↻ 重試</button></div>
+          : <span className="card-meta">讀取工作排程中…</span>}
+      </div>
+    );
+  }
   const pending = st.items.filter((i) => i.state !== 'ok');
   if (compact) {
     // 自動每日頁面：只在還沒設定或需要更新時提示

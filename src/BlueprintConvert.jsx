@@ -320,12 +320,14 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
                 <div key={x.code} className="bp-item">
                   <span className="bp-label">{x.label || x.name || '（沒有名稱）'}{(x.error || x.progress) && <><br /><small className="card-meta">{x.error || x.progress}</small></>}</span>
                   <code className="bp-code">{x.output || x.code}</code>
-                  <span className={`bpc-state ${x.status}`}>{stateName(x.status)}</span>
-                  {x.output && <CopyBtn text={x.output} />}
-                  {x.output && <AddBtn text={x.output} name={x.label || x.name} />}
-                  {x.status !== 'running' && (
-                    <button className="link danger" title="從排隊清單移除" aria-label={`移除 ${x.label || x.code}`} onClick={() => convertQueue.remove(x.code)}>✕</button>
-                  )}
+                  <span className="bp-acts">
+                    <span className={`bpc-state ${x.status}`}>{stateName(x.status)}</span>
+                    {x.output && <CopyBtn text={x.output} />}
+                    {x.output && <AddBtn text={x.output} name={x.label || x.name} />}
+                    {x.status !== 'running' && (
+                      <button className="link danger" title="從排隊清單移除" aria-label={`移除 ${x.label || x.code}`} onClick={() => convertQueue.remove(x.code)}>✕</button>
+                    )}
+                  </span>
                 </div>
               ))}
             </div>

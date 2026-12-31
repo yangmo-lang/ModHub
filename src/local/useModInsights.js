@@ -96,7 +96,7 @@ export default function useModInsights({ gameId, scanId, data, showToast, attach
   return {
     updates: updateMap,
     updatesCheckedAt: updates.checkedAt,
-    updateCount: [...updateMap.values()].filter((x) => x.hasUpdate).length,
+    updateCount: (data.mods || []).filter((m) => updateMap.get(m.path)?.hasUpdate).length,
     checking,
     checkUpdates,
     reloadUpdates,

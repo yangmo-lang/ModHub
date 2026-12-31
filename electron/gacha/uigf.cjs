@@ -92,7 +92,7 @@ function fromUIGF(gameId, j) {
   for (const b of blocks) {
     const uid = String(b?.uid || '').trim();
     if (!/^\d{4,12}$/.test(uid) || !Array.isArray(b.list)) continue;
-    const tz = Number.isFinite(Number(b.timezone)) ? Number(b.timezone) : 8;
+    const tz = b.timezone != null && b.timezone !== '' && Number.isFinite(Number(b.timezone)) ? Number(b.timezone) : 8;
     const records = [];
     let skipped = 0;
     for (const x of b.list) {

@@ -40,7 +40,7 @@ function findGameExe(xxmiRoot, { home = os.homedir(), exists = fs.existsSync, re
 }
 
 // ---- game_account.yml 的單一欄位（只用正規式處理那一行，其他欄位不讀、不碰） ----
-const lineRe = (key) => new RegExp(`^${key}:[ \t]*(.*?)[ \t]*$`, 'm');
+const lineRe = (key) => new RegExp(`^${key}:[ \t]*(.*?)[ \t]*(?=\r?$)`, 'm');
 
 /** 讀某個欄位；沒有這一行回傳 null，有但是空的回傳 '' */
 function readField(text, key) {
@@ -55,7 +55,7 @@ function setField(text, key, value) {
   const src = String(text || '');
   const eol = /\r\n/.test(src) ? '\r\n' : '\n';
   const line = yaml.dump({ [key]: value }, { lineWidth: -1 }).trimEnd();
-  if (lineRe(key).test(src)) return src.replace(lineRe(key), line);
+  if (lineRe(key).test(src)) return src.replace(lineRe(key), () => line);
   return src + (src && !src.endsWith('\n') ? eol : '') + line + eol;
 }
 

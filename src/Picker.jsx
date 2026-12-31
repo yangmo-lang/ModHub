@@ -13,11 +13,23 @@ export default function Picker({ picker, characters, categories, onClose, onMap,
   const otherCats = isMap ? [] : categories.filter((c) => !c.character && (!qq || `${c.name} ${c.displayName}`.toLowerCase().includes(qq)));
   // 移動時標出 MOD 目前所在的分類
   const curCat = isMap ? null : categories.find((c) => c.name === picker.mod.category);
+  const pickFirst = () => {
+    if (list.length) { const c = list[0]; if (isMap) onMap(c.id); else onMove({ charId: c.id }, c.nameTw); }
+    else if (otherCats.length) { const c = otherCats[0]; onMove({ categoryName: c.name }, c.displayName); }
+  };
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal picker" onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>{title}</h3>
-        <input className="search" autoFocus placeholder="搜尋角色（中文 / 英文）" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="search-wrap">
+          <input className="search" autoFocus placeholder="搜尋角色（中文 / 英文）" value={q} onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing && qq && list.length + otherCats.length > 0) { e.preventDefault(); pickFirst(); }
+              if (e.key === 'Escape' && q && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); setQ(''); }
+            }} />
+          {q && <button type="button" className="search-clear" onClick={() => setQ('')} title="清除搜尋" aria-label="清除搜尋">✕</button>}
+        </div>
+        {list.length === 0 && otherCats.length === 0 ? <div className="empty small">沒有符合的角色或分類</div> : (
         <div className="pick-grid">
           {list.map((c) => {
             const current = isMap ? picker.category.character?.id === c.id : curCat?.character?.id === c.id;
@@ -35,6 +47,7 @@ export default function Picker({ picker, characters, categories, onClose, onMap,
             </button>
           ))}
         </div>
+        )}
         <div className="row end">
           {isMap && picker.category.manual && <button className="btn" onClick={() => onMap(null)}>改回自動辨識</button>}
           {isMap && <button className="btn" onClick={() => onMap('__none__')}>不是角色（NPC / UI 等）</button>}

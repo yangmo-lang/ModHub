@@ -14,20 +14,50 @@ import OverlayHint from './OverlayHint.jsx';
 const OD_AFTER = [['close', '關閉遊戲'], ['none', '不動作'], ['shutdown', '關閉遊戲並關機（60 秒後）'], ['sleep', '關閉遊戲並睡眠'], ['hibernate', '關閉遊戲並休眠']];
 export function OneDragonSettings({ onRun, onReopen = onRun, starting = false, onFound }) {
   const [st, setSt] = useState(null);
+  const [loadErr, setLoadErr] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(null);
   const [savedKey, setSavedKey] = useState(''); // 免確認啟動要看的設定（已經存檔的值，不是正在打的字）
-  const refresh = () => api.odStatus().then((s) => { setSt(s); setSavedKey(`${s.odAfter}|${s.odInstance}|${s.found}`); }).catch(() => {});
+  const mounted = useRef(true);
+  const refreshSeq = useRef(0);
+  const refresh = () => {
+    const seq = ++refreshSeq.current;
+    return api.odStatus()
+      .then((s) => {
+        if (!mounted.current || seq !== refreshSeq.current) return;
+        setLoadErr('');
+        setSt(s);
+        setSavedKey(`${s.odAfter}|${s.odInstance}|${s.found}`);
+      })
+      .catch((e) => {
+        if (!mounted.current || seq !== refreshSeq.current) return;
+        setLoadErr(errText(e));
+      });
+  };
   const found = st?.found;
   useEffect(() => { onFound?.(found || ''); }, [found]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { refresh(); return api.onOdProgress(setProgress); }, []);
+  useEffect(() => {
+    mounted.current = true;
+    refresh();
+    const off = api.onOdProgress(setProgress);
+    return () => { mounted.current = false; off?.(); };
+  }, []);
   const save = async (patch) => {
     setSt((s) => ({ ...s, ...patch }));
-    await api.saveSettings(patch);
-    refresh();
+    try {
+      await api.saveSettings(patch);
+    } catch (e) {
+      if (mounted.current) setMsg(errText(e));
+    } finally {
+      refresh();
+    }
   };
-  if (!st) return null;
+  if (!st) {
+    return loadErr
+      ? <div className="update-settings od-settings"><div className="error-text">{loadErr}</div><button className="btn small" onClick={refresh}>重試</button></div>
+      : null;
+  }
   const download = async () => {
     setBusy(true);
     setMsg('');
@@ -44,7 +74,7 @@ export function OneDragonSettings({ onRun, onReopen = onRun, starting = false, o
         ModHub 只負責啟動。它會模擬操作遊戲，可能違反遊戲條款，風險自負。<OverlayHint game="絕區零" button="一條龍" />
       </span>
       <div className="row">
-        <input value={st.odRoot} placeholder={st.found ? `自動找到：${st.found}` : 'OneDragon 資料夾（含 OneDragon-Launcher.exe 或 OneDragon-RuntimeLauncher.exe）'} onChange={(e) => setSt({ ...st, odRoot: e.target.value })} onBlur={() => save({ odRoot: st.odRoot.trim() })} />
+        <input value={st.odRoot} placeholder={st.found ? `自動找到：${st.found}` : 'OneDragon 資料夾（含 OneDragon-Launcher.exe 或 OneDragon-RuntimeLauncher.exe）'} onChange={(e) => setSt({ ...st, odRoot: e.target.value })} onBlur={() => save({ odRoot: st.odRoot.trim() })} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur(); }} />
         <button className="btn" onClick={async () => { const p = await api.pickFolder(); if (p) save({ odRoot: p }); }}>瀏覽</button>
       </div>
       {st.found
@@ -69,7 +99,7 @@ export function OneDragonSettings({ onRun, onReopen = onRun, starting = false, o
           </select>
         </label>
         <label className="inline">帳號實例
-          <input className="od-inst" value={st.odInstance} placeholder="全部" onChange={(e) => setSt({ ...st, odInstance: e.target.value })} onBlur={() => {
+          <input className="od-inst" value={st.odInstance} placeholder="全部" onChange={(e) => setSt({ ...st, odInstance: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur(); }} onBlur={() => {
             const v = st.odInstance.replace(/，/g, ',').replace(/\s/g, '');
             if (v && !/^\d+(,\d+)*$/.test(v)) { setMsg('帳號實例要填編號，多個用逗號分隔，例如 1,2；這次的輸入沒有儲存'); refresh(); return; }
             setMsg('');
@@ -299,8 +329,9 @@ export function ChargePlanEditor({ idx, appId = 'charge_plan' }) {
       {plans.map((p, i) => {
         const done = Number(p.run_times) || 0;
         const goal = Number(p.plan_times) || 1;
+        const pid = p.plan_id || `idx:${i}`;
         return (
-        <React.Fragment key={p.plan_id || i}>
+        <React.Fragment key={pid}>
           <div className="od-plan">
             <span className="od-plan-name">
               {[...new Set([nh ? null : p.category_name, p.mission_type_name, p.mission_name].filter(Boolean))].map(L).join(' / ')}
@@ -310,19 +341,19 @@ export function ChargePlanEditor({ idx, appId = 'charge_plan' }) {
             <span className="step-btns">
               <button type="button" className="icon-btn" disabled={busy || goal <= 1} onClick={() => edit(p, i, { plan_times: Math.max(1, goal - 1) })} title="減少 1 次" aria-label="減少 1 次">−</button>
               <label className="inline">次數
-                <input type="number" min="1" max="999" className="od-times" defaultValue={p.plan_times} disabled={busy} key={`${p.plan_id}-${p.plan_times}`}
+                <input type="number" min="1" max="999" className="od-times" defaultValue={p.plan_times} disabled={busy} key={`${pid}-${p.plan_times}`}
                   onBlur={(e) => commitTimes(e, p.plan_times, 1, 999, (plan_times) => edit(p, i, { plan_times }))} />
               </label>
               <button type="button" className="icon-btn" disabled={busy || goal >= 999} onClick={() => edit(p, i, { plan_times: Math.min(999, goal + 1) })} title="增加 1 次" aria-label="增加 1 次">＋</button>
             </span>
             <span className="od-move">
               <button type="button" className="icon-btn" disabled={busy} onClick={() => duplicate(p, i)} title="複製這個計畫" aria-label="複製這個計畫">⧉</button>
-              <GearButton open={open === p.plan_id} onClick={() => setOpen(open === p.plan_id ? null : p.plan_id)} title="編隊、自動戰鬥、卡片數等細項" />
+              <GearButton open={open === pid} onClick={() => setOpen(open === pid ? null : pid)} title="編隊、自動戰鬥、卡片數等細項" />
               <MoveButtons index={i} count={plans.length} disabled={busy} onMove={move} />
               <button type="button" className="icon-btn danger" disabled={busy} onClick={() => remove(p, i)} title="刪除這個計畫" aria-label="刪除這個計畫">✕</button>
             </span>
           </div>
-          {open === p.plan_id && <PlanDetail p={p} cfg={cfg} busy={busy} onChange={(patch) => edit(p, i, patch)} />}
+          {open === pid && <PlanDetail p={p} cfg={cfg} busy={busy} onChange={(patch) => edit(p, i, patch)} />}
         </React.Fragment>
         );
       })}
@@ -347,7 +378,8 @@ export function ChargePlanEditor({ idx, appId = 'charge_plan' }) {
         )}
         <label className="inline">次數 <input type="number" min="1" max="999" className="od-times" value={draft.times} onChange={(e) => setDraft({ ...draft, times: e.target.value })} /></label>
         <button className="btn small" disabled={!canAdd || busy} onClick={async () => {
-          const plan = { category_name: draft.category, mission_type_name: draft.type, mission_name: type?.missions.length ? draft.mission : null, plan_times: Number(draft.times) || 1 };
+          const times = Math.max(1, Math.min(999, Math.round(Number(draft.times) || 1)));
+          const plan = { category_name: draft.category, mission_type_name: draft.type, mission_name: type?.missions.length ? draft.mission : null, plan_times: times };
           if (await change((list) => [...list, plan])) setDraft({ ...draft, mission: type?.missions.length === 1 ? draft.mission : '', times: 1 });
         }}>新增</button>
       </div>
@@ -377,7 +409,7 @@ const OD_TOOL = { onStage: 'onOdStage', run: 'odRun' }; // 狀態與設定由 On
 
 let hideOdEnv = false;
 export default function AutoDaily({ showToast, onOpenPlanner }) {
-  const { stage, starting, run } = useAutomationTool(OD_TOOL);
+  const { stage, starting, run, runAction } = useAutomationTool(OD_TOOL);
   const [found, setFound] = useState(''); // 換了 OneDragon 資料夾，任務清單要重讀
   const [compactEnv, setCompactEnvState] = useState(hideOdEnv);
   const toggleEnv = () => setCompactEnvState((v) => { hideOdEnv = !v; return !v; });
@@ -397,7 +429,7 @@ export default function AutoDaily({ showToast, onOpenPlanner }) {
       </header>
       <div className="ad-body">
         <div style={found && compactEnv ? { display: 'none' } : undefined}>
-          <OneDragonSettings onRun={run} onReopen={() => { api.odRerun().catch(() => { /* 主視窗會提示 */ }); }} starting={starting} onFound={setFound} />
+          <OneDragonSettings onRun={run} onReopen={() => runAction(() => api.odRerun())} starting={starting} onFound={setFound} />
         </div>
         <div className="update-settings">
           {found && <FromPlanner onClick={onOpenPlanner} />}

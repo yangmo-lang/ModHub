@@ -21,8 +21,9 @@ const TOOL = {
 let hideMeEnv = false;
 /** 主畫面「終末地 → 自動每日」：第三方工具 MaaEnd 的資料夾、要執行的實例、定時；任務清單只讀（在 MaaEnd 裡設定） */
 export default function MaaEndDaily({ showToast, onPickWeapons, onOpenPlanner }) {
-  const { st, setSt, msg, setMsg, busy, setBusy, progressText, stage, starting, refresh, save, run, download } = useAutomationTool(TOOL);
+  const { st, setSt, msg, setMsg, busy, setBusy, progressText, stage, starting, refresh, save, run, runAction, download } = useAutomationTool(TOOL);
   const [compactEnv, setCompactEnvState] = useState(hideMeEnv);
+  const [taskReload, setTaskReload] = useState(0);
   const toggleEnv = () => setCompactEnvState((v) => { hideMeEnv = !v; return !v; });
   if (!st) return <div className="autodaily"><div className={msg ? 'empty error-text' : 'empty'} role={msg ? 'alert' : 'status'}>{msg ? <>讀不到狀態：{msg}<br /><button className="btn" onClick={() => { setMsg(''); refresh(); }}>重試</button></> : '讀取中…'}</div></div>;
   const inst = st.instances.find((i) => i.name === st.instance);
@@ -144,7 +145,7 @@ export default function MaaEndDaily({ showToast, onPickWeapons, onOpenPlanner })
               <button className="btn small" disabled={starting} onClick={() => api.meOpenTool().catch((e) => setMsg(errText(e)))}>打開 MaaEnd 更新</button>
             </div>
           )}
-          <DailyResult tool="me" result={st.lastResult} onRefresh={refresh} onRerun={() => { api.meRerun().catch(() => { /* 主視窗會提示 */ }); }} rerunDisabled={starting} />
+          <DailyResult tool="me" result={st.lastResult} onRefresh={refresh} onRerun={() => runAction(() => api.meRerun())} onReordered={() => setTaskReload((k) => k + 1)} rerunDisabled={starting} />
           {st.found && <ElevatedSettings compact key={`${st.instance}|${st.meQuit}|${st.found}`} />}
           {msg && <div className="card-meta">{msg}</div>}
         </div>
@@ -155,7 +156,7 @@ export default function MaaEndDaily({ showToast, onPickWeapons, onOpenPlanner })
             <FromPlanner onClick={onOpenPlanner} />
             {st.error
               ? <span className="card-meta">{st.error}</span>
-              : <MaaEndTasks instanceId={inst?.id || ''} instanceName={inst?.name || ''} onPickWeapons={onPickWeapons} />}
+              : <MaaEndTasks instanceId={inst?.id || ''} instanceName={inst?.name || ''} onPickWeapons={onPickWeapons} reloadKey={taskReload} />}
             <span className="card-meta">MaaEnd 開著時再按執行不會自動開始，請先關閉 MaaEnd。</span>
           </div>
         )}

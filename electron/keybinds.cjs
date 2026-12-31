@@ -62,12 +62,15 @@ function formatKey(raw) {
   return { text: [...uniqMods, ...keys].join(' + ') || String(raw || '').trim(), gamepad, mouse };
 }
 
+const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
+const GB_DECODER = new TextDecoder('gb18030');
+
 /** ini 文字（UTF-8 或 GBK / Big5 等）→ 字串 */
 function decodeIni(buf) {
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(buf).replace(/^﻿/, '');
+    return UTF8_DECODER.decode(buf).replace(/^﻿/, '');
   } catch {
-    try { return new TextDecoder('gb18030').decode(buf); } catch { return buf.toString('latin1'); }
+    try { return GB_DECODER.decode(buf); } catch { return buf.toString('latin1'); }
   }
 }
 

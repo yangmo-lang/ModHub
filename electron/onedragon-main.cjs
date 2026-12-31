@@ -126,28 +126,34 @@ function register(ipcMain, ctx) {
   }
 
   let busy = false;
-  /** @param opts { after? }：只覆寫這一次的跑完動作（依序執行時用），不改使用者存的設定；isRetry：自動重跑的那一次 */
+  /** @param opts { after?, closeFirst? }：只覆寫這一次的跑完動作（依序執行時用），不改使用者存的設定；isRetry：自動重跑的那一次 */
   async function run(reason = 'manual', opts = {}, isRetry = false) {
     const dir = root();
     if (!dir) throw new Error('找不到 OneDragon（OneDragon-Launcher.exe 或 OneDragon-RuntimeLauncher.exe）。請到「自動每日」指定資料夾，或先下載安裝。');
     if (busy) throw new Error('一條龍正在準備中');
     if (retry.active() && !isRetry) throw new Error('一條龍正在自動重跑');
-    // 上一次由 ModHub 啟動的還沒跑完時再開一個，兩邊會搶滑鼠（只開著 OneDragon 設定畫面不擋）
-    if (watcher.active() && (await oneDragonRunning())) throw new Error('上一次的一條龍還在執行：請等它跑完，或先關掉 OneDragon 再執行');
+    busy = true;
     const o = od.options(ctx.getSettings());
     const override = Boolean(opts.after) && opts.after !== o.odAfter;
     const args = od.launchArgs(override ? { ...o, odAfter: opts.after } : o);
-    // 沒打開過 OneDragon 設定的人沒有遊戲路徑與區服（預設國服 → 找「绝区零」視窗，國際服的遊戲找不到）：沒設定過的才補上（OneDragon 開著時不寫，它會蓋掉）
-    if (!(await oneDragonRunning())) {
-      try {
-        const exe = odGame.findGameExe(ctx.xxmiRoot?.() || '');
-        const filled = odGame.fill(dir, instanceIndices(dir), exe, odGame.guessRegion(exe, ctx.zzzUids?.() || []).region);
-        if (filled.length) ctx.emit('od:gamePathFilled', { instances: filled.map((f) => f.idx), path: filled.some((f) => f.path), region: filled.find((f) => f.region)?.region || '' });
-      } catch { /* 寫不進去就交給 OneDragon 自己提示 */ }
-    }
-    busy = true;
     let since = 0;
     try {
+      if (opts.closeFirst) {
+        if (await oneDragonRunning()) throw new Error('OneDragon 還開著：請先關掉 OneDragon 再重跑');
+        ctx.emit('od:stage', { stage: 'closing' });
+        await dailyRetry.closeGame(od.GAME_EXE, ctx.retryDeps);
+      } else {
+        // 上一次由 ModHub 啟動的還沒跑完時再開一個，兩邊會搶滑鼠（只開著 OneDragon 設定畫面不擋）
+        if (watcher.active() && (await oneDragonRunning())) throw new Error('上一次的一條龍還在執行：請等它跑完，或先關掉 OneDragon 再執行');
+      }
+      // 沒打開過 OneDragon 設定的人沒有遊戲路徑與區服（預設國服 → 找「绝区零」視窗，國際服的遊戲找不到）：沒設定過的才補上（OneDragon 開著時不寫，它會蓋掉）
+      if (!(await oneDragonRunning())) {
+        try {
+          const exe = odGame.findGameExe(ctx.xxmiRoot?.() || '');
+          const filled = odGame.fill(dir, instanceIndices(dir), exe, odGame.guessRegion(exe, ctx.zzzUids?.() || []).region);
+          if (filled.length) ctx.emit('od:gamePathFilled', { instances: filled.map((f) => f.idx), path: filled.some((f) => f.path), region: filled.find((f) => f.region)?.region || '' });
+        } catch { /* 寫不進去就交給 OneDragon 自己提示 */ }
+      }
       // 先由 ModHub 透過 XXMI 開遊戲，遊戲畫面出來後再交給 OneDragon（太早交棒它會自己開一個沒有 Epic 登入參數的遊戲而失敗）
       if (o.odLaunchVia === 'xxmi') {
         await auto.launchGameAndWait({ ctx, prefix: 'od', gameExe: od.GAME_EXE, titles: GAME_TITLES, gameName: '絕區零', toolName: 'OneDragon' });
@@ -204,11 +210,7 @@ function register(ipcMain, ctx) {
   ipcMain.handle('od:rerun', async () => {
     try {
       await auto.assertFree(ctx, 'od');
-      if (busy || retry.active()) throw new Error('一條龍正在準備中');
-      if (await oneDragonRunning()) throw new Error('OneDragon 還開著：請先關掉 OneDragon 再重跑');
-      ctx.emit('od:stage', { stage: 'closing' });
-      try { await dailyRetry.closeGame(od.GAME_EXE, ctx.retryDeps); } finally { ctx.emit('od:stage', null); }
-      return await run('manual');
+      return await run('manual', { closeFirst: true });
     } catch (err) { ctx.emit('od:error', { message: err.message, reason: 'manual' }); throw err; }
   });
   // 一條龍自己的紀錄檔（失敗原因通常在裡面）；只在這台電腦上開資料夾
@@ -222,8 +224,8 @@ function register(ipcMain, ctx) {
   ipcMain.handle('od:openGui', async () => {
     const dir = root();
     if (!dir) throw new Error('找不到 OneDragon');
-    const exe = od.launcherExe(dir);
-    if (!exe) throw new Error('資料夾裡找不到 OneDragon 啟動器');
+    const exe = od.launcherPath(dir);
+    if (!exe || !require('node:fs').existsSync(exe)) throw new Error('資料夾裡找不到 OneDragon 啟動器');
     const err = await ctx.shell.openPath(exe);
     if (err) throw new Error(`無法開啟 OneDragon：${err}`);
     return true;

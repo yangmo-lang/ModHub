@@ -148,7 +148,10 @@ async function pickValid(cands) {
 const tierOf = (rank) => (Number(rank) >= 4 ? 'top' : Number(rank) === 3 ? 'mid' : 'low');
 const RANK_LABEL = { 2: 'B', 3: 'A', 4: 'S' };
 
-function norm(x, pool) {
+const REGION_TZ = { prod_gf_us: '-05:00', prod_gf_eu: '+01:00' };
+
+function norm(x, pool, region = '') {
+  const tz = REGION_TZ[region] || '+08:00';
   return {
     id: String(x.id),
     pool: pool.key,
@@ -161,7 +164,7 @@ function norm(x, pool) {
     rarity: Number(x.rank_type) || 0,
     rarityLabel: RANK_LABEL[x.rank_type] || '',
     tier: tierOf(x.rank_type),
-    time: Date.parse(String(x.time || '').replace(' ', 'T') + '+08:00') || 0,
+    time: Date.parse(String(x.time || '').replace(' ', 'T') + tz) || 0,
     timeText: x.time || '',
     uid: String(x.uid || ''),
   };
@@ -190,7 +193,7 @@ async function fetchRecords(auth, known = new Set(), onProgress, { knownPools } 
       // 官方不認得這個類型時可能回別池的紀錄：照收會把那些紀錄改歸到這一池，兩邊的保底都會錯
       if (pool.optional && list.some((x) => !isOfPool(x, pool))) throw new Error('官方回傳了其他類型的紀錄');
       const fresh = list.filter((x) => !known.has(String(x.id)) && !(pool.optional && seen.has(String(x.id))));
-      got.push(...fresh.map((x) => norm(x, pool)));
+      got.push(...fresh.map((x) => norm(x, pool, auth.region)));
       uid = uid || String(list[0].uid || '');
       if (first ? !fresh.length : fresh.length < list.length) break;
       endId = list[list.length - 1].id;

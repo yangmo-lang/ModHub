@@ -50,6 +50,7 @@ const LOCAL_NOT_CARRIED = {
   'modhub.recordsBanner': '角色圖的顯示選項',
   'modhub.recordsSort': '戰績角色排序方式',
   'modhub.prelaunchSeen': '這台電腦上已經提醒過的啟動前問題',
+  'modhub.videoRecent': '攻略影片視窗最近看過的影片紀錄',
 };
 const carried = (key) => LOCAL_CARRIED.some((p) => (typeof p === 'string' ? p === key : p.test(key)));
 const LOCAL_VALUE_MAX = 200 * 1024;
@@ -285,10 +286,15 @@ function validate(data) {
   return data;
 }
 
-/** 每款遊戲「啟動前自動隨機換裝」的設定 { SRMI: { on, tag } }：唯一不是單純值的設定 */
+/** 每款遊戲「啟動前自動隨機換裝」的設定 { SRMI: { on, tag, excludeTag?, onlyActive? } }：唯一不是單純值的設定 */
 function cleanRandom(v) {
   return Object.fromEntries(Object.entries(asObj(v)).filter(([g, x]) => GAME_ID.test(g) && isObj(x))
-    .map(([g, x]) => [g, { on: x.on === true, tag: typeof x.tag === 'string' ? x.tag : '' }]));
+    .map(([g, x]) => {
+      const out = { on: x.on === true, tag: typeof x.tag === 'string' ? x.tag : '' };
+      if (typeof x.excludeTag === 'string' && x.excludeTag) out.excludeTag = x.excludeTag;
+      if (x.onlyActive === true) out.onlyActive = true;
+      return [g, out];
+    }));
 }
 
 /** 匯入檔裡可以用的設定：只收 settingKeys 的鍵，值要是單純的文字、數字或開關，型別也要和預設值一樣 */

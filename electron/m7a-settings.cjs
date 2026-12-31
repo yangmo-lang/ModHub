@@ -7,6 +7,14 @@ const { toTw } = require('./characters.cjs');
 
 const INSTANCE_TYPE_ORDER = ['拟造花萼（金）', '拟造花萼（赤）', '凝滞虚影', '侵蚀隧洞', '饰品提取', '历战余响'];
 const REGULAR_INSTANCE_TYPES = ['拟造花萼（金）', '拟造花萼（赤）', '凝滞虚影', '侵蚀隧洞', '饰品提取'];
+const INSTANCE_TYPE_LABELS = {
+  '拟造花萼（金）': '擬造花萼（金）',
+  '拟造花萼（赤）': '擬造花萼（赤）',
+  '凝滞虚影': '凝滯虛影',
+  '侵蚀隧洞': '侵蝕隧洞',
+  '饰品提取': '飾品提取',
+};
+const REGULAR_INSTANCE_OPTS = REGULAR_INSTANCE_TYPES.map((v) => ({ value: v, label: INSTANCE_TYPE_LABELS[v] || v }));
 
 const WEEKDAYS = [
   { value: 1, label: '週一' },
@@ -61,7 +69,7 @@ const TASK_DEFS = [
       { key: 'power_plan', type: 'powerPlan', label: '體力計畫（優先依序刷取）' },
       { key: 'power_plan_keep', type: 'bool', label: '執行後保留整份體力計畫', desc: '關閉時依剩餘次數更新並移除已完成項目' },
       { key: 'power_plan_continue', type: 'bool', label: '計畫完成後繼續刷預設副本' },
-      { key: 'instance_type', type: 'select', label: '預設副本類型', options: REGULAR_INSTANCE_TYPES.map((v) => opt(v, toTw(v))) },
+      { key: 'instance_type', type: 'select', label: '預設副本類型', options: REGULAR_INSTANCE_OPTS },
       { key: 'instance_names.拟造花萼（金）', type: 'instanceName', instanceType: '拟造花萼（金）', label: '擬造花萼（金）目標', showIf: { key: 'instance_type', eq: '拟造花萼（金）' } },
       { key: 'calyx_golden_preference', type: 'select', label: '花萼（金）偏好地區', showIf: { key: 'instance_type', eq: '拟造花萼（金）' }, options: [opt('Jarilo-VI', '雅利洛-VI'), opt('XianzhouLuofu', '仙舟「羅浮」'), opt('Penacony', '匹諾康尼')] },
       { key: 'instance_names.拟造花萼（赤）', type: 'instanceName', instanceType: '拟造花萼（赤）', label: '擬造花萼（赤）目標', showIf: { key: 'instance_type', eq: '拟造花萼（赤）' } },
@@ -185,7 +193,7 @@ const TASK_DEFS = [
       { key: 'universe_frequency', type: 'select', label: '執行頻率', options: [opt('weekly', '每週'), opt('daily', '每天')] },
       { key: 'universe_count', type: 'int', label: '執行次數', min: 1, max: 100 },
       { key: 'divergent_type', type: 'select', label: '差分宇宙模式', showIf: { key: 'universe_category', eq: 'divergent' }, options: [opt('normal', '常規演算'), opt('cycle', '週期演算')] },
-      { key: 'divergent_team_type', type: 'select', label: '差分宇宙隊伍類型', showIf: { key: 'universe_category', eq: 'divergent' }, options: ['终结技', '追击', 'dot', '击破', '盾反'].map((v) => opt(v, toTw(v))) },
+      { key: 'divergent_team_type', type: 'select', label: '差分宇宙隊伍類型', showIf: { key: 'universe_category', eq: 'divergent' }, options: [opt('终结技', '終結技'), opt('追击', '追擊'), opt('dot', 'dot'), opt('击破', '擊破'), opt('盾反', '盾反')] },
       { key: 'universe_bonus_enable', type: 'bool', label: '自動領取沉浸獎勵' },
     ],
   },
@@ -328,7 +336,7 @@ function readAll(root) {
     globalFields: GLOBAL_FIELDS,
     values,
     catalog,
-    instanceTypes: REGULAR_INSTANCE_TYPES.map((v) => opt(v, toTw(v))),
+    instanceTypes: REGULAR_INSTANCE_OPTS,
     gamePath: typeof r.doc.game_path === 'string' ? r.doc.game_path : '',
   };
 }

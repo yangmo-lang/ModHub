@@ -338,7 +338,7 @@
 .bpc-hist-acts { display: flex; align-items: center; gap: 10px; }
 .bpc-hist-acts .btn.small { margin: 0; }
 .bpc-recent summary { cursor: pointer; color: var(--accent); font-size: 14px; margin: 10px 0 6px; }
-.bp-acts { display: flex; gap: 6px; }
+.bp-acts { display: flex; align-items: center; gap: 6px; }
 .bp-acts .btn.small { margin: 0; }
 .toolbar .btn.active { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
 .gplan-view { display: flex; flex-direction: column; gap: 14px; }

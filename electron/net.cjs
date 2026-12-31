@@ -183,9 +183,15 @@ async function download(url, dest, { onProgress, signal, headers = {}, retries =
       // 只限制「多久沒拿到回應標頭」：大檔案下載本身可能要好幾分鐘
       const r = await fetchHeaders(url, { headers: h, redirect: 'follow', signal: signal ? AbortSignal.any([signal, stall.signal]) : stall.signal }, fetchImpl);
       if (r.status === 416 && have > 0) {
-        // 已經下載完（伺服器說沒有更多內容）
-        received = total = have;
-        break;
+        // 確認伺服器檔案總大小真的等於已下載大小，才算完成；否則刪掉殘檔重頭下載
+        const m = /bytes\s+\*\/(\d+)/i.exec(r.headers.get('content-range') || '');
+        if (m && Number(m[1]) === have) {
+          received = total = have;
+          break;
+        }
+        r.body?.cancel?.().catch?.(() => {});
+        fs.rmSync(part, { force: true });
+        throw Object.assign(new Error('續傳範圍失效，重新下載'), { code: 'ECONNRESET' });
       }
       if (!r.ok || !r.body) {
         const e = new Error(`下載失敗 HTTP ${r.status}`);

@@ -10,21 +10,29 @@ const onSite = (url, site) => { try { const h = new URL(url).hostname; return h 
  * site：{ name, url, site }；children 放在工具列右邊；start：一開始要打開的網址；onUrl：換頁時回報
  */
 export function SiteFrame({ site: map, partition, compact = false, credit, children, start, onUrl }) {
-  const [src] = useState(start || map.url); // 掛上後再改 src 會重新載入
+  const [src, setSrc] = useState(start || map.url); // 掛上後再改 src 會重新載入
+  const [frameKey, setFrameKey] = useState(0);
   const [note, setNote] = useState('');
   const urlRef = useRef(onUrl);
   urlRef.current = onUrl;
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState('');
+  const [failedUrl, setFailedUrl] = useState('');
+  const [copied, setCopied] = useState(false);
   const ref = useRef(null);
 
   useEffect(() => {
     const wv = ref.current;
     if (!wv) return undefined;
-    const onStart = () => { setLoading(true); setFailed(''); };
+    const onStart = () => { setLoading(true); setFailed(''); setFailedUrl(''); };
     const onStop = () => setLoading(false);
     // -3 = 被取消（換頁），不算失敗
-    const onFail = (e) => { if (e.isMainFrame && e.errorCode !== -3) setFailed(e.errorDescription || `錯誤 ${e.errorCode}`); };
+    const onFail = (e) => {
+      if (e.isMainFrame && e.errorCode !== -3) {
+        setFailed(e.errorDescription || `錯誤 ${e.errorCode}`);
+        setFailedUrl(e.validatedURL || '');
+      }
+    };
     const onGone = (e) => { if (e.details?.reason !== 'clean-exit') { setLoading(false); setFailed(CRASHED); } };
     const onNav = (e) => { if (e.isMainFrame !== false) urlRef.current?.(e.url); };
     wv.addEventListener('render-process-gone', onGone);
@@ -41,38 +49,57 @@ export function SiteFrame({ site: map, partition, compact = false, credit, child
       wv.removeEventListener('did-stop-loading', onStop);
       wv.removeEventListener('did-fail-load', onFail);
     };
-  }, [map]);
+  }, [map, frameKey]);
 
   const wv = () => ref.current;
+  const callWv = (fn, fallback) => {
+    const el = wv();
+    if (!el) { fallback?.(); return; }
+    try { fn(el); } catch { fallback?.(); }
+  };
+  const navigateTo = (url) => callWv((el) => el.loadURL(url), () => { setSrc(url); setFrameKey((k) => k + 1); });
+  const reloadWv = () => callWv((el) => el.reload(), () => { setSrc(curUrl()); setFrameKey((k) => k + 1); });
+  const curUrl = () => {
+    try {
+      const u = wv()?.getURL?.();
+      if (u && /^https?:\/\//i.test(u)) return u;
+    } catch {}
+    return failedUrl || map.url;
+  };
   // 主視窗有共用的提示（App 的 onAppWarn），面板裡要自己顯示
-  const outside = () => { setNote(''); Promise.resolve(api.openExternal(map.url)).catch((e) => { if (compact) setNote(errText(e)); }); };
+  const outside = () => { setNote(''); Promise.resolve(api.openExternal(curUrl())).catch((e) => { if (compact) setNote(errText(e)); }); };
+  const copyUrl = () => {
+    navigator.clipboard?.writeText(curUrl()).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {});
+  };
   return (
     <div className={`mapview ${compact ? 'compact' : ''}`}>
       <div className="map-bar">
-        <button className="btn small" onClick={() => wv()?.canGoBack() && wv().goBack()} title="上一頁">←</button>
-        <button className="btn small" onClick={() => wv()?.reload()} title="重新整理">↻</button>
-        <button className="btn small" onClick={() => wv()?.loadURL(map.url)} title="回到首頁">⌂</button>
+        <button className="btn small" onClick={() => callWv((el) => el.canGoBack() && el.goBack())} title="上一頁">←</button>
+        <button className="btn small" onClick={() => callWv((el) => el.canGoForward?.() && el.goForward())} title="下一頁">→</button>
+        <button className="btn small" onClick={reloadWv} title="重新整理">↻</button>
+        <button className="btn small" onClick={() => navigateTo(map.url)} title="回到首頁">⌂</button>
         {!compact && <span className="map-title" translate="no">{map.name}</span>}
         {loading && <span className="map-status">載入中…</span>}
         <div className="spacer" />
         {children}
         <span className="map-credit">{credit}</span>
+        <button className="link" onClick={copyUrl} title="複製目前頁面網址">{copied ? '已複製 ✓' : '複製網址'}</button>
         <button className="link" onClick={outside}>在瀏覽器開啟</button>
       </div>
       {note && <div className="warn-box" role="alert">{note}</div>}
       {failed === CRASHED && (
         <div className="warn-box" role="alert">
           網頁當掉了。
-          <button className="btn small" onClick={() => wv()?.reload()}>重新載入</button>
+          <button className="btn small" onClick={reloadWv}>重新載入</button>
         </div>
       )}
       {failed && failed !== CRASHED && (
         <div className="warn-box" role="alert">
           網頁載入失敗（{failed}）。請檢查網路連線。
-          <button className="btn small" onClick={() => wv()?.loadURL(map.url)}>重試</button>
+          <button className="btn small" onClick={() => navigateTo(failedUrl || map.url)}>重試</button>
         </div>
       )}
-      <webview ref={ref} className="map-frame" src={src} partition={partition} />
+      <webview key={frameKey} ref={ref} className="map-frame" src={src} partition={partition} />
     </div>
   );
 }

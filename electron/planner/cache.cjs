@@ -10,9 +10,13 @@ const SCHEMA = 1; // nanoka.cjs 轉出的模型格式有變時加 1，舊快取�
 
 function createCache(dirOf, { now = Date.now, freshMs = 7 * DAY, maxStaleMs = 90 * DAY, maxEntries = 300, maxBytes = 8 * 1024 * 1024 } = {}) {
   const fileOf = (gameId) => path.join(dirOf(), `${String(gameId).replace(/[^\w-]/g, '_')}.json`);
+  const mem = new Map(); // gameId → entries 記憶體快取，避免每次查詢重讀數 MB JSON
   const read = (gameId) => {
+    if (mem.has(gameId)) return mem.get(gameId);
     const data = readJson(fileOf(gameId), () => null, { validate: isObject, soft: true });
-    return data?.schema === SCHEMA && isObject(data.entries) ? data.entries : {};
+    const entries = data?.schema === SCHEMA && isObject(data.entries) ? data.entries : {};
+    mem.set(gameId, entries);
+    return entries;
   };
   // 超過上限時丟最舊的
   const write = (gameId, entries) => {
@@ -26,6 +30,7 @@ function createCache(dirOf, { now = Date.now, freshMs = 7 * DAY, maxStaleMs = 90
       bytes += size;
       count++;
     }
+    mem.set(gameId, kept);
     // 快取寫不進去（磁碟滿、被鎖住）不該讓計算失敗
     try { writeJson(fileOf(gameId), { schema: SCHEMA, entries: kept }); } catch {}
   };
@@ -41,7 +46,7 @@ function createCache(dirOf, { now = Date.now, freshMs = 7 * DAY, maxStaleMs = 90
       if (old && now() - old.at < maxStaleMs) return { data: old.data, staleAt: old.at };
       throw e;
     }
-    // 下載期間可能有別的項目寫進去，重讀再合併
+    // 下載期間可能有別的項目寫進去，用最新記憶體狀態合併
     write(gameId, { ...read(gameId), [key]: { version, at: now(), data } });
     return { data };
   }
@@ -54,7 +59,10 @@ function createCache(dirOf, { now = Date.now, freshMs = 7 * DAY, maxStaleMs = 90
     write(gameId, entries);
   }
 
-  return { get, expire };
+  /** 釋放記憶體快取（不刪磁碟檔） */
+  function clear() { mem.clear(); }
+
+  return { get, expire, clear };
 }
 
 module.exports = { createCache };

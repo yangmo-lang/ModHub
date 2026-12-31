@@ -34,8 +34,10 @@ let held = null;
 function hold(id) { held = id; }
 function release(id) { if (held === id) held = null; }
 const finished = new Map(); // 工具 id → () => 這次的任務已經跑完（視窗還開著也不算在忙）
+const gone = new Map(); // 工具 id → () => 程序不在清單裡時通知（清掉「跑完殘留視窗」標記）
 
 function setFinishedCheck(id, fn) { finished.set(id, fn); }
+function setGoneHandler(id, fn) { gone.set(id, fn); }
 // 工具 id → () => 程序雖然不在（或快結束了），但 ModHub 還要用它（自動重跑，見 daily-retry.cjs）
 const active = new Map();
 function setActiveCheck(id, fn) { active.set(id, fn); }
@@ -128,13 +130,23 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, on
         return;
       }
       if (ownActive?.()) return; // 排隊時使用者自己按了執行：開好後 cancelled 就會成立
+      if (held === id) return; // 手動依序執行正在跑，等它自己結束再由 cancelled() 收掉這次排程
       const seen = handoffs;
       const names = await list();
       if (now() - tickAt >= SLEPT_MS) return; // 查到一半電腦睡著了：清單是舊的，下一輪重看
+      const waited = now() - pendingSince;
+      if (!names) {
+        if (waited >= maxWaitMs && !held) {
+          pending = false;
+          settle?.();
+          onError?.(new Error('連續查不到執行中的程式，為了不搶走操作，這次沒有執行；有空時請按一次執行'));
+        }
+        return;
+      }
+      for (const t of TOOLS) if (![...names].some(t.match)) { try { gone.get(t.id)?.(); } catch {} }
       const others = [...new Set([...othersBusy(id, names), ...(extraBusy?.() || [])])];
       const sys = state();
       if (others.length) othersAt = now();
-      const waited = now() - pendingSince;
       if (others.length) {
         // 依序執行一套接一套，本來就可能超過上限：繼續等
         if (waited >= maxWaitMs && !held) {
@@ -200,6 +212,6 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, on
 }
 
 /** 測試用：清除共用狀態 */
-function _reset() { holder = null; held = null; finished.clear(); active.clear(); }
+function _reset() { holder = null; held = null; finished.clear(); gone.clear(); active.clear(); }
 
-module.exports = { TOOLS, MAX_WAIT_MS, PLAYING_IDLE_S, othersBusy, hold, release, userPlaying, systemState, setFinishedCheck, setActiveCheck, listProcesses, createScheduler, _reset };
+module.exports = { TOOLS, MAX_WAIT_MS, PLAYING_IDLE_S, othersBusy, hold, release, userPlaying, systemState, setFinishedCheck, setGoneHandler, setActiveCheck, listProcesses, createScheduler, _reset };

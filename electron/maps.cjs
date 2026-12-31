@@ -71,11 +71,15 @@ function setupMapWebviews({ app, session, shell, isVideoHost = () => false, onVi
   // 地圖不需要任何權限（定位、通知、相機…）
   ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   ses.setPermissionCheckHandler(() => false);
+  ses.on?.('will-download', (ev) => ev.preventDefault());
+  ses.webRequest?.onBeforeRequest({ urls: ['*://*/*'], types: ['mainFrame'] }, (d, cb) => cb({ cancel: d.resourceType === 'mainFrame' && !isMapUrl(d.url) }));
   // 藍圖網站只多給「寫入剪貼簿」（按網站上的複製鈕要用），其他一樣全擋
   const bpSes = session.fromPartition(BLUEPRINT_PARTITION);
   const writeOnly = (perm) => perm === 'clipboard-sanitized-write';
   bpSes.setPermissionRequestHandler((_wc, perm, cb) => cb(writeOnly(perm)));
   bpSes.setPermissionCheckHandler((_wc, perm) => writeOnly(perm));
+  bpSes.on?.('will-download', (ev) => ev.preventDefault());
+  bpSes.webRequest?.onBeforeRequest({ urls: ['*://*/*'], types: ['mainFrame'] }, (d, cb) => cb({ cancel: d.resourceType === 'mainFrame' && !isBlueprintUrl(d.url) }));
 
   // 影片網站只多給「全螢幕」（在小視窗裡只看影片）和「寫入剪貼簿」（分享鈕）
   const videoSes = session.fromPartition(VIDEO_PARTITION);
@@ -122,6 +126,9 @@ function setupMapWebviews({ app, session, shell, isVideoHost = () => false, onVi
         return { action: 'deny' };
       });
       guest.on('will-navigate', (ev, url) => {
+        if (!inside(url)) { ev.preventDefault(); leave(url); }
+      });
+      guest.on('will-redirect', (ev, url) => {
         if (!inside(url)) { ev.preventDefault(); leave(url); }
       });
     });

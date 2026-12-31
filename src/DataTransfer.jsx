@@ -32,10 +32,20 @@ function restoreLocal(values = {}) {
     if (k === BP_FAVS) {
       let mine = [];
       try { const list = JSON.parse(localStorage.getItem(k)); if (Array.isArray(list)) mine = list; } catch { /* 壞掉的就用匯入的 */ }
-      next = JSON.stringify([...new Set([...mine, ...JSON.parse(v)])]);
+      try {
+        const incoming = JSON.parse(v);
+        if (!Array.isArray(incoming)) continue;
+        next = JSON.stringify([...new Set([...mine, ...incoming])]);
+      } catch { continue; }
     }
-    if (teamsGame(k)) next = JSON.stringify(mergeTeams(loadTeams(teamsGame(k)), JSON.parse(v)));
-    localStorage.setItem(k, next);
+    if (teamsGame(k)) {
+      try {
+        const incoming = JSON.parse(v);
+        if (!Array.isArray(incoming)) continue;
+        next = JSON.stringify(mergeTeams(loadTeams(teamsGame(k)), incoming));
+      } catch { continue; }
+    }
+    try { localStorage.setItem(k, next); } catch {}
   }
 }
 
@@ -85,11 +95,16 @@ export default function DataTransfer({ onImported = () => window.location.reload
       </div>
       {pending && (
         <div className="dt-import" role="group" aria-label="要匯入的項目">
-          <span className="card-meta">
-            {pending.file}
-            {pending.exportedAt ? ` · 匯出於 ${new Date(pending.exportedAt).toLocaleString(locale())}` : ''}
-            {pending.version ? ` · v${pending.version}` : ''}
-          </span>
+          <div className="row">
+            <span className="card-meta">
+              {pending.file}
+              {pending.exportedAt ? ` · 匯出於 ${new Date(pending.exportedAt).toLocaleString(locale())}` : ''}
+              {pending.version ? ` · v${pending.version}` : ''}
+            </span>
+            <span className="spacer" />
+            <button type="button" className="link" onClick={() => setPick(Object.fromEntries(SECTIONS.map(([k]) => [k, k !== 'automation' && (pending.summary[k]?.count || 0) > 0])))}>全選常用</button>
+            <button type="button" className="link" onClick={() => setPick({})}>全不選</button>
+          </div>
           {SECTIONS.map(([k, label]) => (
             <React.Fragment key={k}>
             <label className="check">

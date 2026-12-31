@@ -151,13 +151,13 @@ async function netRequestJson(provider, url, method, headers, body) {
     const req = https.request(url, { method, headers: finalHeaders }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
-      res.on('end', () => {
+      res.on('end', async () => {
         const text = Buffer.concat(chunks).toString('utf8');
         if (res.statusCode < 200 || res.statusCode >= 300) {
           return reject(new Error(`HTTP ${res.statusCode}`));
         }
         try {
-          if (isCn(provider)) keepCookies(provider, url, res.headers['set-cookie']);
+          if (isCn(provider)) await keepCookies(provider, url, res.headers['set-cookie']);
           scheduleFlush(provider);
           resolve(checkReply(provider, JSON.parse(text)));
         } catch (e) {
@@ -175,6 +175,7 @@ async function netRequestJson(provider, url, method, headers, body) {
 
 /** 國服的養成計算器要先換一張票（放在回應的 cookie 裡），之後的請求才認得 */
 function keepCookies(provider, url, list) {
+  const tasks = [];
   for (const line of list || []) {
     const [pair, ...attrs] = String(line).split(';');
     const at = pair.indexOf('=');
@@ -182,8 +183,9 @@ function keepCookies(provider, url, list) {
     const value = pair.slice(at + 1).trim();
     if (!value) continue;
     const age = Number(/max-age=(\d+)/i.exec(attrs.join(';'))?.[1]) || 0;
-    ses(provider).cookies.set({ url, name: pair.slice(0, at).trim(), value, domain: '.mihoyo.com', path: '/', secure: true, httpOnly: true, sameSite: 'no_restriction', ...(age && { expirationDate: Date.now() / 1000 + age }) }).catch(() => {});
+    tasks.push(ses(provider).cookies.set({ url, name: pair.slice(0, at).trim(), value, domain: '.mihoyo.com', path: '/', secure: true, httpOnly: true, sameSite: 'no_restriction', ...(age && { expirationDate: Date.now() / 1000 + age }) }).catch(() => {}));
   }
+  return Promise.all(tasks);
 }
 
 const isLoginCookie = (name) => /^(ltoken|cookie_token)/i.test(name);

@@ -153,10 +153,18 @@ async function loadEndfield(userDataDir, { force = false, onProgress, fetchManif
     throw new Error(`讀不到終末地的養成資料（akedata）${why ? `：${humanize(why)}` : '：來源沒有可用的版本，請稍後再試'}`);
   }
   const t = {};
-  for (let i = 0; i < TABLES.length; i++) {
-    onProgress?.({ done: i, total: TABLES.length, table: TABLES[i] });
-    t[TABLES[i]] = await fetchTableFn(latest.tableCfgPath, TABLES[i]);
-  }
+  let nextIdx = 0;
+  let done = 0;
+  const CONCURRENCY = Math.min(4, TABLES.length);
+  const worker = async () => {
+    while (nextIdx < TABLES.length) {
+      const name = TABLES[nextIdx++];
+      onProgress?.({ done, total: TABLES.length, table: name });
+      t[name] = await fetchTableFn(latest.tableCfgPath, name);
+      done++;
+    }
+  };
+  await Promise.all(Array.from({ length: CONCURRENCY }, worker));
   onProgress?.({ done: TABLES.length, total: TABLES.length });
   const data = buildFromTables(t, latest.gameVersion || latest.id);
   // 先寫新檔再清舊版，寫入失敗時舊資料還在；圖示快取不動

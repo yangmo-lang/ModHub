@@ -114,7 +114,8 @@ async function downloadRelease({ ctx, sender, prefix, repo, pick, title, notFoun
   const rel = pick(await d.fetchJson(`https://api.github.com/repos/${repo}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } }));
   if (!rel) throw new Error(notFound);
   const dest = path.join(ctx.downloadsDir(), net.safeFileName(rel.name));
-  const r = await ctx.dialog.showMessageBox(ctx.BrowserWindow.fromWebContents(sender), {
+  const win = sender ? ctx.BrowserWindow.fromWebContents(sender) : null;
+  const opts = {
     type: 'question',
     title,
     message: `下載 ${rel.name}（v${rel.version}，${(rel.size / 1048576).toFixed(sizeDigits)} MB）？`,
@@ -130,10 +131,14 @@ async function downloadRelease({ ctx, sender, prefix, repo, pick, title, notFoun
     defaultId: 0,
     cancelId: 1,
     noLink: true,
-  });
+  };
+  const r = await (win ? ctx.dialog.showMessageBox(win, opts) : ctx.dialog.showMessageBox(opts));
   if (r.response !== 0) return { cancelled: true };
-  await d.download(rel.url, dest, { onProgress: (p) => ctx.emit(`${prefix}:progress`, p) });
-  ctx.emit(`${prefix}:progress`, null);
+  try {
+    await d.download(rel.url, dest, { onProgress: (p) => ctx.emit(`${prefix}:progress`, p) });
+  } finally {
+    ctx.emit(`${prefix}:progress`, null);
+  }
   if (rel.sha256 && (await d.sha256File(dest)) !== rel.sha256) {
     fs.rmSync(dest, { force: true });
     throw new Error('下載的檔案 SHA-256 與 GitHub 不符，已刪除');

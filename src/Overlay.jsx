@@ -45,7 +45,7 @@ export default function Overlay() {
   const [msg, setMsg] = useState(null); // { text, kind, undo?, solo? }
   const [sel, setSel] = useState(-1); // 鍵盤選取的 MOD（清單裡第幾個）；-1 = 沒用鍵盤選
   const listRef = useRef(null);
-  const [randomTag, setRandomTag] = useState(''); // 主畫面「🎲 隨機」存的標籤（每個遊戲分開）
+  const [randomOpt, setRandomOpt] = useState({ tag: '', excludeTag: '', onlyActive: false }); // 主畫面「🎲 隨機」存的設定（每個遊戲分開）
   const [hotkey, setHotkey] = useState('');
   const searchRef = useRef(null);
   const [look, setLook] = useState({}); // 主題與字體大小跟主視窗一樣
@@ -54,7 +54,10 @@ export default function Overlay() {
   gameRef.current = gameId;
   const openedRef = useRef(null); // 叫出面板時主程序給的那一款
   const settingsRef = useRef({});
-  useEffect(() => { setRandomTag(settingsRef.current.randomOnLaunch?.[gameId]?.tag || ''); }, [gameId, games]);
+  useEffect(() => {
+    const r = settingsRef.current.randomOnLaunch?.[gameId] || {};
+    setRandomOpt({ tag: r.tag || '', excludeTag: r.excludeTag || '', onlyActive: Boolean(r.onlyActive) });
+  }, [gameId, games]);
 
   const load = useCallback(async (g) => {
     if (!g) return;
@@ -99,8 +102,16 @@ export default function Overlay() {
       setTimeout(() => searchRef.current?.focus(), 50);
     });
     const offChanged = api.onModsChanged(({ gameId: g }) => { if (g === scanRef.current) load(g); });
-    // Esc：先關按鍵視窗或按鍵頁，其次清空搜尋框，再按一次才收起面板
+    // Esc：先關按鍵視窗或按鍵頁，其次清空搜尋框，再按一次才收起面板；Ctrl+Z 復原上一個操作（搜尋框為空時也可用，開著按鍵視窗或地圖時不誤觸）
     const onKey = (e) => {
+      const inEditable = e.target.closest?.('input, textarea, [contenteditable]');
+      const emptySearch = e.target === searchRef.current && !searchRef.current.value;
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z'
+        && !keysRef.current && modeRef.current !== 'map' && (!inEditable || emptySearch)) {
+        e.preventDefault();
+        undoRef.current?.();
+        return;
+      }
       // 注音選字中的 Esc 是取消組字，不能把面板收掉
       if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return; // 剛剛那一下已經關掉視窗了
       if (keysRef.current) setKeysFor(null);
@@ -185,8 +196,8 @@ export default function Overlay() {
     solo(m);
   };
 
-  const applyPreset = () => run(async () => {
-    const p = presetList.find((x) => x.id === presetId);
+  const applyPreset = (target) => run(async () => {
+    const p = target || presetList.find((x) => x.id === presetId);
     if (!p) return;
     const r = await api.presetApply(gameId, p.id);
     const changed = (r.enabled || 0) + (r.disabled || 0);
@@ -199,9 +210,14 @@ export default function Overlay() {
 
   // 🎲 隨機換裝：整個遊戲，或只換某個角色（分組標題的 🎲）；換完可以「復原」
   const randomize = (category) => run(async () => {
-    const r = await api.randomOutfit(gameId, { tag: randomTag, category });
+    const r = await api.randomOutfit(gameId, {
+      tag: randomOpt.tag,
+      ...(randomOpt.excludeTag ? { excludeTag: randomOpt.excludeTag } : {}),
+      ...(randomOpt.onlyActive ? { onlyActive: true } : {}),
+      category,
+    });
     if (r.errors?.length) setMsg({ text: `換了 ${r.categories} 個角色，${r.errors.length} 個失敗：${r.errors[0]}`, kind: 'error' });
-    else if (!r.categories) setMsg({ text: randomTag ? `沒有標籤 #${randomTag} 的 MOD 可以換` : `沒有可以換的 MOD${skippedNote(r)}`, kind: 'info' });
+    else if (!r.categories) setMsg({ text: randomOpt.tag ? `沒有標籤 #${randomOpt.tag} 的 MOD 可以換` : `沒有可以換的 MOD${skippedNote(r)}`, kind: 'info' });
     else {
       const what = category ? `換成「${r.picked?.[0] || ''}」` : `${r.categories} 個角色換好了`;
       setMsg({ text: `🎲 ${what}，回遊戲按 F10 重新載入${skippedNote(r)}`, kind: 'info', undo: true });
@@ -212,6 +228,8 @@ export default function Overlay() {
     if (r?.errors?.length) setMsg({ text: `${r.label}：${r.done ? `復原了 ${r.done} 個，` : '沒有復原：'}${r.errors.length} 個失敗：${r.errors[0]}`, kind: 'error' });
     else setMsg({ text: r ? `已復原：${r.label}，${isEff ? '重新載入遊戲即可生效' : '回遊戲按 F10 重新載入'}` : '沒有可以復原的操作', kind: 'info' });
   });
+  const undoRef = useRef(null);
+  undoRef.current = () => { if (!busy) undoLast(); };
 
   const groups = useMemo(() => {
     if (!data?.mods) return [];
@@ -357,33 +375,39 @@ export default function Overlay() {
           <input ref={searchRef} className="search" placeholder="搜尋角色或 MOD…" value={query} onChange={(e) => { setQuery(e.target.value); setSel(-1); }} />
           {query && <button type="button" className="search-clear" onClick={() => { setQuery(''); setSel(-1); searchRef.current?.focus(); }} title="清除搜尋（Esc）" aria-label="清除搜尋">✕</button>}
         </div>
-        <label className="check"><input type="checkbox" checked={onlyOn} onChange={(e) => { setOnlyOn(e.target.checked); setSel(-1); }} />只看啟用</label>
+        <label className="check"><input type="checkbox" checked={onlyOn} onChange={(e) => { setOnlyOn(e.target.checked); setSel(-1); searchRef.current?.focus(); }} />只看啟用</label>
         <div className="ov-view">
-          <button className={view === 'grid' ? 'active' : ''} onClick={() => setView('grid')} title="圖片">▦</button>
-          <button className={view === 'list' ? 'active' : ''} onClick={() => setView('list')} title="清單">☰</button>
+          <button className={view === 'grid' ? 'active' : ''} onClick={() => { setView('grid'); searchRef.current?.focus(); }} title="圖片">▦</button>
+          <button className={view === 'list' ? 'active' : ''} onClick={() => { setView('list'); searchRef.current?.focus(); }} title="清單">☰</button>
         </div>
       </div>
 
       <div className="ov-presets">
         {!isEff && (
           <button className="ov-chip ov-dice" disabled={busy} onClick={() => randomize('')}
-            title={`每個角色隨機挑一個 MOD${randomTag ? `（只從 #${randomTag} 挑，主畫面「⋯ → 🎲 隨機換裝」可以改）` : ''}`}>🎲 隨機換裝{randomTag ? ` #${randomTag}` : ''}</button>
+            title={`每個角色隨機挑一個 MOD${randomOpt.tag ? `（只從 #${randomOpt.tag} 挑，主畫面「⋯ → 🎲 隨機換裝」可以改）` : ''}`}>🎲 隨機換裝{randomOpt.tag ? ` #${randomOpt.tag}` : ''}</button>
         )}
         <button className="ov-chip" disabled={busy} onClick={undoLast} title="復原上一個操作（啟用 / 停用、套用組合、隨機換裝…）">↶ 復原</button>
         <button className={`ov-chip ${keysView ? 'active' : ''}`} aria-pressed={keysView} onClick={() => { setKeysView(!keysView); searchRef.current?.focus(); }}
           title="啟用中 MOD 的按鍵一頁看完（再按一次或 Esc 回清單）">⌨ 按鍵</button>
       </div>
 
-      {presetList.length > 0 && (
-        <div className="ov-presets">
-          <span>預設組合</span>
-          {presetList.map((p) => (
-            <button key={p.id} className={`ov-chip ${p.id === presetId ? 'active' : ''}`} onClick={() => setPresetId(p.id === presetId ? '' : p.id)}
-              title={`${p.count} 個啟用的 MOD${isNow(p) ? '（目前就是這一組）' : ''}`}>{isNow(p) ? '✓ ' : ''}{p.name}</button>
-          ))}
-          {presetId && <button className="btn small primary" disabled={busy} onClick={applyPreset}>套用</button>}
-        </div>
-      )}
+      {presetList.length > 0 && (() => {
+        const pickedPreset = presetList.find((x) => x.id === presetId);
+        const already = pickedPreset && isNow(pickedPreset);
+        return (
+          <div className="ov-presets">
+            <span>預設組合</span>
+            {presetList.map((p) => (
+              <button key={p.id} className={`ov-chip ${p.id === presetId ? 'active' : ''}`}
+                onClick={() => setPresetId(p.id === presetId ? '' : p.id)}
+                onDoubleClick={() => { if (!busy && !isNow(p)) applyPreset(p); }}
+                title={`${p.count} 個啟用的 MOD${isNow(p) ? '（目前就是這一組）' : '（雙擊直接套用）'}`}>{isNow(p) ? '✓ ' : ''}{p.name}</button>
+            ))}
+            {presetId && <button className="btn small primary" disabled={busy || already} onClick={() => applyPreset()}>{already ? '已是此組合' : '套用'}</button>}
+          </div>
+        );
+      })()}
 
       {msg && (
         <div className={`ov-msg ${msg.kind}`}>
@@ -454,7 +478,7 @@ export default function Overlay() {
       {keysFor && <KeysDialog gameId={scanId} mod={keysFor} compact onClose={() => setKeysFor(null)} />}
 
       <footer className="ov-foot">
-        <kbd>↑</kbd><kbd>↓</kbd> 選 · <kbd>Enter</kbd> 切換（<kbd>Shift</kbd>+<kbd>Enter</kbd> 或 <kbd>Shift</kbd>+點 只啟用這個） · 改完回遊戲按 <kbd>F10</kbd> 重新載入 · <kbd>Esc</kbd>{hotkey ? <> 或 <kbd>{hotkey}</kbd></> : null} 收起
+        <kbd>↑</kbd><kbd>↓</kbd> 選 · <kbd>Enter</kbd> 切換（<kbd>Shift</kbd>+<kbd>Enter</kbd> 或 <kbd>Shift</kbd>+點 只啟用這個） · {isEff ? '改完重新載入遊戲即可生效' : <>改完回遊戲按 <kbd>F10</kbd> 重新載入</>} · <kbd>Esc</kbd>{hotkey ? <> 或 <kbd>{hotkey}</kbd></> : null} 收起
         {game && !running && <span className="ov-hint">　沒偵測到執行中的遊戲，顯示 {game.short || game.name}</span>}
       </footer>
       </>}

@@ -48,7 +48,7 @@ function dlCtx(dir, response = 0) {
   const ctx = fakeCtx({
     downloadsDir: () => dir,
     BrowserWindow: { fromWebContents: () => null },
-    dialog: { showMessageBox: async (_w, opts) => { ctx.dialogOpts = opts; return { response }; } },
+    dialog: { showMessageBox: async (w, opts) => { ctx.dialogOpts = opts || w; return { response }; } },
     shell: { showItemInFolder: (p) => { ctx.shown = p; } },
   });
   return ctx;

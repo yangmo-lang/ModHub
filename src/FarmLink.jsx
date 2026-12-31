@@ -176,7 +176,7 @@ function FarmDialog({ gameId, initial, targets, selected, payloadFor, noInventor
         {state?.ok && !rows.length && <div className="card-meta">沒有可以自動刷的材料。</div>}
         {rows.length > 0 && gameId === 'EFMI' && (
           <ul className="fl-stock">
-            {rows.map((r) => <li key={r.key}><span>{r.label}</span><b>{fmt(r.materials.reduce((n, x) => n + x.amount, 0))}</b></li>)}
+            {rows.map((r) => <li key={r.key}><span>{r.label}</span><b>{fmt(r.limit ?? r.materials.reduce((n, x) => n + x.amount, 0))}</b></li>)}
           </ul>
         )}
         {rows.length > 0 && gameId !== 'EFMI' && (

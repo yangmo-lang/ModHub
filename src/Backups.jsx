@@ -64,11 +64,13 @@ export default function BackupSettings({ keep: keepInit = 0, onSaved, openSignal
       {open && list && (() => {
         const games = [...new Set(list.map((b) => b.gameId))];
         const needle = q.trim().toLowerCase();
+        const filtered = Boolean(gameFilter || needle);
         const shown = list.filter((b) => (!gameFilter || b.gameId === gameFilter)
           && (!needle || `${b.name} ${b.originalRel || ''} ${GAME_NAME[b.gameId] || b.gameId}`.toLowerCase().includes(needle)));
+        const shownSize = shown.reduce((n, b) => n + (b.size || 0), 0);
         return (
         <div className="bk-list">
-          {list.length > 3 && (
+          {(list.length > 3 || filtered) && (
             <div className="row bk-filter">
               {games.length > 1 && (
                 <select aria-label="依遊戲篩選備份" value={gameFilter} onChange={(e) => setGameFilter(e.target.value)}>
@@ -77,6 +79,19 @@ export default function BackupSettings({ keep: keepInit = 0, onSaved, openSignal
                 </select>
               )}
               <input className="search" placeholder="搜尋備份名稱…" aria-label="搜尋備份名稱" value={q} onChange={(e) => setQ(e.target.value)} />
+              {filtered && shown.length > 0 && (
+                <>
+                  <small className="muted">已篩選 {shown.length}/{list.length} 份（{formatSize(shownSize)}）</small>
+                  <button className="link danger" disabled={busy} onClick={() => {
+                    if (!window.confirm(`把篩選出的 ${shown.length} 份備份（${formatSize(shownSize)}）移到資源回收筒？`)) return;
+                    run(async () => {
+                      const n = await api.backupsRemove(shown.map((b) => b.id));
+                      setQ(''); setGameFilter('');
+                      return `已把 ${n} 份備份移到資源回收筒`;
+                    });
+                  }}>清除篩選結果</button>
+                </>
+              )}
             </div>
           )}
           {shown.map((b) => (

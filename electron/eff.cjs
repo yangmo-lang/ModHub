@@ -54,10 +54,20 @@ function resolveGameDir(settings) {
   return settings?.effGameDir || gameDirFromXxmi(settings?.xxmiRoot || '');
 }
 
+const dllVerCache = new Map(); // file → { sig, version }
+
 /** 讀 PE 檔版本資源裡的 ProductVersion / FileVersion（UTF-16 字串），讀不到回傳空字串 */
 function readDllVersion(file) {
+  let sig = '';
+  try {
+    const st = fs.statSync(file);
+    sig = `${st.mtimeMs}:${st.size}`;
+    const hit = dllVerCache.get(file);
+    if (hit && hit.sig === sig) return hit.version;
+  } catch { return ''; }
   let buf;
   try { buf = fs.readFileSync(file); } catch { return ''; }
+  let version = '';
   for (const key of ['ProductVersion', 'FileVersion']) {
     const needle = Buffer.from(`${key}\0`, 'utf16le');
     let i = buf.indexOf(needle);
@@ -72,11 +82,14 @@ function readDllVersion(file) {
         s += String.fromCharCode(ch);
       }
       const m = /^\d+(\.\d+){1,3}/.exec(s.trim());
-      if (m) return m[0].replace(/^(\d+\.\d+\.\d+)\.0$/, '$1'); // 2.0.17.0 → 2.0.17
+      if (m) { version = m[0].replace(/^(\d+\.\d+\.\d+)\.0$/, '$1'); break; } // 2.0.17.0 → 2.0.17
       i = buf.indexOf(needle, i + 2);
     }
+    if (version) break;
   }
-  return '';
+  if (dllVerCache.size > 32) dllVerCache.clear();
+  dllVerCache.set(file, { sig, version });
+  return version;
 }
 
 /** EFF 是否已安裝、版本 */

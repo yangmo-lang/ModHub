@@ -84,7 +84,7 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
     const names = removableLeftover.map((f) => f.name);
     if (!names.length) return '沒有可移除的殘留檔案';
     const r = await api.shaderFixRemove(scanId, names);
-    return `已從 ShaderFixes 移除 ${r.removed.length} 個殘留檔案（在資源回收筒）${r.kept.length ? `；${r.kept.length} 個因被修改而保留` : ''}`;
+    return `已從 ShaderFixes 移除 ${r.removed} 個殘留檔案（在資源回收筒）${r.kept.length ? `；${r.kept.length} 個因被修改而保留` : ''}`;
   });
   const minor = useMemo(() => (data?.mods || []).filter((m) => m.level === 'info'), [data]);
   const byPath = useMemo(() => new Map((data?.mods || []).map((m) => [m.path, m])), [data]);

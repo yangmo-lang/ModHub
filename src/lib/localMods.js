@@ -56,7 +56,8 @@ export function toggleTagToken(query, tag) {
 export function sortMods(mods = [], modSort = 'name') {
   if (!modSort || modSort === 'name') return mods;
   const arr = [...mods];
-  const recentAt = (m) => Math.max(Number(m.mtime) || 0, Number(m.origin?.installedAt) || 0);
+  const toMs = (v) => (typeof v === 'number' ? v : Date.parse(v) || 0);
+  const recentAt = (m) => Math.max(Number(m.mtime) || 0, toMs(m.origin?.installedAt));
   if (modSort === 'recent') arr.sort((a, b) => recentAt(b) - recentAt(a) || a.name.localeCompare(b.name, 'zh-Hant'));
   else if (modSort === 'enabled') arr.sort((a, b) => Number(Boolean(b.enabled)) - Number(Boolean(a.enabled)) || a.name.localeCompare(b.name, 'zh-Hant'));
   return arr;

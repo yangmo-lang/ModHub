@@ -75,12 +75,35 @@ function register(ipcMain, ctx) {
     }).filter(Boolean).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   }
 
-  /** 逐抽統計；終末地有離愁軒摘要時，把摘要最後的墊抽接到還沒出貨的卡池，總覽和抽卡頁的已墊才會一樣 */
+  /** 逐抽統計；絕區零有官方統計或終末地有離愁軒摘要時一併反映，讓總覽與抽卡頁的已墊和卡池一致 */
   function summaryOf(gameId, data) {
     const s = stats.summary(data.records, rulesOf(gameId, data.records));
+    if (gameId === 'ZZMI' && data.official) {
+      const vis = visual.buildZzz(data.records, data.official);
+      if (vis) {
+        const byPool = new Map(s.pools.map((p) => [p.pool, p]));
+        const pools = vis.groups.map((g) => {
+          const key = g.pool || g.key;
+          const base = byPool.get(key);
+          return {
+            ...(base || { tops: [], counts: { top: g.sCount || 0, mid: 0, low: 0 } }),
+            pool: key, label: g.label, total: g.pulls, pity: g.pityNow, pityMax: g.pityMax, order: g.order,
+          };
+        });
+        return { ...s, total: vis.totals.pulls, pools };
+      }
+    }
     if (gameId === 'EFMI' && data.history?.groups) {
       const carry = visual.historyCarry(data.history, data.records);
       for (const p of s.pools) if (carry[p.pool] && !p.tops.some((t) => !t.free)) p.pity += carry[p.pool];
+      const have = new Set(s.pools.map((p) => (p.pool.startsWith('weapon:') ? 'weapon' : p.pool)));
+      const vis = visual.mergeHistory(visual.buildEndfield(data.records, {}, {}), data.history, data.records);
+      for (const g of vis.groups) {
+        if (have.has(g.key)) continue;
+        s.pools.push({ pool: g.key, label: g.label, total: g.pulls, pity: g.pityNow, pityMax: g.pityMax, order: g.order, tops: [] });
+      }
+      s.pools.sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+      if (vis.totals?.pulls > s.total) s.total = vis.totals.pulls;
     }
     return s;
   }
@@ -530,6 +553,12 @@ function register(ipcMain, ctx) {
     if (HOYO[gameId]?.mod.OFFICIAL_PAGE) return shell.openExternal(HOYO[gameId].mod.OFFICIAL_PAGE);
     return null;
   });
+
+  const trimMemory = () => {
+    accountCache.clear();
+    iconMapCache.clear();
+  };
+  return { trimMemory };
 }
 
 module.exports = { register, SUPPORTED };

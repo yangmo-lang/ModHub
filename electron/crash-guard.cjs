@@ -28,8 +28,11 @@ function attach(win, o) {
   const clearTimer = o.clearTimer || clearTimeout;
   const wc = win.webContents;
   let hangTimer = null;
+  let resetTimer = null;
   let asking = false;
   const alive = () => !win.isDestroyed();
+  const clearHang = () => { if (hangTimer) { clearTimer(hangTimer); hangTimer = null; } };
+  const clearReset = () => { if (resetTimer) { clearTimer(resetTimer); resetTimer = null; } };
 
   async function askReload(message, detail) {
     if (asking || !alive()) return;
@@ -41,6 +44,8 @@ function attach(win, o) {
   }
 
   wc.on('render-process-gone', (_e, d) => {
+    clearHang();
+    clearReset();
     if (NORMAL_EXIT.has(d?.reason)) return;
     const what = policy.record();
     o.log('ERROR', `${o.name} 畫面程序結束（${d?.reason}），${what === 'reload' ? '自動重新載入' : '連續崩潰，停止自動重載'}`, d);
@@ -57,10 +62,14 @@ function attach(win, o) {
     }, hangMs);
   });
   wc.on('responsive', () => {
-    if (hangTimer) { clearTimer(hangTimer); hangTimer = null; o.log('INFO', `${o.name} 畫面恢復回應`); }
+    if (hangTimer) { clearHang(); o.log('INFO', `${o.name} 畫面恢復回應`); }
   });
   // 正常載入完一段時間沒再崩潰，就重新計算次數
-  wc.on('did-finish-load', () => setTimer(() => policy.reset(), 60000));
+  wc.on('did-finish-load', () => {
+    clearReset();
+    resetTimer = setTimer(() => { resetTimer = null; policy.reset(); }, 60000);
+  });
+  win.on?.('closed', () => { clearHang(); clearReset(); });
   return { policy };
 }
 

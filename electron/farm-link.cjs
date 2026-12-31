@@ -78,7 +78,7 @@ function planEfmi(payload, { inputs, pools }) {
     materials = x
       ? [{ id: x.pool, name: pools[x.pool].label || x.pool, amount: limit }]
       : input.terms.map((t) => need.get(t.id)).filter((m) => m?.need).map((m) => ({ id: m.id, name: m.name, amount: m.need }));
-    rows.push({ key: input.name, label: input.label, sub: '目標庫存', materials, times: null });
+    rows.push({ key: input.name, label: input.label, sub: '目標庫存', materials, times: null, limit });
   }
   const manual = payload.materials.filter((m) => m.short && !usedIds.has(m.id))
     .map((m) => manualOf(m, m.id.startsWith('item_plant_') ? '要在野外採集' : 'MaaEnd 刷不到'));
