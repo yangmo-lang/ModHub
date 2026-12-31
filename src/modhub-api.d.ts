@@ -460,12 +460,18 @@ interface ModhubApi {
   hoyoRoles(gameId?: any): Promise<any>;
   /** hoyo:codesUsed */
   hoyoCodesUsed(gameId?: any, uid?: any): Promise<any>;
+  /** hoyo:codesFetch */
+  hoyoCodesFetch(gameId?: any, force?: any): Promise<any>;
   /** hoyo:redeem */
   hoyoRedeem(gameId?: any, uid?: any, text?: any): Promise<any>;
+  /** hoyo:autoRedeem */
+  hoyoAutoRedeem(gameId?: any): Promise<any>;
   /** 事件 hoyo:signed；回傳取消訂閱的函式 */
   onHoyoSigned(cb: (payload: any) => void): () => void;
   /** 事件 hoyo:redeemProgress；回傳取消訂閱的函式 */
   onHoyoRedeemProgress(cb: (payload: any) => void): () => void;
+  /** 事件 hoyo:autoRedeemed；回傳取消訂閱的函式 */
+  onHoyoAutoRedeemed(cb: (payload: any) => void): () => void;
   /** records:get */
   recordsGet(gameId?: any): Promise<any>;
   /** records:history */

@@ -37,8 +37,9 @@ export function useHoyoDaily() {
   }, []);
   useEffect(() => {
     load();
-    const off = api.onHoyoSigned?.(() => api.hoyoSignStatus().then(setSign).catch(() => {}));
-    return () => off?.();
+    const off1 = api.onHoyoSigned?.(() => api.hoyoSignStatus().then(setSign).catch(() => {}));
+    const off2 = api.onHoyoAutoRedeemed?.(() => api.hoyoSignStatus().then(setSign).catch(() => {}));
+    return () => { off1?.(); off2?.(); };
   }, [load]);
   return { notes, sign, setSign, reload: load };
 }
@@ -160,6 +161,10 @@ export function HoyoBar({ sign, onChanged, showToast, onOpenRecords }) {
         每天
         <input type="time" value={sch.time || '09:00'} onChange={(e) => e.target.value && save({ signScheduleTime: e.target.value })} />
         自動簽到
+      </label>
+      <label className="hoyo-sch" title="ModHub 開著時每 6 小時自動搜尋網路最新兌換碼，替所有已登入的國際服遊戲（星鐵／絕區零／原神）自動兌換新碼">
+        <input type="checkbox" checked={Boolean(sign?.autoRedeem?.enabled)} onChange={(e) => save({ autoRedeemCodes: e.target.checked })} />
+        自動尋碼兌換
       </label>
       {loggedGames.length > 0 && (
         <span className="hoyo-items" style={{ margin: 0 }}>

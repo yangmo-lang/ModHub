@@ -39,6 +39,7 @@ export default function Overlay() {
   const [sendingKey, setSendingKey] = useState(false);
   const [keysFor, setKeysFor] = useState(null); // 顯示按鍵設定的 MOD
   const [keyFeedback, setKeyFeedback] = useState(null); // 按鍵視窗內的送鍵回饋
+  useEffect(() => { setKeyFeedback(null); }, [keysFor?.path]);
   const keysRef = useRef(null);
   keysRef.current = keysFor;
   const [keysView, setKeysView] = useState(false); // 「⌨ 按鍵」：啟用中 MOD 的按鍵一頁看完
@@ -133,7 +134,7 @@ export default function Overlay() {
       }
       // 注音選字中的 Esc 是取消組字，不能把面板收掉
       if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return; // 剛剛那一下已經關掉視窗了
-      if (keysRef.current) setKeysFor(null);
+      if (keysRef.current) { setKeysFor(null); setKeyFeedback(null); }
       else if (keysViewRef.current) setKeysView(false);
       else if (searchRef.current?.value) { setQuery(''); setSel(-1); searchRef.current?.focus(); }
       else api.overlayHide();

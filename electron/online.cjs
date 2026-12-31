@@ -891,6 +891,7 @@ function register(ipcMain, ctx) {
       if (failed.has('meta')) notes.push('MOD 裝好了，但沒有記到線上來源，之後不會提醒更新；可以在 MOD 卡片按「連結線上來源…」補上');
       if (failed.has('cover')) notes.push('MOD 裝好了，但裡面的 _cover 圖片沒有改名，可能會被當成分類資料夾');
       j._plan = undefined;
+      annotateMemo.delete(j.gameId);
       update(j, { ...patch, status: 'done', installedPath: target, note: notes.join('；') || undefined });
     };
     return { onWarn: (kind) => failed.add(kind), finish };

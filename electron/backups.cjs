@@ -230,8 +230,8 @@ function restore(root, id, o) {
   } catch (e) {
     // 備份搬不出來（被其他程式開著、磁碟滿）：目前這份放回原位，不要讓 MOD 從遊戲裡消失
     if (bak) {
-      moveDir(bak, o.current.path);
-      fs.rmSync(`${bak}.json`, { force: true });
+      try { moveDir(bak, o.current.path); } catch { /* 盡力還原，不蓋掉原本的錯誤 */ }
+      try { fs.rmSync(`${bak}.json`, { force: true }); } catch {}
     }
     throw fsError(e, full);
   }

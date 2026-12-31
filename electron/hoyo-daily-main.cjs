@@ -3,11 +3,14 @@ const path = require('node:path');
 const { humanize } = require('./err-text.cjs');
 const { readJson, writeJsonQuiet, isObject } = require('./json-store.cjs');
 const hd = require('./hoyo-daily.cjs');
+const hoyoCodes = require('./hoyo-codes.cjs');
 const { createCache, withFallback } = require('./offline-cache.cjs');
 const { isTransient } = require('./net.cjs');
 const miyoushe = require('./gacha/miyoushe.cjs');
 
 const CHECK_MS = 60000;
+const AUTO_REDEEM_MS = 6 * 60 * 60 * 1000; // 自動尋碼巡檢間隔：每 6 小時一次
+const EXPIRED_RETCODES = new Set([-2001, -2004, -2006, -2008]); // 過期 / 無效 / 達上限 / 伺服器不符：自動尋碼不再重複嘗試
 const SIGN_GAMES = [...hd.GAME_IDS, 'EFMI']; // 每日簽到：HoYoLAB 三款加上終末地（SKPORT）
 const EF_SIDES = [{ key: 'EFMI', provider: 'gryphline', cn: false }, { key: 'EFMI|cn', provider: 'hypergryph', cn: true }]; // 終末地：國際服、國服
 const NO_ROLE = /沒有綁定終末地角色/;
@@ -279,33 +282,48 @@ function register(ipcMain, ctx) {
       } catch (e) { out[g] = { loggedIn: true, error: readable(e.message) }; }
     }));
     const s = ctx.getSettings();
-    return { games: out, last: readState().lastSign || null, schedule: { enabled: !!s.signScheduleEnabled, time: s.signScheduleTime || '09:00', lastDate: s.signLastDate || '' } };
+    const st = readState();
+    return {
+      games: out,
+      last: st.lastSign || null,
+      schedule: { enabled: !!s.signScheduleEnabled, time: s.signScheduleTime || '09:00', lastDate: s.signLastDate || '' },
+      autoRedeem: { enabled: !!s.autoRedeemCodes, last: st.lastAutoRedeem || null },
+    };
   });
   ipcMain.handle('hoyo:sign', (_e, gameId) => signNow(gameId && SIGN_GAMES.includes(gameId) ? [gameId] : SIGN_GAMES));
   ipcMain.handle('hoyo:openSignPage', async (_e, gameId) => { const page = pageOf(gameId, readState().lastSign?.results?.[gameId]?.cn); if (page) ctx.shell.openExternal(page); });
 
-  // 定時：每分鐘檢查一次；今天的時間到了而且今天還沒自動簽過就簽（晚開 ModHub 也會補簽）
+  // 定時：每分鐘檢查一次；今天的時間到了而且今天還沒自動簽過就簽（晚開 ModHub 也會補簽）；同時若開啟自動兌換則每 6 小時巡檢新碼
   let signing = false;
   async function tick(now = new Date()) {
-    if (signing) return;
     const s = ctx.getSettings();
-    const due = hd.signDue(now, s);
-    const retry = due || !s.signScheduleEnabled ? null : readState().retry;
-    const retrying = retry?.games?.length && retry.date === hd.dateKey(now) && now.getTime() >= retry.nextAt;
-    if (!due && !retrying) return;
-    signing = true;
-    // 先記下，其他失敗不在今天一直重試；只有連不上的才另外排重試
-    try {
-      await withSignLock(async () => {
-        if (due) ctx.saveSettings({ signLastDate: hd.dateKey(now) });
-        await scheduled(due ? SIGN_GAMES : retry.games, due ? 0 : retry.attempt, now);
-      });
-    } catch (e) { console.warn('定時簽到失敗：', e); } finally { signing = false; }
+    if (!signing) {
+      const due = hd.signDue(now, s);
+      const retry = due || !s.signScheduleEnabled ? null : readState().retry;
+      const retrying = retry?.games?.length && retry.date === hd.dateKey(now) && now.getTime() >= retry.nextAt;
+      if (due || retrying) {
+        signing = true;
+        // 先記下，其他失敗不在今天一直重試；只有連不上的才另外排重試
+        try {
+          await withSignLock(async () => {
+            if (due) ctx.saveSettings({ signLastDate: hd.dateKey(now) });
+            await scheduled(due ? SIGN_GAMES : retry.games, due ? 0 : retry.attempt, now);
+          });
+        } catch (e) { console.warn('定時簽到失敗：', e); } finally { signing = false; }
+      }
+    }
+    if (s.autoRedeemCodes && !redeeming.busy) {
+      const lastAt = readState().lastAutoRedeem?.at || 0;
+      if (now.getTime() - lastAt >= AUTO_REDEEM_MS) {
+        runAutoRedeem({ reason: 'auto', now: now.getTime() }).catch((e) => console.warn('自動尋找兌換碼失敗：', e));
+      }
+    }
   }
   const first = setTimeout(() => tick(), 15000); // 開程式 15 秒後先看一次
   const timer = setInterval(() => tick(), CHECK_MS);
 
   // ---- 兌換碼 ----
+  ipcMain.handle('hoyo:codesFetch', (_e, gameId, force) => hoyoCodes.fetchActiveCodes(gameId, { force: Boolean(force) }));
   ipcMain.handle('hoyo:roles', async (_e, gameId) => {
     if (!hd.GAMES[gameId]) return null;
     const roles = await login().hoyoRoles(hd.GAMES[gameId].biz);
@@ -316,6 +334,9 @@ function register(ipcMain, ctx) {
   ipcMain.handle('hoyo:codesUsed', (_e, gameId, uid) => readState().codes?.[`${gameId}|${uid}`] || {});
   // lastAt：上一次真的送出兌換的時間。間隔限制是跨批次的：一次貼一個、接著貼下一個也要等
   const redeeming = { busy: false, lastAt: 0 };
+  const recordCode = (key, code, entry) => {
+    writeState((st) => ({ codes: { ...st.codes, [key]: { ...st.codes?.[key], [code]: { ...entry, at: Date.now() } } } }));
+  };
   ipcMain.handle('hoyo:redeem', async (_e, gameId, uid, text) => {
     if (!hd.GAMES[gameId]) throw new Error('這個遊戲不支援兌換碼');
     if (redeeming.busy) throw new Error('正在兌換中，請等上一批完成');
@@ -349,9 +370,8 @@ function register(ipcMain, ctx) {
           results.push(r);
           // 登入失效後面的碼一定也失敗，不要每個再等 5 秒
           loggedOut = [-100, 10001, -1071].includes(r.retcode);
-          if (r.ok || r.used) {
-            writeState((st) => ({ codes: { ...st.codes, [key]: { ...st.codes?.[key], [code]: { ok: r.ok, used: !!r.used, at: Date.now() } } } }));
-          }
+          if (r.ok || r.used) recordCode(key, code, { ok: r.ok, used: !!r.used });
+          else if (EXPIRED_RETCODES.has(r.retcode)) recordCode(key, code, { ok: false, expired: true });
         }
         ctx.emit('hoyo:redeemProgress', { gameId, done: results.length, total: codes.length, last: results[results.length - 1] });
       }
@@ -359,7 +379,80 @@ function register(ipcMain, ctx) {
     return { uid: role.uid, results };
   });
 
-  return { stop: () => { clearTimeout(first); clearInterval(timer); }, tick, signAll: signNow };
+  /** 自動搜尋網路上有效兌換碼並替所有已登入的國際服角色自動兌換新碼 */
+  async function runAutoRedeem({ games = hd.GAME_IDS, reason = 'auto', force = false, now = Date.now() } = {}) {
+    if (redeeming.busy) return { busy: true, games: {}, succeeded: 0, attempted: 0 };
+    redeeming.busy = true;
+    const summary = {};
+    let totalOk = 0;
+    let totalAttempted = 0;
+    try {
+      for (const gameId of games) {
+        if (!hd.GAMES[gameId]) continue;
+        const allRoles = await login().hoyoRoles(hd.GAMES[gameId].biz).catch(() => null);
+        const roles = Array.isArray(allRoles) ? allRoles.filter((r) => !r.cn) : [];
+        if (!roles.length) continue;
+        let fetched;
+        try {
+          fetched = await hoyoCodes.fetchActiveCodes(gameId, { force });
+        } catch (e) {
+          summary[gameId] = { ok: [], failed: 0, error: humanize(e) };
+          continue;
+        }
+        const okCodes = [];
+        let failed = 0;
+        const fj = (url, init) => login().hoyoCookieFetchJson(url, init, hd.GAMES[gameId].biz);
+        for (const role of roles) {
+          const key = `${gameId}|${role.uid}`;
+          const used = readState().codes?.[key] || {};
+          const fresh = fetched.codes.filter((c) => !used[c.code]?.ok && !used[c.code]?.used && !used[c.code]?.expired);
+          if (!fresh.length) continue;
+          let loggedOut = false;
+          for (let i = 0; i < fresh.length; i++) {
+            const { code } = fresh[i];
+            if (loggedOut) break;
+            const wait = redeeming.lastAt + CODE_GAP_MS - Date.now();
+            if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+            let r;
+            try { r = await hd.redeem({ gameId, role, code, fetchJson: fj }); } catch (e) { r = { code, ok: false, message: humanize(e) }; }
+            redeeming.lastAt = Date.now();
+            totalAttempted++;
+            loggedOut = [-100, 10001, -1071].includes(r.retcode);
+            if (r.ok) {
+              totalOk++;
+              if (!okCodes.includes(code)) okCodes.push(code);
+              recordCode(key, code, { ok: true, used: false });
+            } else if (r.used) {
+              recordCode(key, code, { ok: false, used: true });
+            } else if (EXPIRED_RETCODES.has(r.retcode)) {
+              recordCode(key, code, { ok: false, expired: true });
+            } else {
+              failed++;
+            }
+            ctx.emit('hoyo:redeemProgress', { gameId, done: i + 1, total: fresh.length, last: r, auto: true });
+          }
+        }
+        summary[gameId] = { ok: okCodes, failed, checked: fetched.codes.length };
+      }
+      const vals = Object.values(summary);
+      // 若所有有登入的遊戲皆因網路抓碼失敗，不要鎖滿 6 小時，改為 15 分鐘後重試
+      const allFetchFailed = vals.length > 0 && vals.every((x) => x.error);
+      const nextAt = allFetchFailed ? now - AUTO_REDEEM_MS + 15 * 60000 : now;
+      const record = { at: nextAt, reason, succeeded: totalOk, attempted: totalAttempted, games: summary };
+      writeState({ lastAutoRedeem: record });
+      ctx.emit('hoyo:autoRedeemed', record);
+      return record;
+    } finally {
+      redeeming.busy = false;
+    }
+  }
+  ipcMain.handle('hoyo:autoRedeem', (_e, gameId) => runAutoRedeem({
+    games: gameId && hd.GAMES[gameId] ? [gameId] : hd.GAME_IDS,
+    reason: 'manual',
+    force: true,
+  }));
+
+  return { stop: () => { clearTimeout(first); clearInterval(timer); }, tick, signAll: signNow, runAutoRedeem };
 }
 
 module.exports = { register };

@@ -160,6 +160,7 @@ public static class ModHubKeySender {
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
   [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool CloseHandle(IntPtr h);
@@ -222,16 +223,21 @@ public static class ModHubKeySender {
 
   public static string SendToGame(string[] procNames, int[] mods, int[] keys) {
     Process target = null;
+    Process fallback = null;
     foreach (var name in procNames) {
       Process[] list;
       try { list = Process.GetProcessesByName(name); } catch { continue; }
       foreach (var p in list) {
         try {
-          if (p.MainWindowHandle != IntPtr.Zero) { target = p; break; }
+          if (p.MainWindowHandle != IntPtr.Zero) {
+            if (IsWindowVisible(p.MainWindowHandle)) { target = p; break; }
+            if (fallback == null) fallback = p;
+          }
         } catch {}
       }
       if (target != null) break;
     }
+    if (target == null) target = fallback;
     if (target == null) return "NOT_RUNNING";
 
     if (!IsSelfElevated() && IsProcessElevated(target.Id)) return "UIPI";
@@ -267,16 +273,18 @@ public static class ModHubKeySender {
 
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   if ([string]::IsNullOrWhiteSpace($line)) { continue }
+  $reqId = 0
   try {
     $req = $line | ConvertFrom-Json
+    $reqId = [int]$req.id
     $names = [string[]]@($req.procs)
     $mods = [int[]]@($req.mods)
     $keys = [int[]]@($req.keys)
     $code = [ModHubKeySender]::SendToGame($names, $mods, $keys)
-    [Console]::Out.WriteLine(('{"id":' + [int]$req.id + ',"code":"' + $code + '"}'))
+    [Console]::Out.WriteLine(('{"id":' + $reqId + ',"code":"' + $code + '"}'))
   } catch {
     $msg = ($_.Exception.Message -replace '[\\\\"]', ' ' -replace '[\\r\\n]+', ' ')
-    [Console]::Out.WriteLine(('{"id":0,"code":"ERR","msg":"' + $msg + '"}'))
+    [Console]::Out.WriteLine(('{"id":' + $reqId + ',"code":"ERR","msg":"' + $msg + '"}'))
   }
   [Console]::Out.Flush()
 }
