@@ -15,16 +15,19 @@ const files = new Set(asar.listPackage(archive).map((f) => f.replace(/\\/g, '/')
 const must = ['/package.json', '/electron/main.cjs', '/electron/preload.cjs', '/dist/index.html'];
 for (const f of must) if (!files.has(f)) die(`app.asar 裡少了 ${f}`);
 
-// electron/ 裡所有相對 require 都要在包裡
+// electron/ 與 electron-updater 裡所有相對 require 都要在包裡
 const missing = [];
-for (const f of files) {
-  if (!f.startsWith('/electron/') || !f.endsWith('.cjs')) continue;
+const checkRequires = (f) => {
   const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
-  for (const m of src.matchAll(/require\('(\.{1,2}\/[^']+)'\)/g)) {
+  for (const m of src.matchAll(/require\(['"](\.{1,2}\/[^'"]+)['"]\)/g)) {
     let target = path.posix.normalize(path.posix.join(path.posix.dirname(f), m[1]));
     if (!path.posix.extname(target)) target += '.js';
     if (!files.has(target)) missing.push(`${f} → ${m[1]}`);
   }
+};
+for (const f of files) {
+  if (f.startsWith('/electron/') && f.endsWith('.cjs')) checkRequires(f);
+  else if (f.startsWith('/node_modules/electron-updater/out/') && f.endsWith('.js')) checkRequires(f);
 }
 if (missing.length) die(`app.asar 裡找不到這些 require：\n  ${missing.join('\n  ')}`);
 
