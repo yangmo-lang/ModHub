@@ -51,12 +51,29 @@ function BulkBar({ count, hidden, total, busy, isEff, onAll, onInvert, onClear, 
 /** 衝突清單：兩兩列出改到同一個模型的 MOD，各自可以停用 */
 function ConflictsDialog({ pairs, pending, busy, modByPath, catLabel = (x) => x, onDisable, onShow, onClose }) {
   const dlg = useDialog({ onClose, label: 'MOD 衝突' });
-  const major = pairs.filter((p) => p.major !== false);
-  const minor = pairs.filter((p) => p.major === false);
+  const [cfQ, setCfQ] = useState('');
+  const [showMinor, setShowMinor] = useState(false);
+  const hitCount = useMemo(() => {
+    const map = new Map();
+    for (const p of pairs) {
+      map.set(p.a.path, (map.get(p.a.path) || 0) + 1);
+      map.set(p.b.path, (map.get(p.b.path) || 0) + 1);
+    }
+    return map;
+  }, [pairs]);
+  const needle = cfQ.trim().toLowerCase();
+  const filtered = useMemo(() => {
+    if (!needle) return pairs;
+    return pairs.filter((p) => [p.a.name, p.b.name, catLabel(p.a.category), catLabel(p.b.category)]
+      .some((s) => s && String(s).toLowerCase().includes(needle)));
+  }, [pairs, needle, catLabel]);
+  const major = filtered.filter((p) => p.major !== false);
+  const minor = filtered.filter((p) => p.major === false);
   const row = (p) => (
     <div className="cf-row" key={`${p.a.path}|${p.b.path}`}>
       {[p.a, p.b].map((m, i) => {
         const full = modByPath?.get(m.path);
+        const hits = hitCount.get(m.path) || 0;
         return (
           <React.Fragment key={m.path}>
             {i === 1 && <span className="cf-vs" title={`有 ${p.shared} 個部位重疊`}>⇄ {p.shared}</span>}
@@ -64,7 +81,11 @@ function ConflictsDialog({ pairs, pending, busy, modByPath, catLabel = (x) => x,
               {full?.preview && <img className="cf-thumb" src={img(full.preview, { w: 120, v: full.mtime })} alt="" decoding="async" />}
               <div className="cf-info">
                 <button className="link" translate="no" onClick={() => onShow(m)} title={m.path}>{m.name}</button>
-                <small>{catLabel(m.category)}</small>
+                <small>
+                  {catLabel(m.category)}
+                  {hits > 1 ? ` · 涉及 ${hits} 組` : ''}
+                  {full?.mtime ? ` · ${new Date(full.mtime).toLocaleDateString()}` : ''}
+                </small>
               </div>
               <button className="btn small" disabled={busy} onClick={() => onDisable(m)}>停用</button>
             </div>
@@ -77,13 +98,35 @@ function ConflictsDialog({ pairs, pending, busy, modByPath, catLabel = (x) => x,
     <div className="modal-bg" onClick={onClose}>
       <div className="modal conflicts" onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>MOD 衝突{pending ? '' : `（${major.length} 組）`}</h3>
+        {pairs.length >= 4 && (
+          <div className="search-wrap" style={{ marginBottom: 8 }}>
+            <input
+              className="search"
+              placeholder="篩選衝突 MOD 名稱或角色分類…"
+              aria-label="篩選衝突"
+              value={cfQ}
+              onChange={(e) => setCfQ(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Escape' && cfQ) { e.stopPropagation(); setCfQ(''); } }}
+            />
+            {cfQ && <button type="button" className="search-clear" onClick={() => setCfQ('')} title="清除篩選" aria-label="清除篩選">✕</button>}
+          </div>
+        )}
         {pairs.length === 0 && <div className="empty small">{pending ? '檢查中…' : '目前沒有偵測到衝突'}</div>}
+        {pairs.length > 0 && filtered.length === 0 && <div className="empty small">沒有符合「{cfQ.trim()}」的衝突</div>}
         <div className="cf-list">
           {major.length > 0 && <span className="card-meta">下面每一組的兩個 MOD 改到同一個模型的大部分，同時啟用時遊戲裡通常只會看到其中一個，或互相蓋掉。停用不要的那個即可；按名稱可以在清單裡找到它。</span>}
           {major.map(row)}
-          {minor.length > 0 && <b>只有小部分重疊（{minor.length} 組）</b>}
-          {minor.length > 0 && <span className="card-meta">多半是兩個 MOD 剛好共用一個小零件或貼圖，通常看不出差別。遊戲裡那個部位不對時再處理。</span>}
-          {minor.map(row)}
+          {minor.length > 0 && (
+            <button type="button" className="link" style={{ alignSelf: 'flex-start', marginTop: 4 }} onClick={() => setShowMinor((v) => !v)}>
+              {showMinor ? '▾' : '▸'} 只有小部分重疊（{minor.length} 組）
+            </button>
+          )}
+          {minor.length > 0 && showMinor && (
+            <>
+              <span className="card-meta">多半是兩個 MOD 剛好共用一個小零件或貼圖，通常看不出差別。遊戲裡那個部位不對時再處理。</span>
+              {minor.map(row)}
+            </>
+          )}
         </div>
         <div className="row end"><button className="btn" onClick={onClose}>關閉</button></div>
       </div>
@@ -91,19 +134,26 @@ function ConflictsDialog({ pairs, pending, busy, modByPath, catLabel = (x) => x,
   );
 }
 
-/** 預覽圖大圖檢視（支援左右切換、按空白鍵啟用停用、按 S 只啟用這個與設為封面） */
-function Lightbox({ mod, busy, onToggle, onSolo, onSetCover, onClose }) {
+/** 預覽圖大圖檢視（支援左右切圖、↑/↓ 切上/下一個 MOD、空白鍵啟用停用、S 只啟用這個與設為封面） */
+function Lightbox({ mod, modIndex = -1, modTotal = 0, onStepMod = null, busy, onToggle, onSolo, onSetCover, onClose }) {
   const pics = mod.previews?.length ? mod.previews : mod.preview ? [mod.preview] : [];
   const [idx, setIdx] = useState(0);
+  useEffect(() => { setIdx(0); }, [mod.path]);
   const dlg = useDialog({ onClose, label: mod.name });
   const step = (d) => setIdx((i) => (i + d + pics.length) % pics.length);
-  const actRef = useRef({ onToggle, onSolo, busy });
-  actRef.current = { onToggle, onSolo, busy };
+  const actRef = useRef({ onToggle, onSolo, onStepMod, busy });
+  actRef.current = { onToggle, onSolo, onStepMod, busy };
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === 'ArrowLeft' && pics.length > 1) { e.preventDefault(); step(-1); }
       else if (e.key === 'ArrowRight' && pics.length > 1) { e.preventDefault(); step(1); }
-      else if ((e.key === ' ' || e.key === 'Spacebar') && actRef.current.onToggle && !actRef.current.busy && !e.target.closest?.('button, input')) {
+      else if ((e.key === 'ArrowUp' || e.key === '[') && actRef.current.onStepMod && !e.target.closest?.('input')) {
+        e.preventDefault();
+        actRef.current.onStepMod(-1);
+      } else if ((e.key === 'ArrowDown' || e.key === ']') && actRef.current.onStepMod && !e.target.closest?.('input')) {
+        e.preventDefault();
+        actRef.current.onStepMod(1);
+      } else if ((e.key === ' ' || e.key === 'Spacebar') && actRef.current.onToggle && !actRef.current.busy && !e.target.closest?.('button, input')) {
         e.preventDefault();
         actRef.current.onToggle();
       } else if (e.key.toLowerCase() === 's' && !e.ctrlKey && !e.metaKey && !e.altKey && actRef.current.onSolo && !actRef.current.busy && !e.target.closest?.('button, input')) {
@@ -121,7 +171,14 @@ function Lightbox({ mod, busy, onToggle, onSolo, onSetCover, onClose }) {
       <div className="modal lightbox" onClick={(e) => e.stopPropagation()} {...dlg}>
         <div className="lightbox-head">
           <b translate="no">{mod.name}</b>
-          {pics.length > 1 && <span className="card-meta">{idx + 1} / {pics.length}</span>}
+          {pics.length > 1 && <span className="card-meta">圖 {idx + 1} / {pics.length}</span>}
+          {modTotal > 1 && onStepMod && (
+            <span className="step-btns">
+              <button className="btn small ghost" onClick={() => onStepMod(-1)} title="上一個 MOD（↑ 或 [）">↑ 上一個</button>
+              <span className="card-meta">{modIndex + 1}/{modTotal}</span>
+              <button className="btn small ghost" onClick={() => onStepMod(1)} title="下一個 MOD（↓ 或 ]）">↓ 下一個</button>
+            </span>
+          )}
           <span className="spacer" />
           {onSolo && (
             <button className="btn small" disabled={busy} title="停用同角色其他 MOD，只啟用這個（快捷鍵 S）" onClick={onSolo}>只啟用這個</button>
@@ -766,13 +823,20 @@ export default function LocalView({
           onDisable={(m) => act(() => api.setEnabled(scanId, m.path, false), `已停用：${m.name}（遊戲內按 F10 重新載入）`)} />
       )}
 
-      {liveLightboxMod && (
-        <Lightbox mod={liveLightboxMod} busy={busy}
-          onToggle={() => toggle(liveLightboxMod)}
-          onSolo={!isEff && liveLightboxMod.category !== UNCAT && (enabledInCat.get(liveLightboxMod.category) || 0) > (liveLightboxMod.enabled ? 1 : 0) ? () => solo(liveLightboxMod) : null}
-          onSetCover={(path) => { const m = liveLightboxMod; setLightboxMod(null); setPreview(m, { path }); }}
-          onClose={() => setLightboxMod(null)} />
-      )}
+      {liveLightboxMod && (() => {
+        const previewMods = visibleMods.filter((m) => m.preview || m.previews?.length);
+        const modIdx = previewMods.findIndex((m) => m.path === liveLightboxMod.path);
+        const stepMod = previewMods.length > 1 && modIdx >= 0
+          ? (d) => setLightboxMod(previewMods[(modIdx + d + previewMods.length) % previewMods.length])
+          : null;
+        return (
+          <Lightbox mod={liveLightboxMod} modIndex={modIdx} modTotal={previewMods.length} onStepMod={stepMod} busy={busy}
+            onToggle={() => toggle(liveLightboxMod)}
+            onSolo={!isEff && liveLightboxMod.category !== UNCAT && (enabledInCat.get(liveLightboxMod.category) || 0) > (liveLightboxMod.enabled ? 1 : 0) ? () => solo(liveLightboxMod) : null}
+            onSetCover={(path) => { const m = liveLightboxMod; setLightboxMod(null); setPreview(m, { path }); }}
+            onClose={() => setLightboxMod(null)} />
+        );
+      })()}
     </>
   );
 }

@@ -149,10 +149,11 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
 
   const deferredQ = useDeferredValue(q);
   const charHasMods = tab === 'character' && modCount.size > 0;
+  const sort = view.sort || 'default';
   const visible = useMemo(() => {
     if (!section) return [];
     const qq = deferredQ.trim().toLowerCase();
-    return section.items.filter((i) => {
+    const list = section.items.filter((i) => {
       const w = essSection ? weaponFor(ess.index, i) : null;
       return (!qq || `${i.name} ${i.zh} ${i.en}`.toLowerCase().includes(qq)
         || (essSection && searchable(...termsOf(ess.names, w).map((t) => t.name)).includes(qq)))
@@ -166,7 +167,11 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
       && (!facet.element || i.element === facet.element)
       && (!facet.role || i.role === facet.role);
     });
-  }, [section, deferredQ, facet, essSection, termFilter, placeFilter, scopeFilter, ess.data, ess.index, ess.names, ess.selected, ownersMap, planWeaponIds, modCount]);
+    if (sort === 'release') return [...list].sort((a, b) => (b.release || 0) - (a.release || 0) || (b.order || 0) - (a.order || 0));
+    if (sort === 'rarity') return [...list].sort((a, b) => (b.rarity || 0) - (a.rarity || 0) || (b.release || 0) - (a.release || 0));
+    if (sort === 'mods' && charHasMods) return [...list].sort((a, b) => (modCount.get(b.id)?.total || 0) - (modCount.get(a.id)?.total || 0));
+    return list;
+  }, [section, deferredQ, facet, sort, charHasMods, essSection, termFilter, placeFilter, scopeFilter, ess.data, ess.index, ess.names, ess.selected, ownersMap, planWeaponIds, modCount]);
   const hasFilter = Boolean(q.trim() || facet.rarity || facet.element || facet.role || facet.term || facet.place || facet.scope);
 
   // 「前瞻」沒有搜尋框：Ctrl+F 先切到角色
@@ -195,6 +200,12 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
         {tab !== PREVIEW && (
           <>
             <input ref={searchRef} className="search" title="Ctrl+F" placeholder={essSection && ess.data ? '搜尋名稱 / 詞條' : '搜尋名稱（中 / 英）'} value={q} onChange={(e) => setView({ q: e.target.value })} />
+            <select className="sel" aria-label="排序方式" value={sort} onChange={(e) => setView({ sort: e.target.value })}>
+              <option value="default">預設排序</option>
+              <option value="release">最新實裝</option>
+              <option value="rarity">稀有度（高→低）</option>
+              {charHasMods && <option value="mods">本機 MOD 數</option>}
+            </select>
             {options.rarity.length > 1 && (
               <select className="sel" value={facet.rarity} onChange={(e) => setView({ facet: { ...facet, rarity: e.target.value } })}>
                 <option value="">全部稀有度</option>

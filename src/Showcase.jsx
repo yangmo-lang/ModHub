@@ -180,6 +180,20 @@ export default function Showcase({ gameId, ownUid, own, showToast, focus, onOwnF
   }, [characters, selected, result?.uid, shot, artFor]);
   const relics = useMemo(() => selected?.relics || [], [selected]);
   const summary = useMemo(() => summarizeRelics(relics, gameId), [relics, gameId]);
+  const [sortByCv, setSortByCv] = useState(false);
+  const [comparing, setComparing] = useState(false);
+  const cvById = useMemo(() => {
+    const map = new Map();
+    for (const c of characters) {
+      if (!c.relics?.length) continue;
+      const s = summarizeRelics(c.relics, gameId);
+      if (s.showCv && s.subCv > 0) map.set(c.id, s.subCv);
+    }
+    return map;
+  }, [characters, gameId]);
+  const shownChars = useMemo(() => (sortByCv && cvById.size > 1
+    ? [...characters].sort((a, b) => (cvById.get(b.id) || 0) - (cvById.get(a.id) || 0))
+    : characters), [characters, sortByCv, cvById]);
   const copyBuild = () => {
     const text = formatBuildSummary(selected, gameId, summary);
     if (!text) return;
@@ -193,6 +207,7 @@ export default function Showcase({ gameId, ownUid, own, showToast, focus, onOwnF
   // 加入養成只給自己的角色；戰績裡有同一位就帶戰績的資料（對得到養成、有突破階段）
   const mine = Boolean(result && ownUid && String(result.uid) === String(ownUid));
   const planFor = usePlanButtons(gameId, mine && Boolean(selected), onOpenPlanner, showToast);
+  const myMatch = !mine && selected ? own?.find((c) => sameChar(gameId, selected, c)) : null;
   const owned = mine && selected ? own?.find((c) => sameChar(gameId, selected, c)) : null;
   const plan = mine && selected ? planFor(owned ? { ...owned, level: Math.max(owned.level || 0, selected.level || 0) } : selected) : null;
   const local = selected ? categoryOf(gameId, selected, categories) : null;
@@ -246,12 +261,21 @@ export default function Showcase({ gameId, ownUid, own, showToast, focus, onOwnF
           ) : (
             <>
               <div className="sc-faces">
-                {characters.map((c) => (
-                  <button key={c.id} type="button" className={staleText(c) ? 'sc-old' : undefined} title={staleText(c) || undefined} aria-pressed={c === selected} onClick={() => setPicked({ uid: String(result.uid), id: String(c.id) })}>
-                    <Face m={c} size={56} badge={badgeOf(c)} title={staleText(c) || undefined} />
-                    <span>{c.name}</span>
+                {shownChars.map((c) => {
+                  const cv = cvById.get(c.id);
+                  return (
+                    <button key={c.id} type="button" className={staleText(c) ? 'sc-old' : undefined} title={staleText(c) || (cv ? `副詞條雙暴分：${cv.toFixed(1)} CV` : undefined)} aria-pressed={c === selected} onClick={() => setPicked({ uid: String(result.uid), id: String(c.id) })}>
+                      <Face m={c} size={56} badge={badgeOf(c)} title={staleText(c) || undefined} />
+                      <span>{c.name}</span>
+                      {cv > 0 && <small className="card-meta">{cv.toFixed(0)} CV</small>}
+                    </button>
+                  );
+                })}
+                {cvById.size > 1 && (
+                  <button type="button" className={`btn small ${sortByCv ? 'primary' : 'ghost'}`} style={{ alignSelf: 'center' }} onClick={() => setSortByCv((v) => !v)} title="依副詞條雙暴分高低排序">
+                    {sortByCv ? '✓ 依 CV 排序' : '依 CV 排序'}
                   </button>
-                ))}
+                )}
               </div>
               <div className="sc-wrap">
                 <div className="sc-panel">
@@ -261,6 +285,11 @@ export default function Showcase({ gameId, ownUid, own, showToast, focus, onOwnF
                     <div className="sc-acts">
                       <button type="button" className="btn small" onClick={() => setShot({ uid: String(result.uid), id: selected.id })}>🖼 配裝圖</button>
                       <button type="button" className="btn small" onClick={copyBuild}>📋 複製配裝</button>
+                      {myMatch && (
+                        <button type="button" className={`btn small ${comparing ? 'primary' : ''}`} onClick={() => setComparing((v) => !v)}>
+                          ⚖ 與我的對比
+                        </button>
+                      )}
                       <button type="button" className="btn small" onClick={() => setArtFor(card)}>換角色圖</button>
                       {plan && <button type="button" className="btn small" disabled={plan.disabled} title={plan.title} onClick={plan.onClick}>{plan.label}</button>}
                       {local?.total > 0 && onShowLocal && <button type="button" className="btn small" onClick={() => onShowLocal(local.name)}>本機 MOD（{local.total}）</button>}
@@ -268,6 +297,13 @@ export default function Showcase({ gameId, ownUid, own, showToast, focus, onOwnF
                     </div>
                   </div>
                   <div className="sc-gear">
+                    {comparing && myMatch && (
+                      <div className="sc-summary" style={{ marginBottom: 8 }}>
+                        <b>⚖ 與我的對比</b>
+                        <span>對方：Lv.{selected.level || '?'}{selected.rank != null ? ` · ${selected.rank}命/魂` : ''}{selected.weapon?.name ? ` · ${selected.weapon.name}` : ''}</span>
+                        <span>我的：Lv.{myMatch.level || '?'}{myMatch.rank != null ? ` · ${myMatch.rank}命/魂` : ''}{myMatch.weapon?.name ? ` · ${myMatch.weapon.name}` : ''}</span>
+                      </div>
+                    )}
                     {relics.length > 0 ? (
                       <>
                         {summary.showCv && (

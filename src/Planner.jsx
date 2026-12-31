@@ -54,17 +54,24 @@ function NumberBox({ value, min, max, onChange }) {
   );
 }
 
-/** 背包持有數量輸入框：輸入途中維持草稿，失焦或按 Enter 才提交，避免在「缺口」分頁打到一半因缺口歸零而整列消失 */
+/** 背包持有數量輸入框：支援絕對數值與 +12 / -5 相對加減；失焦或按 Enter 才提交，避免在「缺口」分頁打到一半因缺口歸零而整列消失 */
 function InventoryBox({ value, onCommit, onFocus, onBlur, onClick }) {
   const [v, setV] = useState(value == null ? '' : String(value));
   useEffect(() => setV(value == null ? '' : String(value)), [value]);
   const commit = () => {
     const trimmed = v.trim();
     const prev = value == null ? '' : String(value);
-    if (trimmed !== prev) onCommit(trimmed);
+    if (trimmed === prev) return;
+    if (/^[+-]\d+$/.test(trimmed)) {
+      const next = Math.max(0, (Number(value) || 0) + Number(trimmed));
+      setV(String(next));
+      onCommit(String(next));
+      return;
+    }
+    onCommit(trimmed);
   };
   return (
-    <input className="num small" type="number" min="0" value={v} placeholder="持有"
+    <input className="num small" type="text" inputMode="numeric" value={v} placeholder="持有" title="輸入持有數，或輸入 +12 / -5 相對加減"
       onClick={onClick}
       onFocus={onFocus}
       onChange={(e) => setV(e.target.value)}
@@ -391,7 +398,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
   const sel = plan.entries.find((e) => e.key === selected) || null;
   const selModel = sel ? models[`${sel.kind}:${sel.id}`] : null;
   const perEntry = result?.perEntry.find((p) => p.key === selected);
-  const resultByKey = new Map((result?.perEntry || []).map((p) => [p.key, p]));
+  const resultByKey = useMemo(() => new Map((result?.perEntry || []).map((p) => [p.key, p])), [result]);
   const allOff = plan.entries.length > 0 && plan.entries.every((e) => e.off);
   const oneView = useMemo(() => singleView(result, selected, selModel?.currencyId), [result, selected, selModel]);
   const canOne = Boolean(sel && !sel.off && oneView);
@@ -660,6 +667,25 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
                             <b>{m.name}{gameId === 'GIMI' && <BookDay name={m.name} week={m.week} />}</b>
                             <small>需要 {fmt(m.need)}{m.short > 0 ? <> · <span className="bad">缺 {fmt(m.short)}</span></> : ' · 足夠 ✓'}</small>
                           </div>
+                          {m.short > 0 && (
+                            <button
+                              type="button"
+                              className="btn small ghost"
+                              title={`將持有數量直接設為 ${fmt(m.need)}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const prev = plan.inventory[m.id];
+                                setInventory(m.id, String(m.need));
+                                showToast(`已補滿「${m.name}」（${fmt(m.need)}）`, 'info', {
+                                  label: '復原',
+                                  plain: true,
+                                  run: () => setInventory(m.id, prev == null ? '' : String(prev)),
+                                });
+                              }}
+                            >
+                              ✓ 補滿
+                            </button>
+                          )}
                           <InventoryBox value={plan.inventory[m.id]}
                             onClick={(e) => e.stopPropagation()}
                             onFocus={() => setFocusedMat(m.id)}
@@ -815,6 +841,7 @@ function Editor({ gameId, model, cfg, onChange, perEntry, onBigChange, onFinish 
             <b>{group}</b>
             <button className="link" onClick={() => onChange((e) => ({ ...e, tgt: { ...e.tgt, nodes: [...new Set([...e.tgt.nodes, ...nodes.map((n) => n.id)])] } }))}>目標全選</button>
             <button className="link" onClick={() => clearTargetNodes(group, nodes)}>目標全清</button>
+            <button className="link" onClick={() => onChange((e) => ({ ...e, cur: { ...e.cur, nodes: [...new Set([...e.cur.nodes, ...nodes.map((n) => n.id)])] }, tgt: { ...e.tgt, nodes: [...new Set([...e.tgt.nodes, ...nodes.map((n) => n.id)])] } }))}>已有全選</button>
             <button className="link" onClick={() => clearHave(group, nodes)}>已有全清</button>
           </div>
           <div className="node-grid">

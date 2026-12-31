@@ -211,6 +211,9 @@ export default function VideoWindow() {
   const keepTime = async () => {
     const gameId = gameRef.current;
     try {
+      if (ready.current && rateRef.current !== 1) {
+        web.current?.executeJavaScript?.(`document.querySelectorAll('video, bwp-video').forEach((v)=>{if(Math.abs(v.playbackRate-${Number(rateRef.current) || 1})>0.01)v.playbackRate=${Number(rateRef.current) || 1};})`).catch(() => {});
+      }
       const r = ready.current && gameId ? await web.current.executeJavaScript(READ_TIME) : null;
       const url = r && withTime(...r);
       if (url) {
@@ -331,6 +334,8 @@ export default function VideoWindow() {
             {seekBack('vw-mid')}
             <button className="vw-btn" onClick={() => control('play')} title={tip('播放／暫停', 'play')} aria-label="播放／暫停"><Icon name="play" /></button>
             {seekForward('vw-mid')}
+            {muted && <button className="vw-btn active" onClick={toggleMute} title="目前靜音中，點擊取消靜音" aria-label="取消靜音">🔇</button>}
+            {rate !== 1 && <button className="vw-btn active" onClick={() => pickRate(1)} title="目前倍速播放中，點擊重設為 1x">{rate}x</button>}
             {onlyBtn('vw-wide')}
             <button className={`vw-btn vw-more ${menu ? 'active' : ''}`} aria-expanded={menu} onClick={toggleMenu} title="更多" aria-label="更多">⋯</button>
             <button className="vw-btn" onClick={() => api.videoHide()} title={tip('隱藏', 'toggle')} aria-label="隱藏">—</button>
@@ -357,6 +362,9 @@ export default function VideoWindow() {
             <div className="vw-row">大小
               <div className="seg">{SIZES.map(([id, label]) => <button key={id} onClick={() => api.videoSize(id)}>{label}</button>)}</div>
               <button className={`vw-btn ${muted ? 'active' : ''}`} aria-pressed={muted} onClick={toggleMute} title={muted ? '取消靜音' : '靜音'}>{muted ? '🔇' : '🔊'}</button>
+            </div>
+            <div className="vw-row">遊戲
+              <div className="seg">{Object.entries(SHORT).map(([gid, label]) => <button key={gid} className={game === gid ? 'active' : ''} onClick={() => { setMenu(false); openGame(gid); }}>{label}</button>)}</div>
             </div>
             {recent.length > 0 && (
               <div className="vw-recent">

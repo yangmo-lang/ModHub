@@ -3,7 +3,24 @@ import { api, errText } from './common.jsx';
 
 const CRASHED = 'crashed';
 const REST_MS = 10 * 60 * 1000;
+const ZOOM_KEY = 'modhub.siteZoom';
+const lastByGame = new Map(); // 跨切換遊戲或分頁時保留上次互動地圖的網址與座標
 const onSite = (url, site) => { try { const h = new URL(url).hostname; return h === site || h.endsWith(`.${site}`); } catch { return false; } };
+function loadZoom(site) {
+  try {
+    const map = JSON.parse(localStorage.getItem(ZOOM_KEY) || '{}');
+    const z = Number(map?.[site]);
+    return Number.isFinite(z) && z >= 0.5 && z <= 2 ? z : 1;
+  } catch { return 1; }
+}
+function saveZoom(site, z) {
+  try {
+    const map = JSON.parse(localStorage.getItem(ZOOM_KEY) || '{}');
+    if (Math.abs(z - 1) < 0.01) delete map[site];
+    else map[site] = Math.round(z * 100) / 100;
+    localStorage.setItem(ZOOM_KEY, JSON.stringify(map));
+  } catch {}
+}
 
 /**
  * 在 ModHub 裡打開一個網站（<webview>；主程序限制能載入的網域、獨立分區）：互動地圖與藍圖網站共用
@@ -21,10 +38,20 @@ export function SiteFrame({ site: map, partition, compact = false, credit, child
   const [failed, setFailed] = useState('');
   const [failedUrl, setFailedUrl] = useState('');
   const [copied, setCopied] = useState(false);
+  const [zoom, setZoom] = useState(() => loadZoom(map.site));
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
   const copyTimerRef = useRef(null);
   const ref = useRef(null);
 
   useEffect(() => () => clearTimeout(copyTimerRef.current), []);
+
+  const applyZoom = (next) => {
+    const clamped = Math.max(0.5, Math.min(2, Math.round(next * 10) / 10));
+    setZoom(clamped);
+    saveZoom(map.site, clamped);
+    try { ref.current?.setZoomFactor?.(clamped); } catch {}
+  };
 
   useEffect(() => {
     const wv = ref.current;
@@ -37,6 +64,9 @@ export function SiteFrame({ site: map, partition, compact = false, credit, child
         setCanFwd(Boolean(wv.canGoForward?.()));
       } catch {}
     };
+    const onDomReady = () => {
+      if (zoomRef.current !== 1) try { wv.setZoomFactor?.(zoomRef.current); } catch {}
+    };
     const onStart = () => { setLoading(true); setFailed(''); setFailedUrl(''); };
     const onStop = () => { setLoading(false); syncNav(); };
     // -3 = 被取消（換頁），不算失敗
@@ -48,6 +78,7 @@ export function SiteFrame({ site: map, partition, compact = false, credit, child
     };
     const onGone = (e) => { if (e.details?.reason !== 'clean-exit') { setLoading(false); setFailed(CRASHED); } };
     const onNav = (e) => { if (e.isMainFrame !== false) urlRef.current?.(e.url); syncNav(); };
+    wv.addEventListener('dom-ready', onDomReady);
     wv.addEventListener('render-process-gone', onGone);
     wv.addEventListener('did-navigate', onNav);
     wv.addEventListener('did-navigate-in-page', onNav);
@@ -55,6 +86,7 @@ export function SiteFrame({ site: map, partition, compact = false, credit, child
     wv.addEventListener('did-stop-loading', onStop);
     wv.addEventListener('did-fail-load', onFail);
     return () => {
+      wv.removeEventListener('dom-ready', onDomReady);
       wv.removeEventListener('render-process-gone', onGone);
       wv.removeEventListener('did-navigate', onNav);
       wv.removeEventListener('did-navigate-in-page', onNav);
@@ -93,8 +125,13 @@ export function SiteFrame({ site: map, partition, compact = false, credit, child
       <div className="map-bar">
         <button className="btn small" disabled={!canBack} onClick={() => callWv((el) => el.canGoBack() && el.goBack())} title="上一頁">←</button>
         <button className="btn small" disabled={!canFwd} onClick={() => callWv((el) => el.canGoForward?.() && el.goForward())} title="下一頁">→</button>
-        <button className="btn small" onClick={reloadWv} title="重新整理">↻</button>
+        {loading
+          ? <button className="btn small" onClick={() => callWv((el) => el.stop?.())} title="停止載入">✕</button>
+          : <button className="btn small" onClick={reloadWv} title="重新整理">↻</button>}
         <button className="btn small" onClick={() => navigateTo(map.url)} title="回到首頁">⌂</button>
+        <button className="btn small ghost" disabled={zoom <= 0.5} onClick={() => applyZoom(zoom - 0.1)} title="縮小網頁">−</button>
+        <button className="link" onClick={() => applyZoom(1)} title="重設縮放為 100%">{Math.round(zoom * 100)}%</button>
+        <button className="btn small ghost" disabled={zoom >= 2} onClick={() => applyZoom(zoom + 0.1)} title="放大網頁">＋</button>
         {!compact && <span className="map-title" translate="no">{map.name}</span>}
         {loading && <span className="map-status">載入中…</span>}
         <div className="spacer" />
@@ -144,9 +181,9 @@ export default function MapView({ gameId, compact = false }) {
   const [maps, setMaps] = useState(null);
   const map = maps?.[gameId];
   const rest = useRest(compact);
-  const last = useRef('');
   useEffect(() => { api.mapsList().then(setMaps).catch(() => setMaps({})); }, []);
   if (!maps || rest) return <div className="empty">讀取中…</div>;
   if (!map) return <div className="empty">這個遊戲還沒有互動地圖</div>;
-  return <SiteFrame key={gameId} site={map} partition="persist:zmdmap" compact={compact} start={onSite(last.current, map.site) ? last.current : undefined} onUrl={(u) => { last.current = u; }} credit={`資料與地圖來自 ${map.site}`} />;
+  const savedUrl = lastByGame.get(gameId) || '';
+  return <SiteFrame key={gameId} site={map} partition="persist:zmdmap" compact={compact} start={onSite(savedUrl, map.site) ? savedUrl : undefined} onUrl={(u) => { lastByGame.set(gameId, u); }} credit={`資料與地圖來自 ${map.site}`} />;
 }

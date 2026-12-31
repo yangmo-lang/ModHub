@@ -51,6 +51,16 @@ export default function M7aDaily({ showToast, onOpenPlanner }) {
         <button className="btn primary" disabled={!st.exe || starting} onClick={run}>{starting ? '啟動中…' : '▶ 執行三月七小助手'}</button>
       </header>
       <div className="ad-body">
+        {st.found && compactEnv && (
+          <div className="update-settings od-settings">
+            <div className="row" style={{ alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span className="card-meta">
+                ✓ 三月七小助手 · 任務：{(st.tasks || []).find((t) => t.id === st.m7aTask)?.label || st.m7aTask || '完整執行'} · {st.m7aLaunchVia === 'xxmi' ? 'XXMI 開遊戲' : '小助手開遊戲'} · {st.m7aScheduleEnabled ? `定時 ${st.m7aScheduleTime || ''}` : '未定時'}
+              </span>
+              <button type="button" className="link" onClick={toggleEnv}>調整設定</button>
+            </div>
+          </div>
+        )}
         {(!st.found || !compactEnv) && (
         <div className="update-settings od-settings">
           <b>崩壞：星穹鐵道小助手（March7thAssistant）</b>

@@ -846,7 +846,7 @@ function register(ipcMain, ctx) {
         folderName = scanner.looseName(analysis.root, installer.sanitizeEntryPath(folderName || analysis.rootName).split(path.sep).pop(), scanOpts);
       }
       const { onWarn, finish } = afterInstall(j);
-      const target = installer.install({
+      const target = await installer.installAsync({
         onWarn,
         modsRoot: root,
         categoryDir,
@@ -927,7 +927,7 @@ function register(ipcMain, ctx) {
       // 不取代時先挑一個在 mods 與 mods_disabled 都沒用過的名稱
       const categoryDir = p.mods;
       const { onWarn, finish } = afterInstall(j);
-      const target = installer.install({
+      const target = await installer.installAsync({
         onWarn,
         modsRoot: p.plugin, // 取代的舊版可能在 mods_disabled（停用中），兩邊都在 plugin 底下
         categoryDir,
@@ -1034,11 +1034,18 @@ function register(ipcMain, ctx) {
     }
     extract.reduce((chain, j) => chain.then(() => (jobs.has(j.id) ? prepare(j, j._getUrl, j._opts) : null)), Promise.resolve())
       .catch((e) => console.warn('重新解壓失敗：', e));
+    if (jobs.size) emit();
   }
-  try { restore(); } catch (e) { console.warn('讀回下載清單失敗：', e); }
+  let restored = false;
+  const startRestore = () => {
+    if (restored) return;
+    restored = true;
+    try { restore(); } catch (e) { console.warn('讀回下載清單失敗：', e); }
+  };
+  if (!ctx.deferRestore) startRestore();
 
   const hasActiveJobs = () => [...jobs.values()].some((j) => ['queued', 'downloading', 'verifying', 'extracting', 'installing'].includes(j.status));
-  return { handleNxm, hasActiveJobs };
+  return { handleNxm, hasActiveJobs, startRestore };
 }
 
 module.exports = { register, ALLOWED_EXTERNAL };

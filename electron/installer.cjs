@@ -111,7 +111,27 @@ async function extractArchive(archive, dest, password = '', opts = {}) {
     else if (/is not (an? )?archive|headers error|unexpected end|data error|crc failed|can ?not open (the )?file/i.test(detail)) e.message = '壓縮檔損壞或不完整，解不開（請重新下載一次）';
     throw e;
   }
-  hardenTree(dest);
+  await hardenTreeAsync(dest);
+}
+
+/** 非同步移除符號連結 / junction，確認所有檔案都在 root 內（已驗證父目錄則一般檔案免重複 realpath） */
+async function hardenTreeAsync(root) {
+  const real = await fs.promises.realpath(root);
+  const walk = async (dir) => {
+    const entries = await fs.promises.readdir(dir, { withFileTypes: true });
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      const st = await fs.promises.lstat(full);
+      if (st.isSymbolicLink()) { await removeTreeAsync(full); continue; }
+      if (st.isDirectory()) {
+        if (!isInside(real, await fs.promises.realpath(full))) { await removeTreeAsync(full); continue; }
+        await walk(full);
+      } else if (!(st.mode & 0o200)) {
+        try { await fs.promises.chmod(full, st.mode | 0o200); } catch {}
+      }
+    }
+  };
+  await walk(root);
 }
 
 /** 移除符號連結 / junction，確認所有檔案都在 root 內 */
@@ -396,4 +416,140 @@ function md5File(file) {
   });
 }
 
-module.exports = { sevenZipPath, extractArchive, analyze, install, writeMeta, sanitizeEntryPath, newStagingDir, md5File, isInside, hardenTree, moveDir, copyTree, removeTree, partialPath, uniqueTarget, ARCHIVE_EXT, run7z, decodeOutput, isDiskFull };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const IO_BATCH = 12;
+async function runBatched(items, fn) {
+  for (let i = 0; i < items.length; i += IO_BATCH) {
+    await Promise.all(items.slice(i, i + IO_BATCH).map(fn));
+  }
+}
+
+async function removeTreeAsync(p) {
+  let st;
+  try { st = await fs.promises.lstat(p); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
+  if (st.isDirectory() && !st.isSymbolicLink()) {
+    const names = await fs.promises.readdir(p);
+    await runBatched(names, (n) => removeTreeAsync(path.join(p, n)));
+    await fs.promises.rmdir(p);
+    return;
+  }
+  if (!st.isSymbolicLink() && !(st.mode & 0o200)) {
+    try { await fs.promises.chmod(p, st.mode | 0o200); } catch {}
+  }
+  await fs.promises.unlink(p);
+}
+
+async function renameRetryAsync(from, to) {
+  for (let i = 0; ; i++) {
+    try { await fs.promises.rename(from, to); return; } catch (e) {
+      if (i >= 20 || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e;
+      await sleep(100);
+    }
+  }
+}
+
+async function copyTreeAsync(src, dest, { overwrite = true } = {}) {
+  const st = await fs.promises.lstat(src);
+  if (st.isDirectory()) {
+    await fs.promises.mkdir(dest, { recursive: true });
+    const names = await fs.promises.readdir(src);
+    await runBatched(names, (n) => copyTreeAsync(path.join(src, n), path.join(dest, n), { overwrite }));
+  } else {
+    if (!overwrite) {
+      try { await fs.promises.access(dest); return; } catch {}
+    }
+    if (st.isSymbolicLink()) {
+      const target = await fs.promises.readlink(src);
+      const isDir = await fs.promises.stat(src).then((s) => s.isDirectory(), () => false);
+      await fs.promises.symlink(target, dest, isDir ? 'junction' : 'file');
+    } else {
+      await fs.promises.copyFile(src, dest);
+    }
+  }
+}
+
+async function moveAcrossDrivesAsync(src, dest) {
+  const probe = `${src}.modhub-move`;
+  await fs.promises.rename(src, probe);
+  for (let i = 0; ; i++) {
+    try { await fs.promises.rename(probe, src); break; } catch (e) {
+      if (i >= 20) throw new Error(`「${path.basename(src)}」暫時改不回原本的名稱，沒有搬移。請關掉使用中的程式，把 ${probe} 改名回 ${path.basename(src)}（${e.message}）`);
+      await sleep(100);
+    }
+  }
+  const partial = partialPath(dest);
+  try {
+    await removeTreeAsync(partial);
+    await copyTreeAsync(src, partial);
+    await renameRetryAsync(partial, dest);
+  } catch (e) {
+    try { await removeTreeAsync(partial); } catch {}
+    throw e;
+  }
+  try {
+    await removeTreeAsync(src);
+  } catch (e) {
+    await copyTreeAsync(dest, src, { overwrite: false });
+    await removeTreeAsync(dest);
+    throw e;
+  }
+}
+
+async function moveDirAsync(src, dest) {
+  try {
+    fs.renameSync(src, dest);
+  } catch (e) {
+    if (e.code !== 'EXDEV') throw e;
+    await moveAcrossDrivesAsync(src, dest);
+  }
+}
+
+async function installAsync(o) {
+  const { analysis, categoryDir, modsRoot } = o;
+  if (!isInside(modsRoot, categoryDir)) throw new Error('目標分類不在 Mods 目錄內');
+  if (o.excludeExecutables && analysis.executables.length && analysis.executables.length >= analysis.fileCount) {
+    throw new Error('裡面只有可執行檔，排除後就沒有東西可以安裝了（這通常是工具程式而不是 MOD）');
+  }
+  if (o.excludeExecutables && analysis.executables.length) removeFiles(analysis.root, analysis.executables);
+  if (analysis.shellFiles?.length) removeFiles(analysis.root, analysis.shellFiles);
+
+  const folderName = sanitizeEntryPath(o.folderName || analysis.rootName).split(path.sep).pop();
+  const { isLoose, demoteCover } = require('./scanner.cjs');
+  const loose = isLoose(modsRoot, o.replacePath && fs.existsSync(o.replacePath) ? o.replacePath : path.join(categoryDir, folderName));
+  let target;
+  if (o.replacePath && fs.existsSync(o.replacePath)) {
+    if (!isInside(modsRoot, o.replacePath)) throw new Error('要取代的 MOD 不在 Mods 目錄內');
+    await fs.promises.mkdir(o.backupDir, { recursive: true });
+    const backupPath = path.join(o.backupDir, `${path.basename(o.replacePath)}-${Date.now()}`);
+    o.onPlan?.({ target: o.replacePath, backupPath });
+    try {
+      await fs.promises.writeFile(`${backupPath}.json`, JSON.stringify({ ...(o.backupNote || {}), originalRel: path.relative(modsRoot, o.replacePath), backedUpAt: new Date().toISOString() }, null, 2), 'utf8');
+    } catch (e) { console.warn('寫入備份說明檔失敗（還原時會放回根目錄）：', e); }
+    try {
+      await moveDirAsync(o.replacePath, backupPath);
+    } catch (e) {
+      await fs.promises.rm(`${backupPath}.json`, { force: true }).catch(() => {});
+      throw require('./scanner.cjs').fsError(e, o.replacePath);
+    }
+    target = o.replacePath;
+    try {
+      await moveDirAsync(analysis.root, target);
+    } catch (e) {
+      await removeTreeAsync(target).catch(() => {});
+      await moveDirAsync(backupPath, o.replacePath);
+      await fs.promises.rm(`${backupPath}.json`, { force: true }).catch(() => {});
+      throw e.code === 'ENOSPC' ? e : require('./scanner.cjs').fsError(e, target);
+    }
+    keepCustomCover(backupPath, target, loose);
+  } else {
+    target = uniqueTarget(categoryDir, folderName);
+    o.onPlan?.({ target });
+    try { await moveDirAsync(analysis.root, target); } catch (e) { throw e.code === 'ENOSPC' ? e : require('./scanner.cjs').fsError(e, target); }
+  }
+  const warn = (kind, e) => { console.warn('MOD 裝好了，但收尾沒做完：', kind, e); o.onWarn?.(kind, e); };
+  if (loose) try { demoteCover(target); } catch (e) { warn('cover', e); }
+  if (o.meta) try { writeMeta(target, o.meta); } catch (e) { warn('meta', e); }
+  return target;
+}
+
+module.exports = { sevenZipPath, extractArchive, analyze, install, installAsync, writeMeta, sanitizeEntryPath, newStagingDir, md5File, isInside, hardenTree, hardenTreeAsync, moveDir, moveDirAsync, copyTree, copyTreeAsync, removeTree, removeTreeAsync, partialPath, uniqueTarget, ARCHIVE_EXT, run7z, decodeOutput, isDiskFull };

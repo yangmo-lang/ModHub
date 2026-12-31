@@ -14,7 +14,7 @@ const SIGN_SOURCE = (gameId, cn) => (gameId === 'EFMI' ? (cn ? '森空島' : 'SK
 const pad2 = (n) => String(n).padStart(2, '0');
 /** 回滿時間：今天 14:30／明天 02:10／12/7 08:00 */
 export function fullAtText(t, now = Date.now()) {
-  if (!t) return '已滿';
+  if (!t || t <= now) return '已滿';
   const d = new Date(t);
   const today = new Date(now);
   const dayDiff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(today.getFullYear(), today.getMonth(), today.getDate())) / 86400000);
@@ -56,8 +56,10 @@ export async function signGame(gameId, showToast) {
 export async function signAllGames(showToast) {
   try {
     const r = await api.hoyoSign();
-    const lines = Object.values(r).filter((x) => x.loggedIn).map((x) => `${GAME_NAME[x.gameId]}：${x.ok ? (x.already ? '已簽過' : '簽到成功') : `失敗，${x.message}`}`);
+    const logged = Object.values(r).filter((x) => x.loggedIn);
+    const lines = logged.map((x) => `${GAME_NAME[x.gameId]}：${x.ok ? (x.already ? '已簽過' : '簽到成功') : `失敗，${x.message}`}`);
     showToast?.(lines.length ? lines.join('，') : '還沒有登入任何官方帳號', lines.some((l) => l.includes('失敗')) ? 'error' : 'info');
+    for (const x of logged) if (x.captcha) api.hoyoOpenSignPage?.(x.gameId);
   } catch (e) { showToast?.(errText(e), 'error'); }
 }
 
@@ -82,7 +84,17 @@ export function HoyoSection({ gameId, note, sign, onSigned, showToast, onLogin }
     );
   }
   const s = note?.stamina;
-  const pct = s?.max ? Math.min(100, Math.round((s.cur / s.max) * 100)) : 0;
+  const isFullNow = Boolean(s && (!s.fullAt || s.fullAt <= now));
+  const liveCur = (() => {
+    if (!s) return 0;
+    if (isFullNow) return s.max;
+    if (note?.at && s.fullAt > note.at && now > note.at) {
+      const gained = Math.floor(((now - note.at) / (s.fullAt - note.at)) * Math.max(0, s.max - s.cur));
+      return Math.min(s.max, s.cur + gained);
+    }
+    return s.cur;
+  })();
+  const pct = s?.max ? Math.min(100, Math.round((liveCur / s.max) * 100)) : 0;
   const g = sign?.games?.[gameId];
   const doSign = async () => {
     setBusy(true);
@@ -97,13 +109,13 @@ export function HoyoSection({ gameId, note, sign, onSigned, showToast, onLogin }
           <div className="ov-label"><span>即時便籤{note.server && <small> · {note.server}</small>}</span>{note.at && <span className="card-meta">{note.stale ? `網路讀不到，顯示 ${ago(note.stale.at)}的資料` : ''}</span>}</div>
           {note.error ? <span className="card-meta error-text">{note.error}</span> : s && (
             <>
-              <div className="hoyo-stamina" title={s.fullAt ? `還要 ${leftText(s.fullAt, now)}` : ''}>
+              <div className="hoyo-stamina" title={!isFullNow && s.fullAt ? `還要 ${leftText(s.fullAt, now)}` : ''}>
                 <span className="lbl">{s.label}</span>
                 <div className={`ov-bar ${pct >= 90 ? 'hot' : ''}`}><i style={{ width: `${pct}%` }} /></div>
-                <b>{s.cur}<small>/{s.max}</small></b>
+                <b>{liveCur}<small>/{s.max}</small></b>
               </div>
-              <span className={`card-meta ${!s.fullAt ? 'hoyo-full' : ''}`}>
-                {fullAtText(s.fullAt, now)}{s.fullAt && s.fullAt > now ? `（剩 ${leftText(s.fullAt, now)}）` : ''}{note.reserve ? ` · ${note.reserve.label} ${note.reserve.cur}` : ''}
+              <span className={`card-meta ${isFullNow ? 'hoyo-full' : ''}`}>
+                {fullAtText(s.fullAt, now)}{!isFullNow && s.fullAt > now ? `（剩 ${leftText(s.fullAt, now)}）` : ''}{note.reserve ? ` · ${note.reserve.label} ${note.reserve.cur}` : ''}
               </span>
               <div className="hoyo-items">
                 {note.items.map((it) => <span key={it.label} className={`hoyo-chip ${it.done ? 'done' : 'todo'}`}>{it.label} <b>{it.value}</b></span>)}
@@ -139,7 +151,11 @@ export function HoyoBar({ sign, onChanged, showToast, onOpenRecords }) {
   const sch = sign?.schedule || { enabled: false, time: '09:00' };
   const loggedGames = Object.entries(sign?.games || {}).filter(([, g]) => g?.loggedIn);
   const anyLogged = loggedGames.length > 0;
-  const save = async (patch) => { await api.saveSettings(patch); onChanged?.(); };
+  const unsignedCount = loggedGames.filter(([, g]) => !g.signed || g.error).length;
+  const allSigned = anyLogged && unsignedCount === 0;
+  const save = async (patch) => {
+    try { await api.saveSettings(patch); onChanged?.(); } catch (e) { showToast?.(errText(e), 'error'); }
+  };
   const signAll = async () => {
     setBusy(true);
     await signAllGames(showToast);
@@ -181,10 +197,17 @@ export function HoyoBar({ sign, onChanged, showToast, onOpenRecords }) {
           })}
         </span>
       )}
-      {sign && !anyLogged && sch.enabled && <span className="card-meta warn-text">還沒登入任何帳號，不會簽到{onOpenRecords && <> · <button className="link" onClick={() => onOpenRecords('SRMI')}>去登入</button></>}</span>}
+      {sign && !anyLogged && (
+        <span className={`card-meta ${sch.enabled ? 'warn-text' : ''}`}>
+          {sch.enabled ? '還沒登入任何帳號，不會簽到' : '尚未登入官方帳號'}
+          {onOpenRecords && <> · <button className="link" onClick={() => onOpenRecords('SRMI')}>去登入</button></>}
+        </span>
+      )}
       {last && <span className="card-meta" title={Object.values(last.results || {}).map((x) => `${GAME_NAME[x.gameId]}：${x.message}`).join('\n')}>上次{last.reason === 'schedule' ? '自動' : ''}簽到 {ago(last.at)}</span>}
       <div className="spacer" />
-      <button className="btn small" disabled={busy || !anyLogged} title={sign && !anyLogged ? '先到「戰績」登入官方帳號' : undefined} onClick={signAll}>{busy ? '簽到中…' : '✓ 全部簽到'}</button>
+      <button className="btn small" disabled={busy || !anyLogged || allSigned} title={sign && !anyLogged ? '先到「戰績」登入官方帳號' : allSigned ? '已登入的遊戲今天都已簽到' : undefined} onClick={signAll}>
+        {busy ? '簽到中…' : allSigned ? '✓ 今日已全簽' : unsignedCount > 0 ? `✓ 全部簽到（${unsignedCount}）` : '✓ 全部簽到'}
+      </button>
       <button className="btn small" onClick={() => setRedeem(true)}>🎁 兌換碼</button>
       {redeem && <Suspense fallback={null}><RedeemDialog onClose={() => setRedeem(false)} showToast={showToast} onOpenRecords={onOpenRecords} /></Suspense>}
     </div>

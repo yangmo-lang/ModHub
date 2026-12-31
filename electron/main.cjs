@@ -15,7 +15,6 @@ function main() {
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
-const scanner = require('./scanner.cjs');
 const screenshots = require('./screenshots.cjs');
 const config = require('./config.cjs');
 const store = require('./json-store.cjs');
@@ -149,8 +148,9 @@ function staticModsRoots() {
 }
 
 function isInsideAnyRoot(p) {
-  const inside = (root) => { try { scanner.assertInside(root, p); return true; } catch { return false; } };
-  // 先檢查靜態根目錄，沒命中才查 effRoots()，避免每張 MOD 卡片圖都同步 stat XXMI 設定檔
+  const { isInside } = require('./installer.cjs');
+  const inside = (root) => Boolean(root) && isInside(root, p);
+  // 零例外純布林路徑檢查：先檢查靜態根目錄，沒命中才查 effRoots()
   return staticModsRoots().some(inside) || effRoots().some(inside);
 }
 
@@ -651,7 +651,9 @@ app.whenReady().then(() => {
   ({ bannerPng } = recordsApi);
   trimMainMemory = () => {
     charCache.clear();
+    codex.clearCache?.();
     codexDetail?.clear?.();
+    thumbs.clearCache?.();
     try { require('./translate.cjs').clearCache?.(); } catch {}
     plannerApi?.trimMemory?.();
     showcase?.trimMemory?.();
@@ -697,6 +699,7 @@ app.whenReady().then(() => {
     scanOptions: (gameId) => { try { return modsApi.scanOptions(gameId); } catch { return {}; } },
     matcherFor,
     effGameDir,
+    deferRestore: true,
   });
 
   // ---- 免確認啟動（工作排程以最高權限執行）：有對應的工作就不跳 UAC ----
@@ -964,6 +967,7 @@ app.whenReady().then(() => {
     windowless = true;
     logger.write('INFO', '開機自動啟動，縮在系統匣');
   } else createWindow();
+  setImmediate(() => onlineApi.startRestore?.());
   handleNxm = onlineApi.handleNxm;
   for (const l of pendingNxm.splice(0)) handleNxm(l);
 });

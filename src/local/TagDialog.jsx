@@ -7,7 +7,6 @@ import { useDialog } from '../lib/useDialog.js';
  * - 多個 MOD：加上標籤到全部、從全部移除某個標籤（備註不動）
  */
 export default function TagDialog({ mods, allTags = [], onSave, onClose }) {
-  const dlg = useDialog({ onClose, label: '編輯標籤', dirty: () => Boolean(input.trim() || removed.length || note !== first.note || tags.join('\n') !== first.tags.join('\n')) });
   const single = mods.length === 1;
   const union = useMemo(() => {
     const m = new Map();
@@ -19,6 +18,9 @@ export default function TagDialog({ mods, allTags = [], onSave, onClose }) {
   const [removed, setRemoved] = useState([]); // 多個：要移除的
   const [note, setNote] = useState(first.note);
   const [input, setInput] = useState('');
+  const [hi, setHi] = useState(-1); // 鍵盤選中的建議標籤索引
+  const isDirty = Boolean(input.trim() || removed.length || note !== first.note || tags.join('\n') !== first.tags.join('\n'));
+  const dlg = useDialog({ onClose, label: '編輯標籤', dirty: () => isDirty });
 
 
   const splitRaw = (raw) => String(raw || '').split(/[,，、]+/).map((s) => s.replace(/^#+/, '').trim()).filter(Boolean);
@@ -33,6 +35,7 @@ export default function TagDialog({ mods, allTags = [], onSave, onClose }) {
     const addedLow = new Set(parts.map((t) => t.toLowerCase()));
     setRemoved(removed.filter((x) => !addedLow.has(x.toLowerCase())));
     setInput('');
+    setHi(-1);
   };
   const suggestions = allTags.map((x) => x.tag).filter((t) => !tags.some((x) => x.toLowerCase() === t.toLowerCase()) && (!input || t.toLowerCase().includes(input.toLowerCase()))).slice(0, 12);
   const save = () => {
@@ -43,7 +46,7 @@ export default function TagDialog({ mods, allTags = [], onSave, onClose }) {
     onSave(single ? { tags: pending, note } : { add: pending, remove: removed });
   };
   const onModalKey = (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); save(); }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && isDirty) { e.preventDefault(); save(); }
   };
 
   return (
@@ -54,18 +57,24 @@ export default function TagDialog({ mods, allTags = [], onSave, onClose }) {
           {tags.map((t) => (
             <span key={t} className="tag-chip">#{t}<button className="link" aria-label={`移除 ${t}`} onClick={() => setTags(tags.filter((x) => x !== t))}>×</button></span>
           ))}
-          <input autoFocus value={input} placeholder="輸入標籤後按 Enter（可用逗號一次加多個）" aria-label="新增標籤" maxLength={60}
-            onChange={(e) => setInput(e.target.value)}
+          <input autoFocus value={input} placeholder="輸入標籤後按 Enter（Tab 補全常用標籤）" aria-label="新增標籤" maxLength={60}
+            onChange={(e) => { setInput(e.target.value); setHi(-1); }}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-              if ((e.key === 'Enter' && !e.ctrlKey && !e.metaKey) || e.key === ',' || e.key === '，' || e.key === '、') { e.preventDefault(); add(input); }
+              if (e.key === 'ArrowDown' && suggestions.length) { e.preventDefault(); setHi((n) => (n + 1) % suggestions.length); return; }
+              if (e.key === 'ArrowUp' && suggestions.length) { e.preventDefault(); setHi((n) => (n <= 0 ? suggestions.length - 1 : n - 1)); return; }
+              if (e.key === 'Tab' && input.trim() && suggestions.length) { e.preventDefault(); add(suggestions[hi >= 0 ? hi : 0]); return; }
+              if ((e.key === 'Enter' && !e.ctrlKey && !e.metaKey) || e.key === ',' || e.key === '，' || e.key === '、') {
+                e.preventDefault();
+                add(e.key === 'Enter' && hi >= 0 && suggestions[hi] ? suggestions[hi] : input);
+              }
               if (e.key === 'Backspace' && !input && tags.length) setTags(tags.slice(0, -1));
             }} />
         </div>
         {suggestions.length > 0 && (
           <div className="tag-suggest">
             <small className="muted">常用：</small>
-            {suggestions.map((t) => <button key={t} className="tag-chip ghost" onClick={() => add(t)}>#{t}</button>)}
+            {suggestions.map((t, i) => <button key={t} className={`tag-chip ${i === hi ? 'active' : 'ghost'}`} onClick={() => add(t)}>#{t}</button>)}
           </div>
         )}
         {!single && union.length > 0 && (
@@ -87,7 +96,7 @@ export default function TagDialog({ mods, allTags = [], onSave, onClose }) {
         <span className="card-meta">標籤可以在搜尋框打「#標籤」篩選，也可以點卡片上的標籤。</span>
         <div className="row end">
           <button className="btn ghost" onClick={onClose}>取消</button>
-          <button className="btn primary" onClick={save}>儲存</button>
+          <button className="btn primary" disabled={!isDirty} onClick={save}>儲存</button>
         </div>
       </div>
     </div>

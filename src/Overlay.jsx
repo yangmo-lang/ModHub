@@ -104,7 +104,10 @@ export default function Overlay() {
       api.overlayGetHotkey().then((h) => setHotkey(h.hotkey || '')).catch(() => {});
       setTimeout(() => searchRef.current?.focus(), 50);
     });
-    const offChanged = api.onModsChanged(({ gameId: g }) => { if (g === scanRef.current) load(g); });
+    const offChanged = api.onModsChanged(({ gameId: g }) => {
+      // 剛執行完本面板的操作會在 run() 裡重載一次，短時間內略過檔案監聽的重複全量掃描
+      if (g === scanRef.current && Date.now() - lastRunAtRef.current > 450) load(g);
+    });
     const offWarmed = api.onKeysWarmed?.(({ gameId: g, counts }) => {
       if (g !== scanRef.current || !counts) return;
       setData((cur) => {
@@ -191,9 +194,14 @@ export default function Overlay() {
     }
   };
 
+  const lastRunAtRef = useRef(0);
   const run = async (fn) => {
     setBusy(true);
-    try { await fn(); } catch (e) { setMsg({ text: errText(e), kind: 'error' }); } finally { setBusy(false); load(scanRef.current); }
+    try { await fn(); } catch (e) { setMsg({ text: errText(e), kind: 'error' }); } finally {
+      lastRunAtRef.current = Date.now();
+      setBusy(false);
+      load(scanRef.current);
+    }
   };
 
   const toggle = (m) => {
@@ -286,8 +294,13 @@ export default function Overlay() {
     return [...byCat.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
   }, [data, query, onlyOn]);
 
-  // 同角色另有啟用中的，停用的卡片上才需要「只啟用這個」
-  const isNow = (p) => presetDiff(p, data?.mods)?.diff === 0; // 「目前」和「選了要套用」分開標
+  // 同角色另有啟用中的，停用的卡片上才需要「只啟用這個」；預先快取已符合目前狀態的組合 id
+  const matchingPresetIds = useMemo(() => {
+    const set = new Set();
+    if (data?.mods) for (const p of presetList) if (presetDiff(p, data.mods)?.diff === 0) set.add(p.id);
+    return set;
+  }, [presetList, data?.mods]);
+  const isNow = (p) => matchingPresetIds.has(p.id); // 「目前」和「選了要套用」分開標
   const busyCats = useMemo(() => new Set((data?.mods || []).filter((m) => m.enabled && m.category !== UNCAT).map((m) => m.category)), [data]);
   const canSolo = (m) => !m.enabled && busyCats.has(m.category);
 

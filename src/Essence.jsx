@@ -152,32 +152,38 @@ export function EssenceBar({ ess, items, onOpenDaily }) {
   const [picking, setPicking] = useState(false);
   const [clearedIds, setClearedIds] = useState(null);
   const cands = useMemo(() => candidateWeapons(data, me, records, planEntries, items), [data, me, records, planEntries, items]);
+  const weaponNameMap = useMemo(() => {
+    const map = new Map();
+    if (!data) return map;
+    const itemById = new Map();
+    for (const i of items || []) {
+      const w = weaponFor(ess.index, i);
+      if (w) itemById.set(w.id, i.name);
+    }
+    for (const w of data.weapons) map.set(w.id, (itemById.get(w.id) || w.tc || w.cn).trim());
+    return map;
+  }, [data, items, ess.index]);
+  const placeNameMap = useMemo(() => new Map((data?.places || []).map((p) => [p.id, p.tc])), [data]);
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
+  const targets = useMemo(() => (data ? data.weapons.filter((w) => selectedSet.has(w.id)) : []), [data, selectedSet]);
+  const byPlace = useMemo(() => (data ? weaponsByPlace(data, targets) : new Map()), [data, targets]);
+  const chosen = useMemo(() => (me?.places || []).filter((id) => placeNameMap.has(id)), [me?.places, placeNameMap]);
+  const missed = useMemo(() => (chosen.length ? targets.filter((w) => !chosen.some((id) => byPlace.get(id)?.includes(w))) : []), [chosen, targets, byPlace]);
+  const bonus = useMemo(() => (data ? bonusAtPlaces(data, selected, cands.all, chosen) : { weapons: [] }), [data, selected, cands.all, chosen]);
+  const bonusByPlace = useMemo(() => (data ? weaponsByPlace(data, cands.all.filter((w) => !selectedSet.has(w.id))) : new Map()), [data, cands.all, selectedSet]);
+  const hasPlan = useMemo(() => (data ? planWeapons(data, planEntries, items).length > 0 : false), [data, planEntries, items]);
   if (!data || !me) return null;
   const shown = all || selected.length <= FEW + 2 ? selected : selected.slice(0, FEW);
-  const nameOf = (id) => {
-    const w = data.weapons.find((x) => x.id === id);
-    if (!w) return id;
-    const it = items.find((i) => weaponFor(ess.index, i)?.id === id);
-    return (it?.name || w.tc || w.cn).trim();
-  };
-  // 自選地點：只算目標的，選的地點刷不到的要提醒
-  const targets = data.weapons.filter((w) => selected.includes(w.id));
-  const byPlace = weaponsByPlace(data, targets);
-  const placeName = (id) => data.places.find((p) => p.id === id)?.tc;
-  const chosen = (me.places || []).filter(placeName);
-  const missed = chosen.length ? targets.filter((w) => !chosen.some((id) => byPlace.get(id).includes(w))) : [];
-  // 同地點順刷建議：還沒選入目標、但在目前刷取地點會掉落的已裝備／養成中武器
-  const bonus = bonusAtPlaces(data, selected, cands.all, chosen);
-  const bonusByPlace = weaponsByPlace(data, cands.all.filter((w) => !selected.includes(w.id)));
+  const nameOf = (id) => weaponNameMap.get(id) || id;
+  const placeName = (id) => placeNameMap.get(id);
 
-  const ownNew = cands.own.filter((w) => !selected.includes(w.id));
-  const planNew = cands.plan.filter((w) => !selected.includes(w.id));
+  const ownNew = cands.own.filter((w) => !selectedSet.has(w.id));
+  const planNew = cands.plan.filter((w) => !selectedSet.has(w.id));
   const addList = (list) => {
-    const ids = list.filter((w) => !selected.includes(w.id)).map((w) => w.id);
+    const ids = list.filter((w) => !selectedSet.has(w.id)).map((w) => w.id);
     if (ids.length) ess.addMany(ids);
     else ess.say('沒有新的可加入');
   };
-  const hasPlan = planWeapons(data, planEntries, items).length > 0;
   const clearAll = () => {
     setClearedIds([...selected]);
     ess.remove(...selected);
@@ -234,7 +240,7 @@ export function EssenceBar({ ess, items, onOpenDaily }) {
         </div>
       )}
       {missed.length > 0 && <span className="es-note">{ts('選的地點刷不到：{0}', missed.map((w) => nameOf(w.id)).join('、'))}</span>}
-      {picking && <PlacePicker data={data} byPlace={byPlace} bonusByPlace={bonusByPlace} nameOf={nameOf} value={chosen} onSave={(ids) => { setPicking(false); ess.setPlaces(ids); }} onClose={() => setPicking(false)} />}
+      {picking && <PlacePicker data={data} targets={targets} byPlace={byPlace} bonusByPlace={bonusByPlace} nameOf={nameOf} value={chosen} onSave={(ids) => { setPicking(false); ess.setPlaces(ids); }} onClose={() => setPicking(false)} />}
       {selected.length > 0 && me.discardOthers && <span className="es-note">MaaEnd 會把用不到的基質標成棄置，不要的話到自動每日的「基質刷取」設定關掉</span>}
       {msg && <div className="card-meta" role="status">{msg}</div>}
     </div>
@@ -242,19 +248,50 @@ export function EssenceBar({ ess, items, onOpenDaily }) {
 }
 
 /** 選刷取地點；都不勾就是讓 MaaEnd 自己選 */
-function PlacePicker({ data, byPlace, bonusByPlace, nameOf, value, onSave, onClose }) {
+function PlacePicker({ data, targets = [], byPlace, bonusByPlace, nameOf, value, onSave, onClose }) {
   const dlg = useDialog({ onClose, label: '刷取地點' });
   const [picked, setPicked] = useState(value);
-  const list = [...data.places].sort((a, b) => byPlace.get(b.id).length - byPlace.get(a.id).length);
+  const list = useMemo(() => [...data.places].sort((a, b) => (byPlace.get(b.id)?.length || 0) - (byPlace.get(a.id)?.length || 0)), [data.places, byPlace]);
   const toggle = (id) => setPicked((v) => (v.includes(id) ? v.filter((x) => x !== id) : [...v, id]));
+  // 即時計算目前勾選地點的目標覆蓋率
+  const covered = useMemo(() => {
+    const set = new Set();
+    for (const pid of picked) for (const w of byPlace.get(pid) || []) set.add(w.id);
+    return set;
+  }, [picked, byPlace]);
+  const uncovered = useMemo(() => (picked.length ? targets.filter((w) => !covered.has(w.id)) : []), [picked.length, targets, covered]);
+  // 貪婪演算法：自動挑出最少地點就能覆蓋所有可刷目標
+  const pickMinimal = () => {
+    const need = new Set(targets.map((w) => w.id));
+    const res = [];
+    while (need.size > 0) {
+      let best = null;
+      let bestHits = 0;
+      for (const p of list) {
+        if (res.includes(p.id)) continue;
+        const hits = (byPlace.get(p.id) || []).filter((w) => need.has(w.id)).length;
+        if (hits > bestHits) { bestHits = hits; best = p.id; }
+      }
+      if (!best || bestHits === 0) break;
+      res.push(best);
+      for (const w of byPlace.get(best) || []) need.delete(w.id);
+    }
+    setPicked(res);
+  };
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal es-places" onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>刷取地點</h3>
         <div className="card-meta">不勾就是自動：MaaEnd 每次挑能刷到最多目標的地點。勾了就只從勾的裡面挑。</div>
+        {picked.length > 0 && targets.length > 0 && (
+          <div className="card-meta" role="status">
+            已覆蓋 <b>{targets.length - uncovered.length}/{targets.length}</b> 把目標武器
+            {uncovered.length > 0 ? `；尚未覆蓋：${uncovered.map((w) => nameOf(w.id)).join('、')}` : ' ✓ 全部覆蓋'}
+          </div>
+        )}
         <div className="es-place-list">
           {list.map((p) => {
-            const can = byPlace.get(p.id);
+            const can = byPlace.get(p.id) || [];
             const extra = bonusByPlace?.get(p.id) || [];
             return (
               <label key={p.id} className={`check ${can.length ? '' : 'none'}`}>
@@ -269,6 +306,7 @@ function PlacePicker({ data, byPlace, bonusByPlace, nameOf, value, onSave, onClo
           })}
         </div>
         <div className="row end">
+          {targets.length > 0 && <button type="button" className="link" onClick={pickMinimal} title="自動勾選能覆蓋所有目標的最少地點">一鍵選最少覆蓋</button>}
           {picked.length > 0 && <button className="link" onClick={() => setPicked([])}>改回自動</button>}
           <button className="btn ghost" onClick={onClose}>取消</button>
           <button className="btn primary" onClick={() => onSave(picked)}>套用</button>
@@ -280,19 +318,21 @@ function PlacePicker({ data, byPlace, bonusByPlace, nameOf, value, onSave, onClo
 
 /** 自動每日（MaaEndTasks）裡 AutoEssence 任務列下方的精簡摘要：直接看目標、移除與選地點 */
 export function MaaEndEssenceSummary({ ess, disabled }) {
-  const { data, me, selected, busy, msg } = ess;
+  const { data, me, selected, records, planEntries, busy, msg } = ess;
   const [all, setAll] = useState(false);
   const [picking, setPicking] = useState(false);
+  const nameMap = useMemo(() => new Map((data?.weapons || []).map((w) => [w.id, (w.tc || w.cn).trim()])), [data]);
+  const placeMap = useMemo(() => new Map((data?.places || []).map((p) => [p.id, p.tc])), [data]);
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
+  const targets = useMemo(() => (data ? data.weapons.filter((w) => selectedSet.has(w.id)) : []), [data, selectedSet]);
+  const byPlace = useMemo(() => (data ? weaponsByPlace(data, targets) : new Map()), [data, targets]);
+  const cands = useMemo(() => candidateWeapons(data, me, records, planEntries, []), [data, me, records, planEntries]);
+  const bonusByPlace = useMemo(() => (data ? weaponsByPlace(data, cands.all.filter((w) => !selectedSet.has(w.id))) : new Map()), [data, cands.all, selectedSet]);
   if (!data || !me) return null;
-  const nameOf = (id) => {
-    const w = data.weapons.find((x) => x.id === id);
-    return w ? (w.tc || w.cn).trim() : id;
-  };
-  const targets = data.weapons.filter((w) => selected.includes(w.id));
-  const byPlace = weaponsByPlace(data, targets);
-  const placeName = (id) => data.places.find((p) => p.id === id)?.tc;
-  const chosen = (me.places || []).filter(placeName);
-  const missed = chosen.length ? targets.filter((w) => !chosen.some((id) => byPlace.get(id).includes(w))) : [];
+  const nameOf = (id) => nameMap.get(id) || id;
+  const placeName = (id) => placeMap.get(id);
+  const chosen = (me.places || []).filter((id) => placeMap.has(id));
+  const missed = chosen.length ? targets.filter((w) => !chosen.some((id) => byPlace.get(id)?.includes(w))) : [];
   const limit = 8;
   const shown = all || selected.length <= limit + 2 ? selected : selected.slice(0, limit);
   const locked = disabled || busy;
@@ -322,7 +362,7 @@ export function MaaEndEssenceSummary({ ess, disabled }) {
       </div>
       {missed.length > 0 && <span className="es-note">{ts('選的地點刷不到：{0}', missed.map((w) => nameOf(w.id)).join('、'))}</span>}
       {msg && <div className="card-meta" role="status">{msg}</div>}
-      {picking && <PlacePicker data={data} byPlace={byPlace} nameOf={nameOf} value={chosen} onSave={(ids) => { setPicking(false); ess.setPlaces(ids); }} onClose={() => setPicking(false)} />}
+      {picking && <PlacePicker data={data} targets={targets} byPlace={byPlace} bonusByPlace={bonusByPlace} nameOf={nameOf} value={chosen} onSave={(ids) => { setPicking(false); ess.setPlaces(ids); }} onClose={() => setPicking(false)} />}
     </div>
   );
 }

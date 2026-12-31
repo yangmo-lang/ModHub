@@ -138,11 +138,11 @@ export default function BannerPreview({ gameId, ids = NONE, chars = NONE, teams,
         </div>
         <div className="row rec-banner-head art-opts">
           {full && pool.length > 1 && (
-            <button type="button" className="btn" disabled={busy} onClick={() => setPicking('select')}>{narrowed ? `選角色（${heroes.length}/${pool.length}）` : '選角色'}</button>
+            <button type="button" className="btn" onClick={() => setPicking('select')}>{narrowed ? `選角色（${heroes.length}/${pool.length}）` : '選角色'}</button>
           )}
           {full && heroes.length > 3 && (
             <label className="rec-hero-pick">封面角色
-              <select value={heroes.some((c) => (c.id || c.name) === hero) ? hero : ''} disabled={busy} onChange={(e) => setOpt('hero', { ...opts.hero, [gameId]: e.target.value })}>
+              <select value={heroes.some((c) => (c.id || c.name) === hero) ? hero : ''} onChange={(e) => setOpt('hero', { ...opts.hero, [gameId]: e.target.value })}>
                 <option value="">自動（練度最高）</option>
                 {heroes.map((c) => <option key={c.id || c.name} value={c.id || c.name}>{c.name}</option>)}
               </select>
@@ -151,13 +151,13 @@ export default function BannerPreview({ gameId, ids = NONE, chars = NONE, teams,
           {(titleKey || build) && (
             <form className="rec-title" onSubmit={applyTitle}>
               <label className="rec-hero-pick">標題 <input maxLength={20} value={titleDraft} placeholder="自己取一個" onChange={(e) => setTitleDraft(e.target.value)} /></label>
-              <button className="btn" disabled={busy || titleDraft.trim() === ownTitle}>套用</button>
+              <button className="btn" disabled={titleDraft.trim() === ownTitle}>套用</button>
             </form>
           )}
           <div className="art-checks">
-            <label className="check"><input type="checkbox" checked={opts.showName} disabled={busy} onChange={(e) => setOpt('showName', e.target.checked)} /> 顯示名字</label>
-            <label className="check"><input type="checkbox" checked={opts.showUid} disabled={busy} onChange={(e) => setOpt('showUid', e.target.checked)} /> 顯示 UID</label>
-            {full && <label className="check"><input type="checkbox" checked={opts.group} disabled={busy} onChange={(e) => setOpt('group', e.target.checked)} /> 依稀有度分段</label>}
+            <label className="check"><input type="checkbox" checked={opts.showName} onChange={(e) => setOpt('showName', e.target.checked)} /> 顯示名字</label>
+            <label className="check"><input type="checkbox" checked={opts.showUid} onChange={(e) => setOpt('showUid', e.target.checked)} /> 顯示 UID</label>
+            {full && <label className="check"><input type="checkbox" checked={opts.group} onChange={(e) => setOpt('group', e.target.checked)} /> 依稀有度分段</label>}
           </div>
         </div>
         {full && (
@@ -185,8 +185,8 @@ export default function BannerPreview({ gameId, ids = NONE, chars = NONE, teams,
         </div>
         <div className="row end">
           <button className="btn" onClick={onClose}>關閉</button>
-          <button className="btn" onClick={copy} disabled={!img || busy}>📋 複製圖片</button>
-          <button className="btn primary" onClick={save} disabled={!img || busy}>💾 儲存圖片</button>
+          <button className="btn" onClick={copy} disabled={!img || busy} title="複製圖片到剪貼簿（Ctrl+C）">📋 複製圖片</button>
+          <button className="btn primary" onClick={save} disabled={!img || busy} title="儲存成 PNG 圖片（Ctrl+S）">💾 儲存圖片</button>
         </div>
       </div>
     </div>

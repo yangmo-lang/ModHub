@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, errText, img } from './common.jsx';
 import ElevatedSettings from './Elevated.jsx';
 import BackupSettings from './Backups.jsx';
@@ -335,6 +335,23 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
     || prelaunchCheck !== (settings.prelaunchCheck ?? true) || effGameDir.trim() !== (settings.effGameDir || '')
     || Object.keys(shared()).length > 0;
   dirtyRef.current = dirty;
+  const [setQ, setSetQ] = useState('');
+  const saveRef = useRef(null);
+  const filteredSections = useMemo(() => {
+    const qq = setQ.trim().toLowerCase();
+    if (!qq) return SETTINGS_SECTIONS;
+    return SETTINGS_SECTIONS.filter((x) => `${x.label} ${x.title} ${x.keywords || ''}`.toLowerCase().includes(qq));
+  }, [setQ]);
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        saveRef.current?.();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const save = async () => {
     if (savingRef.current) return;
     savingRef.current = true;
@@ -359,12 +376,30 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
       unlock();
     } catch (e) { setSaveErr(`儲存失敗：${errText(e)}`); unlock(); }
   };
+  saveRef.current = save;
   return (
     <div className="modal-bg" onClick={dismiss}>
       <div className="modal" onClick={(e) => e.stopPropagation()} {...dlg}>
-        <h3>設定</h3>
+        <div className="row" style={{ alignItems: 'center', gap: 10 }}>
+          <h3 style={{ margin: 0 }}>設定</h3>
+          <div className="search-wrap" style={{ maxWidth: 220, marginLeft: 'auto' }}>
+            <input
+              className="search"
+              placeholder="快速找設定區段…"
+              aria-label="篩選設定區段"
+              value={setQ}
+              onChange={(e) => setSetQ(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && setQ) { e.stopPropagation(); setSetQ(''); }
+                else if (e.key === 'Enter' && filteredSections.length) { e.preventDefault(); jump(filteredSections[0].title); }
+              }}
+            />
+            {setQ && <button type="button" className="search-clear" onClick={() => setSetQ('')} title="清除搜尋" aria-label="清除搜尋">✕</button>}
+          </div>
+        </div>
         <nav className="set-jump" aria-label="跳到設定區段">
-          {SETTINGS_SECTIONS.map((x) => <button key={x.title} type="button" className="btn small" onClick={() => jump(x.title)}>{x.label}</button>)}
+          {filteredSections.map((x) => <button key={x.title} type="button" className="btn small" onClick={() => jump(x.title)}>{x.label}</button>)}
+          {setQ.trim() && filteredSections.length === 0 && <span className="card-meta">找不到相關設定區段</span>}
         </nav>
         {onBgChange && <AppearanceSettings settings={settings} onChange={onBgChange} mayReload={mayDiscard} onShowWelcome={onShowWelcome && (() => { if (mayDiscard()) onShowWelcome(); })} />}
         {onBgChange && <BackgroundSettings settings={settings} onChange={onBgChange} />}
@@ -417,7 +452,7 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
             {saveErr || (dirty ? '有變更還沒儲存' : '外觀、背景、快捷鍵、備份改了立即生效；其他項目按「儲存」')}
           </span>
           <button className="btn ghost" disabled={saving} onClick={onClose}>取消</button>
-          <button className="btn primary" disabled={saving} onClick={save}>{saving ? '儲存中…' : '儲存'}</button>
+          <button className="btn primary" disabled={saving} onClick={save} title="儲存設定（Ctrl+S）">{saving ? '儲存中…' : '儲存'}</button>
         </div>
       </div>
     </div>

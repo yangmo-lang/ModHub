@@ -138,16 +138,17 @@ function register(ipcMain, ctx) {
     const args = od.launchArgs(override ? { ...o, odAfter: opts.after } : o);
     let since = 0;
     try {
+      const isRunning = await oneDragonRunning();
       if (opts.closeFirst) {
-        if (await oneDragonRunning()) throw new Error('OneDragon 還開著：請先關掉 OneDragon 再重跑');
+        if (isRunning) throw new Error('OneDragon 還開著：請先關掉 OneDragon 再重跑');
         ctx.emit('od:stage', { stage: 'closing' });
         await dailyRetry.closeGame(od.GAME_EXE, ctx.retryDeps);
       } else {
         // 上一次由 ModHub 啟動的還沒跑完時再開一個，兩邊會搶滑鼠（只開著 OneDragon 設定畫面不擋）
-        if (watcher.active() && (await oneDragonRunning())) throw new Error('上一次的一條龍還在執行：請等它跑完，或先關掉 OneDragon 再執行');
+        if (watcher.active() && isRunning) throw new Error('上一次的一條龍還在執行：請等它跑完，或先關掉 OneDragon 再執行');
       }
       // 沒打開過 OneDragon 設定的人沒有遊戲路徑與區服（預設國服 → 找「绝区零」視窗，國際服的遊戲找不到）：沒設定過的才補上（OneDragon 開著時不寫，它會蓋掉）
-      if (!(await oneDragonRunning())) {
+      if (!isRunning) {
         try {
           const exe = odGame.findGameExe(ctx.xxmiRoot?.() || '');
           const filled = odGame.fill(dir, instanceIndices(dir), exe, odGame.guessRegion(exe, ctx.zzzUids?.() || []).region);
@@ -268,11 +269,16 @@ function register(ipcMain, ctx) {
     if (!apps.CONFIGURABLE.has(appId)) throw new Error('這個任務的設定請在 OneDragon 裡調整');
     return withBattleChoices(dir, Number(idx), apps.readAppConfig(dir, Number(idx), appId));
   });
+  const assertEditable = async (msg = 'OneDragon 正在執行，請先關閉 OneDragon 再修改設定（否則它會蓋掉這裡的設定）') => {
+    if (busy || retry.active()) throw new Error('OneDragon 正在準備或執行中，請稍後再調整設定');
+    if (await oneDragonRunning()) throw new Error(msg);
+    if (busy || retry.active()) throw new Error('OneDragon 正在準備或執行中，請稍後再調整設定');
+  };
   ipcMain.handle('od:setAppConfig', async (_e, idx, appId, patch) => {
     const dir = root();
     if (!dir) throw new Error('找不到 OneDragon');
     if (!apps.CONFIGURABLE.has(appId)) throw new Error('這個任務的設定請在 OneDragon 裡調整');
-    if (await oneDragonRunning()) throw new Error('OneDragon 正在執行，請先關閉 OneDragon 再修改設定（否則它會蓋掉這裡的設定）');
+    await assertEditable();
     const src = odSettings.readSources(dir, Number(idx));
     return withBattleChoices(dir, Number(idx), apps.writeAppConfig(dir, Number(idx), appId, patch, { autoBattle: src.autoBattle }));
   });
@@ -286,7 +292,7 @@ function register(ipcMain, ctx) {
   ipcMain.handle('od:setSettings', async (_e, idx, appId, patch) => {
     const dir = root();
     if (!dir) throw new Error('找不到 OneDragon');
-    if (await oneDragonRunning()) throw new Error('OneDragon 正在執行，請先關閉 OneDragon 再修改設定（否則它會蓋掉這裡的設定）');
+    await assertEditable();
     return odSettings.writeSettings(dir, Number(idx), String(appId), patch);
   });
 
@@ -296,13 +302,13 @@ function register(ipcMain, ctx) {
       const dir = root();
       return { found: dir, idx: dir ? tasks.pickInstance(tasks.readInstances(dir), od.options(ctx.getSettings()).odInstance) : null };
     },
-    assertClosed: async () => { if (await oneDragonRunning()) throw new Error('OneDragon 正在執行，請先關閉 OneDragon 再修改設定（否則它會蓋掉這裡的設定）'); },
+    assertClosed: async () => { await assertEditable(); },
   };
 
   ipcMain.handle('od:setTasks', async (_e, idx, list) => {
     const dir = root();
     if (!dir) throw new Error('找不到 OneDragon');
-    if (await oneDragonRunning()) throw new Error('OneDragon 正在執行，請先關閉 OneDragon 再修改任務（否則它會蓋掉這裡的設定）');
+    await assertEditable('OneDragon 正在執行，請先關閉 OneDragon 再修改任務（否則它會蓋掉這裡的設定）');
     return tasks.writeTasks(dir, Number(idx), Array.isArray(list) ? list.slice(0, 100) : []);
   });
 

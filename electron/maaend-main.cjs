@@ -517,7 +517,13 @@ function register(ipcMain, ctx) {
     return { found: true };
   });
   ipcMain.handle('me:run', async (e) => {
-    try { await auto.assertFree(ctx, 'me'); if (!(await askUpdate(e))) return { cancelled: true }; return await run('manual'); } catch (err) { ctx.emit('me:error', { message: err.message, reason: 'manual' }); ctx.notify?.({ title: '終末地 MaaEnd：沒有啟動', body: err.message, level: 'error', gameId: 'EFMI' }); throw err; }
+    try {
+      await auto.assertFree(ctx, 'me');
+      if (busy) throw new Error('MaaEnd 正在啟動中');
+      if (!(await askUpdate(e))) return { cancelled: true };
+      await auto.assertFree(ctx, 'me');
+      return await run('manual');
+    } catch (err) { ctx.emit('me:error', { message: err.message, reason: 'manual' }); ctx.notify?.({ title: '終末地 MaaEnd：沒有啟動', body: err.message, level: 'error', gameId: 'EFMI' }); throw err; }
   });
   // ---- 任務清單與任務選項（讀寫 MaaEnd 的 config\mxu-MaaEnd.json） ----
   const need = () => {
@@ -526,12 +532,18 @@ function register(ipcMain, ctx) {
     return dir;
   };
   const LOCKED = 'MaaEnd 正在執行：它關閉時會用記憶體裡的設定蓋掉這裡的修改，請先關閉 MaaEnd 再調整';
-  async function write(fn) {
-    const dir = need();
-    if (busy || importing || retry.active()) throw new Error('MaaEnd 正在準備或執行中，請稍後再調整設定');
-    if (await processRunning(me.EXE)) throw new Error(LOCKED);
-    if (!watcher.active()) await restoreSafely();
-    return { ...fn(dir), running: false };
+  let writeChain = Promise.resolve();
+  function write(fn) {
+    const task = writeChain.then(async () => {
+      const dir = need();
+      if (busy || importing || retry.active()) throw new Error('MaaEnd 正在準備或執行中，請稍後再調整設定');
+      if (await processRunning(me.EXE)) throw new Error(LOCKED);
+      if (!watcher.active()) await restoreSafely();
+      if (busy || importing || retry.active()) throw new Error('MaaEnd 正在準備或執行中，請稍後再調整設定');
+      return { ...fn(dir), running: false };
+    });
+    writeChain = task.catch(() => {});
+    return task;
   }
   // 養成計算連動（farm-main.cjs）：同一個實例、同一把鎖
   const farm = {
@@ -667,20 +679,22 @@ function register(ipcMain, ctx) {
    * 關螢幕、靜音不影響後面的工具；沒存選項或選項不認得時 MaaEnd 會用預設的關機
    */
   function powerAfter() {
-    const { found, instance } = info();
-    if (!found || !instance) return '';
-    const cfg = JSON.parse(fs.readFileSync(me.configFile(found), 'utf8').replace(/^\uFEFF/, ''));
-    const inst = cfg.instances.find((i) => String(i?.name) === instance);
-    const actions = (inst?.tasks || []).filter((t) => {
-      if (t?.taskName !== '__MXU_POWER__') return false;
-      const byController = inst.controllerName ? t.enabledByController?.[inst.controllerName] : undefined;
-      return Boolean(byController ?? t.enabled);
-    }).map((t) => {
-      const v = t.optionValues?.__MXU_POWER_OPTION__;
-      const name = v?.type === 'select' ? v.caseName : '';
-      return ['restart', 'hibernate', 'sleep', 'screenoff', 'mute', 'unmute'].includes(name) ? name : 'shutdown';
-    });
-    return ['shutdown', 'restart', 'hibernate', 'sleep'].find((a) => actions.includes(a)) || '';
+    try {
+      const { found, instance } = info();
+      if (!found || !instance) return '';
+      const cfg = JSON.parse(fs.readFileSync(me.configFile(found), 'utf8').replace(/^\uFEFF/, ''));
+      const inst = Array.isArray(cfg?.instances) ? cfg.instances.find((i) => String(i?.name) === instance) : null;
+      const actions = (inst?.tasks || []).filter((t) => {
+        if (t?.taskName !== '__MXU_POWER__') return false;
+        const byController = inst.controllerName ? t.enabledByController?.[inst.controllerName] : undefined;
+        return Boolean(byController ?? t.enabled);
+      }).map((t) => {
+        const v = t.optionValues?.__MXU_POWER_OPTION__;
+        const name = v?.type === 'select' ? v.caseName : '';
+        return ['restart', 'hibernate', 'sleep', 'screenoff', 'mute', 'unmute'].includes(name) ? name : 'shutdown';
+      });
+      return ['shutdown', 'restart', 'hibernate', 'sleep'].find((a) => actions.includes(a)) || '';
+    } catch { return ''; }
   }
 
   // 一鍵依序執行用（daily-chain.cjs）

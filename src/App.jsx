@@ -114,6 +114,7 @@ export default function App() {
   const seenJobsRef = useRef(new Set());
   const [installing, setInstalling] = useState(null); // job
   const [dragOver, setDragOver] = useState(false);
+  const [dragGameId, setDragGameId] = useState('');
   const [showAdult, setShowAdultState] = useState(false);
   const [toasts, showToast, attachToast, dismissToast] = useToast();
 
@@ -487,8 +488,9 @@ export default function App() {
     return c ? { target: c.character ? `char:${c.character.id}` : `cat:${c.name}` } : null;
   };
   const rememberPlace = (ids, place) => { if (place) for (const id of ids) installPlace.current.set(id?.id || id, place); };
-  const installFiles = async (paths, to) => {
+  const installFiles = async (paths, to, targetGameId = gameId) => {
     setDragOver(false);
+    setDragGameId('');
     if (!paths.length) return;
     const zips = paths.filter((p) => /\.(zip|7z|rar)$/i.test(p));
     const others = paths.filter((p) => !zips.includes(p)).map((p) => p.split(/[\\/]/).pop());
@@ -496,12 +498,16 @@ export default function App() {
       showToast(others.some((n) => /\.(png|jpe?g|webp|gif)$/i.test(n)) ? '要換預覽圖的話，把圖片拖到那個 MOD 卡片的圖上；安裝只支援 zip / 7z / rar' : '只支援 zip / 7z / rar 壓縮檔', 'error');
       return;
     }
-    const place = to ? { target: to.none ? '' : to.charId ? `char:${to.charId}` : `cat:${to.categoryName}`, explicit: true } : currentPlace();
+    const gid = targetGameId || gameId;
+    const targetGame = state?.games.find((g) => g.id === gid) || game;
+    const place = gid === gameId
+      ? (to ? { target: to.none ? '' : to.charId ? `char:${to.charId}` : `cat:${to.categoryName}`, explicit: true } : currentPlace())
+      : null;
     try {
-      const r = await api.installFromPaths(gameId, zips);
+      const r = await api.installFromPaths(gid, zips);
       rememberPlace(r, place);
       const skip = [others.length && `略過不支援的 ${others.slice(0, 3).join('、')}${others.length > 3 ? ` 等 ${others.length} 個` : ''}`, r.length < zips.length && `${zips.length - r.length} 個讀不到`].filter(Boolean);
-      showToast(`準備安裝 ${r.length} 個壓縮檔到「${game?.name}」${skip.length ? `；${skip.join('，')}` : ''}`);
+      showToast(`準備安裝 ${r.length} 個壓縮檔到「${targetGame?.name}」${skip.length ? `；${skip.join('，')}` : ''}`);
     } catch (e) {
       showToast(errText(e), 'error');
     }
@@ -785,7 +791,15 @@ export default function App() {
           <div className="app-bg-tint" />
         </>
       )}
-      {dragOver && <div className="drop-hint">{dragOver === 'image' ? '放到 MOD 卡片的圖上，就會換成這張預覽圖' : `放開以安裝到「${game?.name}」（zip / 7z / rar），拖到左側角色上可以直接指定`}</div>}
+      {dragOver && (
+        <div className="drop-hint">
+          {dragOver === 'image'
+            ? '放到 MOD 卡片的圖上，就會換成這張預覽圖'
+            : isHome
+              ? `拖到左側遊戲圖示上選擇目標遊戲，或直接放開以安裝到「${game?.name}」（zip / 7z / rar）`
+              : `放開以安裝到「${game?.name}」（zip / 7z / rar），拖到左側角色或遊戲圖示上可以直接指定`}
+        </div>
+      )}
       <nav className="games">
         <div className="brand">Mod<span>Hub</span></div>
         <button className={`game home-btn ${isHome ? 'active' : ''}`} onClick={() => setView('home')} title="所有遊戲的 MOD、更新、卡池與保底">
@@ -793,8 +807,19 @@ export default function App() {
           <span className="game-id">總覽</span>
         </button>
         {state.games.map((g) => (
-          <button key={g.id} className={`game ${!isHome && g.id === gameId ? 'active' : ''} ${g.available ? '' : 'missing'}`}
-            onClick={() => { setGameId(g.id); if (isHome) setView('local'); }} title={`${g.name}${g.available ? '' : `（找不到 ${g.modsDir}）`}`}>
+          <button key={g.id} className={`game ${!isHome && g.id === gameId ? 'active' : ''} ${g.available ? '' : 'missing'} ${dragGameId === g.id ? 'drop-over' : ''}`}
+            onClick={() => { setGameId(g.id); if (isHome) setView('local'); }}
+            onDragOver={(e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; if (dragGameId !== g.id) setDragGameId(g.id); } }}
+            onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && dragGameId === g.id) setDragGameId(''); }}
+            onDrop={(e) => {
+              if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
+              e.preventDefault();
+              e.stopPropagation();
+              setDragGameId('');
+              const files = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
+              installFiles(files, null, g.id);
+            }}
+            title={`${g.name}${g.available ? '' : `（找不到 ${g.modsDir}）`}`}>
             {g.logo
               ? <img className="game-logo" src={img(g.logo)} alt={g.name} draggable="false" />
               : <span className={`game-logo game-badge badge-${g.id.toLowerCase()}`} title="找不到 XXMI Launcher 的遊戲圖塊，請在設定確認 XXMI 資料夾">{g.short}</span>}

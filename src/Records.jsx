@@ -576,14 +576,22 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner, ca
                 <div className="rec-role">
                   <div>
                     <b className="rec-role-name" translate="no">{data.role?.name || '—'}</b>
-                    <span className="card-meta">UID {data.role?.uid}{data.role?.server ? ` · ${data.role.server}` : ''}{data.role?.level ? ` · Lv.${data.role.level}` : ''}</span>
+                    <span className="card-meta">
+                      {data.role?.uid ? (
+                        <button type="button" className="link" title="點擊複製 UID" onClick={() => navigator.clipboard?.writeText(String(data.role.uid)).then(() => showToast?.('已複製 UID')).catch(() => {})}>
+                          UID {data.role.uid}
+                        </button>
+                      ) : 'UID —'}
+                      {data.role?.server ? ` · ${data.role.server}` : ''}{data.role?.level ? ` · Lv.${data.role.level}` : ''}
+                    </span>
                   </div>
                   <div className="rec-stats">
                     {(data.stats || []).map((s) => <div key={s.label} className="rec-stat"><span>{s.label}</span><b>{s.value}</b></div>)}
                   </div>
                 </div>
                 <div className="rec-chars-bar">
-                  <input ref={searchRef} className="search rec-search" title="Ctrl+F" placeholder={`搜尋${T.chars}、屬性、武器…`} value={q} onChange={(e) => setQ(e.target.value)} />
+                  <input ref={searchRef} className="search rec-search" title="Ctrl+F" placeholder={`搜尋${T.chars}、屬性、武器…`} value={q} onChange={(e) => setQ(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.stopPropagation(); setQ(''); } }} />
                   <select className="sel" aria-label="排序" title="排序" value={sort} onChange={(e) => setSort(e.target.value)}>
                     <option value="rarity">稀有度</option>
                     <option value="levelDesc">等級高 → 低</option>
@@ -591,6 +599,12 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner, ca
                     <option value="consDesc">命座／星魂高 → 低</option>
                   </select>
                   <label className="check"><input type="checkbox" checked={onlyUnmax} onChange={(e) => setOnlyUnmax(e.target.checked)} />只看未滿級</label>
+                  {hasFilter && (
+                    <>
+                      <span className="card-meta">{chars.length} / {(data.characters || []).length}</span>
+                      <button type="button" className="link" onClick={() => { setQ(''); setOnlyUnmax(false); setRarityFilter(''); setElFilter(''); }}>清除篩選</button>
+                    </>
+                  )}
                   <button className="btn" disabled={!chars.length} title={hasFilter ? `只用篩選後的 ${chars.length} 位` : `全部 ${chars.length} 位`}
                     onClick={() => setBannerFor(hasFilter ? chars.map((c) => c.id || c.name) : [])}>🖼 角色圖{hasFilter ? '（篩選結果）' : ''}</button>
                 </div>
@@ -605,9 +619,6 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner, ca
                       <button key={el} type="button" className={`rec-fchip ${elFilter === el ? 'on' : ''}`} aria-pressed={elFilter === el}
                         onClick={() => setElFilter(elFilter === el ? '' : el)}>{el}</button>
                     ))}
-                    {(rarityFilter || elFilter) && (
-                      <button type="button" className="link" onClick={() => { setRarityFilter(''); setElFilter(''); }}>清除篩選</button>
-                    )}
                   </div>
                 )}
                 {chars.length ? <div className="rec-chars">{chars.map((c) => <CharCard key={c.id || c.name} c={c} plan={planFor(c)} onRelics={openRelics} onArt={setArtFor} />)}</div> : <div className="card-meta">沒有符合的{T.chars}</div>}

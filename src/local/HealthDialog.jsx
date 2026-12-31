@@ -88,6 +88,21 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
     if (r.errors.length) throw new Error(`已停用 ${r.done} 個，${r.errors.length} 個失敗：${r.errors[0]}`);
     return `已停用 ${r.done} 個有問題的 MOD（遊戲內按 F10 重新載入）`;
   });
+  /** 重複群組批次停用：每組只保留最新（mtime 最大）的一個啟用，其餘啟用中的一次停用 */
+  const disableExtraDups = (groups, label) => work(async () => {
+    const toOff = [];
+    for (const g of groups) {
+      const mods = g.paths.map((p) => byPath.get(p)).filter(Boolean);
+      const on = mods.filter((m) => m.enabled).sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
+      for (const m of on.slice(1)) toOff.push(m.path);
+    }
+    const uniq = [...new Set(toOff)];
+    if (!uniq.length) return '沒有需要停用的重複啟用 MOD';
+    const r = await api.setEnabledMany(scanId, uniq, false, { label: label || `停用 ${uniq.length} 個重複 MOD` });
+    onArchived?.();
+    if (r.errors.length) throw new Error(`已停用 ${r.done} 個，${r.errors.length} 個失敗：${r.errors[0]}`);
+    return `已停用 ${r.done} 個重複 MOD，每組保留最新版本（遊戲內按 F10 重新載入）`;
+  });
   const removeAllLeftover = () => work(async () => {
     const names = removableLeftover.map((f) => f.name);
     if (!names.length) return '沒有可移除的殘留檔案';
@@ -211,25 +226,54 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
           </div>
         )}
         {data && tab === 'dups' && (
-          data.duplicates.length === 0 ? <div className="empty small">沒有重複安裝的 MOD</div> : (
-            <div className="hc-list">
-              {sortedDups.some((g) => g.kind !== 'same' && g.paths.filter((p) => byPath.get(p)?.enabled).length <= 1) && (
-                <div className="row">
-                  <label className="check"><input type="checkbox" checked={onlyDupHot} onChange={(e) => setOnlyDupHot(e.target.checked)} />只看衝突或完全相同</label>
+          data.duplicates.length === 0 ? <div className="empty small">沒有重複安裝的 MOD</div> : (() => {
+            const extraEnabledCount = visibleDups.reduce((n, g) => {
+              const on = g.paths.filter((p) => byPath.get(p)?.enabled).length;
+              return n + Math.max(0, on - 1);
+            }, 0);
+            const dupExtra = (m) => [
+              formatSize(m.size),
+              m.mtime ? new Date(m.mtime).toLocaleDateString() : '',
+              m.origin?.url ? '已追蹤來源' : '',
+            ].filter(Boolean).join(' · ');
+            return (
+              <div className="hc-list">
+                <div className="row" style={{ alignItems: 'center', gap: 8 }}>
+                  {sortedDups.some((g) => g.kind !== 'same' && g.paths.filter((p) => byPath.get(p)?.enabled).length <= 1) && (
+                    <label className="check"><input type="checkbox" checked={onlyDupHot} onChange={(e) => setOnlyDupHot(e.target.checked)} />只看衝突或完全相同</label>
+                  )}
+                  <span className="spacer" />
+                  {extraEnabledCount >= 2 && (
+                    <button className="btn small" disabled={busy || working} onClick={() => disableExtraDups(visibleDups)}>
+                      一鍵停用重複啟用項（{extraEnabledCount}）
+                    </button>
+                  )}
                 </div>
-              )}
-              {visibleDups.length === 0 && <div className="empty small">沒有衝突或完全相同的重複 MOD 👍</div>}
-              {visibleDups.map((g) => (
-                <div key={g.paths.join('|')} className="hc-item">
-                  <b className="hc-reason">{g.reason}</b>
-                  <span className="card-meta">{g.kind === 'same'
-                    ? '留一份就好（刪除會移到資源回收筒）。'
-                    : g.paths.filter((p) => byPath.get(p)?.enabled).length > 1 ? '同時啟用會互相搶，建議只開一個；不同配色想留著可以停用。' : '目前沒有同時啟用，不會互相影響；想留著換就不用處理。'}</span>
-                  {g.paths.map((p) => byPath.get(p)).filter(Boolean).map((m) => <ModLine key={m.path} m={m} extra={formatSize(m.size)} />)}
-                </div>
-              ))}
-            </div>
-          )
+                {visibleDups.length === 0 && <div className="empty small">沒有衝突或完全相同的重複 MOD 👍</div>}
+                {visibleDups.map((g) => {
+                  const groupMods = g.paths.map((p) => byPath.get(p)).filter(Boolean);
+                  const onCount = groupMods.filter((m) => m.enabled).length;
+                  return (
+                    <div key={g.paths.join('|')} className="hc-item">
+                      <div className="row" style={{ alignItems: 'center', gap: 8 }}>
+                        <b className="hc-reason">{g.reason}</b>
+                        <span className="spacer" />
+                        {onCount > 1 && (
+                          <button className="btn small ghost" disabled={busy || working} onClick={() => disableExtraDups([g], '重複 MOD 只留最新')}>
+                            只留最新（停用其餘 {onCount - 1}）
+                          </button>
+                        )}
+                      </div>
+                      <span className="card-meta">{g.kind === 'same'
+                        ? '留一份就好（刪除會移到資源回收筒）。'
+                        : onCount > 1 ? '同時啟用會互相搶，建議只開一個；不同配色想留著可以停用。' : '目前沒有同時啟用，不會互相影響；想留著換就不用處理。'}</span>
+                      {groupMods.map((m) => <ModLine key={m.path} m={m} extra={dupExtra(m)} />)}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()
         )}
         {data && tab === 'size' && (
           <div className="hc-list">

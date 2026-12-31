@@ -220,14 +220,11 @@ async function nanokaCodex(gameId) {
   const hasBeta = live && latest !== live && versionNewer(latest, live);
   const file = (ver, f) => fetchJson(`${BASE}/${game}/${encodeURIComponent(ver)}/${f}.json`);
 
-  const sections = [];
-  const previewGroups = [];
-  for (const def of NANOKA_KINDS[game]) {
-    const raw = await file(latest, def.file);
-    let liveIds = null;
-    if (hasBeta) {
-      try { liveIds = new Set(Object.keys(await file(live, def.file))); } catch { liveIds = null; }
-    }
+  const sectionResults = await Promise.all(NANOKA_KINDS[game].map(async (def) => {
+    const [raw, liveIds] = await Promise.all([
+      file(latest, def.file),
+      hasBeta ? file(live, def.file).then((o) => new Set(Object.keys(o))).catch(() => null) : Promise.resolve(null),
+    ]);
     const items = [];
     for (const [id, c] of Object.entries(raw)) {
       if (!c || (!c.zh && !c.en)) continue;
@@ -246,6 +243,11 @@ async function nanokaCodex(gameId) {
       } catch {}
     }));
     items.sort((a, b) => (b.release || 0) - (a.release || 0) || b.order - a.order);
+    return { def, items };
+  }));
+  const sections = [];
+  const previewGroups = [];
+  for (const { def, items } of sectionResults) {
     sections.push({ kind: def.kind, label: def.label, items });
     const pv = items.filter((x) => x.preview);
     if (pv.length) previewGroups.push({ kind: def.kind, label: `前瞻${def.label}`, items: pv });
@@ -541,11 +543,23 @@ function checkComplete(data, old) {
   if (!n || n * 2 < charCount(old)) throw Object.assign(new Error(`來源的角色資料不完整（只讀到 ${n} 位），格式可能改了`), { incomplete: true });
 }
 
+const memCache = new Map(); // file → { sig, data }
+function clearCache() { memCache.clear(); }
+
 async function getCodex(userDataDir, gameId, opts = {}) {
   const { force = false, loadWiki, DETAIL } = opts;
   const file = cacheFile(userDataDir, gameId);
   let old = null;
-  try { old = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+  try {
+    const st = fs.statSync(file);
+    const sig = `${st.size}:${st.mtimeMs}`;
+    const hit = memCache.get(file);
+    if (hit && hit.sig === sig) old = hit.data;
+    else {
+      old = JSON.parse(fs.readFileSync(file, 'utf8'));
+      memCache.set(file, { sig, data: old });
+    }
+  } catch { memCache.delete(file); }
   // 1.1.18 以前存的終末地圖鑑沒有 SKPORT 的內容（沒有 intl 這一欄）：先給舊的，背景重抓
   const outdated = gameId === 'EFMI' && old && old.intl === undefined && !(old.retryAt > Date.now());
   if (!force && old && !outdated && isFresh(old)) return { ...old, cached: true };
@@ -579,10 +593,15 @@ async function refresh(file, gameId, old, { loadWiki, DETAIL, fetchSchedule }) {
     if (!old?.sections) throw e;
     const kept = { ...old, stale: true, error: e.message };
     // 內容不完整的話馬上再抓也一樣：記在快取裡，過一會兒再試（連不上的不記，網路恢復就能更新）
-    if (e.incomplete) writeJsonQuiet(file, { ...kept, retryAt: Date.now() + RETRY_MS });
+    if (e.incomplete) {
+      const next = { ...kept, retryAt: Date.now() + RETRY_MS };
+      writeJsonQuiet(file, next);
+      memCache.delete(file);
+    }
     return { ...kept, cached: true };
   }
   writeJsonQuiet(file, data); // 存不進去也照樣給畫面
+  memCache.delete(file);
   return data;
 }
 
@@ -614,4 +633,4 @@ function createDetails(getData, fetchDetail = nanokaDetail) {
   return fn;
 }
 
-module.exports = { getCodex, createDetails, nanokaCodex, nanokaDetail, sklandCodex, cleanText, versionNewer, itemFinder, addSchedule };
+module.exports = { getCodex, createDetails, clearCache, nanokaCodex, nanokaDetail, sklandCodex, cleanText, versionNewer, itemFinder, addSchedule };

@@ -240,13 +240,16 @@ function register(ipcMain, ctx) {
   const running = new Map();
   const histFile = () => path.join(ctx.userData(), 'records-history.json');
   const readHist = () => readJson(histFile(), () => ({}), { validate: isObject });
+  const readHistSoft = () => readJson(histFile(), () => ({}), { validate: isObject, soft: true });
   const saveHist = (gameId, result) => {
     const uid = String(result?.role?.uid || '');
-    if (!uid || !result.challenges?.length) return;
+    if (!uid || !result.challenges?.length) return null;
     // 歷史暫時讀不到就先不存：蓋掉的話，官方已經查不到的舊期數就沒了
     let prev;
-    try { prev = readHist(); } catch (e) { console.warn('戰績歷史沒有存到：', e); return; }
-    writeJsonQuiet(histFile(), history.merge(prev, gameId, uid, result.challenges, result.fetchedAt), { backup: true });
+    try { prev = readHist(); } catch (e) { console.warn('戰績歷史沒有存到：', e); return null; }
+    const next = history.merge(prev, gameId, uid, result.challenges, result.fetchedAt);
+    writeJsonQuiet(histFile(), next, { backup: true });
+    return next;
   };
 
   async function refresh(gameId, opts = {}) {
@@ -297,8 +300,12 @@ function register(ipcMain, ctx) {
     const last = readAll()[gameId];
     const id = String(uid || last?.role?.uid || '');
     if (!id) return [];
-    if (last && String(last.role?.uid) === id && !readHist()[gameId]?.[id]) saveHist(gameId, last);
-    return history.list(readHist(), gameId, id);
+    let hist = readHistSoft();
+    if (last && String(last.role?.uid) === id && !hist[gameId]?.[id]) {
+      const merged = saveHist(gameId, last);
+      if (merged) hist = merged;
+    }
+    return history.list(hist, gameId, id);
   });
   // 角色匯出成橫幅圖：先產生預覽（PNG 留在記憶體），再由使用者決定存檔或複製
   // ids 是畫面上目前顯示的角色（有搜尋時只匯出搜尋結果），沒給就全部；opts.group 依稀有度分段
@@ -392,7 +399,7 @@ function register(ipcMain, ctx) {
       title: shot.title, defaultPath: shot.name, filters: [{ name: 'PNG 圖片（最清楚）', extensions: ['png'] }, { name: 'JPG 圖片（檔案小，適合傳送）', extensions: ['jpg', 'jpeg'] }],
     });
     if (r.canceled || !r.filePath) return null;
-    fs.writeFileSync(r.filePath, /\.jpe?g$/i.test(r.filePath) ? nativeImage.createFromBuffer(shot.png).toJPEG(90) : shot.png);
+    await fs.promises.writeFile(r.filePath, /\.jpe?g$/i.test(r.filePath) ? nativeImage.createFromBuffer(shot.png).toJPEG(90) : shot.png);
     return r.filePath;
   });
   ipcMain.handle('records:copyBanner', async () => {
@@ -405,9 +412,10 @@ function register(ipcMain, ctx) {
     return true;
   });
   ipcMain.handle('records:refresh', (_e, gameId, opts) => {
-    // 同一個遊戲同時只查一次
-    if (!running.has(gameId)) running.set(gameId, refresh(gameId, opts).catch((e) => { throw networkText(e); }).finally(() => running.delete(gameId)));
-    return running.get(gameId);
+    // 同一款遊戲＋同一個 UID 同時只查一次；切換不同 UID 時不共用舊查詢
+    const key = `${gameId}:${opts?.uid || ''}`;
+    if (!running.has(key)) running.set(key, refresh(gameId, opts).catch((e) => { throw networkText(e); }).finally(() => running.delete(key)));
+    return running.get(key);
   });
   const trimMemory = () => { lastBanner = null; };
   return { bannerPng: (v) => (lastBanner && String(lastBanner.seq) === v ? lastBanner.png : null), trimMemory };

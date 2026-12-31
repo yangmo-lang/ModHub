@@ -10,8 +10,8 @@
 /** 依 id 合併新舊紀錄（同 id 以新資料為準），由舊到新排序 */
 function mergeRecords(oldList, newList) {
   const map = new Map();
-  for (const r of oldList || []) map.set(r.id, r);
-  for (const r of newList || []) map.set(r.id, r);
+  for (const r of oldList || []) map.set(String(r.id), r);
+  for (const r of newList || []) map.set(String(r.id), r);
   return [...map.values()].sort(compareRecord);
 }
 

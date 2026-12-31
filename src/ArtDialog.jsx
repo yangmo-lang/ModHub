@@ -15,7 +15,8 @@ export default function ArtDialog({ gameId, c, onClose, onSaved, showToast, io =
   const [view, setView] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const dlg = useDialog({ onClose: busy ? null : onClose, label: '換角色圖' });
+  const [dragging, setDragging] = useState(false);
+  const dlg = useDialog({ onClose: busy ? null : onClose, label: '換角色圖', dirty: () => Boolean(pic) && !busy });
   const codex = useCodex(gameId);
   const frame = useRef(null);
   const file = useRef(null);
@@ -83,7 +84,11 @@ export default function ArtDialog({ gameId, c, onClose, onSaved, showToast, io =
   };
   const pointerEnd = () => { drag.current = null; };
   const keyDown = (e) => {
-    const d = pic && ARROWS[e.key];
+    if (!pic) return;
+    if (e.key === '+' || e.key === '=') { e.preventDefault(); e.stopPropagation(); setView((v) => clampView(pic, { ...v, zoom: v.zoom * 1.1 })); return; }
+    if (e.key === '-') { e.preventDefault(); e.stopPropagation(); setView((v) => clampView(pic, { ...v, zoom: v.zoom / 1.1 })); return; }
+    if (e.key === '0') { e.preventDefault(); e.stopPropagation(); setView(initialView(pic)); return; }
+    const d = ARROWS[e.key];
     if (!d) return;
     e.preventDefault();
     e.stopPropagation();
@@ -113,22 +118,28 @@ export default function ArtDialog({ gameId, c, onClose, onSaved, showToast, io =
   });
 
   // 拖放不能傳到外面：整個視窗的拖放是拿來安裝 MOD 的
-  const over = (e) => { e.preventDefault(); e.stopPropagation(); };
+  const over = (e) => { e.preventDefault(); e.stopPropagation(); if (!dragging) setDragging(true); };
+  const leave = (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false); };
   const drop = (e) => {
-    over(e);
+    e.preventDefault();
+    e.stopPropagation();
+    setDragging(false);
     const files = [...(e.dataTransfer?.files || [])];
     load(files.find((x) => x.type.startsWith('image/')) || files[0]);
+  };
+  const onModalKey = (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && pic && !busy) { e.preventDefault(); save(); }
   };
   const r = pic && cropRect(pic, view);
 
   return (
-    <div className="modal-bg" onDragOver={over} onDrop={drop}
+    <div className="modal-bg" onDragOver={over} onDragLeave={leave} onDrop={drop}
       onPointerDown={(e) => { downOnBg.current = e.target === e.currentTarget; }}
       // 拖圖片時在框外放開，不能當成點背景
       onClick={(e) => { if (e.target === e.currentTarget && downOnBg.current && !busy) onClose(); }}>
-      <div className="modal art-modal" {...dlg}>
+      <div className="modal art-modal" onKeyDown={onModalKey} {...dlg}>
         <h3>換角色圖<span className="art-name" translate="no">{c.name}</span></h3>
-        <div ref={frame} className={`art-frame team-art ${pic ? 'art-live' : ''}`} tabIndex={pic ? 0 : -1} role="group" aria-label="圖片位置"
+        <div ref={frame} className={`art-frame team-art ${pic ? 'art-live' : ''} ${dragging ? 'drop-over' : ''}`} tabIndex={pic ? 0 : -1} role="group" aria-label="圖片位置"
           onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd} onKeyDown={keyDown}>
           {pic
             ? <img className="art-img" alt="" draggable={false} src={pic.src}
@@ -147,7 +158,7 @@ export default function ArtDialog({ gameId, c, onClose, onSaved, showToast, io =
             </>
           )}
         </div>
-        <p className="card-meta art-note">{pic ? '拖曳移動，滾輪或滑桿縮放' : '也可以把圖片拖進來，或按 Ctrl+V 貼上'}</p>
+        <p className="card-meta art-note">{dragging ? '放開滑鼠以載入這張圖片' : pic ? '拖曳移動，滾輪、滑桿或 +/- 縮放，Ctrl+Enter 儲存' : '也可以把圖片拖進來，或按 Ctrl+V 貼上'}</p>
         {error && <div className="warn-box" role="alert">{error}</div>}
         <p className="card-meta art-note">只存在這台電腦，配隊、展示櫃和輸出的圖片都會用這張</p>
         <div className="row end art-foot">

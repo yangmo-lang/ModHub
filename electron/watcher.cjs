@@ -8,8 +8,9 @@ const OWN_MS = 3000;
 /**
  * @param onChange (key, skip)：skip = 這段期間的變動全是同一個視窗自己做的，它操作完已經重新掃描，不用再通知它（null = 都要通知）
  */
-function createModsWatcher({ onChange, debounceMs = 800, watch = fs.watch, now = Date.now } = {}) {
-  let current = null; // { dir, key, w, timer, who: Set }
+function createModsWatcher({ onChange, debounceMs = 800, maxWaitMs = debounceMs * 5, watch = fs.watch, now = Date.now } = {}) {
+  const normDir = (d) => (process.platform === 'win32' ? path.resolve(d).toLowerCase() : path.resolve(d));
+  let current = null; // { dir, norm, key, w, timer, maxTimer, who: Set }
   let mine = []; // ModHub 自己剛改的路徑：{ rel, who, until }
 
   /** 記下自己改的路徑（要在檔案事件送到之前呼叫）；who = 做這件事的視窗，系統匣做的給 null */
@@ -19,7 +20,7 @@ function createModsWatcher({ onChange, debounceMs = 800, watch = fs.watch, now =
     mine = mine.filter((x) => x.until > now());
     for (const p of paths) {
       const rel = p && path.relative(current.dir, p).toLowerCase();
-      if (rel && !rel.startsWith('..')) mine.push({ rel, who, until });
+      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) mine.push({ rel, who, until });
     }
   }
   function ownerOf(file) {
@@ -30,17 +31,29 @@ function createModsWatcher({ onChange, debounceMs = 800, watch = fs.watch, now =
   }
 
   function stop() {
+    mine = [];
     if (!current) return;
     clearTimeout(current.timer);
+    clearTimeout(current.maxTimer);
     try { current.w.close(); } catch { /* 已關閉 */ }
     current = null;
   }
 
   // 同一個資料夾重複呼叫不會重建 watcher
   function set(key, dir) {
-    if (current && current.dir === dir && current.key === key) return true;
+    const norm = dir ? normDir(dir) : '';
+    if (current && current.norm === norm && current.key === key) return true;
     stop();
     if (!dir || !fs.existsSync(dir)) return false;
+    const flush = (c) => {
+      clearTimeout(c.timer);
+      clearTimeout(c.maxTimer);
+      c.timer = null;
+      c.maxTimer = null;
+      const who = [...c.who];
+      c.who.clear();
+      onChange(c.key, who.length === 1 ? who[0] : null);
+    };
     let w;
     try {
       w = watch(dir, { recursive: true }, (event, file) => {
@@ -50,18 +63,15 @@ function createModsWatcher({ onChange, debounceMs = 800, watch = fs.watch, now =
         clearTimeout(current.timer);
         const c = current;
         c.who.add(ownerOf(file));
-        c.timer = setTimeout(() => {
-          const who = [...c.who];
-          c.who.clear();
-          onChange(c.key, who.length === 1 ? who[0] : null);
-        }, debounceMs);
+        c.timer = setTimeout(() => flush(c), debounceMs);
+        if (!c.maxTimer && maxWaitMs > debounceMs) c.maxTimer = setTimeout(() => flush(c), maxWaitMs);
       });
     } catch {
       return false;
     }
     // 資料夾被刪除或權限問題：停止監看並通知（清單要跟著變空），下次掃描時會再嘗試建立
     w.on('error', () => { if (current && current.w === w) { stop(); onChange(key, null); } });
-    current = { dir, key, w, timer: null, who: new Set() };
+    current = { dir, norm, key, w, timer: null, maxTimer: null, who: new Set() };
     return true;
   }
 

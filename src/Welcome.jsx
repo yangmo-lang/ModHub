@@ -30,6 +30,7 @@ export default function Welcome({ onDone, onClose, reload = () => window.locatio
   const [hotkey, setHotkey] = useState('Alt+N');
   const detect = () => {
     setDet(null);
+    setPicked(null);
     setErr('');
     api.xxmiDetect().then((d) => {
       setDet(d);
@@ -42,14 +43,14 @@ export default function Welcome({ onDone, onClose, reload = () => window.locatio
     detect();
     api.overlayGetHotkey?.().then((h) => setHotkey(h.hotkey || '')).catch(() => {});
   }, []);
-  const [picked, setPicked] = useState(null); // 自己選的資料夾：{ root, ok }
+  const [picked, setPicked] = useState(null); // 自己選的資料夾：{ root, ok, exe, games }
   const pick = async () => {
     const p = await api.pickFolder();
     if (!p) return;
     const info = await Promise.resolve(api.xxmiInspect?.(p)).catch(() => null);
     const r = info?.root || p; // 選到裡面或外面一層時，用找到的那一層
     setRoot(r);
-    setPicked({ root: r, ok: Boolean(info && (info.exe || info.games.length)) });
+    setPicked({ root: r, ok: Boolean(info && (info.exe || info.games.length)), exe: Boolean(info?.exe), games: info?.games || [] });
   };
   const [importing, setImporting] = useState(false);
   // 匯入的設定帶有「看過導引」，但舊電腦的 XXMI 路徑在這裡可能不存在（匯入時會略過）：
@@ -72,7 +73,7 @@ export default function Welcome({ onDone, onClose, reload = () => window.locatio
       <div className="modal welcome" onClick={(e) => e.stopPropagation()} {...dlg}>
         {step === 0 ? (
           <>
-            <h3>歡迎使用 ModHub</h3>
+            <h3>歡迎使用 ModHub <small className="card-meta">1 / 2</small></h3>
             <span className="card-meta">ModHub 管理 XXMI Launcher 的 MOD（星鐵、鳴潮、絕區零、終末地、原神）。先確認 XXMI 裝在哪裡：</span>
             {err && <div className="error-text">{err}</div>}
             {!det && !err && <div className="card-meta">尋找 XXMI 中…</div>}
@@ -95,7 +96,14 @@ export default function Welcome({ onDone, onClose, reload = () => window.locatio
                 {picked?.root && !options.some((o) => o.root === picked.root) && (
                   <label className={`wl-root ${root === picked.root ? 'on' : ''}`}>
                     <input type="radio" name="xxmi" checked={root === picked.root} onChange={() => setRoot(picked.root)} />
-                    <span><b>{picked.root}</b><small>自己選的資料夾（要選裡面有 Resources 和 SRMI、WWMI 等子資料夾的那一層）</small></span>
+                    <span>
+                      <b>{picked.root}</b>
+                      <small>
+                        {picked.ok
+                          ? `${picked.exe ? '找到 XXMI Launcher' : '沒有 XXMI Launcher.exe'}${picked.games.length ? ` · 已有 MOD：${picked.games.map((g) => GAME_NAME[g] || g).join('、')}` : ' · 還沒有 MOD 資料夾'}`
+                          : '自己選的資料夾（要選裡面有 Resources 和 SRMI、WWMI 等子資料夾的那一層）'}
+                      </small>
+                    </span>
                   </label>
                 )}
                 {picked?.root === root && !picked.ok && (
@@ -124,7 +132,7 @@ export default function Welcome({ onDone, onClose, reload = () => window.locatio
           </>
         ) : (
           <>
-            <h3>主要功能</h3>
+            <h3>主要功能 <small className="card-meta">2 / 2</small></h3>
             <div className="wl-tour">
               {TOUR.map(([ico, title, text]) => (
                 <div key={title} className="wl-item"><span className="wl-ico">{ico}</span><div><b>{title}</b><small>{text || overlayText(hotkey)}</small></div></div>

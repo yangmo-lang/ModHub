@@ -44,12 +44,23 @@ async function checkAll(installed, remote, { concurrency = 4, onProgress, filesO
   let netError = '';
   let busyError = ''; // 連得上，但對方回 429 / 5xx
   let limited = false;
+  const consec429 = new Map(); // 各來源連續 429 次數，達 2 次即熔斷該來源避免長時間重試風暴
+  const tripped = new Set();
   const worker = async () => {
     while (queue.length) {
       const m = queue.shift();
-      const base = { source: m.origin.source, modId: String(m.origin.modId), fileId: m.origin.fileId || null, name: m.name, localVersion: m.origin.version || '', localUpdatedAt: m.origin.updatedAt || 0 };
+      const src = m.origin.source;
+      const base = { source: src, modId: String(m.origin.modId), fileId: m.origin.fileId || null, name: m.name, localVersion: m.origin.version || '', localUpdatedAt: m.origin.updatedAt || 0 };
+      if (tripped.has(src)) {
+        offline++;
+        out[m.path] = { ...base, hasUpdate: false, offline: true, error: busyError || 'HTTP 429' };
+        done++;
+        onProgress?.({ done, total });
+        continue;
+      }
       try {
         const r = await once('info', m.origin, remote);
+        consec429.set(src, 0);
         const res = { ...base, hasUpdate: isNewer(r.updatedAt, m.origin.updatedAt), remoteUpdatedAt: r.updatedAt || 0, remoteVersion: r.version || '' };
         if (res.hasUpdate) {
           const old = known?.(m);
@@ -66,7 +77,12 @@ async function checkAll(installed, remote, { concurrency = 4, onProgress, filesO
           out[m.path].offline = true;
           const status = Number(e.status || /^HTTP (\d{3})/.exec(out[m.path].error)?.[1]) || 0;
           if (status) busyError = out[m.path].error; else netError = out[m.path].error;
-          if (status === 429) limited = true;
+          if (status === 429) {
+            limited = true;
+            const n = (consec429.get(src) || 0) + 1;
+            consec429.set(src, n);
+            if (n >= 2) tripped.add(src);
+          }
         }
       }
       done++;
@@ -126,11 +142,11 @@ function compareFiles(files, origin = {}) {
   if (origin.unsure) return { state: 'unsure', candidates };
   if (!candidates.length) return { state: 'same', candidates };
   if (!origin.fileId) return { state: 'choose', candidates };
-  const cur = (files || []).find((f) => f.id === String(origin.fileId));
+  const cur = (files || []).find((f) => String(f.id) === String(origin.fileId));
   if (cur && live.includes(cur) && origin.md5 && cur.md5 && origin.md5.toLowerCase() !== cur.md5.toLowerCase()) return { state: 'new', file: cur, candidates }; // 同一個檔案換了內容
   if (cur) {
     const stem = fileStem(cur.name || origin.fileName);
-    const newer = stem ? candidates.filter((f) => f !== cur && fileStem(f.name) === stem && isNewer(f.date, cur.date) && !isLower(f, cur)) : [];
+    const newer = stem ? candidates.filter((f) => f !== cur && fileStem(f.name) === stem && isNewer(f.date, cur.date || origin.updatedAt) && !isLower(f, cur)) : [];
     // 原檔還在、檔名只差尾巴一個單純的數字（skin_10 / skin_20）：可能是另一個造型，不是新版
     const plain = (f) => !f.version && /(?:^|[^\dv.])\d+$/i.test(bareName(f.name).replace(/[._-]?\d+(?:[._]\d+)+$/, 'x'));
     if (newer.length === 1 && live.includes(cur) && plain(cur) && plain(newer[0])) return { state: 'choose', candidates };
@@ -169,7 +185,16 @@ const fileKey = (o) => `${pageKey(o)}:${o.fileId || ''}`;
  */
 function finder(results = {}) {
   const list = Object.values(results || {});
-  const group = (key) => { const m = new Map(); for (const v of list) m.set(key(v), [...(m.get(key(v)) || []), v]); return m; };
+  const group = (key) => {
+    const m = new Map();
+    for (const v of list) {
+      const k = key(v);
+      let arr = m.get(k);
+      if (!arr) { arr = []; m.set(k, arr); }
+      arr.push(v);
+    }
+    return m;
+  };
   const byFile = group(fileKey);
   const byPage = group(pageKey);
   return (p, o) => {

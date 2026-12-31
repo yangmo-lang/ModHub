@@ -335,7 +335,9 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
         )}
 
         {!planning && vis && detail && (
-          <BannerDetail gameId={gameId} accountId={accountId} vis={vis} group={detail.group} banner={detail.banner} T={T} onBack={() => setDetail(null)} />
+          <BannerDetail gameId={gameId} accountId={accountId} vis={vis} group={detail.group} banner={detail.banner} T={T}
+            onBack={() => setDetail(null)}
+            onSelectBanner={(b) => setDetail({ group: detail.group, banner: b })} />
         )}
       </div>
 
@@ -564,13 +566,19 @@ function GroupView({ gameId, group, allGroups, T, onOpen }) {
 }
 
 /** 單一卡池：出貨紀錄 + 逐抽格子 */
-function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack }) {
+function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack, onSelectBanner }) {
   const [grid, setGrid] = useState(null);
   const [gridErr, setGridErr] = useState('');
   const [tier, setTier] = useState('');
+  const [bq, setBq] = useState('');
+  const banners = group?.banners || [];
+  const bannerIdx = banners.indexOf(banner);
+  const prevBanner = bannerIdx > 0 ? banners[bannerIdx - 1] : null;
+  const nextBanner = bannerIdx >= 0 && bannerIdx < banners.length - 1 ? banners[bannerIdx + 1] : null;
   useEffect(() => {
     let alive = true;
     setGridErr('');
+    setBq('');
     if (banner.history) { setGrid([]); return () => {}; }
     const opts = gameId === 'EFMI'
       ? (group.key === 'weapon' ? { isWeaponGroup: true, bannerId: banner.id } : { pool: group.key, bannerId: banner.id })
@@ -585,10 +593,16 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack }) {
     }).catch((e) => { if (alive) { setGridErr(errText(e)); setGrid([]); } });
     return () => { alive = false; };
   }, [gameId, accountId, group, banner]);
-  const shown = useMemo(() => (grid || []).filter((x) => !tier || x.tier === tier), [grid, tier]);
+  const bNeedle = bq.trim().toLowerCase();
+  const shown = useMemo(() => (grid || []).filter((x) => (!tier || x.tier === tier) && (!bNeedle || String(x.name || '').toLowerCase().includes(bNeedle))), [grid, tier, bNeedle]);
+  const midSummary = useMemo(() => {
+    const counts = new Map();
+    for (const x of grid || []) if (x.tier === 'mid' && x.name) counts.set(x.name, (counts.get(x.name) || 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }, [grid]);
   const [limit, setLimit] = useState(150);
   const moreRef = useRef(null);
-  useEffect(() => { setLimit(150); }, [gameId, accountId, group, banner, tier]);
+  useEffect(() => { setLimit(150); }, [gameId, accountId, group, banner, tier, bNeedle]);
   useEffect(() => {
     const el = moreRef.current;
     if (!el || limit >= shown.length || typeof IntersectionObserver === 'undefined') return undefined;
@@ -602,7 +616,17 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack }) {
 
   return (
     <div className="g-detail">
-      <div className="g-detail-back"><button className="btn" onClick={onBack}>‹ 返回總覽</button></div>
+      <div className="g-detail-back row" style={{ gap: 8, alignItems: 'center' }}>
+        <button className="btn" onClick={onBack}>‹ 返回總覽</button>
+        {onSelectBanner && banners.length > 1 && (
+          <>
+            <span className="spacer" />
+            <button className="btn small ghost" disabled={!prevBanner} onClick={() => prevBanner && onSelectBanner(prevBanner)}>‹ 上一期</button>
+            <span className="card-meta">{bannerIdx + 1} / {banners.length}</span>
+            <button className="btn small ghost" disabled={!nextBanner} onClick={() => nextBanner && onSelectBanner(nextBanner)}>下一期 ›</button>
+          </>
+        )}
+      </div>
       <div className="g-title">
         <h1>{banner.name}{banner.version ? <small> v{banner.version}</small> : null}</h1>
         <div className="g-sub">{group.label} · {fmtDay(banner.start)}{banner.end ? ` – ${fmtDay(banner.end)}` : ''}</div>
@@ -638,8 +662,20 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack }) {
         <div className="seg small">
           {[['', '全部'], ['top', T.top], ['mid', T.mid], ['low', T.low]].map(([k, l]) => <button key={k} className={tier === k ? 'active' : ''} onClick={() => setTier(k)}>{l}</button>)}
         </div>
+        {(grid?.length || 0) > 0 && (
+          <div className="search-wrap" style={{ maxWidth: 190 }}>
+            <input className="search" placeholder="搜尋角色或武器…" aria-label="搜尋當期逐抽紀錄" value={bq} onChange={(e) => setBq(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Escape' && bq) { e.stopPropagation(); setBq(''); } }} />
+            {bq && <button type="button" className="search-clear" onClick={() => setBq('')} title="清除搜尋" aria-label="清除搜尋">✕</button>}
+          </div>
+        )}
         <span className="card-meta">（官方逐抽紀錄只保留{keepText(gameId)}）</span>
       </div>
+      {midSummary.length > 0 && (
+        <div className="card-meta" style={{ marginBottom: 8 }}>
+          本期 {T.mid} 出貨：{midSummary.slice(0, 8).map(([name, n]) => `${name}×${n}`).join('、')}{midSummary.length > 8 ? ` 等 ${midSummary.length} 種` : ''}
+        </div>
+      )}
       {grid && !shown.length && <div className="g-empty">{banner.history ? `這期來自${banner.history}，只有出貨摘要，沒有逐抽紀錄` : "沒有可顯示的逐抽紀錄"}</div>}
       <div className="g-grid">
         {shown.slice(0, limit).map((x) => (

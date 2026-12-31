@@ -77,28 +77,33 @@ function prune(dir, max = MAX_FILES, maxBytes = MAX_BYTES) {
   return drop.length;
 }
 
-/** 非同步清理：清掉殘留 .tmp，並依張數與總大小上限刪掉最舊縮圖（不阻塞主執行緒） */
+/** 非同步清理：清掉殘留 .tmp，並依張數與總大小上限刪掉最舊縮圖（批次併發不阻塞主執行緒） */
 async function pruneAsync(dir, max = MAX_FILES, maxBytes = MAX_BYTES, now = Date.now()) {
   let entries;
   try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return 0; }
+  const files = entries.filter((e) => e.isFile());
   const items = [];
   let removed = 0;
-  for (const e of entries) {
-    if (!e.isFile()) continue;
-    const full = path.join(dir, e.name);
-    let st;
-    try { st = await fs.promises.stat(full); } catch { continue; }
-    if (e.name.endsWith('.tmp')) {
-      if (now - st.mtimeMs > TMP_STALE_MS) {
-        try { await fs.promises.rm(full, { force: true }); removed++; } catch {}
+  const BATCH = 64;
+  for (let i = 0; i < files.length; i += BATCH) {
+    await Promise.all(files.slice(i, i + BATCH).map(async (e) => {
+      const full = path.join(dir, e.name);
+      let st;
+      try { st = await fs.promises.stat(full); } catch { return; }
+      if (e.name.endsWith('.tmp')) {
+        if (now - st.mtimeMs > TMP_STALE_MS) {
+          try { await fs.promises.rm(full, { force: true }); removed++; } catch {}
+        }
+        return;
       }
-      continue;
-    }
-    if (e.name.endsWith('.jpg')) items.push({ full, t: st.mtimeMs, size: st.size });
+      if (e.name.endsWith('.jpg')) items.push({ full, t: st.mtimeMs, size: st.size });
+    }));
   }
   const drop = pickExpired(items, max, maxBytes);
-  for (const d of drop) {
-    try { await fs.promises.rm(d.full, { force: true }); removed++; } catch {}
+  for (let i = 0; i < drop.length; i += BATCH) {
+    await Promise.all(drop.slice(i, i + BATCH).map(async (d) => {
+      try { await fs.promises.rm(d.full, { force: true }); removed++; } catch {}
+    }));
   }
   return removed;
 }
@@ -193,6 +198,7 @@ const defaultLimit = limiter(MAX_CONCURRENT);
 const inflight = new Map(); // 同一張縮圖同時被要很多次時只做一次
 const decisionCache = new Map(); // `${dir}|${file}|${st.size}|${st.mtimeMs}|${w}` → out | null
 const madeDirs = new Set(); // 已確認建立的縮圖目錄，省去每張圖都呼叫 mkdir
+function clearCache() { decisionCache.clear(); madeDirs.clear(); }
 const MAX_DECISIONS = 2000;
 function rememberDecision(key, val) {
   if (decisionCache.size >= MAX_DECISIONS) decisionCache.clear();
@@ -271,4 +277,4 @@ function nativeMakerAsync(nativeImage, fallback = nativeMaker(nativeImage)) {
   };
 }
 
-module.exports = { WIDTHS, MAX_BYTES, pickWidth, thumbName, getThumb, getThumbAsync, imageSize, limiter, prune, pruneAsync, nativeMaker, nativeMakerAsync };
+module.exports = { WIDTHS, MAX_BYTES, pickWidth, thumbName, getThumb, getThumbAsync, imageSize, limiter, prune, pruneAsync, clearCache, nativeMaker, nativeMakerAsync };

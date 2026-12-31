@@ -50,6 +50,16 @@ export default function MaaEndDaily({ showToast, onPickWeapons, onOpenPlanner })
         <button className="btn primary" disabled={!st.found || !st.instance || starting} onClick={run}>{starting ? '啟動中…' : '▶ 執行 MaaEnd'}</button>
       </header>
       <div className="ad-body">
+        {st.found && compactEnv && (
+          <div className="update-settings od-settings">
+            <div className="row" style={{ alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span className="card-meta">
+                ✓ MaaEnd · 實例：{st.instance || '未選擇'} · {st.meLaunchVia === 'xxmi' ? 'XXMI 開遊戲' : 'MaaEnd 開遊戲'} · {st.meScheduleEnabled ? `定時 ${st.meScheduleTime || ''}` : '未定時'}
+              </span>
+              <button type="button" className="link" onClick={toggleEnv}>調整設定</button>
+            </div>
+          </div>
+        )}
         {(!st.found || !compactEnv) && (
         <div className="update-settings od-settings">
           <b>終末地小助手（MaaEnd）</b>

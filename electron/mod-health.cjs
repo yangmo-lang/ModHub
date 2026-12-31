@@ -243,9 +243,9 @@ function whyHarmless(sections, usersBy, ref) {
  *   cache?（Map，跨次共用：ini 沒變就用上次解析的，引用的檔案在不在仍然每次都看；這時不算 fingerprint） }
  * @returns { issues, iniCount, fingerprint, namespaces, needs, keys }
  */
-function checkMod(modDir, { index = null, importerDir = '', cache = null, checkFiles = true } = {}) {
+function checkMod(modDir, { index = null, importerDir = '', cache = null, checkFiles = true, inis: preInis = null } = {}) {
   const issues = [];
-  const inis = listAllInis(modDir);
+  const inis = preInis || listAllInis(modDir);
   const exists = checkFiles ? makeExists(modDir, index) : null;
   const hash = crypto.createHash('sha1');
   const parsed = [];
@@ -308,7 +308,8 @@ function checkMod(modDir, { index = null, importerDir = '', cache = null, checkF
       if (/^[a-z]+:\\|^\\\\|\$|%/i.test(ref.file)) continue; // 絕對路徑、變數：不檢查
       const local = ref.file.replace(/\\/g, path.sep);
       const target = path.resolve(path.dirname(ini), local);
-      const used = uses.has(ref.section) || (/\s/.test(ref.section) && spaced.split(ref.section).length > 2);
+      const firstPos = /\s/.test(ref.section) ? spaced.indexOf(ref.section) : -1;
+      const used = uses.has(ref.section) || (firstPos >= 0 && spaced.indexOf(ref.section, firstPos + ref.section.length) >= 0);
       const t = targets.get(target);
       if (!t) targets.set(target, { ref, local, used });
       else if (used && !t.used) Object.assign(t, { ref, used });
@@ -326,7 +327,7 @@ function checkMod(modDir, { index = null, importerDir = '', cache = null, checkF
       });
     }
   }
-  return { issues, iniCount: inis.length, fingerprint: readAny ? hash.digest('hex') : null, namespaces, needs, keys };
+  return { issues, iniCount: inis.length, fingerprint: readAny ? hash.digest('hex') : null, namespaces, needs, keys, iniTexts: parsed.map((p) => p.text).filter((t) => typeof t === 'string') };
 }
 
 /** ShaderFixes 裡是這個 MOD 自己的舊版（ModHub 放的），可以直接換新 */
@@ -336,12 +337,14 @@ const OLD_FIX = 'ShaderFixes 裡放的是這個 MOD 的舊版著色器修正，�
  * 有 .ini 的 MOD 另外附的 ShaderFixes 資料夾：放在 Mods 裡不會載入。沒有要說的就回傳 null
  * @param own ModHub 替這個 MOD 放過的檔案（shaderFixes.ownedBy）
  */
-function bundledFixes(modDir, index, importerDir, own = []) {
+function bundledFixes(modDir, index, importerDir, own = [], iniTexts = null) {
   const inFolder = (f) => /[\\/]shaderfixes[\\/]/i.test(f);
   if (!importerDir || ![...index.keys()].some(inFolder)) return null;
   const { files, extra } = shaderFixes.fixesOf(modDir);
   if (!files.length || !files.every((f) => inFolder(`${path.sep}${path.relative(modDir, f)}`))) return null;
-  const inis = listAllInis(modDir).map((f) => { try { return decodeIni(fs.readFileSync(f)); } catch { return ''; } }).join('\n').toLowerCase();
+  const inis = (iniTexts && iniTexts.length
+    ? iniTexts.join('\n')
+    : listAllInis(modDir).map((f) => { try { return decodeIni(fs.readFileSync(f)); } catch { return ''; } }).join('\n')).toLowerCase();
   if (files.some((f) => inis.includes(path.basename(f).toLowerCase()))) return null; // ini 自己會從 MOD 資料夾載入
   const placed = (f) => path.join(shaderFixes.fixesDir(importerDir), path.basename(f));
   const same = (f) => { try { return shaderFixes.sha1(f) === shaderFixes.sha1(placed(f)); } catch { return false; } };
@@ -500,31 +503,38 @@ const worst = (issues) => LEVELS.find((l) => issues.some((i) => i.level === l)) 
  * @param mods 掃描結果的 mods（path, name, category, enabled, origin）
  * @param o { onProgress?, importerDir?（XXMI 的遊戲資料夾；EFF 沒有）, ownFixes?(MOD 路徑) → ModHub 替它放進 ShaderFixes 的檔案 }
  */
-async function checkAll(mods, { onProgress, importerDir = '', ownFixes = () => [] } = {}) {
-  const out = [];
-  let i = 0;
-  for (const m of mods) {
-    const st = await dirStats(m.path);
-    const c = checkMod(m.path, { index: st.index, importerDir });
-    const issues = [...c.issues];
-    if (st.files === 0) issues.unshift({ kind: 'empty', level: 'bad', text: '資料夾是空的' });
-    else if (!c.iniCount) issues.unshift(explainNoIni(m.path, st.index, importerDir, ownFixes(m.path)));
-    else {
-      const extra = bundledFixes(m.path, st.index, importerDir, ownFixes(m.path));
-      if (extra) issues.push(extra);
+async function checkAll(mods, { onProgress, importerDir = '', modsRoot = '', ownFixes = () => [] } = {}) {
+  const out = new Array(mods.length);
+  let nextIdx = 0;
+  let done = 0;
+  const workers = Math.min(4, Math.max(1, mods.length));
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (nextIdx < mods.length) {
+      const idx = nextIdx++;
+      const m = mods[idx];
+      const st = await dirStats(m.path);
+      const c = checkMod(m.path, { index: st.index, importerDir });
+      const issues = [...c.issues];
+      if (st.files === 0) issues.unshift({ kind: 'empty', level: 'bad', text: '資料夾是空的' });
+      else if (!c.iniCount) issues.unshift(explainNoIni(m.path, st.index, importerDir, ownFixes(m.path)));
+      else {
+        const extra = bundledFixes(m.path, st.index, importerDir, ownFixes(m.path), c.iniTexts);
+        if (extra) issues.push(extra);
+      }
+      const files = crypto.createHash('sha1');
+      const root = path.resolve(m.path).toLowerCase().length;
+      for (const [f, n] of [...st.index].filter(([f]) => !f.endsWith('.modhub.json')).sort((a, b) => (a[0] < b[0] ? -1 : 1))) files.update(`${f.slice(root)}:${n}\n`);
+      out[idx] = {
+        path: m.path, name: m.name, category: m.category, enabled: m.enabled, size: st.size, files: st.files, issues, origin: m.origin || null,
+        fingerprint: c.fingerprint, content: st.files ? files.digest('hex') : null, namespaces: c.namespaces, needs: c.needs, keys: c.keys,
+      };
+      done++;
+      if (onProgress && (done % 5 === 0 || done === mods.length)) onProgress({ done, total: mods.length });
     }
-    const files = crypto.createHash('sha1');
-    const root = path.resolve(m.path).toLowerCase().length;
-    for (const [f, n] of [...st.index].filter(([f]) => !f.endsWith('.modhub.json')).sort((a, b) => (a[0] < b[0] ? -1 : 1))) files.update(`${f.slice(root)}:${n}\n`);
-    out.push({
-      path: m.path, name: m.name, category: m.category, enabled: m.enabled, size: st.size, files: st.files, issues, origin: m.origin || null,
-      fingerprint: c.fingerprint, content: st.files ? files.digest('hex') : null, namespaces: c.namespaces, needs: c.needs, keys: c.keys,
-    });
-    i++;
-    if (onProgress && (i % 5 === 0 || i === mods.length)) onProgress({ done: i, total: mods.length });
-  }
+  }));
   const core = coreNamespaces(importerDir);
-  const libraries = checkLibraries(out, core && new Set([...core, ...looseNamespaces(path.join(importerDir, 'Mods'), mods.map((m) => m.path))]));
+  const actualModsRoot = modsRoot || (importerDir ? path.join(importerDir, 'Mods') : '');
+  const libraries = checkLibraries(out, core && new Set([...core, ...looseNamespaces(actualModsRoot, mods.map((m) => m.path))]));
   const duplicates = findDuplicates(out);
   for (const m of out) {
     m.issues.sort(bySeverity);

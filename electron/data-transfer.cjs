@@ -49,6 +49,7 @@ const LOCAL_NOT_CARRIED = {
   'modhub.blueprint.site': '藍圖分頁上次看的網站',
   'modhub.blueprint.autoClip': '藍圖網站自動偵測剪貼簿藍圖碼開關',
   'modhub.blueprint.autoAdd': '藍圖網站複製後自動加入匯入清單開關',
+  'modhub.siteZoom': '內嵌地圖與藍圖網站的縮放比例',
   'modhub.blueprint.importList': '藍圖「匯入遊戲」的暫時清單',
   'modhub.bpconv.route': '跨服轉換上次選的方向',
   'modhub.recordsBanner': '角色圖的顯示選項',

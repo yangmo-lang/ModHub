@@ -84,18 +84,28 @@ export function JobsPanel({ jobs: propJobs, open, onClose, onInstall, onDismiss,
     setBulk({ busy: false, msg: `已更新 ${updates.length - failed.length} 個（遊戲內按 F10 重新載入）${failed.length ? `；${failed.length} 個沒裝成功：${failed[0]}` : ''}` });
   };
   const active = activeCount(jobs);
+  const trashableLocals = jobs.filter((j) => j.status === 'done' && j.source === 'local' && j.localPath && !j.localTrashed);
+  const trashAllLocals = async () => {
+    let ok = 0;
+    let fail = '';
+    for (const j of trashableLocals) {
+      try { await api.trashLocalJob?.(j.id); ok++; } catch (e) { if (!fail) fail = errText(e); }
+    }
+    setBulk({ busy: false, msg: fail ? `已清 ${ok} 個原壓縮檔，部分失敗：${fail}` : `已將 ${ok} 個原壓縮檔移到資源回收筒` });
+  };
   return (
     <div className="jobs open">
       <button className="jobs-head" onClick={onClose} title="收起來（左側欄的「下載」可以再打開）">
         下載 / 安裝 {active ? `（${active}）` : ''} <span>▾</span>
       </button>
-      {(downloading.length > 1 || resumable.length > 1 || retryable.length > 1 || finished.length > 1 || failed.length > 1 || updates.length > 1 || bulk.msg || bulk.busy) && (
+      {(downloading.length > 1 || resumable.length > 1 || retryable.length > 1 || finished.length > 1 || failed.length > 1 || updates.length > 1 || trashableLocals.length > 1 || bulk.msg || bulk.busy) && (
         <div className="jobs-bulk">
           {updates.length > 1 && !bulk.busy && <button className="link" onClick={installUpdates}>全部安裝更新（{updates.length}）</button>}
           {bulk.busy && <span>安裝中…</span>}
           {downloading.length > 1 && <button className="link" onClick={() => downloading.forEach((j) => api.pauseJob(j.id))}>全部暫停</button>}
           {resumable.length > 1 && <button className="link" onClick={() => resumable.forEach((j) => api.resumeJob(j.id))}>全部繼續（{resumable.length}）</button>}
           {retryable.length > 1 && <button className="link" onClick={() => retryable.forEach((j) => api.retryJob?.(j.id))}>全部重試（{retryable.length}）</button>}
+          {trashableLocals.length > 1 && <button className="link" onClick={trashAllLocals}>清原壓縮檔（{trashableLocals.length}）</button>}
           {finished.length > 1 && <button className="link" onClick={() => finished.forEach((j) => onDismiss(j))}>清除已完成（{finished.length}）</button>}
           {failed.length > 1 && <button className="link" onClick={() => failed.forEach((j) => onDismiss(j))}>清除失敗（{failed.length}）</button>}
           {bulk.msg && <span role="status">{bulk.msg}</span>}
@@ -130,7 +140,7 @@ export function JobsPanel({ jobs: propJobs, open, onClose, onInstall, onDismiss,
                 {j.status === 'done' && onShowInstalled && j.installedPath && j.installedLoader !== 'eff' && <button className="link" onClick={() => onShowInstalled(j.gameId, j.installedPath)}>在清單裡看</button>}
                 {j.status === 'done' && <button className="link" onClick={() => api.openPath(j.installedLoader === 'eff' ? 'EFF' : j.gameId, j.installedPath)}>開啟資料夾</button>}
                 {j.status === 'done' && j.source === 'local' && j.localPath && !j.localTrashed && (
-                  <button className="link" title="把原本拖入安裝的壓縮檔移到資源回收筒以釋放空間" onClick={() => api.trashLocalJob?.(j.id).catch(() => {})}>清原壓縮檔</button>
+                  <button className="link" title="把原本拖入安裝的壓縮檔移到資源回收筒以釋放空間" onClick={() => api.trashLocalJob?.(j.id).catch((e) => setBulk({ busy: false, msg: `清除失敗：${errText(e)}` }))}>清原壓縮檔</button>
                 )}
                 {/* 安裝中主程序不接受移除：按了沒反應的按鈕不要放 */}
                 {j.status !== 'installing' && (
@@ -189,14 +199,22 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
   };
   const [catQuery, setCatQuery] = useState('');
   const catNeedle = catQuery.trim().toLowerCase();
+  const matchedChars = useMemo(() => (catNeedle ? sortedChars.filter((c) => `${c.nameTw || ''} ${c.name || ''} ${c.en || ''}`.toLowerCase().includes(catNeedle)) : sortedChars), [sortedChars, catNeedle]);
+  const matchedCats = useMemo(() => (catNeedle ? otherCats.filter((c) => `${c.displayName || ''} ${c.name || ''}`.toLowerCase().includes(catNeedle)) : otherCats), [otherCats, catNeedle]);
   const filteredChars = useMemo(() => {
     if (!catNeedle) return sortedChars;
-    return sortedChars.filter((c) => `char:${c.id}` === target || `${c.nameTw || ''} ${c.name || ''} ${c.en || ''}`.toLowerCase().includes(catNeedle));
-  }, [sortedChars, catNeedle, target]);
+    return sortedChars.filter((c) => `char:${c.id}` === target || matchedChars.includes(c));
+  }, [sortedChars, catNeedle, target, matchedChars]);
   const filteredCats = useMemo(() => {
     if (!catNeedle) return otherCats;
-    return otherCats.filter((c) => `cat:${c.name}` === target || `${c.displayName || ''} ${c.name || ''}`.toLowerCase().includes(catNeedle));
-  }, [otherCats, catNeedle, target]);
+    return otherCats.filter((c) => `cat:${c.name}` === target || matchedCats.includes(c));
+  }, [otherCats, catNeedle, target, matchedCats]);
+  // 搜尋結果唯一命中時自動選取，避免忘記手動切下拉而誤裝到「不分類」
+  useEffect(() => {
+    if (!catNeedle) return;
+    if (matchedChars.length === 1 && matchedCats.length === 0) setTarget(`char:${matchedChars[0].id}`);
+    else if (matchedChars.length === 0 && matchedCats.length === 1) setTarget(`cat:${matchedCats[0].name}`);
+  }, [catNeedle, matchedChars, matchedCats]);
   // 終末地的 EFF MOD：每次問要裝到 EFF 還是 XXMI（取代既有版本時預設沿用原本的位置）
   const askLoader = job.gameId === 'EFMI' && a.effMod;
   const [loader, setLoader] = useState(askLoader ? (job.replaceLoader === 'eff' ? 'eff' : '') : 'xxmi');
@@ -295,8 +313,19 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
         )}
         {!toEff && !replacing && <label>放到哪個分類
           {sortedChars.length > 10 && (
-            <input className="search install-cat-search" placeholder="搜尋角色或分類…" aria-label="搜尋角色或分類"
-              value={catQuery} onChange={(e) => setCatQuery(e.target.value)} />
+            <div className="search-wrap install-cat-search">
+              <input className="search" placeholder="搜尋角色或分類…（Enter 選第一筆）" aria-label="搜尋角色或分類"
+                value={catQuery} onChange={(e) => setCatQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && catQuery) { e.stopPropagation(); setCatQuery(''); }
+                  else if (e.key === 'Enter' && catNeedle) {
+                    e.preventDefault();
+                    if (matchedChars.length) setTarget(`char:${matchedChars[0].id}`);
+                    else if (matchedCats.length) setTarget(`cat:${matchedCats[0].name}`);
+                  }
+                }} />
+              {catQuery && <button type="button" className="search-clear" onClick={() => setCatQuery('')} title="清除搜尋" aria-label="清除搜尋">✕</button>}
+            </div>
           )}
           <select className="sel wide" value={target} onChange={(e) => setTarget(e.target.value)}>
             <option value="">不分類（直接放在 Mods）</option>

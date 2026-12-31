@@ -97,36 +97,40 @@ function register(ipcMain, ctx) {
     return efLoading;
   }
 
-  /** 終末地圖示：森空島 wiki 的干員 / 武器 / 物品目錄，用名稱對應（有快取） */
+  /** 終末地圖示：森空島 wiki 的干員 / 武器 / 物品目錄，用名稱對應（有快取與併發去重） */
   function readEfIcons() { try { return JSON.parse(fs.readFileSync(iconsFile(), 'utf8')); } catch { return null; } }
+  let inFlightIcons = null;
   async function efIcons({ refresh = false } = {}) {
     const cached = readEfIcons();
     if (cached && !refresh) return cached;
-    try {
-      const w = await ctx.loadWiki();
-      const map = {};
-      // 干員、武器、物品、貴重品庫…都可能有材料圖示；排除影音與情報類
-      const skip = new Set(['游戏视频', '游戏壁纸', '情报资讯']);
-      const prefer = ['干员', '武器', '物品'];
-      const cats = [...w.catalogs, ...(w.skport?.catalogs || [])].filter((c) => !skip.has(c.sub)).sort((a, b) => (prefer.includes(b.sub) ? 1 : 0) - (prefer.includes(a.sub) ? 1 : 0));
-      for (const cat of cats) {
-        for (const it of cat.items) {
-          const k = normalizeName(toTw(it.name));
-          if (it.cover && !map[k]) map[k] = it.cover;
+    if (inFlightIcons) return inFlightIcons;
+    inFlightIcons = (async () => {
+      try {
+        const w = await ctx.loadWiki();
+        const map = {};
+        // 干員、武器、物品、貴重品庫…都可能有材料圖示；排除影音與情報類
+        const skip = new Set(['游戏视频', '游戏壁纸', '情报资讯']);
+        const prefer = ['干员', '武器', '物品'];
+        const cats = [...w.catalogs, ...(w.skport?.catalogs || [])].filter((c) => !skip.has(c.sub)).sort((a, b) => (prefer.includes(b.sub) ? 1 : 0) - (prefer.includes(a.sub) ? 1 : 0));
+        for (const cat of cats) {
+          for (const it of cat.items) {
+            const k = normalizeName(toTw(it.name));
+            if (it.cover && !map[k]) map[k] = it.cover;
+          }
         }
+        writeJsonQuiet(iconsFile(), map);
+        return map;
+      } catch {
+        return cached || {};
       }
-      fs.mkdirSync(path.dirname(iconsFile()), { recursive: true });
-      fs.writeFileSync(iconsFile(), JSON.stringify(map));
-      return map;
-    } catch {
-      return cached || {};
-    }
+    })().finally(() => { inFlightIcons = null; });
+    return inFlightIcons;
   }
 
   // ---------- 清單 / 模型 / 材料目錄 ----------
   async function entities(gameId) {
     if (gameId === 'EFMI') {
-      const [d, icons] = [await ef(), await efIcons()];
+      const [d, icons] = await Promise.all([ef(), efIcons()]);
       await refreshPreview();
       const known = new Set([...d.characters, ...d.weapons].flatMap((m) => [m.id, m.name]));
       const preview = [...readPreview().characters, ...readPreview().weapons].filter((m) => !known.has(m.id) && !known.has(m.name)); // 實裝後就用資料表的
@@ -151,69 +155,79 @@ function register(ipcMain, ctx) {
     return out;
   }
 
+  const inFlightModel = new Map();
   async function model(gameId, kind, id) {
     const key = `${gameId}:${kind}:${id}`;
     const memo = models.get(key);
     if (memo && Date.now() < memo.until) return memo.value;
-    let m;
-    let ttl = MEMO_MS;
-    if (gameId === 'EFMI') {
-      const d = await ef();
-      const icons = await efIcons();
-      const part = (x) => (kind === 'character' ? x.characters : x.weapons);
-      const early = part(readPreview()).find((x) => x.id === id);
-      // 預覽時加的目標，實裝後改用資料表的（官方和資料表的 id 可能不同，用名字接）
-      m = part(d).find((x) => x.id === id) || (early && part(d).find((x) => x.name === early.name)) || early;
-      if (!m) throw new Error('找不到這個養成目標');
-      m = { ...m, icon: m.icon || efIconFor(icons, m.name, m.id) };
-    } else {
-      const c = await codexOrNull(gameId);
-      const section = c?.sections.find((s) => (kind === 'character' ? s.kind === 'character' : ['lightcone', 'weapon'].includes(s.kind)));
-      const meta = section?.items.find((x) => x.id === String(id)) || {};
-      const version = c?.versions?.latest;
-      const hit = await disk.get(gameId, `${kind}:${id}`, version, () => {
-        if (!version) throw new Error('讀不到遊戲資料版本（沒有連上網路？）');
-        return nanoka.buildModel(gameId, kind, id, version, { name: meta.name, icon: meta.icon, rarity: meta.rarity });
-      });
-      m = hit.data;
-      if (hit.staleAt) {
-        ttl = STALE_MEMO_MS;
-        m = { ...m, notes: [...(m.notes || []), `讀不到最新資料，${m.name}用的是 ${day(hit.staleAt)} 下載的養成資料`] };
+    if (inFlightModel.has(key)) return inFlightModel.get(key);
+    const job = (async () => {
+      let m;
+      let ttl = MEMO_MS;
+      if (gameId === 'EFMI') {
+        const [d, icons] = await Promise.all([ef(), efIcons()]);
+        const part = (x) => (kind === 'character' ? x.characters : x.weapons);
+        const early = part(readPreview()).find((x) => x.id === id);
+        // 預覽時加的目標，實裝後改用資料表的（官方和資料表的 id 可能不同，用名字接）
+        m = part(d).find((x) => x.id === id) || (early && part(d).find((x) => x.name === early.name)) || early;
+        if (!m) throw new Error('找不到這個養成目標');
+        m = { ...m, icon: m.icon || efIconFor(icons, m.name, m.id) };
+      } else {
+        const c = await codexOrNull(gameId);
+        const section = c?.sections.find((s) => (kind === 'character' ? s.kind === 'character' : ['lightcone', 'weapon'].includes(s.kind)));
+        const meta = section?.items.find((x) => x.id === String(id)) || {};
+        const version = c?.versions?.latest;
+        const hit = await disk.get(gameId, `${kind}:${id}`, version, () => {
+          if (!version) throw new Error('讀不到遊戲資料版本（沒有連上網路？）');
+          return nanoka.buildModel(gameId, kind, id, version, { name: meta.name, icon: meta.icon, rarity: meta.rarity });
+        });
+        m = hit.data;
+        if (hit.staleAt) {
+          ttl = STALE_MEMO_MS;
+          m = { ...m, notes: [...(m.notes || []), `讀不到最新資料，${m.name}用的是 ${day(hit.staleAt)} 下載的養成資料`] };
+        }
       }
-    }
-    models.set(key, { until: Date.now() + ttl, value: m });
-    return m;
+      models.set(key, { until: Date.now() + ttl, value: m });
+      return m;
+    })().finally(() => inFlightModel.delete(key));
+    inFlightModel.set(key, job);
+    return job;
   }
 
+  const inFlightCatalog = new Map();
   async function catalog(gameId) {
     const memo = catalogs.get(gameId);
     if (memo && Date.now() < memo.until) return memo;
-    let items;
-    let note = null;
-    let ttl = MEMO_MS;
-    if (gameId === 'EFMI') {
-      const d = await ef();
-      const icons = await efIcons();
-      items = Object.fromEntries(Object.entries({ ...readPreview().items, ...d.items }).map(([id, it]) => [id, { name: it.name, rarity: it.rarity, icon: it.icon || efIconFor(icons, it.name, id) }]));
-    } else {
-      const version = (await codexOrNull(gameId))?.versions?.latest;
-      try {
-        const hit = await disk.get(gameId, 'items', version, () => {
-          if (!version) throw new Error('讀不到遊戲資料版本');
-          return nanoka.itemCatalog(gameId, version);
-        });
-        items = hit.data;
-        if (hit.staleAt) ttl = STALE_MEMO_MS;
-      } catch {
-        // 名稱清單抓不到不該讓整個計算失敗：數量照算，名稱先顯示代號
-        items = {};
-        ttl = 0;
-        note = '讀不到材料名稱清單，材料先用代號顯示；連上網路後改一下任何設定就會重讀';
+    if (inFlightCatalog.has(gameId)) return inFlightCatalog.get(gameId);
+    const job = (async () => {
+      let items;
+      let note = null;
+      let ttl = MEMO_MS;
+      if (gameId === 'EFMI') {
+        const [d, icons] = await Promise.all([ef(), efIcons()]);
+        items = Object.fromEntries(Object.entries({ ...readPreview().items, ...d.items }).map(([id, it]) => [id, { name: it.name, rarity: it.rarity, icon: it.icon || efIconFor(icons, it.name, id) }]));
+      } else {
+        const version = (await codexOrNull(gameId))?.versions?.latest;
+        try {
+          const hit = await disk.get(gameId, 'items', version, () => {
+            if (!version) throw new Error('讀不到遊戲資料版本');
+            return nanoka.itemCatalog(gameId, version);
+          });
+          items = hit.data;
+          if (hit.staleAt) ttl = STALE_MEMO_MS;
+        } catch {
+          // 名稱清單抓不到不該讓整個計算失敗：數量照算，名稱先顯示代號
+          items = {};
+          ttl = 0;
+          note = '讀不到材料名稱清單，材料先用代號顯示；連上網路後改一下任何設定就會重讀';
+        }
       }
-    }
-    const entry = { until: Date.now() + ttl, value: items, note };
-    catalogs.set(gameId, entry);
-    return entry;
+      const entry = { until: Date.now() + ttl, value: items, note };
+      catalogs.set(gameId, entry);
+      return entry;
+    })().finally(() => inFlightCatalog.delete(gameId));
+    inFlightCatalog.set(gameId, job);
+    return job;
   }
 
   async function pools(gameId) {
@@ -241,6 +255,8 @@ function register(ipcMain, ctx) {
     const results = new Array(entries.length);
     let nextIdx = 0;
     const CONCURRENCY = Math.min(4, Math.max(1, entries.length));
+    const poolsP = pools(gameId);
+    const catalogP = catalog(gameId);
     const worker = async () => {
       while (nextIdx < entries.length) {
         const i = nextIdx++;
@@ -248,16 +264,14 @@ function register(ipcMain, ctx) {
         try { results[i] = { ok: true, model: await model(gameId, cfg.kind, cfg.id), cfg }; } catch (e) { results[i] = { ok: false, cfg, error: e.message }; }
       }
     };
-    await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+    const [p, { value: items, note }] = await Promise.all([poolsP, catalogP, ...Array.from({ length: CONCURRENCY }, worker)]);
     const list = [];
     const failed = []; // 讀不到的目標要告訴介面，否則總量少算了也看不出來
     for (const r of results) {
       if (r.ok) list.push({ model: r.model, cfg: r.cfg });
       else if (!r.cfg.off) failed.push({ key: r.cfg.key, kind: r.cfg.kind, id: r.cfg.id, error: r.error });
     }
-    const p = await pools(gameId);
     const result = calc.summarize(list, p, plan.inventory || {});
-    const { value: items, note } = await catalog(gameId);
     const expItemIds = new Set(Object.values(p).flatMap((x) => x.items.map((i) => i.id)));
     const info = (id) => items[id] || { name: id, icon: null, rarity: 1 };
     return {
@@ -379,10 +393,10 @@ function register(ipcMain, ctx) {
   });
 
   ipcMain.handle('planner:refresh', async (_e, gameId) => {
-    models.clear();
+    for (const k of models.keys()) if (k.startsWith(`${gameId}:`)) models.delete(k);
     catalogs.delete(gameId);
     disk.expire(gameId);
-    if (gameId === 'EFMI') { await ef(true); await efIcons({ refresh: true }); }
+    if (gameId === 'EFMI') await Promise.all([ef(true), efIcons({ refresh: true })]);
     return true;
   });
   const trimMemory = () => {

@@ -142,6 +142,7 @@ function createShowcase(ctx) {
     if (!raws.has(key)) {
       const json = await request(gameId, uid);
       const fetchedAt = now();
+      if (raws.size >= 20) raws.delete(raws.keys().next().value);
       raws.set(key, { json, fetchedAt, nextAt: fetchedAt + Math.max(MIN_TTL, Number(json.ttl) || 0) * 1000 });
     }
     return raws.get(key);
@@ -149,9 +150,13 @@ function createShowcase(ctx) {
 
   async function fetchShowcase(gameId, uid) {
     dropped.delete(`${gameId}:${uid}`);
+    // 並行啟動對照表與圖鑑載入，和 Enka 查詢重疊 I/O，同時不遮蔽 Enka 本身的錯誤
+    const metaP = Promise.all([tables.load(gameId), codexOf(gameId)]).then((v) => ({ ok: true, v }), (err) => ({ ok: false, err }));
     const { json, fetchedAt, nextAt } = await rawOf(gameId, uid);
     const lang = langOf();
-    let [table, codex] = await Promise.all([tables.load(gameId), codexOf(gameId)]);
+    const meta = await metaP;
+    if (!meta.ok) throw meta.err;
+    let [table, codex] = meta.v;
     const extras = { lang, codex };
     let data = take[gameId](json, table, extras);
     if (data.missing.length) {

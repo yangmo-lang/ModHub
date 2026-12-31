@@ -28,6 +28,7 @@ export default function CommandPalette({ commands, onClose, note }) {
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(0);
   const listRef = useRef(null);
+  const mousePos = useRef({ x: -1, y: -1 });
   const [recentIds] = useState(loadRecent);
 
   const results = useMemo(() => {
@@ -76,7 +77,13 @@ export default function CommandPalette({ commands, onClose, note }) {
               <React.Fragment key={`${c.group}:${c.id}`}>
                 {head && <div className="pal-group">{head}</div>}
                 <button type="button" role="option" aria-selected={i === activeIdx} className={`pal-item ${i === activeIdx ? 'pal-on' : ''}`}
-                  onMouseEnter={() => setSel(i)} onClick={(e) => run(c, e.shiftKey)}>
+                  onMouseMove={(e) => {
+                    if (e.clientX !== mousePos.current.x || e.clientY !== mousePos.current.y) {
+                      mousePos.current = { x: e.clientX, y: e.clientY };
+                      if (sel !== i) setSel(i);
+                    }
+                  }}
+                  onClick={(e) => run(c, e.shiftKey)}>
                   <span className="pal-label" title={c.label}>{c.label}</span>
                   {c.hint && <small className="muted">{c.hint}</small>}
                   {q.trim() && <small className="pal-tag">{c.group}</small>}

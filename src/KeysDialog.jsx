@@ -129,6 +129,11 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false, onTr
   // EFF 的滑桿（[ControlN]）另外列
   const controls = useMemo(() => (list || []).filter((b) => b.kind === 'control'), [list]);
   const binds = useMemo(() => (list || []).filter((b) => b.kind !== 'control'), [list]);
+  const filteredControls = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    if (!s) return controls;
+    return controls.filter((c) => [c.label, c.variable, c.section].some((x) => x && String(x).toLowerCase().includes(s)));
+  }, [controls, q]);
   const filteredBinds = useMemo(() => {
     const s = q.trim().toLowerCase();
     if (!s) return binds;
@@ -139,6 +144,20 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false, onTr
       ...(b.vars || []).flatMap((v) => [v.name, ...(v.values || [])]),
     ].some((x) => x && String(x).toLowerCase().includes(s)));
   }, [binds, q]);
+  // 偵測同一個 MOD 裡多個功能綁定到相同按鍵（合併型 MOD 常見）
+  const dupKeys = useMemo(() => {
+    const byKey = new Map();
+    for (const b of binds) {
+      for (const k of b.keys || []) {
+        const id = String(k.raw || k.text || '').trim().toLowerCase();
+        if (!id) continue;
+        const arr = byKey.get(id) || [];
+        arr.push(b.label || b.section);
+        byKey.set(id, arr);
+      }
+    }
+    return byKey;
+  }, [binds]);
   const groups = useMemo(() => byFile(filteredBinds), [filteredBinds]);
   const hasPad = (list || []).some((b) => b.keys?.some((k) => k.gamepad));
   const fmt = (v) => (v === null || v === undefined ? '—' : Number.isInteger(v) ? String(v) : v.toFixed(2));
@@ -150,7 +169,7 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false, onTr
       const vals = (b.vars || []).map((v) => `${v.name.replace(/^\$/, '')}${v.values.length ? `=${v.values.join('/')}` : ''}`).join(', ');
       lines.push(`${ks || '—'}${back ? `（反向 ${back}）` : ''} : ${b.label}${vals ? ` [${vals}]` : ''}`);
     }
-    for (const c of controls) lines.push(`滑桿 ${c.label} (${c.variable.replace(/^\$/, '')}): ${fmt(c.value ?? c.default)} [${fmt(c.min)}..${fmt(c.max)}]`);
+    for (const c of filteredControls) lines.push(`滑桿 ${c.label} (${c.variable.replace(/^\$/, '')}): ${fmt(c.value ?? c.default)} [${fmt(c.min)}..${fmt(c.max)}]`);
     navigator.clipboard?.writeText(lines.join('\n')).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1800); }).catch(() => {});
   };
 
@@ -163,9 +182,16 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false, onTr
           有「條件」的按鍵只在條件成立時有效（例如角色在畫面上）。
         </p>
         {triggerMsg && <div className={`ov-msg ${triggerMsg.kind || ''}`} role={triggerMsg.kind === 'error' ? 'alert' : 'status'} style={{ margin: '0 0 6px' }}>{triggerMsg.text}</div>}
-        {(hasPad || binds.length >= 6) && (
+        {(hasPad || binds.length + controls.length >= 6) && (
           <div className="row">
-            {binds.length >= 6 && <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜尋按鍵或功能…" aria-label="搜尋按鍵" style={{ maxWidth: 220 }} />}
+            {binds.length + controls.length >= 6 && (
+              <div className="search-wrap" style={{ maxWidth: 220 }}>
+                <input className="search" value={q} onChange={(e) => setQ(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.preventDefault(); e.stopPropagation(); setQ(''); } }}
+                  placeholder="搜尋按鍵、滑桿或功能…" aria-label="搜尋按鍵" />
+                {q && <button type="button" className="search-clear" onClick={() => setQ('')} title="清除搜尋" aria-label="清除搜尋">✕</button>}
+              </div>
+            )}
             {hasPad && <label className="check"><input type="checkbox" checked={showPad} onChange={(e) => setShowPad(e.target.checked)} />顯示手把按鍵</label>}
           </div>
         )}
@@ -174,10 +200,10 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false, onTr
         {list && !list.length && !err && <div className="empty">這個 MOD 沒有設定按鍵或滑桿</div>}
         <div className="keys-list">
           {!compact && <OptionsSection gameId={gameId} mod={mod} />}
-          {controls.length > 0 && (
+          {filteredControls.length > 0 && (
             <section className="ctl-section">
               <h4 className="ctl-title">滑桿（EFF：遊戲內按 Insert 開面板調整，數值存在 state.ini）</h4>
-              {controls.map((c) => {
+              {filteredControls.map((c) => {
                 const v = c.value ?? c.default;
                 const pct = v === null || c.max === c.min ? 0 : Math.max(0, Math.min(100, ((v - c.min) / (c.max - c.min)) * 100));
                 return (
@@ -194,17 +220,23 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false, onTr
               })}
             </section>
           )}
-          {q.trim() && filteredBinds.length === 0 && <div className="empty small">沒有符合「{q.trim()}」的按鍵</div>}
+          {q.trim() && filteredBinds.length === 0 && filteredControls.length === 0 && <div className="empty small">沒有符合「{q.trim()}」的按鍵或滑桿</div>}
           {compact ? <KeyCards binds={filteredBinds} showPad={showPad} onTrigger={onTrigger} triggerBusy={triggerBusy} /> : groups.map(([file, rows]) => (
             <section key={file}>
               {groups.length > 1 && <h4 title={file}>{file}</h4>}
               <table className="keys-table">
                 <thead><tr><th>按鍵</th><th>功能</th><th>方式</th><th>切換的值</th></tr></thead>
                 <tbody>
-                  {rows.map((b) => (
+                  {rows.map((b) => {
+                    const dupHits = (b.keys || []).flatMap((k) => {
+                      const arr = dupKeys.get(String(k.raw || k.text || '').trim().toLowerCase()) || [];
+                      return arr.length > 1 ? arr.filter((x) => x !== (b.label || b.section)) : [];
+                    });
+                    return (
                     <tr key={`${b.section}:${b.line}`}>
                       <td className="keys-cell">
                         {keyChips(b.keys, showPad)}
+                        {dupHits.length > 0 && <span className="badge manual" title={`與其他功能共用按鍵：${[...new Set(dupHits)].join('、')}`}>重複</span>}
                         {b.back.length > 0 && <span className="keys-back">反向 {keyChips(b.back, showPad)}</span>}
                       </td>
                       <td>
@@ -221,7 +253,8 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false, onTr
                         ))}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </section>

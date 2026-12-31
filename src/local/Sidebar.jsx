@@ -1,5 +1,5 @@
 import { locale } from '../i18n/index.js';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { hasMods as dragsMods, readPaths } from '../lib/dragMods.js';
 import { api } from '../common.jsx';
 import { Avatar, metaLine } from '../common.jsx';
@@ -76,12 +76,24 @@ const Sidebar = React.memo(function Sidebar({
   category, setCategory, charCats, otherCats, missingChars, showMissing, setShowMissing, createCat, onEditCategory,
   conflictsByCat, onDropMods, onDropFiles, onPickMissing,
 }) {
+  const [catQ, setCatQ] = useState('');
+  const listRef = useRef(null);
   const roleLabel = data.charDb?.roleLabel || '類型';
+  const needle = catQ.trim().toLowerCase();
+  const matchCat = (c) => `${c.displayName || ''} ${c.name || ''} ${c.character?.en || ''}`.toLowerCase().includes(needle);
+  const visCharCats = useMemo(() => (needle ? charCats.filter(matchCat) : charCats), [charCats, needle]); // eslint-disable-line react-hooks/exhaustive-deps
+  const visOtherCats = useMemo(() => (needle ? otherCats.filter(matchCat) : otherCats), [otherCats, needle]); // eslint-disable-line react-hooks/exhaustive-deps
+  const visMissing = useMemo(() => (needle ? missingChars.filter((c) => `${c.nameTw || ''} ${c.name || ''} ${c.en || ''}`.toLowerCase().includes(needle)) : missingChars), [missingChars, needle]);
+  // 切換或從衝突／檢查／線上跳轉分類時，自動將選中項目捲入可視區
+  useEffect(() => {
+    listRef.current?.querySelector('.cat.active')?.scrollIntoView?.({ block: 'nearest' });
+  }, [category]);
   const row = (c) => (
     <CatRow key={c.name} c={c} active={category === c.name} onSelect={setCategory}
       showEdit={!c.virtual && !c.grouped && Boolean(data.charDb)} onEdit={onEditCategory}
       conflictCount={conflictsByCat?.get(c.name) || 0} onDropMods={onDropMods} onDropFiles={onDropFiles} />
   );
+  const showMissingList = showMissing || Boolean(needle);
   return (
     <aside className="cats">
       <div className="cats-head">
@@ -93,6 +105,19 @@ const Sidebar = React.memo(function Sidebar({
           </div>
         )}
         <p>{data.mods.length} 個 MOD · {totalOn} 個啟用</p>
+        {charCats.length + otherCats.length + missingChars.length > 8 && (
+          <div className="search-wrap" style={{ marginTop: 6 }}>
+            <input
+              className="search"
+              placeholder="搜尋角色或分類…"
+              aria-label="搜尋側欄角色或分類"
+              value={catQ}
+              onChange={(e) => setCatQ(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Escape' && catQ) { e.stopPropagation(); setCatQ(''); } }}
+            />
+            {catQ && <button type="button" className="search-clear" onClick={() => setCatQ('')} title="清除搜尋" aria-label="清除搜尋">✕</button>}
+          </div>
+        )}
         {data.charDbSupported && (
           <div className="chardb">
             <span title={data.charDb ? `同步於 ${new Date(data.charDb.syncedAt).toLocaleString(locale())}` : ''}>
@@ -132,20 +157,25 @@ const Sidebar = React.memo(function Sidebar({
           </div>
         )}
       </div>
-      <div className="cat-list">
-        <div className={`cat ${category === ALL ? 'active' : ''}`} onClick={() => setCategory(ALL)} role="button" aria-pressed={category === ALL} {...keyClick(() => setCategory(ALL))}>
-          <div className="cat-cover all">全</div>
-          <div className="cat-text"><b>全部</b><small>{visibleCount}</small></div>
-        </div>
-        {charCats.map(row)}
-        {otherCats.length > 0 && charCats.length > 0 && <div className="section-label">其他分類</div>}
-        {otherCats.map(row)}
-        {missingChars.length > 0 && (
+      <div className="cat-list" ref={listRef}>
+        {!needle && (
+          <div className={`cat ${category === ALL ? 'active' : ''}`} onClick={() => setCategory(ALL)} role="button" aria-pressed={category === ALL} {...keyClick(() => setCategory(ALL))}>
+            <div className="cat-cover all">全</div>
+            <div className="cat-text"><b>全部</b><small>{visibleCount}</small></div>
+          </div>
+        )}
+        {visCharCats.map(row)}
+        {visOtherCats.length > 0 && visCharCats.length > 0 && <div className="section-label">其他分類</div>}
+        {visOtherCats.map(row)}
+        {visMissing.length > 0 && (
           <button className="missing-toggle" onClick={() => setShowMissing((v) => !v)}>
-            {showMissing ? '▾' : '▸'} 尚未建立資料夾的角色（{missingChars.length}）
+            {showMissingList ? '▾' : '▸'} 尚未建立資料夾的角色（{visMissing.length}）
           </button>
         )}
-        {showMissing && missingChars.map((c) => <MissingRow key={c.id} c={c} busy={busy} createCat={createCat} onDropMods={onDropMods} onDropFiles={onDropFiles} onPick={onPickMissing} />)}
+        {showMissingList && visMissing.map((c) => <MissingRow key={c.id} c={c} busy={busy} createCat={createCat} onDropMods={onDropMods} onDropFiles={onDropFiles} onPick={onPickMissing} />)}
+        {needle && !visCharCats.length && !visOtherCats.length && !visMissing.length && (
+          <div className="empty small">找不到「{catQ.trim()}」</div>
+        )}
       </div>
     </aside>
   );

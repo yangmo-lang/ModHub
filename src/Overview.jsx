@@ -75,7 +75,7 @@ export function todayTodos(games, { sign, notes } = {}, now = new Date()) {
     if (n?.loggedIn && !n.error && (!n.stale || sameGameDay(n.stale.at, now))) {
       known = true;
       for (const it of n.items || []) if (!it.done && !NOT_DAILY.test(it.label)) add(it.label, `${it.label} ${it.value}`, g.daily ? 'daily' : undefined); // 有自動每日的可以直接去跑
-      if (n.stamina?.max > 0 && !n.stamina.fullAt) add('stamina', `${n.stamina.label}已滿`);
+      if (n.stamina?.max > 0 && (!n.stamina.fullAt || n.stamina.fullAt <= now.getTime())) add('stamina', `${n.stamina.label}已滿`);
       if (n.expeditions?.total > 0 && n.expeditions.done >= n.expeditions.total) add('expedition', '派遣可領取');
     }
     const d = g.daily;

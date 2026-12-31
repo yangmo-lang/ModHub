@@ -250,21 +250,63 @@ export default function Teams({ gameId, data, showToast, onExport, onRelics, onO
 
   return (
     <div className="teams">
-      {teams.length > 0 && (
-        <div className="teams-bar">
-          {addButton}
-          <button type="button" className="btn" onClick={() => exportTeams(teams)}>🖼 配隊圖</button>
-          {teams.length > 1 && !picking && (
-            <button type="button" className="btn" onClick={() => { setPicking(true); setPickedIds(new Set()); }}>☑ 選擇多隊匯出</button>
-          )}
-          {picking && (
-            <>
-              <button type="button" className="btn primary" disabled={!pickedTeams.length} onClick={() => { exportTeams(pickedTeams); setPicking(false); }}>🖼 匯出所選（{pickedTeams.length} 隊）</button>
-              <button type="button" className="btn" onClick={() => setPicking(false)}>取消</button>
-            </>
-          )}
-        </div>
-      )}
+      {teams.length > 0 && (() => {
+        const dupNames = [];
+        if (picking && pickedTeams.length > 1) {
+          const seen = new Set();
+          for (const t of pickedTeams) {
+            for (const id of t.members) {
+              if (seen.has(id)) {
+                const name = charMap.get(id)?.name || id;
+                if (!dupNames.includes(name)) dupNames.push(name);
+              }
+              seen.add(id);
+            }
+          }
+        }
+        const copyPickedText = () => {
+          const text = pickedTeams.map((team) => {
+            const members = team.members.map((id) => {
+              const c = charMap.get(id);
+              return c ? `${c.name}${c.weapon?.name ? `(${c.weapon.name})` : ''}` : id;
+            }).join(' / ');
+            return `${team.name}：${members}${gameId === 'ZZMI' && team.buddy?.name ? ` + ${team.buddy.name}` : ''}`;
+          }).join('\n');
+          navigator.clipboard?.writeText(text).then(() => showToast?.(`已複製 ${pickedTeams.length} 隊純文字陣容`)).catch(() => showToast?.('無法存取剪貼簿', 'error'));
+        };
+        const removePicked = () => {
+          if (!pickedTeams.length) return;
+          const prev = teams;
+          const next = teams.filter((t) => !pickedIds.has(t.id));
+          saveTeams(gameId, next);
+          setTeams(next);
+          setPicking(false);
+          setPickedIds(new Set());
+          showToast?.(`已刪除 ${pickedTeams.length} 隊`, 'info', {
+            label: '復原',
+            plain: true,
+            run: () => { saveTeams(gameId, prev); setTeams(prev); },
+          });
+        };
+        return (
+          <div className="teams-bar">
+            {addButton}
+            <button type="button" className="btn" onClick={() => exportTeams(teams)}>🖼 配隊圖</button>
+            {teams.length > 1 && !picking && (
+              <button type="button" className="btn" onClick={() => { setPicking(true); setPickedIds(new Set()); }}>☑ 選擇多隊</button>
+            )}
+            {picking && (
+              <>
+                <button type="button" className="btn primary" disabled={!pickedTeams.length} onClick={() => { exportTeams(pickedTeams); setPicking(false); }}>🖼 匯出圖片（{pickedTeams.length}）</button>
+                <button type="button" className="btn" disabled={!pickedTeams.length} onClick={copyPickedText}>📋 複製文字</button>
+                <button type="button" className="btn danger" disabled={!pickedTeams.length} onClick={removePicked}>刪除所選</button>
+                <button type="button" className="btn" onClick={() => setPicking(false)}>取消</button>
+                {dupNames.length > 0 && <span className="error-text">重複角色：{dupNames.join('、')}</span>}
+              </>
+            )}
+          </div>
+        );
+      })()}
       {chars.length > 0 && chars.every((c) => c.sets === undefined) && <p className="card-meta teams-hint">{data.setsError ? `套裝沒讀到：${data.setsError}` : '重新查詢戰績後會顯示套裝'}</p>}
       {cards.length > 0 && <div className="team-list">{cards}</div>}
       {!teams.length && (

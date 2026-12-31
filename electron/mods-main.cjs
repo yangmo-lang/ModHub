@@ -792,8 +792,9 @@ ${modPath}`,
       mods = scanner.scanMods(root, scanOptions(gameId, LIGHT)).mods;
     }
     const importerDir = gameId === eff.EFF_ID ? '' : path.join(S().xxmiRoot, gameById(gameId).id);
-    const ownFixes = (p) => (importerDir ? shaderFixes.ownedBy(app.getPath('userData'), gameId, presets.modKey(config.modsDirFor(S(), gameId), p)) : []);
-    const r = await health.checkAll(mods, { importerDir, ownFixes, onProgress: (p) => { if (!e.sender.isDestroyed()) e.sender.send('mods:healthProgress', p); } });
+    const modsRoot = importerDir ? config.modsDirFor(S(), gameId) : '';
+    const ownFixes = (p) => (importerDir ? shaderFixes.ownedBy(app.getPath('userData'), gameId, presets.modKey(modsRoot, p)) : []);
+    const r = await health.checkAll(mods, { importerDir, modsRoot, ownFixes, onProgress: (p) => { if (!e.sender.isDestroyed()) e.sender.send('mods:healthProgress', p); } });
     for (const m of r.mods) m.categoryTw = chars.toTw(m.category);
     for (const c of r.categories) c.categoryTw = chars.toTw(c.category);
     // ModHub 放進 ShaderFixes 的：MOD 停用或刪掉後它們還在生效，在檢查裡列出來讓使用者決定
@@ -848,12 +849,27 @@ ${modPath}`,
     if (!fs.existsSync(root)) return [];
     const off = scanner.scanMods(root, scanOptions(id, LIGHT)).mods.filter((m) => !m.enabled);
     const usage = usageStore().get(id);
-    const list = [];
+    const minDays = Math.max(0, Number(days) || 0);
+    const cutoff = Date.now() - minDays * archive.DAY;
+    // 先依停用天數過濾出符合門檻的候選，再併發計算目錄大小（避免對未達天數的數百個資料夾逐一掃描）
+    const eligible = [];
     for (const m of off) {
-      const st = await health.dirStats(m.path);
-      list.push({ path: m.path, name: m.name, category: m.category, categoryTw: chars.toTw(m.category), enabled: false, size: st.size, mtime: m.mtime, key: presets.modKey(root, m.path) });
+      const key = presets.modKey(root, m.path);
+      const since = usage[key] || m.mtime || 0;
+      if (since && since <= cutoff) eligible.push({ m, key });
     }
-    return archive.candidates(list, usage, { days: Math.max(0, Number(days) || 0) });
+    const list = new Array(eligible.length);
+    let idx = 0;
+    const workers = Math.min(8, eligible.length);
+    await Promise.all(Array.from({ length: workers }, async () => {
+      while (idx < eligible.length) {
+        const i = idx++;
+        const { m, key } = eligible[i];
+        const st = await health.dirStats(m.path);
+        list[i] = { path: m.path, name: m.name, category: m.category, categoryTw: chars.toTw(m.category), enabled: false, size: st.size, mtime: m.mtime, key };
+      }
+    }));
+    return archive.candidates(list, usage, { days: minDays });
   });
   ipcMain.handle('archive:list', (_e, gameId) => archive.list(archiveRoot(), gameId === eff.EFF_ID ? 'EFF' : gameById(gameId).id));
   ipcMain.handle('archive:archive', async (_e, gameId, paths) => {
@@ -885,7 +901,7 @@ ${modPath}`,
     if (target !== root && (!backups.list(root, { withSize: false }).some((b) => b.path === target))) throw new Error('找不到這份備份');
     return shell.openPath(target);
   });
-  ipcMain.handle('backups:restore', (_e, id) => {
+  ipcMain.handle('backups:restore', async (_e, id) => {
     const entry = backups.list(backupRoot(), { withSize: false }).find((b) => b.id === id);
     if (!entry) throw new Error('找不到這份備份（可能已經刪除）');
     const gameId = gameById(entry.gameId).id;
@@ -895,7 +911,7 @@ ${modPath}`,
     const current = backups.currentOf(entry, mods, modsRoot);
     // 分不出是不是同一個，而且同一頁的 MOD 還開著：另外放、先停用，免得兩份在遊戲裡打架
     const asDisabled = !current && Boolean(entry.source && entry.modId) && mods.some((m) => m.enabled && m.origin?.source === entry.source && String(m.origin.modId) === String(entry.modId));
-    const dest = backups.restore(backupRoot(), id, { modsRoot, current, asDisabled });
+    const dest = await backups.restoreAsync(backupRoot(), id, { modsRoot, current, asDisabled });
     return { path: dest, gameId, swapped: Boolean(current), asDisabled };
   });
 

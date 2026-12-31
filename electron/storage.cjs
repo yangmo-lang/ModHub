@@ -170,6 +170,7 @@ async function clearCache({ session, userDataDir, isOnline = () => true, isBusy 
     } catch (e) { console.warn('清除快取失敗：', e); }
   }
   await clearThumbs(userDataDir);
+  try { require('./thumbs.cjs').clearCache?.(); } catch {}
   return { freed: Math.max(0, before - await cacheSize(userDataDir)), skipped };
 }
 

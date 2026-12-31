@@ -1,5 +1,5 @@
 import { locale } from './i18n/index.js';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useDialog } from './lib/useDialog.js';
 import { presetDiff } from './lib/localMods.js';
 import { errText } from './lib/errText.js';
@@ -101,15 +101,22 @@ export default function Presets({ gameId, gameName, enabledCount, mods = [], onC
     showToast(fails.length ? `開始下載 ${ok} 個，${fails.length} 個失敗：${fails[0]}` : `開始下載 ${ok} 個 MOD，下載完會請你確認安裝位置`, fails.length ? 'error' : 'info');
   });
 
+  const [showAllKeys, setShowAllKeys] = useState(false);
+  const diffById = useMemo(() => {
+    const map = new Map();
+    if (Array.isArray(list)) for (const p of list) map.set(p.id, presetDiff(p, mods));
+    return map;
+  }, [list, mods]);
+
   /** 和目前狀態比：是不是現在這一組、差幾個 */
   const now = (p) => {
-    const d = presetDiff(p, mods);
+    const d = diffById.get(p.id);
     if (!d) return null;
     const gone = d.missing ? `，${d.missing} 個已經找不到` : '';
     return d.diff ? <span className="card-meta"> · 和目前差 {d.diff} 個{gone}</span> : <span className="ps-now"> · ✓ 目前{gone}</span>;
   };
   const nothingToDo = confirm && !confirm.plan.toEnable.length && !confirm.plan.toDisable.length;
-  const modByKey = new Map((mods || []).map((m) => [m.key, m]));
+  const modByKey = useMemo(() => new Map((mods || []).map((m) => [m.key, m])), [mods]);
   const labelOf = (k) => {
     const m = modByKey.get(k);
     if (!m) return k;
@@ -158,6 +165,9 @@ export default function Presets({ gameId, gameName, enabledCount, mods = [], onC
                 : list.length === 0 ? <div className="empty small">還沒有組合</div>
                   : list.map((p) => {
                     const isOpen = expanded === p.id;
+                    const d = diffById.get(p.id);
+                    const isCurrent = Boolean(d && d.diff === 0);
+                    const keysToShow = isOpen ? (showAllKeys ? p.keys : p.keys.slice(0, 12)) : [];
                     return (
                     <div key={p.id} className={`ps-item ${p.auto ? 'auto' : ''} ${isOpen ? 'expanded' : ''}`}>
                       <div className="ps-row-top">
@@ -175,8 +185,10 @@ export default function Presets({ gameId, gameName, enabledCount, mods = [], onC
                           <small>{p.count} 個 MOD · {p.auto ? '上次套用組合前' : '更新於'} {when(p.updatedAt)}{now(p)}</small>
                         </div>
                         <div className="ps-actions">
-                          <button className="btn small primary" onClick={() => preview(p)} disabled={busy}>套用…</button>
-                          {p.keys?.length > 0 && <button className="link" onClick={() => setExpanded(isOpen ? null : p.id)}>{isOpen ? '收起' : '內容'}</button>}
+                          <button className={`btn small ${isCurrent ? 'ghost' : 'primary'}`} onClick={() => preview(p)} disabled={busy || isCurrent}>
+                            {isCurrent ? '已套用' : '套用…'}
+                          </button>
+                          {p.keys?.length > 0 && <button className="link" onClick={() => { setExpanded(isOpen ? null : p.id); setShowAllKeys(false); }}>{isOpen ? '收起' : '內容'}</button>}
                           {!p.auto && <button className="link" onClick={() => overwrite(p)} disabled={busy} title="用目前的啟用狀態覆蓋這個組合">覆蓋</button>}
                           {!p.auto && <button className="link" onClick={() => setRenaming({ id: p.id, name: p.name, was: p.name })} disabled={busy}>改名</button>}
                           {!p.auto && <button className="link" onClick={() => share(p)} disabled={busy} title="匯出成檔案給別人；裡面記了每個 MOD 的線上來源">分享</button>}
@@ -184,16 +196,23 @@ export default function Presets({ gameId, gameName, enabledCount, mods = [], onC
                         </div>
                       </div>
                       {isOpen && (
-                        <ul className="ps-keys">
-                          {p.keys.map((k) => {
-                            const m = modByKey.get(k);
-                            return (
-                              <li key={k} className={m ? (m.enabled ? 'on' : 'off') : 'missing'} title={k} translate="no">
-                                {labelOf(k)}{!m ? <small>（找不到）</small> : m.enabled ? <small>（目前啟用）</small> : <small>（目前停用）</small>}
-                              </li>
-                            );
-                          })}
-                        </ul>
+                        <>
+                          <ul className="ps-keys">
+                            {keysToShow.map((k) => {
+                              const m = modByKey.get(k);
+                              return (
+                                <li key={k} className={m ? (m.enabled ? 'on' : 'off') : 'missing'} title={k} translate="no">
+                                  {labelOf(k)}{!m ? <small>（找不到）</small> : m.enabled ? <small>（目前啟用）</small> : <small>（目前停用）</small>}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                          {p.keys.length > 12 && (
+                            <button type="button" className="link" style={{ alignSelf: 'flex-start' }} onClick={() => setShowAllKeys((v) => !v)}>
+                              {showAllKeys ? '收起部分項目' : `顯示全部（共 ${p.keys.length} 個）`}
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                     );

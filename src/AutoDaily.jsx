@@ -67,10 +67,15 @@ export function OneDragonSettings({ onRun, onReopen = onRun, starting = false, o
     } catch (e) { setMsg(errText(e)); } finally { setBusy(false); }
   };
   if (compact && st.found) {
-    if (!st.lastResult && !msg) return null;
+    const sched = st.odScheduleEnabled ? `定時 ${st.odScheduleTime || ''}` : '未定時';
+    const warnText = st.zhtw?.outdated ? '繁中外掛需更新' : '';
     return (
       <div className="update-settings od-settings">
-        <DailyResult tool="od" result={st.lastResult} onRefresh={refresh} onRerun={({ reopen }) => (reopen ? onReopen() : onRun())} rerunDisabled={starting} refreshOnFocus />
+        <div className="row" style={{ alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span className="card-meta">✓ OneDragon · {sched}</span>
+          {warnText && <span className="badge manual">{warnText}</span>}
+        </div>
+        {st.lastResult && <DailyResult tool="od" result={st.lastResult} onRefresh={refresh} onRerun={({ reopen }) => (reopen ? onReopen() : onRun())} rerunDisabled={starting} refreshOnFocus />}
         {msg && <div className="card-meta">{msg}</div>}
       </div>
     );
@@ -251,6 +256,7 @@ function PlanDetail({ p, cfg, busy, onChange }) {
       )}
       <label className="inline">已完成
         <input type="number" min="0" max={p.plan_times} className="od-times" defaultValue={p.run_times} disabled={busy} key={`${p.plan_id}-${p.run_times}`}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
           onBlur={(e) => commitTimes(e, p.run_times, 0, p.plan_times, (run_times) => onChange({ run_times }))} /> / {p.plan_times}
       </label>
     </div>
@@ -270,6 +276,8 @@ export function ChargePlanEditor({ idx, appId = 'charge_plan' }) {
   const [draft, setDraft] = useState({ category: nh ? '恶名狩猎' : '', type: '', mission: '', times: 1 });
   const seq = useRef(0); // 較早送出的讀取比較晚回來時不能蓋掉新的
   const saving = useRef(false);
+  const stepTimers = useRef(new Map());
+  useEffect(() => () => { for (const t of stepTimers.current.values()) clearTimeout(t); }, []);
   const load = () => {
     const n = ++seq.current;
     api.odAppConfig(idx, appId).then((c) => { if (n === seq.current) setCfg(c); }).catch((e) => { if (n === seq.current) setErr(errText(e)); });
@@ -306,6 +314,15 @@ export function ChargePlanEditor({ idx, appId = 'charge_plan' }) {
     const at = findPlan(list, p, i);
     return at < 0 ? null : list.map((x, k) => (k === at ? { ...x, run_times: undefined, ...patch } : x));
   });
+  /** 連續點 ＋ / − 時先更新畫面，防抖 300ms 後一次寫入設定檔，避免連按卡頓 */
+  const stepTimes = (p, i, pid, nextVal) => {
+    setCfg((cur) => (cur ? { ...cur, plan_list: cur.plan_list.map((x, k) => (k === i ? { ...x, plan_times: nextVal } : x)) } : cur));
+    clearTimeout(stepTimers.current.get(pid));
+    stepTimers.current.set(pid, setTimeout(() => {
+      stepTimers.current.delete(pid);
+      edit(p, i, { plan_times: nextVal });
+    }, 300));
+  };
   const remove = (p, i) => change((list) => { const at = findPlan(list, p, i); return at < 0 ? null : list.filter((_, k) => k !== at); });
   const duplicate = (p, i) => change((list) => {
     const at = findPlan(list, p, i);
@@ -348,12 +365,13 @@ export function ChargePlanEditor({ idx, appId = 'charge_plan' }) {
               {dropOf(p) && <small className="od-drop">掉落：{L(dropOf(p))}</small>}
             </span>
             <span className="step-btns">
-              <button type="button" className="icon-btn" disabled={busy || goal <= 1} onClick={() => edit(p, i, { plan_times: Math.max(1, goal - 1) })} title="減少 1 次" aria-label="減少 1 次">−</button>
+              <button type="button" className="icon-btn" disabled={goal <= 1} onClick={() => stepTimes(p, i, pid, Math.max(1, goal - 1))} title="減少 1 次" aria-label="減少 1 次">−</button>
               <label className="inline">次數
                 <input type="number" min="1" max="999" className="od-times" defaultValue={p.plan_times} disabled={busy} key={`${pid}-${p.plan_times}`}
+                  onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
                   onBlur={(e) => commitTimes(e, p.plan_times, 1, 999, (plan_times) => edit(p, i, { plan_times }))} />
               </label>
-              <button type="button" className="icon-btn" disabled={busy || goal >= 999} onClick={() => edit(p, i, { plan_times: Math.min(999, goal + 1) })} title="增加 1 次" aria-label="增加 1 次">＋</button>
+              <button type="button" className="icon-btn" disabled={goal >= 999} onClick={() => stepTimes(p, i, pid, Math.min(999, goal + 1))} title="增加 1 次" aria-label="增加 1 次">＋</button>
             </span>
             <span className="od-move">
               <button type="button" className="icon-btn" disabled={busy} onClick={() => duplicate(p, i)} title="複製這個計畫" aria-label="複製這個計畫">⧉</button>

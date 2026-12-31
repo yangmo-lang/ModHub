@@ -5,7 +5,7 @@
 // 這裡負責列出、還原、刪除（移到資源回收筒）與「每個 MOD 只保留最近 N 份」
 const fs = require('node:fs');
 const path = require('node:path');
-const { moveDir, uniqueTarget, isInside } = require('./installer.cjs');
+const { moveDir, moveDirAsync, uniqueTarget, isInside } = require('./installer.cjs');
 const { fsError, isLoose, demoteCover } = require('./scanner.cjs');
 const { writeJsonQuiet } = require('./json-store.cjs');
 
@@ -240,4 +240,48 @@ function restore(root, id, o) {
   return dest;
 }
 
-module.exports = { followMove, currentOf, list, listAsync, remove, planPrune, prune, autoPrune, restore, dirSize, dirSizeAsync };
+/** restore 的非同步版本：跨磁碟搬移不阻塞主執行緒 */
+async function restoreAsync(root, id, o) {
+  const full = resolveId(root, id);
+  const entry = list(root, { withSize: false }).find((e) => e.path === full);
+  if (!entry?.restorable) throw new Error('這份備份不能自動還原，請開啟資料夾手動處理');
+  const { modsRoot } = o;
+  if (!fs.existsSync(modsRoot)) throw new Error(`找不到 Mods 資料夾：${modsRoot}`);
+  const original = entry.originalRel ? path.resolve(modsRoot, entry.originalRel) : null;
+  let categoryDir = original && isInside(modsRoot, original) ? path.dirname(original) : modsRoot;
+  if (!fs.existsSync(categoryDir)) categoryDir = modsRoot;
+
+  let destName = entry.folder;
+  let bak = '';
+  if (o.current?.path && fs.existsSync(o.current.path)) {
+    if (!isInside(modsRoot, o.current.path)) throw new Error('目前的 MOD 不在 Mods 資料夾內');
+    categoryDir = path.dirname(o.current.path);
+    const curName = path.basename(o.current.path);
+    bak = path.join(path.dirname(full), `${curName}-${Date.now()}`);
+    try { await moveDirAsync(o.current.path, bak); } catch (e) { throw fsError(e, o.current.path); }
+    try { await fs.promises.writeFile(`${bak}.json`, JSON.stringify({ gameId: entry.gameId, originalRel: path.relative(modsRoot, o.current.path), backedUpAt: new Date().toISOString() }, null, 2), 'utf8'); } catch {}
+    destName = curName;
+  }
+  if (o.asDisabled && !/^disabled_?/i.test(destName)) destName = `DISABLED_${destName}`;
+  let dest = path.join(categoryDir, destName);
+  const disabled = /^disabled_?/i.test(destName);
+  const clean = destName.replace(/^DISABLED_?/i, '');
+  if (fs.existsSync(path.join(categoryDir, clean)) || fs.existsSync(path.join(categoryDir, `DISABLED_${clean}`))) {
+    dest = uniqueTarget(categoryDir, clean);
+    if (disabled) dest = path.join(path.dirname(dest), `DISABLED_${path.basename(dest)}`);
+  }
+  try {
+    await moveDirAsync(full, dest);
+  } catch (e) {
+    if (bak) {
+      try { await moveDirAsync(bak, o.current.path); } catch {}
+      try { await fs.promises.rm(`${bak}.json`, { force: true }); } catch {}
+    }
+    throw fsError(e, full);
+  }
+  await fs.promises.rm(`${full}.json`, { force: true }).catch(() => {});
+  if (isLoose(modsRoot, dest)) demoteCover(dest);
+  return dest;
+}
+
+module.exports = { followMove, currentOf, list, listAsync, remove, planPrune, prune, autoPrune, restore, restoreAsync, dirSize, dirSizeAsync };

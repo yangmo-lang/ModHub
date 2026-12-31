@@ -276,8 +276,12 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
           await tools[id].run('chain', close ? { after: 'close' } : {});
           handing = '';
           remember(left());
-          // 監看的結束一定在之後的計時器裡，run 一回來就掛上不會漏掉；也不會收到上一輪監看的
-          const end = await new Promise((resolve) => { waiter = { id, resolve }; });
+          // 監看的結束一定在之後的計時器裡，run 一回來就掛上不會漏掉；加上 3 小時保底逾時避免異常時永久卡鎖
+          const end = await new Promise((resolve) => {
+            const guard = setTimeout(() => { waiter = null; resolve({ summary: null, reason: 'timeout' }); }, 3 * 3600000);
+            guard.unref?.();
+            waiter = { id, resolve: (v) => { clearTimeout(guard); resolve(v); } };
+          });
           waiter = null;
           result = outcome(end.summary, end.reason);
           if (end.reason === 'timeout') note = `${tools[id].label}超過時間上限還沒結束，可能還在操作遊戲，後面的不執行`;

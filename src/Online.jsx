@@ -1,5 +1,5 @@
 import { locale } from './i18n/index.js';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errText, fmtSize } from './common.jsx';
 import { useDialog } from './lib/useDialog.js';
 import { pressable } from './lib/a11y.js';
@@ -186,15 +186,17 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
     loadFavs(false);
     return () => { favRun.current += 1; };
   }, [view, gameId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const loadAuthorsFeed = useCallback(() => {
+    setFeed(null);
+    api.favFeed(gameId)
+      .then((r) => { setFeed(r); api.favMarkSeen(gameId, 'authors'); })
+      .catch((e) => setFeed({ error: errText(e), items: [], authors: [] }));
+  }, [gameId]);
   useEffect(() => {
-    let alive = true;
-    if (view === 'authors') {
-      setFeed(null);
-      api.favFeed(gameId).then((r) => { if (alive) { setFeed(r); api.favMarkSeen(gameId, 'authors'); } }).catch((e) => alive && setFeed({ error: errText(e), items: [], authors: [] }));
-    }
-    return () => { alive = false; };
-  }, [view, gameId]);
-  const isFav = (it) => favKeys.mods.includes(`${it.source}:${it.id}`);
+    if (view === 'authors') loadAuthorsFeed();
+  }, [view, loadAuthorsFeed]);
+  const favModSet = useMemo(() => new Set(favKeys.mods), [favKeys.mods]);
+  const isFav = (it) => favModSet.has(`${it.source}:${it.id}`);
   const toggleFav = async (it) => {
     try {
       const on = await api.favToggleMod(gameId, it);
@@ -418,7 +420,11 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
                 {favs.list.length > favAllowed.length && <span>（已隱藏 {favs.list.length - favAllowed.length} 個成人內容）</span>}
                 {favAllowed.length > 3 && (
                   <>
-                    <input className="search fav-search" placeholder="篩選收藏名稱或作者…" aria-label="篩選收藏" value={favQ} onChange={(e) => setFavQ(e.target.value)} />
+                    <div className="search-wrap fav-search">
+                      <input className="search" placeholder="篩選收藏名稱或作者…" aria-label="篩選收藏" value={favQ} onChange={(e) => setFavQ(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Escape' && favQ) { e.stopPropagation(); setFavQ(''); } }} />
+                      {favQ && <button type="button" className="search-clear" onClick={() => setFavQ('')} title="清除搜尋" aria-label="清除搜尋">✕</button>}
+                    </div>
                     <label className="check"><input type="checkbox" checked={favOnlyNew} onChange={(e) => setFavOnlyNew(e.target.checked)} />只看有更新</label>
                     <label className="check"><input type="checkbox" checked={favOnlyUninstalled} onChange={(e) => setFavOnlyUninstalled(e.target.checked)} />只看未安裝</label>
                   </>
@@ -453,8 +459,9 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
                     <button className="link" aria-label={`取消追蹤 ${a.name}`} title="取消追蹤" onClick={() => toggleAuthor(a)}>×</button>
                   </span>
                 ))}
+                {feed.authors.length > 0 && <button className="link" onClick={loadAuthorsFeed}>↻ 重新整理</button>}
               </div>
-              {feed.error && <div className="error-text">{feed.error}</div>}
+              {feed.error && <div className="error-text">{feed.error} <button className="link" onClick={loadAuthorsFeed}>重試</button></div>}
               {feed.errors?.length > 0 && <div className="card-meta">部分作者讀取失敗：{feed.errors.slice(0, 3).join('；')}</div>}
               <div className="grid">
                 {feed.items.filter((x) => showAdult || !x.adult).map((it) => (
@@ -560,7 +567,7 @@ function TranslateBar({ t, hasText }) {
 }
 
 /** 線上 MOD 卡片（瀏覽、收藏、追蹤作者共用） */
-function OnlineCard({ it, fav, onFav, onOpen, onAuthor, badge }) {
+const OnlineCard = React.memo(function OnlineCard({ it, fav, onFav, onOpen, onAuthor, badge }) {
   return (
     <article className="card online-card" onClick={onOpen} {...pressable(onOpen, it.name)}>
       <div className="thumb">
@@ -578,7 +585,7 @@ function OnlineCard({ it, fav, onFav, onOpen, onAuthor, badge }) {
       </div>
     </article>
   );
-}
+});
 
 // 掃毒結果：[文字, 樣式, 補充說明, 不能下載時按鈕上的字]。GameBanana 其他結果照原文顯示
 const SCAN = {

@@ -403,7 +403,7 @@ function moveModToCategory(modsRoot, modPath, categoryName, avatar) {
     }
   }
   const catDir = createCategory(modsRoot, categoryName, avatar);
-  if (path.resolve(path.dirname(modPath)) === path.resolve(catDir)) return modPath;
+  if (samePath(path.dirname(modPath), catDir)) return modPath;
   const base = path.basename(modPath);
   const target = path.join(catDir, base);
   // 啟用版或停用版任一個在都不行：兩個並存會共用標籤與備註（後來的蓋掉原本的），而且都切換不了
@@ -540,21 +540,27 @@ function demoteCover(modPath) {
   } catch (e) { console.warn('改預覽圖名稱失敗：', e); }
 }
 
-/** 同分類只保留指定 MOD 啟用（一角一皮） */
+/** 同分類只保留指定 MOD 啟用（一角一皮）；中途失敗時盡力還原已停用的 MOD */
 function enableOnly(modsRoot, modPath) {
+  assertInside(modsRoot, modPath);
   const parent = path.dirname(modPath);
-  if (path.resolve(parent) === path.resolve(modsRoot)) {
+  if (samePath(parent, modsRoot)) {
     throw new Error('未分類的 MOD 不支援「只啟用這個」');
   }
   const changed = [];
-  for (const e of safeReaddir(parent)) {
-    if (!e.isDirectory()) continue;
-    const full = path.join(parent, e.name);
-    if (full === modPath || isDisabledName(e.name)) continue;
-    changed.push(setModEnabled(modsRoot, full, false));
+  try {
+    for (const e of fs.readdirSync(parent, { withFileTypes: true })) {
+      if (!e.isDirectory()) continue;
+      const full = path.join(parent, e.name);
+      if (samePath(full, modPath) || isDisabledName(e.name)) continue;
+      changed.push(setModEnabled(modsRoot, full, false));
+    }
+    const newPath = setModEnabled(modsRoot, modPath, true);
+    return { newPath, disabled: changed };
+  } catch (e) {
+    for (const p of changed) { try { setModEnabled(modsRoot, p, true); } catch {} }
+    throw e;
   }
-  const newPath = setModEnabled(modsRoot, modPath, true);
-  return { newPath, disabled: changed };
 }
 
 module.exports = {

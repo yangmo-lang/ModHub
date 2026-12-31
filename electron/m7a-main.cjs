@@ -199,7 +199,9 @@ function register(ipcMain, ctx) {
   };
   ipcMain.handle('m7a:setSettings', async (_e, patch) => {
     const found = need();
+    if (busy) throw new Error('三月七小助手正在準備啟動，請稍後再調整設定');
     if (await processRunning(m7a.EXE)) throw new Error(LOCKED);
+    if (busy) throw new Error('三月七小助手正在準備啟動，請稍後再調整設定');
     return { ...m7aSettings.patchSettings(found, patch), running: false };
   });
 
