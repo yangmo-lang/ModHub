@@ -18,9 +18,11 @@ const SECTION_LABEL = {
 };
 // 介面的 localStorage：只帶使用者自己累積或輸入的資料（白名單）。新增鍵時兩邊要選一邊，測試會掃 src/
 const BP_FAVS = 'modhub.blueprint.favs';
+const BP_SAVED = 'modhub.blueprint.saved';
 const TEAMS = 'modhub.teams.';
 const LOCAL_CARRIED = [
   BP_FAVS, // 一個個按 ☆ 收藏的藍圖
+  BP_SAVED, // 跨來源個人藍圖收藏庫（含自訂名稱、標籤、備註）
   /^modhub\.gachaPlan\.[A-Z]{4}$/, // 抽卡規劃自己填的抽數、貨幣、目標數（鍵名只有遊戲代號，沒有 UID）
   /^modhub\.gachaTwd\.[A-Z]{4}$/, // 自己填的每抽台幣單價
   /^modhub\.gachaRes\.[A-Z]{4}$/, // 角色圖上自己填的抽卡資源數量
@@ -45,6 +47,8 @@ const LOCAL_NOT_CARRIED = {
   'modhub.installDisableOthers': '安裝 MOD 時預設停用同分類其他 MOD',
   'modhub.blueprint.mode': '藍圖分頁停在哪一邊',
   'modhub.blueprint.site': '藍圖分頁上次看的網站',
+  'modhub.blueprint.autoClip': '藍圖網站自動偵測剪貼簿藍圖碼開關',
+  'modhub.blueprint.autoAdd': '藍圖網站複製後自動加入匯入清單開關',
   'modhub.blueprint.importList': '藍圖「匯入遊戲」的暫時清單',
   'modhub.bpconv.route': '跨服轉換上次選的方向',
   'modhub.recordsBanner': '角色圖的顯示選項',
@@ -130,6 +134,26 @@ function cleanLocalValue(key, value) {
   let v;
   try { v = JSON.parse(value); } catch { return null; }
   if (key === BP_FAVS) return Array.isArray(v) ? JSON.stringify([...new Set(v.filter((x) => typeof x === 'string'))]) : null;
+  if (key === BP_SAVED) {
+    if (!Array.isArray(v)) return null;
+    const seen = new Set();
+    const out = [];
+    for (const x of v) {
+      if (!isObj(x) || typeof x.code !== 'string' || !x.code.trim() || seen.has(x.code.trim())) continue;
+      const code = x.code.trim().slice(0, 64);
+      seen.add(code);
+      out.push({
+        code,
+        label: typeof x.label === 'string' ? x.label.trim().slice(0, 80) : '',
+        tag: typeof x.tag === 'string' ? x.tag.trim().slice(0, 32) : '',
+        note: typeof x.note === 'string' ? x.note.trim().slice(0, 200) : '',
+        region: x.region === 'cn' || x.region === 'global' ? x.region : '',
+        savedAt: Number(x.savedAt) > 0 ? Number(x.savedAt) : 0,
+      });
+      if (out.length >= 200) break;
+    }
+    return JSON.stringify(out);
+  }
   if (key.startsWith('modhub.gachaTwd.')) return typeof v === 'number' && v >= 0 ? value : null;
   if (key.startsWith(TEAMS)) {
     if (!Array.isArray(v)) return null;
@@ -347,9 +371,11 @@ function summarize(raw, { settingKeys = Object.keys(asObj(raw.settings)) } = {})
     // values：過濾後的內容，匯入時由介面寫回 localStorage
     localData: (() => {
       const values = cleanLocal(data.localData);
-      const favs = values[BP_FAVS] ? JSON.parse(values[BP_FAVS]).length : 0;
+      const favSet = new Set(values[BP_FAVS] ? JSON.parse(values[BP_FAVS]) : []);
+      if (values[BP_SAVED]) for (const x of JSON.parse(values[BP_SAVED])) if (x?.code) favSet.add(x.code);
+      const favs = favSet.size;
       const teams = Object.keys(values).filter((k) => k.startsWith(TEAMS)).reduce((s, k) => s + JSON.parse(values[k]).length, 0);
-      const others = Object.keys(values).filter((k) => k !== BP_FAVS && !k.startsWith(TEAMS)).length;
+      const others = Object.keys(values).filter((k) => k !== BP_FAVS && k !== BP_SAVED && !k.startsWith(TEAMS)).length;
       return { count: favs + others + teams, text: `${favs} 個收藏藍圖、${others} 項規劃設定、${teams} 個配隊`, values };
     })(),
   };

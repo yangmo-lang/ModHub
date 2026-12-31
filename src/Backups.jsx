@@ -16,6 +16,7 @@ export default function BackupSettings({ keep: keepInit = 0, onSaved, openSignal
   const [open, setOpen] = useState(false);
   const [gameFilter, setGameFilter] = useState('');
   const [q, setQ] = useState('');
+  const [sort, setSort] = useState('newest'); // 'newest' | 'largest'
   const [keep, setKeep] = useState(Number(keepInit) || 0);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
@@ -74,7 +75,8 @@ export default function BackupSettings({ keep: keepInit = 0, onSaved, openSignal
         const needle = q.trim().toLowerCase();
         const filtered = Boolean(gameFilter || needle);
         const shown = list.filter((b) => (!gameFilter || b.gameId === gameFilter)
-          && (!needle || `${b.name} ${b.originalRel || ''} ${GAME_NAME[b.gameId] || b.gameId}`.toLowerCase().includes(needle)));
+          && (!needle || `${b.name} ${b.originalRel || ''} ${GAME_NAME[b.gameId] || b.gameId}`.toLowerCase().includes(needle)))
+          .sort((a, b) => (sort === 'largest' ? (b.size || 0) - (a.size || 0) : (b.createdAt || 0) - (a.createdAt || 0)));
         const shownSize = shown.reduce((n, b) => n + (b.size || 0), 0);
         return (
         <div className="bk-list">
@@ -86,7 +88,14 @@ export default function BackupSettings({ keep: keepInit = 0, onSaved, openSignal
                   {games.map((g) => <option key={g} value={g}>{GAME_NAME[g] || g}</option>)}
                 </select>
               )}
-              <input className="search" placeholder="搜尋備份名稱…" aria-label="搜尋備份名稱" value={q} onChange={(e) => setQ(e.target.value)} />
+              <select aria-label="備份排序" value={sort} onChange={(e) => setSort(e.target.value)}>
+                <option value="newest">最新優先</option>
+                <option value="largest">空間最大優先</option>
+              </select>
+              <div className="search-wrap" style={{ flex: 1, minWidth: 140 }}>
+                <input className="search" placeholder="搜尋備份名稱…" aria-label="搜尋備份名稱" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.stopPropagation(); setQ(''); } }} />
+                {q && <button type="button" className="search-clear" onClick={() => setQ('')} title="清除搜尋" aria-label="清除搜尋">✕</button>}
+              </div>
               {filtered && shown.length > 0 && (
                 <>
                   <small className="muted">已篩選 {shown.length}/{list.length} 份（{formatSize(shownSize)}）</small>

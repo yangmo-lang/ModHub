@@ -5,6 +5,8 @@ import { convertQueue } from './lib/convertQueue.js';
 import BlueprintImport from './BlueprintImport.jsx';
 import { addToList, loadList, saveList, subscribeImportList } from './lib/importList.js';
 import BlueprintSites from './BlueprintSites.jsx';
+import BlueprintSaved from './BlueprintSaved.jsx';
+import { addSaved, loadSaved, removeSaved, subscribeSaved } from './lib/blueprintSaved.js';
 import { useFindKey } from './lib/useFindKey.js';
 import { errText } from './lib/errText.js';
 
@@ -21,18 +23,21 @@ function loadFavs() {
   } catch { return new Set(); }
 }
 
-/** 依名稱（或分段標題）與收藏過濾；底下沒有東西的分段標題不顯示 */
-export function filterEntries(entries, q, favs, onlyFav) {
+/** 依名稱（或分段標題）、分類與收藏過濾；底下沒有東西的分段標題不顯示 */
+export function filterEntries(entries, q, favs, onlyFav, sectionFilter = '') {
   const qq = q.trim().toLowerCase();
   const out = [];
   let section = null;
   let sectionHit = false;
+  let inPicked = !sectionFilter;
   for (const e of entries) {
     if (e.type === 'section') {
       section = e;
+      inPicked = !sectionFilter || e.title === sectionFilter;
       sectionHit = Boolean(qq) && searchable(e.title).includes(qq);
       continue;
     }
+    if (!inPicked) continue;
     if (onlyFav && !favs.has(e.code)) continue;
     if (qq && !sectionHit && !searchable(e.label).includes(qq)) continue;
     if (section) { out.push(section); section = null; }
@@ -41,12 +46,14 @@ export function filterEntries(entries, q, favs, onlyFav) {
   return out;
 }
 
-/** 藍圖分頁：藍圖庫（一圖流）／更多網站（社群網站的原始網頁）／跨服轉換（AKEBluePrint）／匯入遊戲（MaaEnd） */
+/** 藍圖分頁：藍圖庫（一圖流）／更多網站（社群網站的原始網頁）／跨服轉換（AKEBluePrint）／匯入遊戲（MaaEnd）／我的收藏 */
 export default function Blueprint({ showToast }) {
-  const [mode, setMode] = useState(() => (['convert', 'sites', 'import'].includes(localStorage.getItem(MODE_KEY)) ? localStorage.getItem(MODE_KEY) : 'library'));
+  const [mode, setMode] = useState(() => (['convert', 'sites', 'import', 'saved'].includes(localStorage.getItem(MODE_KEY)) ? localStorage.getItem(MODE_KEY) : 'library'));
   const [prefill, setPrefill] = useState(null);
   const [importCount, setImportCount] = useState(() => loadList().length);
+  const [savedCount, setSavedCount] = useState(() => loadSaved().length);
   useEffect(() => subscribeImportList((list) => setImportCount(list.length)), []);
+  useEffect(() => subscribeSaved((list) => setSavedCount(list.length)), []);
   const pick = (m) => { setMode(m); localStorage.setItem(MODE_KEY, m); };
   // 藍圖庫的碼按「轉換」：帶到跨服轉換（一圖流的歐美服 key 是 eu-us）
   const toConvert = (code, region) => { setPrefill({ code, source: region === 'eu-us' ? 'eu' : region, n: Date.now() }); pick('convert'); };
@@ -66,10 +73,12 @@ export default function Blueprint({ showToast }) {
       <button className={mode === 'sites' ? 'active' : ''} onClick={() => pick('sites')}>更多網站</button>
       <button className={mode === 'convert' ? 'active' : ''} onClick={() => pick('convert')}>跨服轉換</button>
       <button className={mode === 'import' ? 'active' : ''} onClick={() => pick('import')}>匯入遊戲{importCount > 0 ? `（${importCount}）` : ''}</button>
+      <button className={mode === 'saved' ? 'active' : ''} onClick={() => pick('saved')}>★ 收藏{savedCount > 0 ? `（${savedCount}）` : ''}</button>
     </div>
   );
   if (mode === 'sites') return <BlueprintSites showToast={showToast} modeSwitch={modeSwitch} onConvert={toConvert} />;
   if (mode === 'import') return <BlueprintImport showToast={showToast} modeSwitch={modeSwitch} onConvert={toConvert} onConvertAll={toConvertAll} />;
+  if (mode === 'saved') return <BlueprintSaved showToast={showToast} modeSwitch={modeSwitch} onConvert={toConvert} />;
   return mode === 'convert'
     ? <BlueprintConvert showToast={showToast} modeSwitch={modeSwitch} prefill={prefill} />
     : <BlueprintLibrary showToast={showToast} modeSwitch={modeSwitch} onConvert={toConvert} />;
@@ -81,15 +90,36 @@ function BlueprintLibrary({ showToast, modeSwitch, onConvert }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [server, setServer] = useState(() => localStorage.getItem(SERVER_KEY) || 'cn');
+  const [detectedRegion, setDetectedRegion] = useState(''); // 'cn' | 'global' | ''
+  const [sectionFilter, setSectionFilter] = useState('');
   const [copied, setCopied] = useState('');
+  const copyTimer = useRef(null);
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
   const [q, setQ] = useState('');
   const [onlyFav, setOnlyFav] = useState(false);
   const [favs, setFavs] = useState(loadFavs);
   const [inImport, setInImport] = useState(() => new Set(loadList().map((x) => x.code)));
   useEffect(() => subscribeImportList((list) => setInImport(new Set(list.map((x) => x.code)))), []);
-  const toggleFav = (code) => setFavs((old) => {
+  // 偵測本機終末地遊戲伺服器：尚未手動選過伺服器時自動切過去，並在伺服器按鈕上標記
+  useEffect(() => {
+    let alive = true;
+    api?.meImportState?.().then((s) => {
+      if (!alive || !s?.region) return;
+      setDetectedRegion(s.region);
+      if (!localStorage.getItem(SERVER_KEY)) {
+        setServer(s.region === 'cn' ? 'cn' : 'asia');
+      }
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const toggleFav = (code, label = '', tag = '', regionKey = '') => setFavs((old) => {
     const next = new Set(old);
-    if (!next.delete(code)) next.add(code);
+    if (next.delete(code)) {
+      removeSaved(code);
+    } else {
+      next.add(code);
+      addSaved({ code, label, tag, region: regionKey === 'cn' ? 'cn' : 'global' });
+    }
     localStorage.setItem(FAV_KEY, JSON.stringify([...next]));
     return next;
   });
@@ -103,19 +133,37 @@ function BlueprintLibrary({ showToast, modeSwitch, onConvert }) {
   const searchRef = useRef(null);
   useFindKey(searchRef);
 
-  const pick = (k) => { setServer(k); localStorage.setItem(SERVER_KEY, k); };
+  const pick = (k) => { setServer(k); setSectionFilter(''); localStorage.setItem(SERVER_KEY, k); };
   const copy = async (code, label) => {
     try {
       await navigator.clipboard.writeText(code);
       setCopied(code);
       showToast(`已複製「${label}」的藍圖碼`);
-      setTimeout(() => setCopied((c) => (c === code ? '' : c)), 1500);
+      clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopied((c) => (c === code ? '' : c)), 1500);
+    } catch (e) { showToast(`複製失敗：${errText(e)}`, 'error'); }
+  };
+  const copyFiltered = async (items) => {
+    if (!items.length) return;
+    try {
+      await navigator.clipboard.writeText(items.map((e) => `${e.label ? `[${e.label}] ` : ''}${e.code}`).join('\n'));
+      showToast(`已複製 ${items.length} 組藍圖碼`);
     } catch (e) { showToast(`複製失敗：${errText(e)}`, 'error'); }
   };
 
   const region = data?.regions.find((r) => r.key === server) || data?.regions[0];
   const src = data?.source;
-  const shown = region ? filterEntries(region.entries, q, favs, onlyFav) : [];
+  const sections = [];
+  if (region) {
+    let cur = null;
+    for (const e of region.entries) {
+      if (e.type === 'section') { cur = { title: e.title, count: 0 }; sections.push(cur); }
+      else if (cur) cur.count++;
+    }
+  }
+  const activeSection = sections.some((s) => s.title === sectionFilter) ? sectionFilter : '';
+  const shown = region ? filterEntries(region.entries, q, favs, onlyFav, activeSection) : [];
+  const isMyServer = (key) => (detectedRegion === 'cn' && key === 'cn') || (detectedRegion === 'global' && (key === 'asia' || key === 'eu-us'));
 
   return (
     <div className="blueprint">
@@ -124,8 +172,13 @@ function BlueprintLibrary({ showToast, modeSwitch, onConvert }) {
         {data && (
           <div className="seg">
             {data.regions.map((r) => (
-              <button key={r.key} className={r.key === region?.key ? 'active' : ''} onClick={() => pick(r.key)}>
-                {r.title.replace(/藍圖碼$/, '')}
+              <button
+                key={r.key}
+                className={r.key === region?.key ? 'active' : ''}
+                onClick={() => pick(r.key)}
+                title={isMyServer(r.key) ? '符合你本機安裝的遊戲伺服器' : undefined}
+              >
+                {r.title.replace(/藍圖碼$/, '')}{isMyServer(r.key) ? ' ●' : ''}
               </button>
             ))}
           </div>
@@ -152,34 +205,55 @@ function BlueprintLibrary({ showToast, modeSwitch, onConvert }) {
             <p className="card-meta">在遊戲內 AIC 的藍圖介面貼上藍圖碼即可匯入。請選擇你的伺服器：國服、亞服、歐美服的藍圖碼不通用，其他伺服器的碼可以到「跨服轉換」換成你的伺服器。</p>
 
             {region && (() => {
+              const allItems = region.entries.filter((e) => e.type !== 'section');
               const items = shown.filter((e) => e.type !== 'section');
               const addable = items.filter((e) => !inImport.has(e.code));
+              const filtering = Boolean(q.trim() || onlyFav || activeSection);
               return (
+              <>
               <div className="row bp-bar">
                 <div className="search-wrap">
                   <input ref={searchRef} className="search" title="Ctrl+F" placeholder="搜尋藍圖名稱或分類" value={q} onChange={(e) => setQ(e.target.value)} aria-label="搜尋藍圖" />
                   {q && <button type="button" className="search-clear" onClick={() => setQ('')} title="清除搜尋" aria-label="清除搜尋">✕</button>}
                 </div>
                 <label className="check"><input type="checkbox" checked={onlyFav} onChange={(e) => setOnlyFav(e.target.checked)} /> 只看收藏</label>
+                {filtering && <span className="card-meta">{items.length}/{allItems.length}</span>}
+                {items.length > 1 && (
+                  <button className="btn small ghost" onClick={() => copyFiltered(items)} title="複製目前清單中的所有藍圖碼">📋 複製全部碼（{items.length}）</button>
+                )}
                 {addable.length > 1 && (
                   <button className="btn small" onClick={() => addToList(showToast, addable.map((e) => ({ code: e.code, label: e.label })))}>
                     全部加入匯入（{addable.length}）
                   </button>
                 )}
               </div>
+              {sections.length >= 2 && (
+                <div className="bp-cat-chips" role="group" aria-label="藍圖分類篩選">
+                  <button type="button" className={`tag-chip ${!activeSection ? 'active' : 'ghost'}`} onClick={() => setSectionFilter('')}>全部分類</button>
+                  {sections.map((s) => (
+                    <button key={s.title} type="button" className={`tag-chip ${activeSection === s.title ? 'active' : 'ghost'}`} onClick={() => setSectionFilter(activeSection === s.title ? '' : s.title)}>
+                      {s.title} <small>{s.count}</small>
+                    </button>
+                  ))}
+                </div>
+              )}
+              </>
               );
             })()}
             {region && !shown.length && <div className="card-meta">{onlyFav && !q.trim() ? '這個伺服器還沒有收藏（按藍圖右邊的 ☆）' : '沒有符合的藍圖'}</div>}
-            {region && (
+            {region && (() => {
+              let currentSec = '';
+              return (
               <div className="bp-list">
-                {shown.map((e, i) => (e.type === 'section'
-                  ? <h3 key={i} className="bp-section">{e.title}</h3>
-                  : (
+                {shown.map((e, i) => {
+                  if (e.type === 'section') { currentSec = e.title; return <h3 key={i} className="bp-section">{e.title}</h3>; }
+                  const secTag = currentSec;
+                  return (
                     <div key={i} className="bp-item">
                       <span className="bp-label">{e.label}</span>
                       <code className="bp-code">{e.code}</code>
                       <span className="bp-acts">
-                        <button className="btn small" onClick={() => toggleFav(e.code)} aria-pressed={favs.has(e.code)} aria-label={`收藏 ${e.label}`} title={favs.has(e.code) ? '取消收藏' : '收藏'}>{favs.has(e.code) ? '★' : '☆'}</button>
+                        <button className="btn small" onClick={() => toggleFav(e.code, e.label, secTag, region.key)} aria-pressed={favs.has(e.code)} aria-label={`收藏 ${e.label}`} title={favs.has(e.code) ? '取消收藏' : '收藏'}>{favs.has(e.code) ? '★' : '☆'}</button>
                         {['cn', 'asia', 'eu-us'].includes(region.key) && <button className="btn small" onClick={() => onConvert(e.code, region.key)} title="轉成其他伺服器的藍圖碼">轉換</button>}
                         <button className={`btn small ${copied === e.code ? 'primary' : ''}`} onClick={() => copy(e.code, e.label)}>{copied === e.code ? '已複製' : '複製'}</button>
                         <button className={`btn small ${inImport.has(e.code) ? 'ghost' : ''}`}
@@ -196,9 +270,11 @@ function BlueprintLibrary({ showToast, modeSwitch, onConvert }) {
                         </button>
                       </span>
                     </div>
-                  )))}
+                  );
+                })}
               </div>
-            )}
+              );
+            })()}
 
             {data.videos?.length > 0 && (
               <>

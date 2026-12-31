@@ -66,6 +66,24 @@ export function replaceCode(oldCode, newCode, label = '') {
   return saveList(list);
 }
 
+/** 改名清單裡指定藍圖碼的顯示名稱 */
+export function renameItem(code, label) {
+  const list = loadList();
+  const i = list.findIndex((x) => x.code === code);
+  if (i < 0) return list;
+  list[i] = { ...list[i], label: String(label || '').trim().slice(0, 80) };
+  return saveList(list);
+}
+
+/** 調整清單順序：把 fromIdx 移到 toIdx */
+export function moveItem(fromIdx, toIdx) {
+  const list = loadList();
+  if (fromIdx < 0 || fromIdx >= list.length || toIdx < 0 || toIdx >= list.length || fromIdx === toIdx) return list;
+  const [item] = list.splice(fromIdx, 1);
+  list.splice(toIdx, 0, item);
+  return saveList(list);
+}
+
 /** 加入並用提示訊息說明結果；回傳新的清單 */
 export function addToList(showToast, codes, label) {
   const r = addCodes(codes, label);

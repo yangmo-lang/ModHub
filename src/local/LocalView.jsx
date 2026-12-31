@@ -29,12 +29,13 @@ export const DENSITIES = [
 const PAGE = 120; // 一次先畫這麼多張，捲到底再多畫一批（MOD 很多時不會一次建幾千個卡片）
 
 /** 多選時出現的操作列 */
-function BulkBar({ count, hidden, total, busy, isEff, onAll, onClear, onEnable, onDisable, onMove, onTrash, onUpdate, onTags, updatable }) {
+function BulkBar({ count, hidden, total, busy, isEff, onAll, onInvert, onClear, onEnable, onDisable, onMove, onTrash, onUpdate, onTags, updatable }) {
   return (
     <div className="bulk-bar" role="toolbar" aria-label="多選操作">
       <b>已選 {count} 個</b>
       {hidden > 0 && <span className="card-meta" title="換分類、搜尋或篩選後，先前選的仍然選著，批次操作也會套用到它們">其中 {hidden} 個不在目前清單</span>}
       {count < total && <button className="link" onClick={onAll}>全選目前清單（{total}）</button>}
+      {total > 1 && onInvert && <button className="link" onClick={onInvert} title="反轉目前清單的選取狀態">反選</button>}
       <button className="link" onClick={onClear}>取消選取</button>
       <div className="spacer" />
       <button className="btn small" disabled={busy} onClick={onEnable}>啟用</button>
@@ -90,14 +91,14 @@ function ConflictsDialog({ pairs, pending, busy, modByPath, catLabel = (x) => x,
   );
 }
 
-/** 預覽圖大圖檢視（支援左右切換、按空白鍵直接啟用停用與設為封面） */
-function Lightbox({ mod, busy, onToggle, onSetCover, onClose }) {
+/** 預覽圖大圖檢視（支援左右切換、按空白鍵啟用停用、按 S 只啟用這個與設為封面） */
+function Lightbox({ mod, busy, onToggle, onSolo, onSetCover, onClose }) {
   const pics = mod.previews?.length ? mod.previews : mod.preview ? [mod.preview] : [];
   const [idx, setIdx] = useState(0);
   const dlg = useDialog({ onClose, label: mod.name });
   const step = (d) => setIdx((i) => (i + d + pics.length) % pics.length);
-  const actRef = useRef({ onToggle, busy });
-  actRef.current = { onToggle, busy };
+  const actRef = useRef({ onToggle, onSolo, busy });
+  actRef.current = { onToggle, onSolo, busy };
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === 'ArrowLeft' && pics.length > 1) { e.preventDefault(); step(-1); }
@@ -105,6 +106,9 @@ function Lightbox({ mod, busy, onToggle, onSetCover, onClose }) {
       else if ((e.key === ' ' || e.key === 'Spacebar') && actRef.current.onToggle && !actRef.current.busy && !e.target.closest?.('button, input')) {
         e.preventDefault();
         actRef.current.onToggle();
+      } else if (e.key.toLowerCase() === 's' && !e.ctrlKey && !e.metaKey && !e.altKey && actRef.current.onSolo && !actRef.current.busy && !e.target.closest?.('button, input')) {
+        e.preventDefault();
+        actRef.current.onSolo();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -119,6 +123,9 @@ function Lightbox({ mod, busy, onToggle, onSetCover, onClose }) {
           <b translate="no">{mod.name}</b>
           {pics.length > 1 && <span className="card-meta">{idx + 1} / {pics.length}</span>}
           <span className="spacer" />
+          {onSolo && (
+            <button className="btn small" disabled={busy} title="停用同角色其他 MOD，只啟用這個（快捷鍵 S）" onClick={onSolo}>只啟用這個</button>
+          )}
           {onToggle && (
             <button className={`btn small ${mod.enabled ? 'primary' : ''}`} disabled={busy} title="也可按空白鍵切換啟用／停用" onClick={onToggle}>
               {mod.enabled ? '✓ 已啟用' : '啟用 MOD'}
@@ -598,6 +605,14 @@ export default function LocalView({
       {selecting && (
         <BulkBar count={selectedMods.length} hidden={hiddenCount} total={visibleMods.length} busy={busy} isEff={isEff} updatable={updatable.length}
           onAll={() => setSelected(new Set(visibleMods.map((m) => m.id)))}
+          onInvert={() => setSelected((prev) => {
+            const next = new Set(prev);
+            for (const m of visibleMods) {
+              if (next.has(m.id)) next.delete(m.id);
+              else next.add(m.id);
+            }
+            return next;
+          })}
           onClear={() => setSelected(new Set())}
           onEnable={() => bulk(() => api.setEnabledMany(scanId, paths(), true), '啟用')}
           onDisable={() => bulk(() => api.setEnabledMany(scanId, paths(), false), '停用')}
@@ -754,6 +769,7 @@ export default function LocalView({
       {liveLightboxMod && (
         <Lightbox mod={liveLightboxMod} busy={busy}
           onToggle={() => toggle(liveLightboxMod)}
+          onSolo={!isEff && liveLightboxMod.category !== UNCAT && (enabledInCat.get(liveLightboxMod.category) || 0) > (liveLightboxMod.enabled ? 1 : 0) ? () => solo(liveLightboxMod) : null}
           onSetCover={(path) => { const m = liveLightboxMod; setLightboxMod(null); setPreview(m, { path }); }}
           onClose={() => setLightboxMod(null)} />
       )}

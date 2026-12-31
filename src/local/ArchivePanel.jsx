@@ -50,6 +50,9 @@ export default function ArchivePanel({ scanId, busy, onChanged, showToast }) {
   const disabled = busy || Boolean(working);
   const allPicked = Boolean(visCands?.length) && visCands.every((m) => picked.has(m.path));
   const totalSize = (visCands || []).reduce((s, m) => s + (m.size || 0), 0);
+  const archivedTotal = (archived || []).reduce((s, a) => s + (a.archiveSize || 0), 0);
+  const archivedOrig = (archived || []).reduce((s, a) => s + (a.size || 0), 0);
+  const archivedSaved = Math.max(0, archivedOrig - archivedTotal);
 
   return (
     <div className="hc-list archive-panel">
@@ -62,7 +65,10 @@ export default function ArchivePanel({ scanId, busy, onChanged, showToast }) {
           {DAYS.map(([d, l]) => <option key={d} value={d}>{l}</option>)}
         </select>
         {((cands?.length || 0) + (archived?.length || 0) > 0 || q) && (
-          <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜尋 MOD 或角色…" aria-label="搜尋封存清單" style={{ maxWidth: 200 }} />
+          <div className="search-wrap" style={{ maxWidth: 200 }}>
+            <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜尋 MOD 或角色…" aria-label="搜尋封存清單" />
+            {q && <button type="button" className="search-clear" onClick={() => setQ('')} title="清除搜尋" aria-label="清除搜尋">✕</button>}
+          </div>
         )}
         {visCands?.length > 0 && (
           <button className="btn small" disabled={disabled} onClick={() => setPicked(allPicked ? new Set([...picked].filter((p) => !visCands.some((m) => m.path === p))) : new Set([...picked, ...visCands.map((m) => m.path)]))}>
@@ -86,7 +92,10 @@ export default function ArchivePanel({ scanId, busy, onChanged, showToast }) {
           </label>
         ))
       )}
-      <b>已封存{archived?.length ? `（${needle ? `${visArchived?.length || 0}/${archived.length}` : archived.length}）` : ''}</b>
+      <b>
+        已封存{archived?.length ? `（${needle ? `${visArchived?.length || 0}/${archived.length}` : archived.length}）` : ''}
+        {archived?.length > 0 && <small className="muted" style={{ fontWeight: 'normal', marginLeft: 8 }}>占 {formatSize(archivedTotal)}{archivedSaved > 0 ? ` · 已省約 ${formatSize(archivedSaved)}` : ''}</small>}
+      </b>
       {visArchived && visArchived.length === 0 && <div className="empty small">{needle ? '沒有符合搜尋的已封存 MOD' : '還沒有封存的 MOD'}</div>}
       {(visArchived || []).map((a) => (
         <div key={a.id} className="hc-mod">

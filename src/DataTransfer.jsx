@@ -2,6 +2,7 @@ import { locale } from './i18n/index.js';
 import React, { useState } from 'react';
 import { api, errText } from './common.jsx';
 import { loadTeams, mergeTeams, teamsGame } from './lib/teams.js';
+import { loadSaved, mergeSaved, SAVED_KEY } from './lib/blueprintSaved.js';
 
 export const SECTIONS = [
   ['settings', '設定'],
@@ -36,6 +37,13 @@ function restoreLocal(values = {}) {
         const incoming = JSON.parse(v);
         if (!Array.isArray(incoming)) continue;
         next = JSON.stringify([...new Set([...mine, ...incoming])]);
+      } catch { continue; }
+    }
+    if (k === SAVED_KEY) {
+      try {
+        const incoming = JSON.parse(v);
+        if (!Array.isArray(incoming)) continue;
+        next = JSON.stringify(mergeSaved(loadSaved(), incoming));
       } catch { continue; }
     }
     if (teamsGame(k)) {

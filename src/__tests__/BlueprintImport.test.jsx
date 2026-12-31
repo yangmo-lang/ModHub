@@ -1,7 +1,8 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
-import { KEY, addCodes, loadList, parseCodes, replaceCode } from '../lib/importList.js';
+import { KEY, addCodes, loadList, moveItem, parseCodes, renameItem, replaceCode } from '../lib/importList.js';
+import { addSaved, guessRegion, loadSaved, mergeSaved, removeSaved, updateSaved } from '../lib/blueprintSaved.js';
 import { convertQueue } from '../lib/convertQueue.js';
 
 const CN = 'EF013Eo0Oo42ua450579';
@@ -29,6 +30,34 @@ describe('importList', () => {
     expect([r.list.length, r.added, r.full]).toEqual([50, 49, true]);
     localStorage.setItem(KEY, '{');
     expect(loadList()).toEqual([]);
+  });
+
+  it('改名與調整順序', () => {
+    addCodes([{ code: CN, label: '舊名' }, { code: GL, label: '第二' }]);
+    renameItem(CN, '新電池產線');
+    expect(loadList()[0].label).toBe('新電池產線');
+    moveItem(1, 0);
+    expect(loadList().map((x) => x.code)).toEqual([GL, CN]);
+  });
+});
+
+describe('blueprintSaved', () => {
+  it('跨來源收藏新增、編輯、移除與匯入合併', () => {
+    expect(guessRegion(CN)).toBe('cn');
+    expect(guessRegion(GL)).toBe('global');
+    expect(addSaved({ code: CN, label: '主基地電池', tag: '電力' }).added).toBe(true);
+    expect(addSaved({ code: CN, note: '備註補充' }).added).toBe(false);
+    expect(loadSaved()[0]).toMatchObject({ code: CN, label: '主基地電池', tag: '電力', note: '備註補充', region: 'cn' });
+    updateSaved(CN, { label: '終極電池', tag: '核心' });
+    expect(loadSaved()[0]).toMatchObject({ label: '終極電池', tag: '核心' });
+    const merged = mergeSaved(
+      [{ code: CN, label: '舊名', tag: '電力', note: '舊註', region: 'cn', savedAt: 100 }],
+      [{ code: CN, label: '新名', tag: '', note: '', region: 'cn', savedAt: 200 }, { code: GL, label: '亞服產線', tag: '', note: '', region: 'global', savedAt: 150 }],
+    );
+    expect(merged.map((x) => x.code)).toEqual([CN, GL]);
+    expect(merged[0]).toMatchObject({ label: '新名', tag: '電力', note: '舊註' });
+    removeSaved(CN);
+    expect(loadSaved()).toEqual([]);
   });
 });
 
