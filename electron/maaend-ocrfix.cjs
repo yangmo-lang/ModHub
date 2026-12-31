@@ -366,10 +366,135 @@ function isDone(f) {
   const hit = pendingCache.get(f);
   return hit?.n === 0 && hit.sig === `${st.size}:${st.mtimeMs}`;
 }
+/** MaaEnd 的基質詞條匹配設定與武器資料（EssenceFilter 引擎以 CN 語言載入，須把繁體與混讀詞條補進 essenceAliases.CN） */
+const matcherFile = (root) => (root ? path.join(root, 'data', 'EssenceFilter', 'matcher_config.json') : '');
+const weaponsFile = (root) => (root ? path.join(root, 'data', 'EssenceFilter', 'weapons_output.json') : '');
+const skillBase = (s) => String(s || '').split(/[·・:：\[]/)[0].trim();
+
+/** 產生繁體與簡體逐字混讀的所有組合（排除純簡體原文）；差異字超過 4 個時只回傳繁體全文避免組合爆炸 */
+function mixedForms(tc, cn) {
+  if (!tc || !cn || tc === cn) return [];
+  const a = [...tc];
+  const b = [...cn];
+  if (a.length !== b.length) return [tc];
+  const diffs = [];
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) diffs.push(i);
+  if (!diffs.length || diffs.length > 4) return [tc];
+  const out = [];
+  const total = 1 << diffs.length;
+  for (let mask = 1; mask < total; mask++) {
+    const chars = [...b];
+    for (let bit = 0; bit < diffs.length; bit++) if (mask & (1 << bit)) chars[diffs[bit]] = a[diffs[bit]];
+    out.push(chars.join(''));
+  }
+  return out;
+}
+
+const isModhubEssenceKey = (k) => hasTrad(k) || k.includes('蓄能');
+
+/** 根據 weapons_output.json 與原生簡體別名，算出應補進 essenceAliases.CN 的 { 別名: 簡體目標 } */
+function essenceAliasPairs(matcherObj, weaponsObj) {
+  const cnAliases = matcherObj?.essenceAliases?.CN;
+  if (!cnAliases || typeof cnAliases !== 'object') return [];
+  const wanted = new Map();
+  const add = (alias, target) => { if (alias && target && alias !== target && !wanted.has(alias)) wanted.set(alias, target); };
+  for (const w of Object.values(weaponsObj || {})) {
+    const cn = w?.skills?.CN;
+    const tc = w?.skills?.TC;
+    if (!Array.isArray(cn) || !Array.isArray(tc)) continue;
+    for (let i = 0; i < 3; i++) {
+      const a = skillBase(tc[i]);
+      const b = skillBase(cn[i]);
+      if (a && b && a !== b) for (const f of mixedForms(a, b)) add(f, b);
+    }
+  }
+  const { tw } = converters();
+  for (const [k, target] of Object.entries(cnAliases)) {
+    if (typeof target !== 'string' || isModhubEssenceKey(k)) continue;
+    const twKey = tw(k);
+    if (twKey && twKey !== k) for (const f of mixedForms(twKey, k)) add(f, target);
+  }
+  return [...wanted.entries()];
+}
+
+/** 找出 matcher_config.json 裡 essenceAliases.CN 區塊的範圍 */
+function findCnAliasBlock(text) {
+  const ea = text.indexOf('"essenceAliases"');
+  if (ea < 0) return null;
+  const open = /"CN"\s*:\s*\{([ \t]*\r?\n)([ \t]*)/.exec(text.slice(ea));
+  if (!open) return null;
+  const headEnd = ea + open.index + open[0].length - open[2].length;
+  let depth = 1;
+  let end = -1;
+  for (let i = headEnd; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"') {
+      i++;
+      while (i < text.length && text[i] !== '"') i += text[i] === '\\' ? 2 : 1;
+    } else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) { end = i; break; }
+  }
+  if (end < 0) return null;
+  return { headEnd, end, eol: open[1].includes('\r\n') ? '\r\n' : '\n', indent: open[2] };
+}
+
+/** 補上基質詞條繁體與混讀別名（精準插入 essenceAliases.CN 開頭，維持原本縮排與換行）；回傳 { text, added } */
+function patchMatcherText(matcherText, weaponsText) {
+  const src = String(matcherText || '');
+  const block = findCnAliasBlock(src);
+  if (!block) return { text: src, added: 0 };
+  let matcherObj;
+  let weaponsObj;
+  try {
+    matcherObj = JSON.parse(src);
+    weaponsObj = parseJsonc(weaponsText);
+  } catch { return { text: src, added: 0 }; }
+  const existing = matcherObj?.essenceAliases?.CN || {};
+  const missing = essenceAliasPairs(matcherObj, weaponsObj).filter(([k]) => !Object.prototype.hasOwnProperty.call(existing, k));
+  if (!missing.length) return { text: src, added: 0 };
+  const lines = missing.map(([k, v]) => `${block.indent}${JSON.stringify(k)}: ${JSON.stringify(v)},${block.eol}`).join('');
+  return { text: src.slice(0, block.headEnd) + lines + src.slice(block.headEnd), added: missing.length };
+}
+
+/** 移除 ModHub 補上的基質詞條別名；回傳 { text, removed } */
+function unpatchMatcherText(matcherText, weaponsText) {
+  const src = String(matcherText || '');
+  const block = findCnAliasBlock(src);
+  if (!block) return { text: src, removed: 0 };
+  let matcherObj;
+  let weaponsObj = {};
+  try { matcherObj = JSON.parse(src); } catch { return { text: src, removed: 0 }; }
+  try { weaponsObj = weaponsText ? parseJsonc(weaponsText) : {}; } catch {}
+  const managed = new Map(essenceAliasPairs(matcherObj, weaponsObj));
+  let removed = 0;
+  const inner = src.slice(block.headEnd, block.end).replace(/^([ \t]*)("(?:[^"\\]|\\.)*"):\s*("(?:[^"\\]|\\.)*"),?\r?\n/gm, (line, _ind, rawK, rawV) => {
+    try {
+      const k = JSON.parse(rawK);
+      const v = JSON.parse(rawV);
+      if (isModhubEssenceKey(k) && (!managed.size || managed.get(k) === v)) { removed++; return ''; }
+    } catch {}
+    return line;
+  });
+  return { text: src.slice(0, block.headEnd) + inner + src.slice(block.end), removed };
+}
+
+function readMatcherPair(root) {
+  const mf = matcherFile(root);
+  const wf = weaponsFile(root);
+  if (!mf || !fs.existsSync(mf)) return null;
+  const mt = fs.readFileSync(mf, 'utf8');
+  const wt = wf && fs.existsSync(wf) ? fs.readFileSync(wf, 'utf8') : '';
+  return { mf, wf, mt, wt };
+}
+
 /** 還留著幾條 ModHub 補的規則（移除後檢查用） */
 function leftover(root) {
   let n = 0;
   for (const f of [...files(root), ...taskFiles(root)]) { try { n += unpatchAuto(fs.readFileSync(f, 'utf8')).removed; } catch { /* 讀不到的不算 */ } }
+  try {
+    const mp = readMatcherPair(root);
+    if (mp) n += unpatchMatcherText(mp.mt, mp.wt).removed;
+  } catch {}
   return n;
 }
 
@@ -381,6 +506,12 @@ function status(root, fixes = FIXES, taskFixes = TASK_FIXES) {
   for (const f of list) pending += pendingOf(f, (t) => patchNodes(t, fixes).added, fixes === FIXES);
   for (const f of tasks) {
     try { pending += pendingOf(f, (t) => patchTask(t, taskFixes).added, taskFixes === TASK_FIXES); } catch { /* 讀不到的檔案不算 */ }
+  }
+  if (fixes === FIXES) {
+    try {
+      const mp = readMatcherPair(root);
+      if (mp && mp.wt) pending += patchMatcherText(mp.mt, mp.wt).added;
+    } catch {}
   }
   return { found: list.length > 0 || tasks.length > 0, pending };
 }
@@ -396,7 +527,23 @@ function apply(root, fixes = FIXES, taskFixes = TASK_FIXES) {
     writeAtomic(f, r.text);
     added += r.added;
   }
-  return added + rewriteTasks(root, (t) => patchTask(t, taskFixes), taskFixes === TASK_FIXES ? isDone : undefined);
+  added += rewriteTasks(root, (t) => patchTask(t, taskFixes), taskFixes === TASK_FIXES ? isDone : undefined);
+  if (fixes === FIXES) {
+    try {
+      const mp = readMatcherPair(root);
+      if (mp && mp.wt) {
+        const r = patchMatcherText(mp.mt, mp.wt);
+        if (r.added) {
+          JSON.parse(r.text);
+          writeAtomic(mp.mf, r.text);
+          added += r.added;
+        }
+      }
+    } catch (e) {
+      console.warn(`MaaEnd 基質詞條繁體補丁跳過：${e.message}`);
+    }
+  }
+  return added;
 }
 
 /** 移除：回傳刪掉的行數 */
@@ -413,11 +560,27 @@ function remove(root, fixes = FIXES, taskFixes = TASK_FIXES) {
     writeAtomic(f, r.text);
     removed += r.removed;
   }
-  return removed + rewriteTasks(root, (t) => {
+  removed += rewriteTasks(root, (t) => {
     const auto = taskFixes === TASK_FIXES ? unpatchAuto(t) : { text: t, removed: 0 };
     const r = unpatchTaskText(auto.text, taskFixes);
     return { text: r.text, removed: auto.removed + r.removed };
   });
+  if (fixes === FIXES) {
+    try {
+      const mp = readMatcherPair(root);
+      if (mp) {
+        const r = unpatchMatcherText(mp.mt, mp.wt);
+        if (r.removed) {
+          JSON.parse(r.text);
+          writeAtomic(mp.mf, r.text);
+          removed += r.removed;
+        }
+      }
+    } catch (e) {
+      console.warn(`MaaEnd 基質詞條繁體補丁移除失敗：${e.message}`);
+    }
+  }
+  return removed;
 }
 
-module.exports = { mixed, variantsOf, patchAuto, unpatchAuto, FIXES, TASK_FIXES, NODE_FIXES, files, taskFiles, leftover, patchText, unpatchText, patchTaskText, unpatchTaskText, status, apply, remove };
+module.exports = { mixed, variantsOf, patchAuto, unpatchAuto, patchMatcherText, unpatchMatcherText, FIXES, TASK_FIXES, NODE_FIXES, files, taskFiles, leftover, patchText, unpatchText, patchTaskText, unpatchTaskText, status, apply, remove };

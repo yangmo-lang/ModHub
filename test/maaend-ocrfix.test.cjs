@@ -302,3 +302,61 @@ test('繁體中文支援：任務選項（tasks，可以有註解）也補，移
   fix.remove(root);
   assert.equal(fs.readFileSync(f, 'utf8'), text);
 });
+
+test('基質詞條繁體別名：補進 matcher_config.json（含繁體、台灣用語「蓄能」與混讀），移除後逐位元組還原', () => {
+  const root = fixture(NODES);
+  const dir = path.join(root, 'data', 'EssenceFilter');
+  fs.mkdirSync(dir, { recursive: true });
+  const matcher = [
+    '{',
+    '    "data_version": "2026-11-25 09:47:47 UTC",',
+    '    "essenceAliases": {',
+    '        "CN": {',
+    '            "进发": "迸发",',
+    '            "法术伤害提升": "法术提升",',
+    '            "源石技艺提升": "源石技艺强度提升"',
+    '        }',
+    '    }',
+    '}',
+    '',
+  ].join('\r\n');
+  const weapons = JSON.stringify({
+    wpn_1: {
+      skills: {
+        CN: ['敏捷提升·大', '暴击率提升·大', '切骨·大'],
+        TC: ['敏捷提升·大', '暴擊率提升·大', '切骨·大'],
+      },
+    },
+    wpn_2: {
+      skills: {
+        CN: ['智识提升·大', '终结技充能效率提升·大', '迸发·大'],
+        TC: ['智識提升·大', '終結技蓄能效率提升·大', '迸發·大'],
+      },
+    },
+  }, null, 4);
+  const mf = path.join(dir, 'matcher_config.json');
+  fs.writeFileSync(mf, matcher);
+  fs.writeFileSync(path.join(dir, 'weapons_output.json'), weapons);
+
+  const pendingBefore = fix.status(root).pending;
+  assert.ok(pendingBefore > 0);
+  const added = fix.apply(root);
+  assert.equal(added, pendingBefore);
+  const patched = JSON.parse(fs.readFileSync(mf, 'utf8')).essenceAliases.CN;
+  assert.equal(patched['暴擊率提升'], '暴击率提升');
+  assert.equal(patched['智識提升'], '智识提升');
+  assert.equal(patched['迸發'], '迸发');
+  assert.equal(patched['進發'], '迸发');
+  assert.equal(patched['法術傷害提升'], '法术提升');
+  assert.equal(patched['法术傷害提升'], '法术提升');
+  assert.equal(patched['源石技藝提升'], '源石技艺强度提升');
+  assert.equal(patched['終結技蓄能效率提升'], '终结技充能效率提升');
+  assert.equal(patched['终结技蓄能效率提升'], '终结技充能效率提升');
+  assert.equal(patched['終結技充能效率提升'], '终结技充能效率提升');
+  assert.equal(fix.status(root).pending, 0);
+  assert.equal(fix.apply(root), 0);
+  assert.ok(fix.leftover(root) > 0);
+  assert.equal(fix.remove(root), added);
+  assert.equal(fix.leftover(root), 0);
+  assert.equal(fs.readFileSync(mf, 'utf8'), matcher);
+});
