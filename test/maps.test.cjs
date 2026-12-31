@@ -129,3 +129,10 @@ test('攻略影片：分區只給影片視窗用，權限只有全螢幕與寫�
   g.nav({ preventDefault: () => { stopped = true; } }, 'https://example.com/');
   assert.ok(stopped);
 });
+
+test('setupMapWebviews 延遲建立分區：沒有掛載 webview 前不呼叫 session.fromPartition', () => {
+  const created = [];
+  const session = { fromPartition: (p) => { created.push(p); return { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} }; } };
+  setupMapWebviews({ app: { on: () => {} }, session, shell: { openExternal: () => {} } });
+  assert.deepEqual(created, []);
+});

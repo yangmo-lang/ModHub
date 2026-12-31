@@ -1,5 +1,5 @@
 import { locale } from '../i18n/index.js';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { hasMods as dragsMods, readPaths } from '../lib/dragMods.js';
 import { api } from '../common.jsx';
 import { Avatar, metaLine } from '../common.jsx';
@@ -21,9 +21,16 @@ const SOURCE_LABEL = { 'nanoka.cc': 'nanoka', 'wiki.skland.com': '森空島 wiki
 /** 拖 MOD 卡片（移動）或壓縮檔（安裝到這裡）進來：target 是 moveMany 的目標（{ categoryName } 或 { charId }） */
 function useDropTarget(onDropMods, target, label, onDropFiles, fileTarget = target) {
   const [over, setOver] = useState(false);
-  if (!onDropMods || (!target && !fileTarget)) return [false, {}];
-  const hasMods = (e) => Boolean(target) && dragsMods(e);
-  const hasFiles = (e) => Boolean(onDropFiles) && [...(e.dataTransfer?.types || [])].includes('Files');
+  useEffect(() => {
+    if (!over) return undefined;
+    const clear = () => setOver(false);
+    window.addEventListener('dragend', clear);
+    window.addEventListener('drop', clear);
+    return () => { window.removeEventListener('dragend', clear); window.removeEventListener('drop', clear); };
+  }, [over]);
+  if ((!onDropMods || !target) && (!onDropFiles || !fileTarget)) return [false, {}];
+  const hasMods = (e) => Boolean(onDropMods && target) && dragsMods(e);
+  const hasFiles = (e) => Boolean(onDropFiles && fileTarget) && [...(e.dataTransfer?.types || [])].includes('Files');
   return [over, {
     onDragOver: (e) => { if (!hasMods(e) && !hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = hasMods(e) ? 'move' : 'copy'; if (!over) setOver(true); },
     onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); },

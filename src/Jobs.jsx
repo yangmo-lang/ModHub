@@ -151,7 +151,8 @@ const DISABLE_OTHERS_KEY = 'modhub.installDisableOthers';
 
 /** 安裝確認：選角色分類、資料夾名稱、安全選項 */
 export function InstallDialog({ job, characters, categories, place, onClose, onDone }) {
-  const dlg = useDialog({ onClose, label: '安裝 MOD', dirty: () => named && !replacing });
+  const [busy, setBusy] = useState(false);
+  const dlg = useDialog({ onClose: busy ? null : onClose, label: '安裝 MOD', dirty: () => named && !replacing });
   const [cur, setCur] = useState(job); // 改解裡面的壓縮檔後，分析結果會換掉
   const a = cur.analysis;
   const [variant, setVariant] = useState(() => (a.variants.length > 1 && a.variants.includes(job.replaceVariant) ? job.replaceVariant : ''));
@@ -207,7 +208,6 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
   const replacing = replace && Boolean(old); // 更新時位置與資料夾名稱照舊，不用再選
   const oldParts = String(old?.path || '').split(/[\\/]/);
   const label = (c) => `${c.path.split(/[\\/]/).pop().replace(/^DISABLED_?/i, '')}${c.fileName ? ` · ${c.fileName}` : c.why === 'name' ? ' · 沒有來源紀錄' : ''}`;
-  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const unpack = async (nested) => {
     setBusy(true);
@@ -218,6 +218,8 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
       setVariant('');
       setFolderName(defaultName(next.analysis));
       setNamed(false);
+      const nextAsk = job.gameId === 'EFMI' && next.analysis.effMod;
+      setLoader(nextAsk ? (job.replaceLoader === 'eff' ? 'eff' : '') : 'xxmi');
     } catch (e) {
       setErr(errText(e));
     } finally {
@@ -247,7 +249,7 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
   };
 
   return (
-    <div className="modal-bg" onClick={onClose}>
+    <div className="modal-bg" onClick={busy ? undefined : onClose}>
       <div className="modal install" onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>安裝：{job.title}</h3>
         <div className="analysis">

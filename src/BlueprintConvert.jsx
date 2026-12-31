@@ -1,7 +1,7 @@
 import { locale } from './i18n/index.js';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { errText } from './lib/errText.js';
-import { addToList, parseItems } from './lib/importList.js';
+import { addToList, loadList, parseItems, subscribeImportList } from './lib/importList.js';
 import { BATCH, convertQueue, pending } from './lib/convertQueue.js';
 
 const api = () => window.modhub;
@@ -65,9 +65,12 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
   const [preview, setPreview] = useState(null); // { req?, message, blueprint?, canConvert }
   const [history, setHistory] = useState([]);
   const [hq, setHq] = useState('');
+  const [hStatus, setHStatus] = useState('all'); // 'all' | 'succeeded' | 'failed'
+  const [inImport, setInImport] = useState(() => new Set(loadList().map((x) => x.code)));
   const [recent, setRecent] = useState(null);
   const [recentErr, setRecentErr] = useState('');
   const [copied, setCopied] = useState('');
+  useEffect(() => subscribeImportList((list) => setInImport(new Set(list.map((x) => x.code)))), []);
   const timer = useRef(null);
   const previewToken = useRef(0);
   const watching = useRef(null); // 正在追進度的任務 id（同時只追一個）
@@ -172,7 +175,7 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
   };
 
   const submit = async (req) => {
-    if (convertQueue.get().running) return; // 一次只送一個
+    if (busy || convertQueue.get().running) return; // 一次只送一個
     setBusy('submit');
     try {
       const j = await api().bpConvSubmit(req);
@@ -236,6 +239,14 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
     if (job?.id === h.id) setJob(null);
     loadHistory();
   };
+  const clearFailed = async () => {
+    const failed = history.filter((h) => h.status === 'failed');
+    if (!failed.length) return;
+    await Promise.all(failed.map((h) => api().bpConvForget(h.id).catch(() => {})));
+    if (job && failed.some((h) => h.id === job.id)) setJob(null);
+    showToast(`已清除 ${failed.length} 筆失敗紀錄`);
+    loadHistory();
+  };
   const loadRecent = () => api().bpConvRecent().then((r) => { setRecent(r); setRecentErr(''); }).catch((e) => setRecentErr(errText(e)));
 
   const acct = accounts?.[route.target];
@@ -247,9 +258,14 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
     <button className={`btn small ${copied === text ? 'primary' : ''}`} onClick={() => copy(text)}>{copied === text ? '已複製' : '複製'}</button>
   );
 
-  const AddBtn = ({ text, name }) => (
-    <button className="btn small" onClick={() => addToList(showToast, [text], name)} title="加到「匯入遊戲」的清單">＋匯入</button>
-  );
+  const AddBtn = ({ text, name }) => {
+    const added = inImport.has(text);
+    return (
+      <button className={`btn small ${added ? 'ghost' : ''}`} onClick={() => addToList(showToast, [text], name)} title={added ? '已在「匯入遊戲」的清單中' : '加到「匯入遊戲」的清單'}>
+        {added ? '✓ 已加入' : '＋匯入'}
+      </button>
+    );
+  };
 
   return (
     <div className="blueprint">
@@ -282,7 +298,10 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
             value={code}
             onChange={(e) => onCode(e.target.value)}
             onPaste={onPaste}
-            onKeyDown={(e) => { if (e.key === 'Enter') { const r = request(); if (r) submit(r); } }}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.key === 'Enter' && !busy && !queue.running) { const r = request(); if (r) submit(r); }
+            }}
             placeholder={`${prefix(route.source)}…，或貼上整段攻略`}
             aria-label={`${regionName(route.source)}藍圖碼`}
             spellCheck={false}
@@ -379,19 +398,36 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
           </div>
         )}
 
-        <div className="row" style={{ alignItems: 'center', marginTop: 16 }}>
-          <h3 className="bp-section" style={{ margin: 0 }}>我的轉換紀錄{history.length ? `（${history.length}）` : ''}</h3>
-          <span className="spacer" />
-          {history.length >= 4 && (
-            <input className="search" value={hq} onChange={(e) => setHq(e.target.value)} placeholder="搜尋名稱或藍圖碼…" aria-label="搜尋轉換紀錄" style={{ maxWidth: 220 }} />
-          )}
-        </div>
+        {(() => {
+          const failedCount = history.filter((h) => h.status === 'failed').length;
+          const okCount = history.filter((h) => h.status === 'succeeded').length;
+          return (
+            <div className="row" style={{ alignItems: 'center', marginTop: 16, flexWrap: 'wrap', gap: 8 }}>
+              <h3 className="bp-section" style={{ margin: 0 }}>我的轉換紀錄{history.length ? `（${history.length}）` : ''}</h3>
+              {failedCount > 0 && okCount > 0 && (
+                <div className="seg small">
+                  <button className={hStatus === 'all' ? 'active' : ''} onClick={() => setHStatus('all')}>全部</button>
+                  <button className={hStatus === 'succeeded' ? 'active' : ''} onClick={() => setHStatus('succeeded')}>成功 {okCount}</button>
+                  <button className={hStatus === 'failed' ? 'active' : ''} onClick={() => setHStatus('failed')}>失敗 {failedCount}</button>
+                </div>
+              )}
+              {failedCount > 0 && (
+                <button className="link danger" onClick={clearFailed}>清除失敗（{failedCount}）</button>
+              )}
+              <span className="spacer" />
+              {history.length >= 4 && (
+                <input className="search" value={hq} onChange={(e) => setHq(e.target.value)} placeholder="搜尋名稱或藍圖碼…" aria-label="搜尋轉換紀錄" style={{ maxWidth: 220 }} />
+              )}
+            </div>
+          );
+        })()}
         {history.length === 0 ? <div className="card-meta">還沒有轉換過。紀錄只存在這台電腦。</div> : (() => {
           const needle = hq.trim().toLowerCase();
+          const byStatus = hStatus === 'all' ? history : history.filter((h) => h.status === hStatus);
           const vis = needle
-            ? history.filter((h) => [h.name, h.outputCode, h.inputCode, regionName(h.source), regionName(h.target)].some((s) => s && String(s).toLowerCase().includes(needle)))
-            : history;
-          if (!vis.length) return <div className="card-meta">沒有符合「{hq.trim()}」的轉換紀錄</div>;
+            ? byStatus.filter((h) => [h.name, h.outputCode, h.inputCode, regionName(h.source), regionName(h.target)].some((s) => s && String(s).toLowerCase().includes(needle)))
+            : byStatus;
+          if (!vis.length) return <div className="card-meta">{needle ? `沒有符合「${hq.trim()}」的轉換紀錄` : '沒有符合篩選條件的轉換紀錄'}</div>;
           return (
             <div className="bp-list">
               {vis.map((h) => (

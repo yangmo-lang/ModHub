@@ -411,3 +411,11 @@ test('匯入：中途有檔案讀不到就整個不寫，不會只匯入一半',
   assert.deepStrictEqual(read(path.join(dst, 'presets.json')), { SRMI: [] });
   assert.ok(!fs.existsSync(path.join(dst, 'gacha')));
 });
+
+test('stashLocal 可於冷啟動先暫存 localStorage 並在 buildExport 帶出', () => {
+  const { ud, settings } = source();
+  dt.stashLocal({ 'modhub.teams.SRMI': '[]', 'evil.key': 'x' });
+  const data = dt.buildExport(ud, settings, { settingKeys: KEYS, now: 0 });
+  assert.deepStrictEqual(data.localData, { 'modhub.teams.SRMI': '[]' });
+  dt.stashLocal({});
+});

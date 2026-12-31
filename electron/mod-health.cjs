@@ -243,10 +243,10 @@ function whyHarmless(sections, usersBy, ref) {
  *   cache?（Map，跨次共用：ini 沒變就用上次解析的，引用的檔案在不在仍然每次都看；這時不算 fingerprint） }
  * @returns { issues, iniCount, fingerprint, namespaces, needs, keys }
  */
-function checkMod(modDir, { index = null, importerDir = '', cache = null } = {}) {
+function checkMod(modDir, { index = null, importerDir = '', cache = null, checkFiles = true } = {}) {
   const issues = [];
   const inis = listAllInis(modDir);
-  const exists = makeExists(modDir, index);
+  const exists = checkFiles ? makeExists(modDir, index) : null;
   const hash = crypto.createHash('sha1');
   const parsed = [];
   const uses = new Set();
@@ -301,8 +301,8 @@ function checkMod(modDir, { index = null, importerDir = '', cache = null } = {})
     }
     return whyHarmless(sections, usersBy, ref);
   };
-  // 缺檔要等所有 ini 都讀完才知道有沒有人用（資源常定義在另一個 ini）
-  for (const { ini, rel, r } of parsed) {
+  // 缺檔要等所有 ini 都讀完才知道有沒有人用（資源常定義在另一個 ini）；停用中的 MOD 只需 namespace，可略過檔案樹比對
+  if (checkFiles) for (const { ini, rel, r } of parsed) {
     const targets = new Map(); // 同一個檔案被好幾個資源引用時，任何一個有用到就算有用到
     for (const ref of r.refs) {
       if (/^[a-z]+:\\|^\\\\|\$|%/i.test(ref.file)) continue; // 絕對路徑、變數：不檢查

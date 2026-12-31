@@ -109,3 +109,14 @@ test('按鍵說明：同一個 MOD 有 3 個以上的鍵說明都一樣時改用
   fs.writeFileSync(path.join(dir, 'c.ini'), key('換髮型', 'KeyHair'));
   assert.deepEqual(kb.modKeyBinds(dir).map((b) => b.label), ['Hat', 'Shoe', '換髮型', '外觀', '外觀', 'Bag', '換髮型', '換髮型']);
 });
+
+test('warmKeyBinds 會回傳去重後的按鍵數並填入快取', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-warm-'));
+  fs.writeFileSync(path.join(dir, 'mod.ini'), INI);
+  const cache = new Map();
+  const n1 = await kb.warmKeyBinds(dir, cache);
+  const n2 = await kb.warmKeyBinds(dir, cache);
+  assert.equal(n1, 3);
+  assert.equal(n2, 3);
+  assert.equal(n1, kb.modKeyBinds(dir, cache).length);
+});

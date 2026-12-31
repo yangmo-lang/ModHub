@@ -515,9 +515,9 @@ async function logout(provider) {
   return true;
 }
 
-/** 關閉程式前把所有登入分區的 cookie 寫回磁碟 */
+/** 關閉程式前把本次執行有開過的登入分區 cookie 寫回磁碟 */
 function flushAll() {
-  return Promise.all(Object.keys(PROVIDERS).filter(partitionUsed).map((p) => ses(p).cookies.flushStore().catch(() => {})));
+  return Promise.all([...used].map((p) => ses(p).cookies.flushStore().catch(() => {})));
 }
 
 /**

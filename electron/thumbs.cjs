@@ -192,6 +192,7 @@ function limiter(max) {
 const defaultLimit = limiter(MAX_CONCURRENT);
 const inflight = new Map(); // 同一張縮圖同時被要很多次時只做一次
 const decisionCache = new Map(); // `${dir}|${file}|${st.size}|${st.mtimeMs}|${w}` → out | null
+const madeDirs = new Set(); // 已確認建立的縮圖目錄，省去每張圖都呼叫 mkdir
 const MAX_DECISIONS = 2000;
 function rememberDecision(key, val) {
   if (decisionCache.size >= MAX_DECISIONS) decisionCache.clear();
@@ -203,11 +204,13 @@ function rememberDecision(key, val) {
  * getThumb 的非同步版本（主程序用這個）
  * @param make async (file, width, size) => Buffer | null    size 是從檔頭讀到的原圖寬高（可能是 null）
  */
-async function getThumbAsync(dir, file, width, make, { limit = defaultLimit } = {}) {
+async function getThumbAsync(dir, file, width, make, { limit = defaultLimit, stat = null } = {}) {
   const w = pickWidth(width);
   if (!w) return null;
-  let st;
-  try { st = await fs.promises.stat(file); } catch { return null; }
+  let st = stat;
+  if (!st) {
+    try { st = await fs.promises.stat(file); } catch { return null; }
+  }
   if (st.size < MIN_BYTES) return null;
   const dKey = `${dir}|${file}|${st.size}|${st.mtimeMs}|${w}`;
   if (decisionCache.has(dKey)) {
@@ -224,11 +227,22 @@ async function getThumbAsync(dir, file, width, make, { limit = defaultLimit } = 
     try { size = await readImageSize(file); } catch {}
     if (size && size.width <= w * 1.2) return rememberDecision(dKey, null); // 原圖不比目標寬，直接用原圖
     let buf = null;
-    try { buf = await make(file, w, size); } catch { buf = null; }
-    if (!buf || !buf.length) return null;
-    await fs.promises.mkdir(dir, { recursive: true });
+    let threw = false;
+    try { buf = await make(file, w, size); } catch { threw = true; }
+    if (!buf || !buf.length) return threw ? null : rememberDecision(dKey, null);
+    if (!madeDirs.has(dir)) {
+      await fs.promises.mkdir(dir, { recursive: true });
+      madeDirs.add(dir);
+    }
     const tmp = `${out}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-    await fs.promises.writeFile(tmp, buf);
+    try {
+      await fs.promises.writeFile(tmp, buf);
+    } catch (e) {
+      if (e?.code === 'ENOENT') {
+        await fs.promises.mkdir(dir, { recursive: true });
+        await fs.promises.writeFile(tmp, buf);
+      } else throw e;
+    }
     await fs.promises.rename(tmp, out);
     return rememberDecision(dKey, out);
   }).finally(() => inflight.delete(out));

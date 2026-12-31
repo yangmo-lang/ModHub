@@ -24,7 +24,6 @@ function KeyList({ title, keys, kind, labelOf }) {
 
 /** 預設組合：把目前「哪些 MOD 啟用」存起來，之後一鍵切換 */
 export default function Presets({ gameId, gameName, enabledCount, mods = [], onClose, onApplied, showToast }) {
-  const dlg = useDialog({ onClose, label: `${gameName} 的組合`, dirty: () => Boolean(name.trim() || (renaming && renaming.name !== renaming.was) || (importing && importing.name !== importing.was)) });
   const [list, setList] = useState(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -33,6 +32,13 @@ export default function Presets({ gameId, gameName, enabledCount, mods = [], onC
   const [expanded, setExpanded] = useState(null); // 展開檢視內容的組合 id
   const [confirm, setConfirm] = useState(null); // { preset, plan }
   const [importing, setImporting] = useState(null); // { name, was, items }
+  const closeOrBack = () => {
+    if (busy) return;
+    if (importing) { setImporting(null); return; }
+    if (confirm) { setConfirm(null); return; }
+    onClose();
+  };
+  const dlg = useDialog({ onClose: busy ? null : closeOrBack, label: `${gameName} 的組合`, dirty: () => Boolean(name.trim() || (renaming && renaming.name !== renaming.was) || (importing && importing.name !== importing.was)) });
 
   const refresh = useCallback(() => api.presetList(gameId).then(setList).catch((e) => setErr(errText(e))), [gameId]);
   useEffect(() => { refresh(); }, [refresh]);
@@ -113,7 +119,7 @@ export default function Presets({ gameId, gameName, enabledCount, mods = [], onC
   const isEnter = (e) => e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229;
 
   return (
-    <div className="modal-bg" onClick={onClose}>
+    <div className="modal-bg" onClick={busy ? undefined : onClose}>
       <div className="modal presets" onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>預設組合 · {gameName}</h3>
         {importing ? (
@@ -179,11 +185,14 @@ export default function Presets({ gameId, gameName, enabledCount, mods = [], onC
                       </div>
                       {isOpen && (
                         <ul className="ps-keys">
-                          {p.keys.map((k) => (
-                            <li key={k} className={modByKey.has(k) ? '' : 'missing'} title={k} translate="no">
-                              {labelOf(k)}{!modByKey.has(k) && <small>（找不到）</small>}
-                            </li>
-                          ))}
+                          {p.keys.map((k) => {
+                            const m = modByKey.get(k);
+                            return (
+                              <li key={k} className={m ? (m.enabled ? 'on' : 'off') : 'missing'} title={k} translate="no">
+                                {labelOf(k)}{!m ? <small>（找不到）</small> : m.enabled ? <small>（目前啟用）</small> : <small>（目前停用）</small>}
+                              </li>
+                            );
+                          })}
                         </ul>
                       )}
                     </div>

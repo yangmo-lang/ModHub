@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('modhub', {
   overlaySuspend: (on) => ipcRenderer.invoke('overlay:suspend', on),
   overlayHide: () => ipcRenderer.invoke('overlay:hide'),
   overlaySetWide: (on) => ipcRenderer.invoke('overlay:setWide', on),
+  overlaySendKey: (gameId, raw) => ipcRenderer.invoke('overlay:sendKey', gameId, raw),
   // 攻略影片視窗
   videoOpen: (opts) => ipcRenderer.invoke('video:open', opts),
   videoType: () => ipcRenderer.invoke('video:type'), // 要打字了，讓視窗拿鍵盤焦點

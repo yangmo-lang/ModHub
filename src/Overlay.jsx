@@ -36,7 +36,9 @@ export default function Overlay() {
   modeRef.current = mode;
   const setMode = (m) => { setModeState(m); localStorage.setItem(MODE_KEY, m); };
   const [busy, setBusy] = useState(false);
+  const [sendingKey, setSendingKey] = useState(false);
   const [keysFor, setKeysFor] = useState(null); // 顯示按鍵設定的 MOD
+  const [keyFeedback, setKeyFeedback] = useState(null); // 按鍵視窗內的送鍵回饋
   const keysRef = useRef(null);
   keysRef.current = keysFor;
   const [keysView, setKeysView] = useState(false); // 「⌨ 按鍵」：啟用中 MOD 的按鍵一頁看完
@@ -102,6 +104,23 @@ export default function Overlay() {
       setTimeout(() => searchRef.current?.focus(), 50);
     });
     const offChanged = api.onModsChanged(({ gameId: g }) => { if (g === scanRef.current) load(g); });
+    const offWarmed = api.onKeysWarmed?.(({ gameId: g, counts }) => {
+      if (g !== scanRef.current || !counts) return;
+      setData((cur) => {
+        if (!cur?.mods) return cur;
+        let changed = false;
+        const mods = cur.mods.map((m) => {
+          const c = counts[m.path];
+          if (!c) return m;
+          const nextKey = c.keyCount ?? m.keyCount;
+          const nextCtrl = c.controlCount ?? m.controlCount;
+          if (m.keyCount === nextKey && m.controlCount === nextCtrl) return m;
+          changed = true;
+          return { ...m, keyCount: nextKey, controlCount: nextCtrl };
+        });
+        return changed ? { ...cur, mods } : cur;
+      });
+    });
     // Esc：先關按鍵視窗或按鍵頁，其次清空搜尋框，再按一次才收起面板；Ctrl+Z 復原上一個操作（搜尋框為空時也可用，開著按鍵視窗或地圖時不誤觸）
     const onKey = (e) => {
       const inEditable = e.target.closest?.('input, textarea, [contenteditable]');
@@ -121,7 +140,7 @@ export default function Overlay() {
     };
     window.addEventListener('keydown', onKey);
     window.__ovReady = true; // 主程序第一次叫出面板時等這個旗標，太早送的 overlay:show 會收不到
-    return () => { window.__ovReady = false; off(); offChanged(); window.removeEventListener('keydown', onKey); };
+    return () => { window.__ovReady = false; off(); offChanged(); offWarmed?.(); window.removeEventListener('keydown', onKey); };
   }, [load]);
 
   const switchGame = (g) => {
@@ -148,6 +167,27 @@ export default function Overlay() {
     setKeysView(false);
     setMsg(null);
     load(nextScan);
+  };
+
+  const triggerKey = async (raw, label, keyText = '') => {
+    if (sendingKey || !scanRef.current) return;
+    setSendingKey(true);
+    setKeyFeedback(null);
+    try {
+      const r = await api.overlaySendKey?.(scanRef.current, raw);
+      const who = keyText ? `「${label}」（${keyText}）` : `「${label}」`;
+      const fb = r?.ok
+        ? { text: `已送出 ${who}`, kind: 'info' }
+        : { text: r?.message || `無法送出 ${who}`, kind: 'error' };
+      setMsg(fb);
+      if (keysRef.current) setKeyFeedback(fb);
+    } catch (e) {
+      const fb = { text: errText(e), kind: 'error' };
+      setMsg(fb);
+      if (keysRef.current) setKeyFeedback(fb);
+    } finally {
+      setSendingKey(false);
+    }
   };
 
   const run = async (fn) => {
@@ -256,7 +296,7 @@ export default function Overlay() {
     const q = query.trim().toLowerCase();
     const byCat = new Map();
     for (const m of data.mods) {
-      if (!m.enabled || !(m.keyCount > 0)) continue;
+      if (!m.enabled || !((m.keyCount || 0) + (m.controlCount || 0) > 0)) continue;
       if (q && !matchesQuery(`${m.name} ${m.category} ${m.categoryTw} ${m.searchText || ''}`, q)) continue;
       if (!byCat.has(m.category)) byCat.set(m.category, { key: m.category, name: m.categoryTw || m.category, mods: [] });
       byCat.get(m.category).mods.push(m);
@@ -389,7 +429,11 @@ export default function Overlay() {
         )}
         <button className="ov-chip" disabled={busy} onClick={undoLast} title="復原上一個操作（啟用 / 停用、套用組合、隨機換裝…）">↶ 復原</button>
         <button className={`ov-chip ${keysView ? 'active' : ''}`} aria-pressed={keysView} onClick={() => { setKeysView(!keysView); searchRef.current?.focus(); }}
-          title="啟用中 MOD 的按鍵一頁看完（再按一次或 Esc 回清單）">⌨ 按鍵</button>
+          title="啟用中 MOD 的按鍵一頁看完，可直接點擊觸發（再按一次或 Esc 回清單）">⌨ 按鍵</button>
+        {!isEff && (
+          <button className="ov-chip" disabled={busy || sendingKey} onClick={() => triggerKey('F10', '重新載入 MOD', 'F10')}
+            title="直接送出 F10 給遊戲以重新載入 MOD">↻ F10 重載</button>
+        )}
       </div>
 
       {presetList.length > 0 && (() => {
@@ -426,16 +470,19 @@ export default function Overlay() {
         {keyGroups.map((g) => (
           <section key={g.key} className="ov-group ov-keysheet">
             <h4><b>{g.name}</b></h4>
-            {g.mods.map((m) => <ModKeys key={`${scanId}|${m.path}`} gameId={scanId} mod={m} />)}
+            {g.mods.map((m) => <ModKeys key={`${scanId}|${m.path}`} gameId={scanId} mod={m} onTrigger={triggerKey} triggerBusy={sendingKey} />)}
           </section>
         ))}
         {!keysView && data && !data.missing && groups.length === 0 && <div className="empty">沒有符合條件的 MOD</div>}
-        {!keysView && groups.map((g) => (
+        {!keysView && groups.map((g) => {
+          const onCount = g.mods.filter((m) => m.enabled).length;
+          return (
           <section key={g.name} className="ov-group">
             <h4>
               {g.cover ? <img className="ov-avatar" src={img(g.cover)} alt="" /> : <span className="ov-avatar">{g.name.slice(0, 1)}</span>}
               <b>{g.name}</b>
-              <span>{g.mods.filter((m) => m.enabled).length}/{g.mods.length}</span>
+              <span>{onCount}/{g.mods.length}</span>
+              {onCount > 1 && g.key !== UNCAT && <span className="ov-badge" title="同一角色啟用了多個 MOD，可能互相衝突">多開</span>}
               {!isEff && g.mods.length > 1 && (
                 <button className="ov-group-dice" disabled={busy} onClick={() => randomize(g.key)} title={`「${g.name}」隨機換一個 MOD`} aria-label={`${g.name} 隨機換一個`}>🎲</button>
               )}
@@ -447,7 +494,7 @@ export default function Overlay() {
                     title={`${m.folderName}（點一下${m.enabled ? '停用' : '啟用'}${m.category !== UNCAT ? '，Shift+點只啟用這個' : ''}）`}>
                     {m.preview ? <img src={img(m.preview, { w: 320, v: m.mtime })} alt="" loading="lazy" /> : <div className="ov-noimg">無預覽圖</div>}
                     <span className="ov-state">{m.enabled ? '啟用中' : '停用中'}</span>
-                    {m.keyCount > 0 && <KeysBadge m={m} onOpen={setKeysFor} />}
+                    {(m.keyCount || 0) + (m.controlCount || 0) > 0 && <KeysBadge m={m} onOpen={setKeysFor} />}
                     {canSolo(m) && <SoloButton m={m} disabled={busy} onSolo={solo} />}
                     <span className="ov-card-name" translate="no">{m.name}</span>
                   </button>
@@ -463,7 +510,7 @@ export default function Overlay() {
                 {m.preview ? <img className="ov-thumb" src={img(m.preview, { w: 160, v: m.mtime })} alt="" loading="lazy" /> : <span className="ov-thumb" />}
                 <span className="ov-name" translate="no">{m.name}</span>
                 {canSolo(m) && <SoloButton m={m} disabled={busy} onSolo={solo} />}
-                {m.keyCount > 0 && <KeysBadge m={m} onOpen={setKeysFor} />}
+                {(m.keyCount || 0) + (m.controlCount || 0) > 0 && <KeysBadge m={m} onOpen={setKeysFor} />}
                 <span className="switch">
                   <input type="checkbox" checked={m.enabled} disabled={busy}
                     onChange={(e) => { if (!(e.nativeEvent.shiftKey && m.category !== UNCAT)) toggle(m); }} />
@@ -472,10 +519,21 @@ export default function Overlay() {
               </label>
             ))}
           </section>
-        ))}
+          );
+        })}
       </div>
 
-      {keysFor && <KeysDialog gameId={scanId} mod={keysFor} compact onClose={() => setKeysFor(null)} />}
+      {keysFor && (
+        <KeysDialog
+          gameId={scanId}
+          mod={keysFor}
+          compact
+          onTrigger={triggerKey}
+          triggerBusy={sendingKey}
+          triggerMsg={keyFeedback}
+          onClose={() => { setKeysFor(null); setKeyFeedback(null); }}
+        />
+      )}
 
       <footer className="ov-foot">
         <kbd>↑</kbd><kbd>↓</kbd> 選 · <kbd>Enter</kbd> 切換（<kbd>Shift</kbd>+<kbd>Enter</kbd> 或 <kbd>Shift</kbd>+點 只啟用這個） · {isEff ? '改完重新載入遊戲即可生效' : <>改完回遊戲按 <kbd>F10</kbd> 重新載入</>} · <kbd>Esc</kbd>{hotkey ? <> 或 <kbd>{hotkey}</kbd></> : null} 收起
@@ -496,7 +554,7 @@ function SoloButton({ m, disabled, onSolo }) {
 }
 
 /** 按鍵頁裡的一個 MOD：自己讀取，讀不到只影響這一塊 */
-function ModKeys({ gameId, mod }) {
+function ModKeys({ gameId, mod, onTrigger, triggerBusy }) {
   const [list, setList] = useState(null);
   const [err, setErr] = useState('');
   const [all, setAll] = useState(false);
@@ -508,13 +566,19 @@ function ModKeys({ gameId, mod }) {
     return () => { alive = false; };
   }, [gameId, mod.path]);
   const binds = (list || []).filter((b) => b.kind !== 'control');
+  const controls = (list || []).filter((b) => b.kind === 'control');
   return (
     <div className="ov-keymod">
       <div className="ov-keymod-name" translate="no">{mod.name}</div>
       {!list && <div className="card-meta">讀取按鍵中…</div>}
       {err && <div className="error-text">讀取按鍵失敗：{err}</div>}
-      {list && !err && !binds.length && <div className="card-meta">沒有讀到按鍵設定</div>}
-      <KeyCards binds={all ? binds : binds.slice(0, KEYS_FOLD)} />
+      {list && !err && !binds.length && !controls.length && <div className="card-meta">沒有讀到按鍵設定</div>}
+      {controls.length > 0 && (
+        <div className="card-meta" style={{ marginBottom: 4 }}>
+          Ins 面板滑桿：{controls.map((c) => `${c.label}${c.min != null && c.max != null ? ` (${c.min}–${c.max})` : ''}`).join('、')}
+        </div>
+      )}
+      <KeyCards binds={all ? binds : binds.slice(0, KEYS_FOLD)} onTrigger={onTrigger} triggerBusy={triggerBusy} />
       {binds.length > KEYS_FOLD && (
         <button className="link" onClick={() => setAll(!all)}>{all ? '收合' : `再看 ${binds.length - KEYS_FOLD} 個按鍵`}</button>
       )}
@@ -524,9 +588,10 @@ function ModKeys({ gameId, mod }) {
 
 /** 卡片 / 清單上的「⌨ 按鍵數」：點了看按鍵，不會切換 MOD */
 function KeysBadge({ m, onOpen }) {
+  const total = (m.keyCount || 0) + (m.controlCount || 0);
   const open = (e) => { e.preventDefault(); e.stopPropagation(); onOpen(m); };
   return (
     <span className="ov-keys" role="button" tabIndex={0} title="查看按鍵設定" onClick={open}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') open(e); }}>⌨ {m.keyCount}</span>
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') open(e); }}>⌨ {total}</span>
   );
 }

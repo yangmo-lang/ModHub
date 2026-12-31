@@ -15,12 +15,16 @@ const TOOL = {
   downloadedMsg: (p) => `已下載到 ${p}。請自行解壓縮到全英文資料夾（例如 C:\\March7thAssistant），開啟 March7th Launcher.exe 完成初次設定，再回來選資料夾。`,
 };
 
-let hideEnv = false; // 記住本次工作階段是否收合環境設定
+const COMPACT_M7A_KEY = 'modhub.daily.compact.m7a';
 /** 主畫面「星鐵 → 自動每日」：第三方工具 March7thAssistant 的資料夾、執行任務、定時與完整任務設定 */
 export default function M7aDaily({ showToast, onOpenPlanner }) {
   const { st, setSt, msg, setMsg, busy, progressText, stage, starting, refresh, save, run, download } = useAutomationTool(TOOL);
-  const [compactEnv, setCompactEnvState] = useState(hideEnv);
-  const toggleEnv = () => setCompactEnvState((v) => { hideEnv = !v; return !v; });
+  const [compactEnv, setCompactEnvState] = useState(() => { try { return localStorage.getItem(COMPACT_M7A_KEY) === '1'; } catch { return false; } });
+  const toggleEnv = () => setCompactEnvState((v) => {
+    const next = !v;
+    try { localStorage.setItem(COMPACT_M7A_KEY, next ? '1' : '0'); } catch {}
+    return next;
+  });
   if (!st) return <div className="autodaily"><div className={msg ? 'empty error-text' : 'empty'} role={msg ? 'alert' : 'status'}>{msg ? <>讀不到狀態：{msg}<br /><button className="btn" onClick={() => { setMsg(''); refresh(); }}>重試</button></> : '讀取中…'}</div></div>;
 
   const openLauncher = async () => {
@@ -62,6 +66,7 @@ export default function M7aDaily({ showToast, onOpenPlanner }) {
               placeholder={st.found ? `自動找到：${st.found}` : 'March7thAssistant 資料夾（含 March7th Assistant.exe）'}
               onChange={(e) => setSt({ ...st, m7aRoot: e.target.value })}
               onBlur={() => save({ m7aRoot: st.m7aRoot.trim() })}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur(); }}
             />
             <button className="btn" onClick={async () => { const p = await api.pickFolder(); if (p) save({ m7aRoot: p }); }}>瀏覽</button>
           </div>
@@ -106,10 +111,14 @@ export default function M7aDaily({ showToast, onOpenPlanner }) {
             <ScheduleNote st={st} enabled={st.m7aScheduleEnabled} lastRunDate={st.m7aLastRunDate} save={save} />
           </div>
 
-          <DailyResult tool="m7a" result={st.lastResult} onRefresh={refresh} onRerun={() => run()} rerunDisabled={starting || !st.found || !st.exe} />
           {st.found && st.exe && <ElevatedSettings compact key={`${st.m7aTask}|${st.found}`} />}
-          {msg && <div className="card-meta">{msg}</div>}
         </div>
+        )}
+        {(st.lastResult || msg) && (
+          <div className="update-settings od-settings">
+            <DailyResult tool="m7a" result={st.lastResult} onRefresh={refresh} onRerun={() => run()} rerunDisabled={starting || !st.found || !st.exe} />
+            {msg && <div className="card-meta">{msg}</div>}
+          </div>
         )}
 
         {st.found && (

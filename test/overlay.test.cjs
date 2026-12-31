@@ -155,3 +155,45 @@ test('面板重新載入（當掉、換語言）：還開著就再告訴它是�
   await win['did-finish-load']();
   assert.equal(sent.length, 1);
 });
+
+test('holdBlur：送按鍵給遊戲期間失去焦點不收起面板，結束後帶回焦點', async () => {
+  const events = [];
+  let win;
+  class Win {
+    constructor() {
+      win = this;
+      this.visible = false;
+      this.focused = false;
+      this.listeners = {};
+      this.webContents = { send() {}, executeJavaScript: async () => true, on() {} };
+    }
+    setAlwaysOnTop(v) { events.push(`top:${v}`); }
+    on(e, f) { this.listeners[e] = f; }
+    setBounds() {}
+    show() { this.visible = true; }
+    hide() { this.visible = false; events.push('hide'); }
+    focus() { this.focused = true; events.push('focus'); }
+    blur() { this.focused = false; events.push('blur'); this.listeners.blur?.(); }
+    moveTop() { events.push('moveTop'); }
+    isFocused() { return this.focused; }
+    isDestroyed() { return false; }
+    isVisible() { return this.visible; }
+  }
+  const ov = createOverlay({
+    BrowserWindow: Win, load: () => {}, currentGame: () => 'SRMI', sleep: async () => {}, listProcesses: async () => new Set(),
+    screen: { getCursorScreenPoint: () => ({}), getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }) },
+  });
+  await ov.show();
+  events.length = 0;
+  const res = await ov.holdBlur(async () => {
+    events.push('send');
+    return { ok: true };
+  });
+  assert.deepEqual(res, { ok: true });
+  assert.equal(win.visible, true, '送鍵期間 blur 不能收起面板');
+  assert.equal(events.includes('hide'), false);
+  assert.deepEqual(events, ['top:false', 'blur', 'top:true', 'send', 'focus', 'moveTop']);
+  // holdBlur 結束後，一般 blur 照常收起面板
+  win.blur();
+  assert.equal(win.visible, false);
+});

@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { VIDEO_KEY, guideQuery, isVideoPage, parseVideoInput, readVideoMemory, sameVideo, saveVideoMemory, siteOf, withTime } from '../lib/videoUrl.js';
+import { VIDEO_KEY, guideQuery, isVideoPage, parseVideoInput, pushRecentVideo, readRecentVideos, readVideoMemory, sameVideo, saveVideoMemory, siteOf, withTime } from '../lib/videoUrl.js';
 
 const site = { id: 'youtube', search: 'https://www.youtube.com/results?search_query={q}' };
 const url = (s) => parseVideoInput(s, site)?.url;
@@ -64,5 +64,12 @@ describe('看到哪裡', () => {
     expect(sameVideo('https://www.bilibili.com/video/BV1?t=60', 'https://www.bilibili.com/video/BV1/')).toBe(true);
     expect(sameVideo('https://www.bilibili.com/video/BV1?p=1', 'https://www.bilibili.com/video/BV1?p=2')).toBe(false);
     expect(sameVideo('https://www.youtube.com/', 'https://www.youtube.com/')).toBe(false);
+  });
+  it('pushRecentVideo 會保留既有的秒數參數不被標題更新洗掉', () => {
+    pushRecentVideo('SRMI', 'https://www.youtube.com/watch?v=abc&t=120', '星鐵攻略');
+    pushRecentVideo('SRMI', 'https://www.youtube.com/watch?v=abc', '星鐵攻略 - YouTube');
+    expect(readRecentVideos('SRMI')[0]).toEqual({ url: 'https://www.youtube.com/watch?v=abc&t=120', title: '星鐵攻略' });
+    pushRecentVideo('SRMI', 'https://www.youtube.com/watch?v=abc&t=245', '');
+    expect(readRecentVideos('SRMI')[0]).toEqual({ url: 'https://www.youtube.com/watch?v=abc&t=245', title: '星鐵攻略' });
   });
 });

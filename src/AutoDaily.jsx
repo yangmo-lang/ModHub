@@ -12,7 +12,7 @@ import OverlayHint from './OverlayHint.jsx';
 
 /** 絕區零一條龍（第三方工具 OneDragon）：資料夾、跑完動作、帳號實例、定時；改了就直接存 */
 const OD_AFTER = [['close', '關閉遊戲'], ['none', '不動作'], ['shutdown', '關閉遊戲並關機（60 秒後）'], ['sleep', '關閉遊戲並睡眠'], ['hibernate', '關閉遊戲並休眠']];
-export function OneDragonSettings({ onRun, onReopen = onRun, starting = false, onFound }) {
+export function OneDragonSettings({ onRun, onReopen = onRun, starting = false, onFound, compact = false }) {
   const [st, setSt] = useState(null);
   const [loadErr, setLoadErr] = useState('');
   const [msg, setMsg] = useState('');
@@ -66,6 +66,15 @@ export function OneDragonSettings({ onRun, onReopen = onRun, starting = false, o
       if (!r.cancelled) setMsg(`已下載到 ${r.path}，請自己雙擊安裝（需要系統管理員權限），裝好後在上面選資料夾。`);
     } catch (e) { setMsg(errText(e)); } finally { setBusy(false); }
   };
+  if (compact && st.found) {
+    if (!st.lastResult && !msg) return null;
+    return (
+      <div className="update-settings od-settings">
+        <DailyResult tool="od" result={st.lastResult} onRefresh={refresh} onRerun={({ reopen }) => (reopen ? onReopen() : onRun())} rerunDisabled={starting} refreshOnFocus />
+        {msg && <div className="card-meta">{msg}</div>}
+      </div>
+    );
+  }
   return (
     <div className="update-settings od-settings">
       <b>絕區零一條龍（OneDragon）</b>
@@ -407,12 +416,16 @@ function TaskDetail({ idx, appId }) {
 const STAGE = { retry: '準備自動重跑…', closing: '關閉遊戲…', launching: '透過 XXMI 開遊戲…', waiting: '等遊戲開好…', onedragon: '啟動 OneDragon…' };
 const OD_TOOL = { onStage: 'onOdStage', run: 'odRun' }; // 狀態與設定由 OneDragonSettings 自己讀
 
-let hideOdEnv = false;
+const COMPACT_OD_KEY = 'modhub.daily.compact.od';
 export default function AutoDaily({ showToast, onOpenPlanner }) {
   const { stage, starting, run, runAction } = useAutomationTool(OD_TOOL);
   const [found, setFound] = useState(''); // 換了 OneDragon 資料夾，任務清單要重讀
-  const [compactEnv, setCompactEnvState] = useState(hideOdEnv);
-  const toggleEnv = () => setCompactEnvState((v) => { hideOdEnv = !v; return !v; });
+  const [compactEnv, setCompactEnvState] = useState(() => { try { return localStorage.getItem(COMPACT_OD_KEY) === '1'; } catch { return false; } });
+  const toggleEnv = () => setCompactEnvState((v) => {
+    const next = !v;
+    try { localStorage.setItem(COMPACT_OD_KEY, next ? '1' : '0'); } catch {}
+    return next;
+  });
   return (
     <div className="autodaily">
       <header className="toolbar">
@@ -428,9 +441,7 @@ export default function AutoDaily({ showToast, onOpenPlanner }) {
         <button className="btn primary" disabled={starting} onClick={run}>{starting ? '啟動中…' : '▶ 執行一條龍'}</button>
       </header>
       <div className="ad-body">
-        <div style={found && compactEnv ? { display: 'none' } : undefined}>
-          <OneDragonSettings onRun={run} onReopen={() => runAction(() => api.odRerun())} starting={starting} onFound={setFound} />
-        </div>
+        <OneDragonSettings onRun={run} onReopen={() => runAction(() => api.odRerun())} starting={starting} onFound={setFound} compact={Boolean(found && compactEnv)} />
         <div className="update-settings">
           {found && <FromPlanner onClick={onOpenPlanner} />}
           <OneDragonTasks key={found} detail={(t, idx) => (SETTINGS_APPS.has(t.id) ? <TaskDetail idx={idx} appId={t.id} /> : null)} />

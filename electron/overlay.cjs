@@ -84,6 +84,7 @@ function createOverlay(ctx) {
   let hotkey = null;
   let lastHide = 0;
   let wide = false;
+  let holding = 0; // 送按鍵給遊戲期間暫時不因 blur 收起面板
   let opening = false;
   let readyWin = null; // 介面已經在聽 overlay:show 的那個視窗
   let shown = null; // 最後一次叫出時送的內容
@@ -122,8 +123,8 @@ function createOverlay(ctx) {
       webPreferences: { preload: ctx.preload, contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: true },
     });
     win.setAlwaysOnTop(true, 'screen-saver');
-    // 點回遊戲就收起；地圖模式例外（內嵌地圖的 <webview> 會讓視窗失去焦點），用快捷鍵或 ✕ 收起
-    win.on('blur', () => { if (!wide) hide(); });
+    // 點回遊戲就收起；地圖模式或正在送按鍵給遊戲時例外，用快捷鍵或 ✕ 收起
+    win.on('blur', () => { if (!wide && !holding) hide(); });
     const w = win;
     // 換語言、介面當掉後重新載入：面板還開著就再告訴它一次是哪個遊戲，不然會停在「讀取中…」
     w.webContents.on('did-finish-load', async () => {
@@ -237,7 +238,29 @@ function createOverlay(ctx) {
     win = null;
   }
 
-  return { setHotkey, suspend, toggle, show, hide, destroy, setWide, get hotkey() { return hotkey; }, get window() { return win; } };
+  /** 送按鍵給遊戲期間保留面板：先把焦點還給底下的遊戲，送完再把焦點帶回面板以便連續點擊 */
+  async function holdBlur(fn) {
+    holding++;
+    const w = win && !win.isDestroyed() && win.isVisible() ? win : null;
+    try {
+      if (w && w.isFocused()) {
+        giveBack(w, () => w.blur());
+        await sleep(30);
+      }
+      return await fn();
+    } finally {
+      if (w && !w.isDestroyed() && w.isVisible()) {
+        await sleep(35);
+        if (!w.isDestroyed() && w.isVisible()) {
+          w.focus();
+          w.moveTop();
+        }
+      }
+      holding = Math.max(0, holding - 1);
+    }
+  }
+
+  return { setHotkey, suspend, toggle, show, hide, destroy, setWide, holdBlur, get hotkey() { return hotkey; }, get window() { return win; } };
 }
 
 module.exports = { createOverlay, giveBack, normalizeHotkey, parseTasklist, detectGame, isGameRunning, DEFAULT_HOTKEY, GAME_EXE, exesOf };

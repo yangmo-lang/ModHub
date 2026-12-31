@@ -34,7 +34,7 @@ export default function TagDialog({ mods, allTags = [], onSave, onClose }) {
     setRemoved(removed.filter((x) => !addedLow.has(x.toLowerCase())));
     setInput('');
   };
-  const suggestions = allTags.map((x) => x.tag).filter((t) => !tags.includes(t) && (!input || t.toLowerCase().includes(input.toLowerCase()))).slice(0, 12);
+  const suggestions = allTags.map((x) => x.tag).filter((t) => !tags.some((x) => x.toLowerCase() === t.toLowerCase()) && (!input || t.toLowerCase().includes(input.toLowerCase()))).slice(0, 12);
   const save = () => {
     const pending = [...tags];
     for (const t of splitRaw(input)) {
@@ -54,9 +54,10 @@ export default function TagDialog({ mods, allTags = [], onSave, onClose }) {
           {tags.map((t) => (
             <span key={t} className="tag-chip">#{t}<button className="link" aria-label={`移除 ${t}`} onClick={() => setTags(tags.filter((x) => x !== t))}>×</button></span>
           ))}
-          <input value={input} placeholder="輸入標籤後按 Enter（可用逗號一次加多個）" aria-label="新增標籤" maxLength={60}
+          <input autoFocus value={input} placeholder="輸入標籤後按 Enter（可用逗號一次加多個）" aria-label="新增標籤" maxLength={60}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               if ((e.key === 'Enter' && !e.ctrlKey && !e.metaKey) || e.key === ',' || e.key === '，' || e.key === '、') { e.preventDefault(); add(input); }
               if (e.key === 'Backspace' && !input && tags.length) setTags(tags.slice(0, -1));
             }} />

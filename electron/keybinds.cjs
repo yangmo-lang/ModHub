@@ -209,17 +209,25 @@ function modKeyBinds(modDir, cache = new Map()) {
   return distinctLabels(result);
 }
 
-/** 先在背景把一個 MOD 的 ini 讀進快取（之後 modKeyBinds 就不用等硬碟與防毒） */
+/** 先在背景把一個 MOD 的 ini 讀進快取，並回傳去重後的按鍵數（之後 modKeyBinds 就不用等硬碟與防毒） */
 async function warmKeyBinds(modDir, cache) {
+  const result = [];
   for (const file of listInis(modDir)) {
     let st;
     try { st = await fs.promises.stat(file); } catch { continue; }
+    if (st.size > MAX_SIZE) continue;
     const sig = `${st.size}:${st.mtimeMs}`;
-    if (st.size > MAX_SIZE || cache.get(file)?.sig === sig) continue;
-    let list = [];
-    try { list = parseKeyBinds(decodeIni(await fs.promises.readFile(file))); } catch { /* 讀不到就當作沒有 */ }
-    cache.set(file, { sig, list });
+    let binds = cache.get(file);
+    if (!binds || binds.sig !== sig) {
+      let list = [];
+      try { list = parseKeyBinds(decodeIni(await fs.promises.readFile(file))); } catch { /* 讀不到就當作沒有 */ }
+      binds = { sig, list };
+      cache.set(file, binds);
+    }
+    const rel = path.relative(modDir, file);
+    for (const b of binds.list) result.push({ file: rel, ...b });
   }
+  return distinctLabels(result).length;
 }
 
 module.exports = { warmKeyBinds, parseKeyBinds, distinctLabels, formatKey, decodeIni, modKeyBinds, listInis, listAllInis, TYPE_LABEL };

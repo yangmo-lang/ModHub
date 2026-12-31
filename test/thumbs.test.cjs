@@ -105,3 +105,24 @@ test('nativeMakerAsync：系統縮圖比例對就用，不對就退回同步版'
   assert.strictEqual(String(await thumbs.nativeMakerAsync(fake([96, 48]), fallback)('x', 400, { width: 4000, height: 2000 })), 'fallback');
   assert.strictEqual(String(await thumbs.nativeMakerAsync({ createThumbnailFromPath: async () => { throw new Error('no'); } }, fallback)('x', 400, { width: 4000, height: 2000 })), 'fallback');
 });
+
+test('getThumbAsync：make 明確回 null 時記憶負快取，拋錯則不快取並支援預讀 stat', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbs-neg-'));
+  const f1 = path.join(dir, 'a.png');
+  fs.writeFileSync(f1, png(2000, 1000, 200 * 1024));
+  const st1 = fs.statSync(f1);
+  let nullCalls = 0;
+  const makeNull = async () => { nullCalls++; return null; };
+  assert.strictEqual(await thumbs.getThumbAsync(path.join(dir, 'c'), f1, 400, makeNull, { stat: st1 }), null);
+  assert.strictEqual(await thumbs.getThumbAsync(path.join(dir, 'c'), f1, 400, makeNull, { stat: st1 }), null);
+  assert.strictEqual(nullCalls, 1);
+
+  const f2 = path.join(dir, 'b.png');
+  fs.writeFileSync(f2, png(2000, 1000, 200 * 1024));
+  let errCalls = 0;
+  const makeFlaky = async () => { errCalls++; if (errCalls === 1) throw new Error('transient'); return Buffer.from('ok'); };
+  assert.strictEqual(await thumbs.getThumbAsync(path.join(dir, 'c'), f2, 400, makeFlaky), null);
+  const out = await thumbs.getThumbAsync(path.join(dir, 'c'), f2, 400, makeFlaky);
+  assert.ok(out && fs.existsSync(out));
+  assert.strictEqual(errCalls, 2);
+});

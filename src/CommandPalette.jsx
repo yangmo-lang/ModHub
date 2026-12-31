@@ -40,22 +40,27 @@ export default function CommandPalette({ commands, onClose, note }) {
     return [...rec, ...base.filter((c) => !used.has(c.id))];
   }, [commands, q, recentIds]);
 
+  const activeIdx = results.length ? Math.min(sel, results.length - 1) : -1;
   useEffect(() => { setSel(0); }, [q]);
   useEffect(() => {
+    if (results.length && sel >= results.length) setSel(results.length - 1);
+  }, [results.length, sel]);
+  useEffect(() => {
     listRef.current?.querySelector('.pal-item.pal-on')?.scrollIntoView?.({ block: 'nearest' });
-  }, [sel]);
+  }, [activeIdx]);
 
-  const run = (c) => { saveRecent(c.id); onClose(); c.run(); };
+  const run = (c, alt = false) => { saveRecent(c.id); onClose(); (alt && c.altRun ? c.altRun : c.run)(); };
   const onKey = (e) => {
     // 注音 / 拼音選字時的 Enter、方向鍵是給輸入法的，不能拿來執行指令
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     if (e.key === 'Escape') { e.preventDefault(); onClose(); }
-    else if (e.key === 'ArrowDown') { e.preventDefault(); setSel((s) => Math.min(results.length - 1, s + 1)); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
-    else if (e.key === 'Enter' && results[sel]) { e.preventDefault(); run(results[sel]); }
+    else if (e.key === 'ArrowDown' && results.length) { e.preventDefault(); setSel((s) => (s + 1) % results.length); }
+    else if (e.key === 'ArrowUp' && results.length) { e.preventDefault(); setSel((s) => (s - 1 + results.length) % results.length); }
+    else if (e.key === 'Enter' && activeIdx >= 0 && results[activeIdx]) { e.preventDefault(); run(results[activeIdx], e.shiftKey); }
   };
 
   let lastGroup = null;
+  const activeCmd = activeIdx >= 0 ? results[activeIdx] : null;
   return (
     <div className="modal-bg palette-bg" onClick={onClose}>
       <div className="palette" onClick={(e) => e.stopPropagation()} {...dlg}>
@@ -70,8 +75,8 @@ export default function CommandPalette({ commands, onClose, note }) {
             return (
               <React.Fragment key={`${c.group}:${c.id}`}>
                 {head && <div className="pal-group">{head}</div>}
-                <button type="button" role="option" aria-selected={i === sel} className={`pal-item ${i === sel ? 'pal-on' : ''}`}
-                  onMouseMove={() => setSel(i)} onClick={() => run(c)}>
+                <button type="button" role="option" aria-selected={i === activeIdx} className={`pal-item ${i === activeIdx ? 'pal-on' : ''}`}
+                  onMouseEnter={() => setSel(i)} onClick={(e) => run(c, e.shiftKey)}>
                   <span className="pal-label" title={c.label}>{c.label}</span>
                   {c.hint && <small className="muted">{c.hint}</small>}
                   {q.trim() && <small className="pal-tag">{c.group}</small>}
@@ -80,7 +85,7 @@ export default function CommandPalette({ commands, onClose, note }) {
             );
           })}
         </div>
-        <div className="pal-foot muted">Ctrl+K 開關 · Esc 關閉{note ? ` · ${note}` : ''}</div>
+        <div className="pal-foot muted">Ctrl+K 開關 · Esc 關閉{activeCmd?.altHint ? ` · ${activeCmd.altHint}` : ''}{note ? ` · ${note}` : ''}</div>
       </div>
     </div>
   );

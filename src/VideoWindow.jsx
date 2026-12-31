@@ -2,12 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { api, errText } from './common.jsx';
 import { useAppearance } from './theme.js';
 import { lang } from './i18n/index.js';
-import { guideQuery, isVideoPage, parseVideoInput, pushRecentVideo, readRecentVideos, readVideoMemory, sameVideo, saveVideoMemory, searchUrl, siteOf, VIDEO_HOTKEYS, withTime } from './lib/videoUrl.js';
+import { guideQuery, isVideoPage, parseVideoInput, pushRecentVideo, readRecentVideos, readVideoMemory, sameVideo, saveVideoMemory, searchUrl, siteOf, VIDEO_HOTKEYS, VIDEO_RATE_KEY, withTime } from './lib/videoUrl.js';
 
 const PARTITION = 'persist:modhub-video';
 const SHORT = { SRMI: '星鐵', ZZMI: '絕區零', WWMI: '鳴潮', EFMI: '終末地', GIMI: '原神' };
 const SIZES = [['s', '小'], ['m', '中'], ['l', '大']];
-const RATES = [1, 1.25, 1.5, 2];
+const RATES = [0.75, 1, 1.25, 1.5, 2];
 // 在影片網頁裡讀目前看到幾秒；廣告中不算
 const READ_TIME = `(() => {
   if (document.querySelector('#movie_player.ad-showing')) return null;
@@ -39,7 +39,13 @@ export default function VideoWindow() {
   const [failed, setFailed] = useState(null); // { reason, url }；網頁當掉是 { crashed, url }
   const [menu, setMenu] = useState(false);
   const [help, setHelp] = useState(false);
-  const [rate, setRate] = useState(1);
+  const [rate, setRate] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem(VIDEO_RATE_KEY));
+      return RATES.includes(saved) ? saved : 1;
+    } catch { return 1; }
+  });
+  const [canBack, setCanBack] = useState(false);
   const [recent, setRecent] = useState([]);
   const [hover, setHover] = useState(false);
   const muted = Boolean(st.muted);
@@ -88,7 +94,10 @@ export default function VideoWindow() {
 
   const siteById = (id) => st.sites.find((s) => s.id === id) || st.sites[0];
   /** 這個遊戲在這個網站上次看的影片，沒有就搜尋攻略 */
-  const openGame = (gameId, wanted) => {
+  const openGame = async (gameId, wanted) => {
+    if (gameRef.current && ready.current) {
+      await Promise.race([keepTime(), new Promise((r) => setTimeout(r, 200))]);
+    }
     const mem = readVideoMemory()[gameId] || {};
     const site = siteById(wanted || mem.site || (mem.url && siteOf(mem.url)) || siteId);
     if (!site) return;
@@ -129,10 +138,12 @@ export default function VideoWindow() {
       if (!ready.current || r === 1) return;
       wv.executeJavaScript(`document.querySelectorAll('video, bwp-video').forEach((v)=>{v.playbackRate=${Number(r) || 1};})`).catch(() => {});
     };
+    const syncBack = () => { try { setCanBack(Boolean(wv.canGoBack?.())); } catch {} };
     const onReady = () => {
       ready.current = true;
       if (pending.current) { wv.loadURL(pending.current)?.catch?.(() => {}); pending.current = ''; }
       applyRate(rateRef.current);
+      syncBack();
     };
     const onTitle = (e) => {
       const url = current.current;
@@ -159,9 +170,10 @@ export default function VideoWindow() {
       // 不拿此時尚未更新的 wv.getTitle()，先用既有標題或網址，由 page-title-updated 補上新標題
       if (isVideoPage(e.url) && gameRef.current) setRecent(pushRecentVideo(gameRef.current, e.url, ''));
       applyRate(rateRef.current);
+      syncBack();
     };
     const closeMenu = () => setMenu(false); // 點到影片就收起選單
-    const events = [['dom-ready', onReady], ['did-start-loading', onStart], ['did-fail-load', onFail], ['render-process-gone', onGone], ['did-navigate', onNav], ['did-navigate-in-page', onNav], ['page-title-updated', onTitle], ['focus', closeMenu]];
+    const events = [['dom-ready', onReady], ['did-start-loading', onStart], ['did-stop-loading', syncBack], ['did-fail-load', onFail], ['render-process-gone', onGone], ['did-navigate', onNav], ['did-navigate-in-page', onNav], ['page-title-updated', onTitle], ['focus', closeMenu]];
     events.forEach(([n, f]) => wv.addEventListener(n, f));
     return () => events.forEach(([n, f]) => wv.removeEventListener(n, f));
   }, [mounted]);
@@ -201,7 +213,10 @@ export default function VideoWindow() {
     try {
       const r = ready.current && gameId ? await web.current.executeJavaScript(READ_TIME) : null;
       const url = r && withTime(...r);
-      if (url) saveVideoMemory(gameId, { site: siteOf(url), url });
+      if (url) {
+        saveVideoMemory(gameId, { site: siteOf(url), url });
+        setRecent(pushRecentVideo(gameId, url, ''));
+      }
     } catch { /* 網頁剛好在換頁 */ }
   };
   useEffect(() => {
@@ -267,6 +282,7 @@ export default function VideoWindow() {
   };
   const pickRate = (r) => {
     setRate(r);
+    try { localStorage.setItem(VIDEO_RATE_KEY, String(r)); } catch {}
     if (ready.current) web.current?.executeJavaScript?.(`document.querySelectorAll('video, bwp-video').forEach((v)=>{v.playbackRate=${r};})`).catch(() => {});
   };
   const copyUrl = () => {
@@ -284,7 +300,7 @@ export default function VideoWindow() {
       {st.sites.map((s) => <button key={s.id} className={s.id === siteId ? 'active' : ''} aria-pressed={s.id === siteId} onClick={() => switchSite(s.id)}>{s.name}</button>)}
     </div>
   );
-  const backBtn = (cls) => <button className={`vw-btn ${cls}`} onClick={() => web.current?.canGoBack?.() && web.current.goBack()} title="上一頁" aria-label="上一頁">←</button>;
+  const backBtn = (cls) => <button className={`vw-btn ${cls}`} disabled={!canBack} onClick={() => web.current?.canGoBack?.() && web.current.goBack()} title="上一頁" aria-label="上一頁">←</button>;
   const seekBack = (cls) => <button className={`vw-btn ${cls}`} onClick={() => control('back')} title={tip('退 5 秒', 'back')} aria-label="退 5 秒"><Icon name="back" /></button>;
   const seekForward = (cls) => <button className={`vw-btn ${cls}`} onClick={() => control('forward')} title={tip('進 5 秒', 'forward')} aria-label="進 5 秒"><Icon name="forward" /></button>;
   const onlyBtn = (cls) => <button className={`vw-btn ${cls} ${st.only ? 'active' : ''}`} aria-pressed={st.only} onClick={() => control('only')} title="讓影片佔滿整個小視窗（再按一次回來）">只看影片</button>;
@@ -311,6 +327,7 @@ export default function VideoWindow() {
             <input className="vw-input" aria-label="搜尋攻略影片，或貼上網址" placeholder="搜尋攻略影片，或貼上網址" value={text}
               onChange={(e) => setText(e.target.value)} onPointerDown={() => { if (st.only) api.videoType(); }} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) submit(); }} />
+            {text && <button className="vw-btn" onClick={() => setText('')} title="清除輸入" aria-label="清除輸入">✕</button>}
             {seekBack('vw-mid')}
             <button className="vw-btn" onClick={() => control('play')} title={tip('播放／暫停', 'play')} aria-label="播放／暫停"><Icon name="play" /></button>
             {seekForward('vw-mid')}

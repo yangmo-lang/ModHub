@@ -67,28 +67,22 @@ function isWebUrl(url) {
  * @param ctx { app, session, shell, isVideoHost?(contents)（是不是攻略影片視窗）, onVideoBlocked?()（影片網頁裡的連結不能在這裡開） }
  */
 function setupMapWebviews({ app, session, shell, isVideoHost = () => false, onVideoBlocked = () => {} }) {
-  const ses = session.fromPartition(MAP_PARTITION);
-  // 地圖不需要任何權限（定位、通知、相機…）
-  ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
-  ses.setPermissionCheckHandler(() => false);
-  ses.on?.('will-download', (ev) => ev.preventDefault());
-  ses.webRequest?.onBeforeRequest({ urls: ['*://*/*'], types: ['mainFrame'] }, (d, cb) => cb({ cancel: d.resourceType === 'mainFrame' && !isMapUrl(d.url) }));
-  // 藍圖網站只多給「寫入剪貼簿」（按網站上的複製鈕要用），其他一樣全擋
-  const bpSes = session.fromPartition(BLUEPRINT_PARTITION);
   const writeOnly = (perm) => perm === 'clipboard-sanitized-write';
-  bpSes.setPermissionRequestHandler((_wc, perm, cb) => cb(writeOnly(perm)));
-  bpSes.setPermissionCheckHandler((_wc, perm) => writeOnly(perm));
-  bpSes.on?.('will-download', (ev) => ev.preventDefault());
-  bpSes.webRequest?.onBeforeRequest({ urls: ['*://*/*'], types: ['mainFrame'] }, (d, cb) => cb({ cancel: d.resourceType === 'mainFrame' && !isBlueprintUrl(d.url) }));
-
-  // 影片網站只多給「全螢幕」（在小視窗裡只看影片）和「寫入剪貼簿」（分享鈕）
-  const videoSes = session.fromPartition(VIDEO_PARTITION);
   const videoAllows = (perm) => perm === 'fullscreen' || writeOnly(perm);
-  videoSes.setPermissionRequestHandler((_wc, perm, cb) => cb(videoAllows(perm)));
-  videoSes.setPermissionCheckHandler((_wc, perm) => videoAllows(perm));
-  videoSes.on?.('will-download', (ev) => ev.preventDefault());
-  // 整頁導到別的網站（伺服器轉址、介面直接載入）也擋；頁面裡的資源與廣告不動
-  videoSes.webRequest?.onBeforeRequest({ urls: ['*://*/*'], types: ['mainFrame'] }, (d, cb) => cb({ cancel: d.resourceType === 'mainFrame' && !isVideoUrl(d.url) }));
+  const configured = new Map(); // partition → session（首次開啟該類 webview 時才建立分區，加快啟動並省記憶體）
+  const ensureSession = (partition) => {
+    if (configured.has(partition)) return configured.get(partition);
+    const s = session.fromPartition(partition);
+    const allow = partition === VIDEO_PARTITION ? videoAllows : partition === BLUEPRINT_PARTITION ? writeOnly : () => false;
+    const allowUrl = partition === VIDEO_PARTITION ? isVideoUrl : partition === BLUEPRINT_PARTITION ? isBlueprintUrl : isMapUrl;
+    s.setPermissionRequestHandler((_wc, perm, cb) => cb(allow(perm)));
+    s.setPermissionCheckHandler((_wc, perm) => allow(perm));
+    s.on?.('will-download', (ev) => ev.preventDefault());
+    // 整頁導到別的網站（伺服器轉址、介面直接載入）也擋；頁面裡的資源與廣告不動
+    s.webRequest?.onBeforeRequest({ urls: ['*://*/*'], types: ['mainFrame'] }, (d, cb) => cb({ cancel: d.resourceType === 'mainFrame' && !allowUrl(d.url) }));
+    configured.set(partition, s);
+    return s;
+  };
 
   const openOutside = (url) => { if (isWebUrl(url)) shell.openExternal(url); };
 
@@ -98,19 +92,21 @@ function setupMapWebviews({ app, session, shell, isVideoHost = () => false, onVi
       const video = isVideoHost(contents);
       const blueprint = !video && isBlueprintUrl(params.src);
       if (video ? !isVideoUrl(params.src) : !blueprint && !isMapUrl(params.src)) { ev.preventDefault(); return; }
+      const partition = video ? VIDEO_PARTITION : blueprint ? BLUEPRINT_PARTITION : MAP_PARTITION;
+      ensureSession(partition);
       delete webPreferences.preload;
       webPreferences.nodeIntegration = false;
       webPreferences.contextIsolation = true;
       webPreferences.sandbox = true;
       webPreferences.webSecurity = true;
       if (video) webPreferences.disableHtmlFullscreenWindowResize = true; // 網頁的全螢幕只填滿小視窗
-      params.partition = video ? VIDEO_PARTITION : blueprint ? BLUEPRINT_PARTITION : MAP_PARTITION;
+      params.partition = partition;
       // 開新分頁的連結交給下面的 setWindowOpenHandler（這時才改 params.allowpopups 沒有用）；地圖不需要
       webPreferences.disablePopups = !video && !blueprint;
     });
     contents.on('did-attach-webview', (_ev, guest) => {
-      const blueprint = guest.session === bpSes;
-      const video = guest.session === videoSes;
+      const blueprint = configured.has(BLUEPRINT_PARTITION) && guest.session === configured.get(BLUEPRINT_PARTITION);
+      const video = configured.has(VIDEO_PARTITION) && guest.session === configured.get(VIDEO_PARTITION);
       const inside = video ? isVideoUrl : blueprint ? isBlueprintUrl : isMapUrl; // 各待在自己的範圍
       let leftAt = 0;
       const leave = (url) => {

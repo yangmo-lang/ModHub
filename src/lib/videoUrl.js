@@ -1,6 +1,7 @@
 // 攻略影片視窗：網址判斷、搜尋字、記住上次看的網頁（只認 YouTube 與 Bilibili）
 export const VIDEO_KEY = 'modhub.video';
 export const VIDEO_RECENT_KEY = 'modhub.videoRecent';
+export const VIDEO_RATE_KEY = 'modhub.videoRate';
 export const VIDEO_HOTKEYS = [['toggle', '顯示／隱藏'], ['play', '播放／暫停'], ['back', '退 5 秒'], ['forward', '進 5 秒'], ['lock', '鎖定／解除']];
 const HOSTS = { youtube: ['youtube.com', 'youtu.be'], bilibili: ['bilibili.com', 'b23.tv'] };
 const SITE_IDS = Object.keys(HOSTS);
@@ -106,7 +107,7 @@ export function readRecentVideos(gameId) {
   } catch { return []; }
 }
 
-/** 記錄最近看過的攻略影片（每個遊戲最多保留 5 支，同一支影片更新標題與順序） */
+/** 記錄最近看過的攻略影片（每個遊戲最多保留 5 支，同一支影片更新標題與順序，並保留已記下的觀看秒數） */
 export function pushRecentVideo(gameId, url, title = '') {
   if (!gameId || !isVideoPage(url)) return [];
   const cleanUrl = toHttps(url);
@@ -115,7 +116,10 @@ export function pushRecentVideo(gameId, url, title = '') {
   try { const raw = JSON.parse(localStorage.getItem(VIDEO_RECENT_KEY)); if (raw && typeof raw === 'object') all = raw; } catch {}
   const prev = readRecentVideos(gameId);
   const existing = prev.find((x) => sameVideo(x.url, cleanUrl));
-  const next = [{ url: cleanUrl, title: cleanTitle || existing?.title || cleanUrl }, ...prev.filter((x) => !sameVideo(x.url, cleanUrl))].slice(0, 5);
+  const incomingHasT = Boolean(parse(cleanUrl)?.searchParams.get('t'));
+  const existingHasT = Boolean(existing && parse(existing.url)?.searchParams.get('t'));
+  const keepUrl = !incomingHasT && existingHasT ? existing.url : cleanUrl;
+  const next = [{ url: keepUrl, title: cleanTitle || existing?.title || keepUrl }, ...prev.filter((x) => !sameVideo(x.url, cleanUrl))].slice(0, 5);
   all[gameId] = next;
   try { localStorage.setItem(VIDEO_RECENT_KEY, JSON.stringify(all)); } catch { /* 存不進去就算了 */ }
   return next;

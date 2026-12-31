@@ -41,10 +41,19 @@ export function OptionsSection({ gameId, mod }) {
   );
 }
 
+const canSendKey = (k) => Boolean(k && !k.gamepad && !k.mouse && k.raw);
+
 // 手把按鍵預設收起來；整組只有手把時還是要顯示，不然那一列是空的
-const keyChips = (keys, showPad) => keys
+const keyChips = (keys, showPad, trigger) => keys
   .filter((k) => showPad || !k.gamepad || keys.every((x) => x.gamepad))
-  .map((k, i) => <kbd key={i} className={k.gamepad ? 'pad' : ''} title={k.raw}>{k.text}</kbd>);
+  .map((k, i) => (trigger?.onTrigger && !trigger.isHold && canSendKey(k)
+    ? (
+      <button key={i} type="button" className="kbd-btn" disabled={trigger.busy} title={`點一下直接送出 ${k.text} 給遊戲`}
+        onClick={() => trigger.onTrigger(k.raw, trigger.label, k.text)}>
+        {k.text}
+      </button>
+    )
+    : <kbd key={i} className={k.gamepad ? 'pad' : ''} title={k.raw}>{k.text}</kbd>));
 
 // 依 ini 檔分組；只有一個檔時不顯示檔名
 const byFile = (binds) => {
@@ -57,30 +66,55 @@ const byFile = (binds) => {
 };
 
 /** 疊加介面（窄）：一個按鍵一張小卡。按鍵視窗與面板的「⌨ 按鍵」頁共用 */
-export function KeyCards({ binds, showPad = false }) {
+export function KeyCards({ binds, showPad = false, onTrigger = null, triggerBusy = false }) {
   const groups = byFile(binds);
   return groups.map(([file, list]) => (
     <section key={file}>
       {groups.length > 1 && <h4 title={file}>{file}</h4>}
-      {list.map((b) => (
-        <div key={`${b.section}:${b.line}`} className="keys-item">
-          <div className="keys-cell">
-            {keyChips(b.keys, showPad)}
-            {b.back.length > 0 && <span className="keys-back">反向 {keyChips(b.back, showPad)}</span>}
+      {list.map((b) => {
+        const isHold = b.type === 'hold';
+        const fwdKey = onTrigger && !isHold ? b.keys.find(canSendKey) : null;
+        const backKey = onTrigger && !isHold ? b.back.find(canSendKey) : null;
+        return (
+          <div key={`${b.section}:${b.line}`} className="keys-item">
+            <div className="keys-item-head">
+              <div className="keys-item-title"><b>{b.label}</b> <small className="muted">{b.typeLabel}</small></div>
+              {(fwdKey || backKey) && (
+                <div className="keys-item-acts">
+                  {backKey && (
+                    <button type="button" className="btn small ghost ov-trigger" disabled={triggerBusy}
+                      title={`反向切換（送出 ${backKey.text}）`}
+                      onClick={() => onTrigger(backKey.raw, `${b.label}（反向）`, backKey.text)}>
+                      ◀ 反向
+                    </button>
+                  )}
+                  {fwdKey && (
+                    <button type="button" className="btn small primary ov-trigger" disabled={triggerBusy}
+                      title={`點一下直接觸發（送出 ${fwdKey.text}）`}
+                      onClick={() => onTrigger(fwdKey.raw, b.label, fwdKey.text)}>
+                      ▶ 觸發
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="keys-cell">
+              {keyChips(b.keys, showPad, { onTrigger, busy: triggerBusy, label: b.label, isHold })}
+              {b.back.length > 0 && <span className="keys-back">反向 {keyChips(b.back, showPad, { onTrigger, busy: triggerBusy, label: `${b.label}（反向）`, isHold })}</span>}
+            </div>
+            {b.vars.map((v) => (
+              <div key={v.name} className="keys-vals"><code>{v.name.replace(/^\$/, '')}</code>{v.values.length ? `：${v.values.join(' → ')}` : ''}</div>
+            ))}
+            {b.condition && <div className="keys-cond" title={b.condition}>條件：{b.condition}</div>}
           </div>
-          <div><b>{b.label}</b> <small className="muted">{b.typeLabel}</small></div>
-          {b.vars.map((v) => (
-            <div key={v.name} className="keys-vals"><code>{v.name.replace(/^\$/, '')}</code>{v.values.length ? `：${v.values.join(' → ')}` : ''}</div>
-          ))}
-          {b.condition && <div className="keys-cond" title={b.condition}>條件：{b.condition}</div>}
-        </div>
-      ))}
+        );
+      })}
     </section>
   ));
 }
 
 /** 一個 MOD 的按鍵設定（ini 的 [Key…] 區段）：哪個鍵會切換什麼 */
-export default function KeysDialog({ gameId, mod, onClose, compact = false }) {
+export default function KeysDialog({ gameId, mod, onClose, compact = false, onTrigger = null, triggerBusy = false, triggerMsg = null }) {
   const dlg = useDialog({ onClose, label: `按鍵設定：${mod.name}` });
   const [list, setList] = useState(null);
   const [err, setErr] = useState('');
@@ -125,9 +159,10 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false }) {
       <div className={`modal keys-modal ${compact ? 'compact' : ''}`} onClick={(e) => e.stopPropagation()} {...dlg}>
         <h3>{controls.length && !binds.length ? '滑桿設定' : '按鍵設定'}：{mod.name}</h3>
         <p className="card-meta">
-          從 MOD 的 ini 讀出（[Key…] 區段）。在遊戲裡按下對應按鍵切換；{mod.enabled ? '' : '這個 MOD 目前停用中，啟用並按 F10 後才有作用；'}
+          從 MOD 的 ini 讀出（[Key…] 區段）。{onTrigger ? '可直接點「▶ 觸發」或鍵帽送出按鍵給遊戲，也能在遊戲裡按鍵盤切換；' : '在遊戲裡按下對應按鍵切換；'}{mod.enabled ? '' : '這個 MOD 目前停用中，啟用並按 F10 後才有作用；'}
           有「條件」的按鍵只在條件成立時有效（例如角色在畫面上）。
         </p>
+        {triggerMsg && <div className={`ov-msg ${triggerMsg.kind || ''}`} role={triggerMsg.kind === 'error' ? 'alert' : 'status'} style={{ margin: '0 0 6px' }}>{triggerMsg.text}</div>}
         {(hasPad || binds.length >= 6) && (
           <div className="row">
             {binds.length >= 6 && <input className="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜尋按鍵或功能…" aria-label="搜尋按鍵" style={{ maxWidth: 220 }} />}
@@ -160,7 +195,7 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false }) {
             </section>
           )}
           {q.trim() && filteredBinds.length === 0 && <div className="empty small">沒有符合「{q.trim()}」的按鍵</div>}
-          {compact ? <KeyCards binds={filteredBinds} showPad={showPad} /> : groups.map(([file, rows]) => (
+          {compact ? <KeyCards binds={filteredBinds} showPad={showPad} onTrigger={onTrigger} triggerBusy={triggerBusy} /> : groups.map(([file, rows]) => (
             <section key={file}>
               {groups.length > 1 && <h4 title={file}>{file}</h4>}
               <table className="keys-table">

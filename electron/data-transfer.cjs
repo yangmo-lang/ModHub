@@ -51,6 +51,10 @@ const LOCAL_NOT_CARRIED = {
   'modhub.recordsSort': '戰績角色排序方式',
   'modhub.prelaunchSeen': '這台電腦上已經提醒過的啟動前問題',
   'modhub.videoRecent': '攻略影片視窗最近看過的影片紀錄',
+  'modhub.videoRate': '攻略影片視窗上次選的播放倍速',
+  'modhub.daily.compact.me': '終末地自動每日環境設定是否收合',
+  'modhub.daily.compact.m7a': '星鐵自動每日環境設定是否收合',
+  'modhub.daily.compact.od': '絕區零自動每日環境設定是否收合',
 };
 const carried = (key) => LOCAL_CARRIED.some((p) => (typeof p === 'string' ? p === key : p.test(key)));
 const LOCAL_VALUE_MAX = 200 * 1024;
@@ -232,11 +236,9 @@ function cleanData(data) {
   return out;
 }
 
-// localStorage 只有介面讀得到：匯出前介面先交過來放著。在這裡註冊是因為只有匯出會用到
+// localStorage 只有介面讀得到：匯出前介面先交過來放著（IPC 由 main.cjs 註冊，避免冷啟動延遲載入時還沒註冊）
 let stashedLocal = {};
-let ipcMain;
-try { ({ ipcMain } = require('electron')); } catch { /* 單元測試沒有 Electron */ }
-if (ipcMain) ipcMain.handle('data:stashLocal', (_e, raw) => { stashedLocal = cleanLocal(raw); });
+function stashLocal(raw) { stashedLocal = cleanLocal(raw); }
 
 function readGacha(dir) {
   const out = {};
@@ -563,4 +565,4 @@ function applyImport(userDataDir, settings, raw, sections, { settingKeys, defaul
   return { settings: next, backupDir, done, skipped };
 }
 
-module.exports = { FORMAT, SECTIONS, SECTION_LABEL, TRANSFERRED, NOT_TRANSFERRED, IGNORED_NAMES, LOCAL_CARRIED, LOCAL_NOT_CARRIED, cleanLocal, buildExport, validate, summarize, applyImport };
+module.exports = { FORMAT, SECTIONS, SECTION_LABEL, TRANSFERRED, NOT_TRANSFERRED, IGNORED_NAMES, LOCAL_CARRIED, LOCAL_NOT_CARRIED, cleanLocal, stashLocal, buildExport, validate, summarize, applyImport };

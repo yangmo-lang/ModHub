@@ -138,22 +138,21 @@ function register(rawIpc, ctx) {
   const warming = new Map(); // gameId → Promise
   function warmLater(gameId, paths) {
     if (!paths.length || warming.has(gameId)) return;
-    const targetPaths = [...paths];
     const counts = {};
     const run = (async () => {
       await Promise.all(Array.from({ length: 4 }, async () => {
         while (paths.length) {
           const p = paths.shift();
           try {
-            const k = await keybinds.warmKeyBinds(p, keyCache);
-            if (k) counts[p] = { keyCount: k.keys.length, controlCount: k.controls.length };
+            const keyCount = await keybinds.warmKeyBinds(p, keyCache);
+            if (keyCount > 0) counts[p] = { keyCount };
           } catch { /* 讀不到的當作沒有按鍵 */ }
           warmed.add(p);
         }
       }));
     })().finally(() => {
       warming.delete(gameId);
-      if (Object.keys(counts).length || targetPaths.length) {
+      if (Object.keys(counts).length) {
         for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('mods:keysWarmed', { gameId, counts });
       }
     });
@@ -778,8 +777,9 @@ ${modPath}`,
     if (!fs.existsSync(root)) return { conflicts: [], issues: [], updates: [], total: 0 };
     const mods = scanner.scanMods(root, scanOptions(id, LIGHT)).mods;
     const updates = modUpdates.currentResult(app.getPath('userData'), id, mods).results;
+    const importerDir = path.join(S().xxmiRoot, id);
     if (!healthCaches.has(id)) healthCaches.set(id, new Map());
-    return prelaunch.check(mods, { hashesOf: (p) => conflicts.modHashes(p, hashCache), updates, importerDir: path.join(S().xxmiRoot, id), cache: healthCaches.get(id) });
+    return prelaunch.check(mods, { hashesOf: (p) => conflicts.modHashes(p, hashCache), updates, importerDir, cache: healthCaches.get(id), core: coreOf(importerDir) });
   });
 
   // ---------- 健康檢查與占用空間 ----------

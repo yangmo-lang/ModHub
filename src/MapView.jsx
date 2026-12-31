@@ -16,16 +16,29 @@ export function SiteFrame({ site: map, partition, compact = false, credit, child
   const urlRef = useRef(onUrl);
   urlRef.current = onUrl;
   const [loading, setLoading] = useState(true);
+  const [canBack, setCanBack] = useState(false);
+  const [canFwd, setCanFwd] = useState(false);
   const [failed, setFailed] = useState('');
   const [failedUrl, setFailedUrl] = useState('');
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef(null);
   const ref = useRef(null);
+
+  useEffect(() => () => clearTimeout(copyTimerRef.current), []);
 
   useEffect(() => {
     const wv = ref.current;
     if (!wv) return undefined;
+    setCanBack(false);
+    setCanFwd(false);
+    const syncNav = () => {
+      try {
+        setCanBack(Boolean(wv.canGoBack?.()));
+        setCanFwd(Boolean(wv.canGoForward?.()));
+      } catch {}
+    };
     const onStart = () => { setLoading(true); setFailed(''); setFailedUrl(''); };
-    const onStop = () => setLoading(false);
+    const onStop = () => { setLoading(false); syncNav(); };
     // -3 = 被取消（換頁），不算失敗
     const onFail = (e) => {
       if (e.isMainFrame && e.errorCode !== -3) {
@@ -34,7 +47,7 @@ export function SiteFrame({ site: map, partition, compact = false, credit, child
       }
     };
     const onGone = (e) => { if (e.details?.reason !== 'clean-exit') { setLoading(false); setFailed(CRASHED); } };
-    const onNav = (e) => { if (e.isMainFrame !== false) urlRef.current?.(e.url); };
+    const onNav = (e) => { if (e.isMainFrame !== false) urlRef.current?.(e.url); syncNav(); };
     wv.addEventListener('render-process-gone', onGone);
     wv.addEventListener('did-navigate', onNav);
     wv.addEventListener('did-navigate-in-page', onNav);
@@ -69,13 +82,17 @@ export function SiteFrame({ site: map, partition, compact = false, credit, child
   // 主視窗有共用的提示（App 的 onAppWarn），面板裡要自己顯示
   const outside = () => { setNote(''); Promise.resolve(api.openExternal(curUrl())).catch((e) => { if (compact) setNote(errText(e)); }); };
   const copyUrl = () => {
-    navigator.clipboard?.writeText(curUrl()).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {});
+    navigator.clipboard?.writeText(curUrl()).then(() => {
+      setCopied(true);
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 1500);
+    }).catch(() => {});
   };
   return (
     <div className={`mapview ${compact ? 'compact' : ''}`}>
       <div className="map-bar">
-        <button className="btn small" onClick={() => callWv((el) => el.canGoBack() && el.goBack())} title="上一頁">←</button>
-        <button className="btn small" onClick={() => callWv((el) => el.canGoForward?.() && el.goForward())} title="下一頁">→</button>
+        <button className="btn small" disabled={!canBack} onClick={() => callWv((el) => el.canGoBack() && el.goBack())} title="上一頁">←</button>
+        <button className="btn small" disabled={!canFwd} onClick={() => callWv((el) => el.canGoForward?.() && el.goForward())} title="下一頁">→</button>
         <button className="btn small" onClick={reloadWv} title="重新整理">↻</button>
         <button className="btn small" onClick={() => navigateTo(map.url)} title="回到首頁">⌂</button>
         {!compact && <span className="map-title" translate="no">{map.name}</span>}
@@ -131,5 +148,5 @@ export default function MapView({ gameId, compact = false }) {
   useEffect(() => { api.mapsList().then(setMaps).catch(() => setMaps({})); }, []);
   if (!maps || rest) return <div className="empty">讀取中…</div>;
   if (!map) return <div className="empty">這個遊戲還沒有互動地圖</div>;
-  return <SiteFrame site={map} partition="persist:zmdmap" compact={compact} start={onSite(last.current, map.site) ? last.current : undefined} onUrl={(u) => { last.current = u; }} credit={`資料與地圖來自 ${map.site}`} />;
+  return <SiteFrame key={gameId} site={map} partition="persist:zmdmap" compact={compact} start={onSite(last.current, map.site) ? last.current : undefined} onUrl={(u) => { last.current = u; }} credit={`資料與地圖來自 ${map.site}`} />;
 }

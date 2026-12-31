@@ -5,7 +5,7 @@ import { useDialog } from './lib/useDialog.js';
 import { errText } from './lib/errText.js';
 import { matchCharacter, matchCodexItem, withProgress } from './lib/plannerAdd.js';
 import { hasPlace, hasTerm, planWeapons, termsOf, weaponFor, weaponOwners } from './lib/essence.js';
-import { takeCodexSection } from './lib/codexSection.js';
+import { onCodexSection, takeCodexSection } from './lib/codexSection.js';
 import { useEssence, EssenceBar, EssenceDetail, EssenceLine, TermSelect, PlaceSelect, CharEssenceCard } from './Essence.jsx';
 
 const api = window.modhub;
@@ -91,9 +91,18 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
   useEffect(() => {
     setCodex(null);
     setSelected(null);
-    setViewState(lastView.get(gameId) || BLANK_VIEW);
+    setViewState(initialView(gameId));
     load(false);
   }, [gameId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => onCodexSection((kind) => {
+    if (!kind) return;
+    takeCodexSection();
+    const next = { ...BLANK_VIEW, tab: kind };
+    lastView.set(gameRef.current, next);
+    setSelected(null);
+    setViewState(next);
+  }), []);
 
   const modCount = useMemo(() => {
     const m = new Map();
@@ -224,7 +233,12 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
                 )}
               </>
             )}
-            {hasFilter && <button className="btn small ghost" onClick={() => setView({ q: '', facet: BLANK_VIEW.facet })}>✕ 清除篩選</button>}
+            {hasFilter && (
+              <>
+                <span className="card-meta">{visible.length}/{section?.items.length || 0}</span>
+                <button className="btn small ghost" onClick={() => setView({ q: '', facet: BLANK_VIEW.facet })}>✕ 清除篩選</button>
+              </>
+            )}
           </>
         )}
         <div className="spacer" />
@@ -261,11 +275,18 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
         )}
       </div>
 
-      {selected && (
+      {selected && (() => {
+        const navList = tab !== PREVIEW ? visible : (codex?.sections.find((s) => s.kind === selected.kind)?.items || []);
+        const navIdx = navList.findIndex((x) => x.kind === selected.kind && x.id === selected.id);
+        return (
         <ItemDetail
           key={`${selected.kind}:${selected.id}`}
           gameId={gameId}
           it={selected}
+          navIndex={navIdx}
+          navTotal={navList.length}
+          onPrev={navIdx > 0 ? () => select(navList[navIdx - 1]) : null}
+          onNext={navIdx >= 0 && navIdx < navList.length - 1 ? () => select(navList[navIdx + 1]) : null}
           essence={essOf(selected) ? (
             <EssenceDetail
               ess={ess}
@@ -285,7 +306,8 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
           onFindMods={(term) => { setSelected(null); onFindMods(term); }}
           onOpenPlanner={onOpenPlanner && ((key) => { setSelected(null); onOpenPlanner(key); })}
         />
-      )}
+        );
+      })()}
     </div>
   );
 }
@@ -423,10 +445,20 @@ function PreviewPage({ codex, modCount, onSelect, cardEssProps }) {
   );
 }
 
-function ItemDetail({ gameId, it, essence, mods, onClose, onShowLocal, onFindMods, onOpenPlanner }) {
+function ItemDetail({ gameId, it, essence, mods, onClose, onShowLocal, onFindMods, onOpenPlanner, navIndex = -1, navTotal = 0, onPrev, onNext }) {
   const dlg = useDialog({ onClose, label: it?.name || '圖鑑詳細資料' });
   const [detail, setDetail] = useState(null);
   const [err, setErr] = useState('');
+  useEffect(() => {
+    if (!onPrev && !onNext) return undefined;
+    const onKey = (e) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+      if (e.key === 'ArrowLeft' && onPrev) { e.preventDefault(); onPrev(); }
+      else if (e.key === 'ArrowRight' && onNext) { e.preventDefault(); onNext(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onPrev, onNext]);
   useEffect(() => {
     let alive = true;
     api.codexDetail(gameId, it.kind, it.id).then((d) => alive && setDetail(d || {})).catch((e) => alive && setErr(errText(e)));
@@ -495,7 +527,16 @@ function ItemDetail({ gameId, it, essence, mods, onClose, onShowLocal, onFindMod
               <h3>{it.name}{it.preview && <span className="badge preview">前瞻</span>}{it.up && <span className="badge up">UP</span>}</h3>
               <div className="card-meta">{[it.en, it.zh !== it.name ? it.zh : ''].filter(Boolean).join(' · ')}</div>
             </div>
-            <button className="btn ghost" onClick={onClose}>關閉</button>
+            <div className="row" style={{ gap: 4 }}>
+              {(onPrev || onNext) && (
+                <>
+                  <button className="btn small ghost" disabled={!onPrev} onClick={onPrev} title="上一個（←）" aria-label="上一個">←</button>
+                  {navIndex >= 0 && navTotal > 1 && <small className="card-meta">{navIndex + 1}/{navTotal}</small>}
+                  <button className="btn small ghost" disabled={!onNext} onClick={onNext} title="下一個（→）" aria-label="下一個">→</button>
+                </>
+              )}
+              <button className="btn ghost" onClick={onClose}>關閉</button>
+            </div>
           </div>
           <div className="cd-chips">
             {rarityText(it) && <span className="chip-s">{rarityText(it)}</span>}

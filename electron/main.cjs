@@ -137,10 +137,9 @@ function effRoots() {
   return [p.mods, p.disabled];
 }
 
-function allModsRoots() {
+function staticModsRoots() {
   return [
     ...config.GAMES.map((g) => config.modsDirFor(settings, g.id)),
-    ...effRoots(),
     path.join(app.getPath('userData'), 'characters'),
     background.bgDir(app.getPath('userData')),
     charArt.artDir(app.getPath('userData')),
@@ -150,9 +149,9 @@ function allModsRoots() {
 }
 
 function isInsideAnyRoot(p) {
-  return allModsRoots().some((root) => {
-    try { scanner.assertInside(root, p); return true; } catch { return false; }
-  });
+  const inside = (root) => { try { scanner.assertInside(root, p); return true; } catch { return false; } };
+  // 先檢查靜態根目錄，沒命中才查 effRoots()，避免每張 MOD 卡片圖都同步 stat XXMI 設定檔
+  return staticModsRoots().some(inside) || effRoots().some(inside);
 }
 
 // 主視窗與疊加介面共用同一份前端，疊加介面用 #overlay
@@ -437,9 +436,9 @@ app.whenReady().then(() => {
     if (!p || !IMAGE_FILE.test(p) || !isInsideAnyRoot(p)) {
       return new Response('not found', { status: 404 });
     }
-    const exists = await fs.promises.access(p).then(() => true, () => false);
-    if (!exists) return new Response('not found', { status: 404 });
-    const t = q.get('w') ? await thumbs.getThumbAsync(thumbDir, p, q.get('w'), makeThumb).catch(() => null) : null;
+    const st = await fs.promises.stat(p).catch(() => null);
+    if (!st || !st.isFile()) return new Response('not found', { status: 404 });
+    const t = q.get('w') ? await thumbs.getThumbAsync(thumbDir, p, q.get('w'), makeThumb, { stat: st }).catch(() => null) : null;
     return net.fetch(pathToFileURL(t || p).toString());
   });
 
@@ -524,6 +523,9 @@ app.whenReady().then(() => {
     }
     return dtCache;
   };
+  ipcMain.handle('data:stashLocal', (_e, raw) => {
+    getDataTransfer().dataTransfer.stashLocal(raw);
+  });
   ipcMain.handle('data:export', async () => {
     const { dataTransfer, TRANSFER_KEYS } = getDataTransfer();
     const d = new Date();
@@ -886,6 +888,12 @@ app.whenReady().then(() => {
   ipcMain.handle('overlay:suspend', (_e, on) => { overlay.suspend(Boolean(on)); video.suspend(Boolean(on)); });
   ipcMain.handle('overlay:hide', () => overlay.hide());
   ipcMain.handle('overlay:setWide', (_e, on) => overlay.setWide(Boolean(on)));
+  let keySender = null;
+  const getKeySender = () => (keySender ||= require('./send-key.cjs').createKeySender());
+  ipcMain.handle('overlay:sendKey', (_e, gameId, raw) => {
+    const id = gameId === 'EFF' ? 'EFF' : gameById(gameId).id;
+    return overlay.holdBlur(() => getKeySender().send(id, String(raw || '')));
+  });
   ipcMain.handle('overlay:openMain', () => {
     showMain();
     overlay.hide(); // 主視窗先拿到焦點，才不會繞去遊戲
@@ -916,7 +924,7 @@ app.whenReady().then(() => {
   ipcMain.handle('video:resetHotkeys', () => video.resetHotkeys());
 
   // 主視窗已釋放時結束程式：沒有視窗的 closed 事件可以收尾，在這裡移除系統匣圖示
-  app.on('will-quit', () => { video?.destroy(); globalShortcut.unregisterAll(); tray?.destroy(); tray = null; });
+  app.on('will-quit', () => { keySender?.destroy(); video?.destroy(); globalShortcut.unregisterAll(); tray?.destroy(); tray = null; });
 
   // ---------- 系統匣 ----------
   tray = trayMod.createTray({

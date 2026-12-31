@@ -49,6 +49,8 @@ interface ModhubApi {
   overlayHide(): Promise<any>;
   /** overlay:setWide */
   overlaySetWide(on?: any): Promise<any>;
+  /** overlay:sendKey */
+  overlaySendKey(gameId?: any, raw?: any): Promise<any>;
   /** video:open */
   videoOpen(opts?: any): Promise<any>;
   /** video:type */

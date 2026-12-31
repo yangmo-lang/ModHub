@@ -243,7 +243,7 @@ function BackgroundSettings({ settings, onChange }) {
         <div className="bg-ctl">
           <div className="row">
             <button className="btn small" disabled={busy} onClick={() => run(() => api.bgPick())}>{settings.bgImage ? '更換圖片…' : '選擇圖片…'}</button>
-            {settings.bgImage && <button className="btn small" disabled={busy} onClick={() => run(() => api.bgClear())}>移除背景</button>}
+            {settings.bgImage && <button className="btn small" disabled={busy} onClick={() => { clearTimeout(timer.current); pending.current = null; run(() => api.bgClear()); }}>移除背景</button>}
             {settings.bgImage && (dim !== BG_DEFAULTS.bgDim || blur !== BG_DEFAULTS.bgBlur) && (
               <button className="btn small ghost" disabled={busy} onClick={() => slide({ bgDim: BG_DEFAULTS.bgDim, bgBlur: BG_DEFAULTS.bgBlur })}>恢復預設</button>
             )}
@@ -300,7 +300,14 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
   const [prelaunchCheck, setPrelaunchCheck] = useState(settings.prelaunchCheck ?? true);
   const [effGameDir, setEffGameDir] = useState(settings.effGameDir || '');
   const [effAuto, setEffAuto] = useState('');
-  useEffect(() => { api.effStatus().then((s) => setEffAuto(settings.effGameDir ? '' : s.gameDir || '')).catch(() => {}); }, [settings.effGameDir]);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  useEffect(() => {
+    if (settings.effGameDir) { setEffAuto(''); return undefined; }
+    let alive = true;
+    api.effStatus().then((s) => alive && setEffAuto(s.gameDir || '')).catch(() => {});
+    return () => { alive = false; };
+  }, [settings.effGameDir]);
   // 這兩項在「自動每日」分頁也能開：打開設定時讀最新的值，並只存使用者在這裡改過的，免得用舊值蓋回去
   const base = useRef({ openAtLogin: Boolean(settings.openAtLogin), dailyCatchUp: Boolean(settings.dailyCatchUp) });
   useEffect(() => {
@@ -329,17 +336,28 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
     || Object.keys(shared()).length > 0;
   dirtyRef.current = dirty;
   const save = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaveErr('');
-    // 檔案總管「複製路徑」會帶引號；XXMI 選到裡面或外面一層就用找到的那一層
-    const clean = (p) => String(p || '').trim().replace(/^"(.*)"$/, '$1').trim();
-    let xxmi = clean(xxmiRoot);
-    if (xxmi && xxmi !== settings.xxmiRoot) {
-      const info = await Promise.resolve(api.xxmiInspect?.(xxmi)).catch(() => undefined);
-      if (info?.root) xxmi = info.root;
-      else if (info === null && !window.confirm(`「${xxmi}」裡沒有 XXMI Launcher，ModHub 會找不到 MOD。還是要用這個資料夾嗎？`)) return;
-      setXxmiRoot(xxmi);
-    }
-    try { await onSave({ xxmiRoot: xxmi, qaqRoot: clean(qaqRoot), trayOnMinimize, trayOnClose, ...shared(), prelaunchCheck, effGameDir: clean(effGameDir) }); } catch (e) { setSaveErr(`儲存失敗：${errText(e)}`); }
+    const unlock = () => { savingRef.current = false; setSaving(false); };
+    try {
+      // 檔案總管「複製路徑」會帶引號；XXMI 選到裡面或外面一層就用找到的那一層
+      const clean = (p) => String(p || '').trim().replace(/^"(.*)"$/, '$1').trim();
+      let xxmi = clean(xxmiRoot);
+      if (xxmi && xxmi !== settings.xxmiRoot) {
+        setSaving(true);
+        const info = await Promise.resolve(api.xxmiInspect?.(xxmi)).catch(() => undefined);
+        if (info?.root) xxmi = info.root;
+        else if (info === null && !window.confirm(`「${xxmi}」裡沒有 XXMI Launcher，ModHub 會找不到 MOD。還是要用這個資料夾嗎？`)) { unlock(); return; }
+        setXxmiRoot(xxmi);
+      }
+      const res = onSave({ xxmiRoot: xxmi, qaqRoot: clean(qaqRoot), trayOnMinimize, trayOnClose, ...shared(), prelaunchCheck, effGameDir: clean(effGameDir) });
+      if (res && typeof res.then === 'function') {
+        setSaving(true);
+        await res;
+      }
+      unlock();
+    } catch (e) { setSaveErr(`儲存失敗：${errText(e)}`); unlock(); }
   };
   return (
     <div className="modal-bg" onClick={dismiss}>
@@ -398,8 +416,8 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
           <span className={`set-note ${saveErr ? 'error-text' : dirty ? 'warn-text' : 'card-meta'}`}>
             {saveErr || (dirty ? '有變更還沒儲存' : '外觀、背景、快捷鍵、備份改了立即生效；其他項目按「儲存」')}
           </span>
-          <button className="btn ghost" onClick={onClose}>取消</button>
-          <button className="btn primary" onClick={save}>儲存</button>
+          <button className="btn ghost" disabled={saving} onClick={onClose}>取消</button>
+          <button className="btn primary" disabled={saving} onClick={save}>{saving ? '儲存中…' : '儲存'}</button>
         </div>
       </div>
     </div>

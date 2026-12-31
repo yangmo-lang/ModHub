@@ -159,7 +159,15 @@ kbd { font-family: inherit; font-size: 11px; padding: 0 5px; border: 1px solid v
 .keys-modal.compact { width: 94vw; max-height: 92vh; padding: 14px; }
 .keys-modal.compact h3 { font-size: 15px; }
 .keys-modal.compact > .row.end:last-child { margin: 0 -14px -14px; bottom: -14px; padding: 12px 14px; } /* 底列的外距要跟著較小的內距，不然會多出橫向捲軸 */
-.keys-item { padding: 8px 4px; border-bottom: 1px solid var(--line); font-size: 13px; display: flex; flex-direction: column; gap: 3px; }
+.keys-item { padding: 8px 4px; border-bottom: 1px solid var(--line); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+.keys-item-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.keys-item-title { flex: 1; min-width: 0; }
+.keys-item-acts { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.ov-trigger { margin: 0; padding: 2px 8px; font-size: 11px; line-height: 18px; }
+.kbd-btn { display: inline-block; margin: 0 4px 4px 0; padding: 2px 8px; border: 1px solid var(--accent); border-bottom-width: 2px; border-radius: 5px; background: var(--panel-2); color: var(--text); font-size: 12px; font-family: inherit; cursor: pointer; transition: background 0.12s, transform 0.08s; }
+.kbd-btn:hover:not(:disabled) { background: var(--accent-fill); color: #fff; }
+.kbd-btn:active:not(:disabled) { transform: translateY(1px); }
+.kbd-btn:disabled { opacity: 0.5; cursor: wait; }
 .keys-item .muted { color: var(--muted); }
 .keys-vals { font-size: 12px; }
 .keys-vals code { color: var(--accent-2); }

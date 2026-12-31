@@ -40,14 +40,19 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [progress, setProgress] = useState(null);
+  const [manualRev, setManualRev] = useState(0);
+  const [rechecking, setRechecking] = useState(false);
 
   useEffect(() => {
     let alive = true;
     setErr('');
+    setRechecking(true);
     const off = api.onModHealthProgress?.((p) => alive && setProgress(p));
-    api.modHealth(scanId).then((r) => alive && setData(r)).catch((e) => alive && setErr(errText(e))).finally(() => alive && setProgress(null));
+    api.modHealth(scanId).then((r) => alive && setData(r)).catch((e) => alive && setErr(errText(e))).finally(() => {
+      if (alive) { setProgress(null); setRechecking(false); }
+    });
     return () => { alive = false; off?.(); };
-  }, [scanId, refreshKey]);
+  }, [scanId, refreshKey, manualRev]);
 
   const [working, setWorking] = useState(false);
   const work = async (fn) => {
@@ -69,6 +74,9 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
 
   const [showMinor, setShowMinor] = useState(false);
   const [onlyEnabled, setOnlyEnabled] = useState(false);
+  const [onlyDupHot, setOnlyDupHot] = useState(false);
+  const [sizeDisabledOnly, setSizeDisabledOnly] = useState(false);
+  const [sizeCat, setSizeCat] = useState('');
   // 啟用中的排前面：停用的有問題也不影響現在的遊戲
   const withIssues = useMemo(() => (data?.mods || []).filter((m) => m.level === 'bad' || m.level === 'warn').sort((a, b) => b.enabled - a.enabled), [data]);
   const visibleIssues = useMemo(() => (onlyEnabled ? withIssues.filter((m) => m.enabled) : withIssues), [withIssues, onlyEnabled]);
@@ -88,7 +96,18 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
   });
   const minor = useMemo(() => (data?.mods || []).filter((m) => m.level === 'info'), [data]);
   const byPath = useMemo(() => new Map((data?.mods || []).map((m) => [m.path, m])), [data]);
-  const bySize = useMemo(() => [...(data?.mods || [])].sort((a, b) => b.size - a.size).slice(0, 50), [data]);
+  const sortedDups = useMemo(() => {
+    const list = data?.duplicates || [];
+    const rank = (g) => (g.paths.filter((p) => byPath.get(p)?.enabled).length > 1 ? 0 : g.kind === 'same' ? 1 : 2);
+    return [...list].sort((a, b) => rank(a) - rank(b));
+  }, [data, byPath]);
+  const visibleDups = useMemo(() => (onlyDupHot
+    ? sortedDups.filter((g) => g.kind === 'same' || g.paths.filter((p) => byPath.get(p)?.enabled).length > 1)
+    : sortedDups), [sortedDups, onlyDupHot, byPath]);
+  const bySize = useMemo(() => (data?.mods || [])
+    .filter((m) => (!sizeDisabledOnly || !m.enabled) && (!sizeCat || m.category === sizeCat))
+    .sort((a, b) => b.size - a.size)
+    .slice(0, 50), [data, sizeDisabledOnly, sizeCat]);
   const maxCat = data?.categories?.[0]?.size || 1;
   const offSize = useMemo(() => (data?.mods || []).filter((m) => !m.enabled).reduce((n, m) => n + (m.size || 0), 0), [data]);
 
@@ -98,7 +117,7 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
       <small title={`${m.categoryTw || m.category}${extra ? ` · ${extra}` : ''}`}>{m.categoryTw || m.category}{m.enabled ? '' : '・停用中'}{extra ? ` · ${extra}` : ''}</small>
       <span className="spacer" />
       {m.origin?.url && <button className="link" title={m.origin.url} onClick={() => api.openExternal(m.origin.url)}>線上頁面</button>}
-      <button className="btn small ghost" onClick={() => onOpen(m)}>📂</button>
+      <button className="btn small ghost" title="開啟資料夾" aria-label={`開啟 ${m.name} 資料夾`} onClick={() => onOpen(m)}>📂</button>
       {m.enabled && <button className="btn small" disabled={busy} onClick={() => onDisable(m)}>停用</button>}
       <button className="btn small danger" disabled={busy} onClick={() => onTrash(m)}>刪除</button>
     </div>
@@ -107,14 +126,20 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal health" onClick={(e) => e.stopPropagation()} {...dlg}>
-        <h3>MOD 檢查</h3>
+        <div className="row" style={{ alignItems: 'center' }}>
+          <h3 style={{ margin: 0 }}>MOD 檢查</h3>
+          <span className="spacer" />
+          <button className="btn small ghost" disabled={rechecking} onClick={() => setManualRev((v) => v + 1)}>
+            {rechecking ? `檢查中…${progress ? ` ${progress.done}/${progress.total}` : ''}` : '↻ 重新檢查'}
+          </button>
+        </div>
         <div className="seg" role="tablist">
           <button role="tab" aria-selected={tab === 'issues'} className={tab === 'issues' ? 'active' : ''} onClick={() => setTab('issues')}>問題{data ? ` ${withIssues.length}` : ''}</button>
           <button role="tab" aria-selected={tab === 'dups'} className={tab === 'dups' ? 'active' : ''} onClick={() => setTab('dups')}>重複{data ? ` ${data.duplicates.length}` : ''}</button>
           <button role="tab" aria-selected={tab === 'size'} className={tab === 'size' ? 'active' : ''} onClick={() => setTab('size')}>空間{data ? ` ${formatSize(data.totalSize)}` : ''}</button>
           {canArchive && <button role="tab" aria-selected={tab === 'archive'} className={tab === 'archive' ? 'active' : ''} onClick={() => setTab('archive')}>封存</button>}
         </div>
-        {err && <div className="error-text">{err}</div>}
+        {err && <div className="error-text">{err} <button className="link" onClick={() => setManualRev((v) => v + 1)}>重試</button></div>}
         {tab === 'archive' && <ArchivePanel scanId={scanId} busy={busy} onChanged={onArchived} showToast={showToast} />}
         {!data && !err && tab !== 'archive' && <div className="empty small">檢查中…{progress ? ` ${progress.done}/${progress.total}` : ''}</div>}
         {data && tab === 'issues' && (
@@ -188,7 +213,13 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
         {data && tab === 'dups' && (
           data.duplicates.length === 0 ? <div className="empty small">沒有重複安裝的 MOD</div> : (
             <div className="hc-list">
-              {data.duplicates.map((g) => (
+              {sortedDups.some((g) => g.kind !== 'same' && g.paths.filter((p) => byPath.get(p)?.enabled).length <= 1) && (
+                <div className="row">
+                  <label className="check"><input type="checkbox" checked={onlyDupHot} onChange={(e) => setOnlyDupHot(e.target.checked)} />只看衝突或完全相同</label>
+                </div>
+              )}
+              {visibleDups.length === 0 && <div className="empty small">沒有衝突或完全相同的重複 MOD 👍</div>}
+              {visibleDups.map((g) => (
                 <div key={g.paths.join('|')} className="hc-item">
                   <b className="hc-reason">{g.reason}</b>
                   <span className="card-meta">{g.kind === 'same'
@@ -202,22 +233,40 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
         )}
         {data && tab === 'size' && (
           <div className="hc-list">
-            <span className="card-meta">共 {data.mods.length} 個 MOD、{formatSize(data.totalSize)}（含停用中的）</span>
+            <span className="card-meta">共 {data.mods.length} 個 MOD、{formatSize(data.totalSize)}（含停用中的）· 點分類可篩選下方清單</span>
             <b>分類</b>
-            {data.categories.slice(0, 15).map((c) => (
-              <div key={c.category} className="hc-bar">
-                <span className="hc-bar-label">{c.categoryTw || c.category}</span>
-                <span className="hc-bar-track"><span style={{ width: `${Math.max(2, (c.size / maxCat) * 100)}%` }} /></span>
-                <small>{formatSize(c.size)} · {c.count} 個</small>
-              </div>
-            ))}
+            {data.categories.slice(0, 15).map((c) => {
+              const active = sizeCat === c.category;
+              return (
+                <div
+                  key={c.category}
+                  className={`hc-bar ${active ? 'active' : ''}`}
+                  role="button"
+                  tabIndex={0}
+                  style={{ cursor: 'pointer', opacity: sizeCat && !active ? 0.55 : 1 }}
+                  onClick={() => setSizeCat(active ? '' : c.category)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSizeCat(active ? '' : c.category); } }}
+                >
+                  <span className="hc-bar-label">{c.categoryTw || c.category}</span>
+                  <span className="hc-bar-track"><span style={{ width: `${Math.max(2, (c.size / maxCat) * 100)}%` }} /></span>
+                  <small>{formatSize(c.size)} · {c.count} 個</small>
+                </div>
+              );
+            })}
             {offSize > 0 && canArchive && (
               <div className="info-box archive-hint">
                 停用中的 MOD 占了 {formatSize(offSize)}。<button className="link" onClick={() => setTab('archive')}>封存久沒用的 →</button>
               </div>
             )}
-            <b>最大的 MOD</b>
-            {bySize.map((m) => <ModLine key={m.path} m={m} extra={`${formatSize(m.size)} · ${m.files} 個檔案`} />)}
+            <div className="row" style={{ alignItems: 'center', gap: 10 }}>
+              <b>最大的 MOD{sizeCat ? `（${data.categories.find((c) => c.category === sizeCat)?.categoryTw || sizeCat}）` : ''}</b>
+              {sizeCat && <button className="link" onClick={() => setSizeCat('')}>顯示全部</button>}
+              <span className="spacer" />
+              {offSize > 0 && (
+                <label className="check"><input type="checkbox" checked={sizeDisabledOnly} onChange={(e) => setSizeDisabledOnly(e.target.checked)} />只看停用中</label>
+              )}
+            </div>
+            {bySize.length === 0 ? <div className="empty small">沒有符合條件的 MOD</div> : bySize.map((m) => <ModLine key={m.path} m={m} extra={`${formatSize(m.size)} · ${m.files} 個檔案`} />)}
           </div>
         )}
         <div className="row end"><button className="btn" onClick={onClose}>關閉</button></div>

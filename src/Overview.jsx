@@ -211,6 +211,7 @@ export default function Overview({ onOpen, showToast, memo, onLaunch = null, xxm
   const [err, setErr] = useState('');
   const [efEssence, setEfEssence] = useState(null);
   const [checkingAll, setCheckingAll] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
   const mounted = useRef(true);
   const loadSeq = useRef(0);
   const load = () => {
@@ -261,19 +262,42 @@ export default function Overview({ onOpen, showToast, memo, onLaunch = null, xxm
   const checkAllUpdates = async () => {
     if (checkingAll || !trackedGames.length) return;
     let found = 0;
+    let checked = 0;
+    const failed = [];
     try {
-      for (const g of trackedGames) {
+      for (let i = 0; i < trackedGames.length; i++) {
+        const g = trackedGames[i];
         if (!mounted.current) return;
-        setCheckingAll(g.short || g.name);
-        const r = await api.updatesCheck?.(g.id).catch(() => null);
-        if (r?.results) found += Object.values(r.results).filter((x) => x?.hasUpdate).length;
+        setCheckingAll(`${i + 1}/${trackedGames.length} · ${g.short || g.name}`);
+        let r = null;
+        try { r = await api.updatesCheck?.(g.id); } catch { r = null; }
+        if (r?.results) {
+          checked++;
+          found += Object.values(r.results).filter((x) => x?.hasUpdate).length;
+          if (mounted.current) load();
+        } else {
+          failed.push(g.short || g.name);
+        }
       }
       if (mounted.current) {
-        showToast?.(found ? `已檢查 ${trackedGames.length} 款遊戲，共發現 ${found} 個可更新 MOD` : `已檢查 ${trackedGames.length} 款遊戲，目前都是最新版`);
+        if (checked === 0) showToast?.('檢查更新失敗，請檢查網路連線', 'error');
+        else if (failed.length) showToast?.(`已檢查 ${checked}/${trackedGames.length} 款遊戲${found ? `，發現 ${found} 個可更新 MOD` : ''}（${failed.join('、')}檢查失敗）`, 'error');
+        else showToast?.(found ? `已檢查 ${trackedGames.length} 款遊戲，共發現 ${found} 個可更新 MOD` : `已檢查 ${trackedGames.length} 款遊戲，目前都是最新版`);
         reload();
       }
     } finally {
       if (mounted.current) setCheckingAll('');
+    }
+  };
+  const onRefresh = async () => {
+    if (refreshing || pools.updating) return;
+    setRefreshing(true);
+    try {
+      loadedAt.current = Date.now();
+      hoyo.reload();
+      await Promise.all([load(), pools.update(games)]);
+    } finally {
+      if (mounted.current) setRefreshing(false);
     }
   };
 
@@ -290,8 +314,8 @@ export default function Overview({ onOpen, showToast, memo, onLaunch = null, xxm
               {checkingAll ? `檢查更新…（${checkingAll}）` : '⇩ 檢查全部更新'}
             </button>
           )}
-          <button className="btn" disabled={Boolean(pools.updating)} onClick={() => { reload(); pools.update(games); }}>
-            {pools.updating ? `更新卡池中…（${pools.updating}）` : '↻ 重新整理'}
+          <button className="btn" disabled={Boolean(pools.updating) || refreshing} onClick={onRefresh}>
+            {pools.updating ? `更新卡池中…（${pools.updating}）` : refreshing ? '重新整理中…' : '↻ 重新整理'}
           </button>
         </div>
       </header>

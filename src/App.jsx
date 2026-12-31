@@ -257,9 +257,12 @@ export default function App() {
         let changed = false;
         const mods = cur.mods.map((m) => {
           const c = counts[m.path];
-          if (!c || (m.keyCount === c.keyCount && m.controlCount === c.controlCount)) return m;
+          if (!c) return m;
+          const nextKey = c.keyCount ?? m.keyCount;
+          const nextCtrl = c.controlCount ?? m.controlCount;
+          if (m.keyCount === nextKey && m.controlCount === nextCtrl) return m;
           changed = true;
-          return { ...m, keyCount: c.keyCount, controlCount: c.controlCount };
+          return { ...m, keyCount: nextKey, controlCount: nextCtrl };
         });
         return changed ? { ...cur, mods } : cur;
       });
@@ -709,6 +712,7 @@ export default function App() {
     A('undo', '復原上一個操作', () => undoLast(), 'undo ctrl+z');
     A('rescan', '重新掃描 MOD 資料夾', () => rescan(), 'rescan refresh 重新整理');
     A('conflict', '只看有衝突的 MOD', () => showLocal({ filter: 'conflict' }), 'conflict 衝突');
+    A('health', 'MOD 健康檢查', () => { setView('local'); setFixRequest({ n: ++fixSeq.current, gameId, open: 'health' }); }, 'health check 檢查 健檢 空間 重複', game?.short);
     A('enabled', '只看啟用中的 MOD', () => showLocal({ filter: 'on' }), 'enabled on');
     A('video', '攻略影片視窗', () => api.videoOpen({ gameId }).catch((e) => showToast(errText(e), 'error')), 'video guide youtube bilibili b站 影片', game?.short);
     A('efEssence', '終末地：基質目標', () => { openCodexSection('weapon'); setGameId('EFMI'); setView('codex'); }, 'essence 基質 武器 詞條 終末地', '終末地');
@@ -733,7 +737,10 @@ export default function App() {
     for (const m of data.mods || []) {
       out.push({
         id: `m:${m.path}`, group: 'MOD', label: m.name, hint: `${m.categoryTw || m.category}${m.enabled ? ' · 啟用中' : ''}`, hideWhenEmpty: true,
-        keywords: `${m.category} ${(m.tags || []).map((t) => `#${t}`).join(' ')} ${m.note || ''} ${m.searchText || ''}`, run: () => showLocal({ category: m.category, query: m.name }),
+        keywords: `${m.category} ${(m.tags || []).map((t) => `#${t}`).join(' ')} ${m.note || ''} ${m.searchText || ''}`,
+        run: () => showLocal({ category: m.category, query: m.name }),
+        altRun: () => toggle(m),
+        altHint: m.enabled ? 'Shift+Enter 直接停用' : 'Shift+Enter 直接啟用',
       });
     }
     return out;

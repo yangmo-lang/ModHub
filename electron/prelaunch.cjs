@@ -24,8 +24,8 @@ async function check(mods, { hashesOf, updates = {}, checkMod = health.checkMod,
   const seen = new Set();
   const used = cache && { get: (k) => { seen.add(k); return cache.get(k); }, set: (k, v) => { seen.add(k); cache.set(k, v); } };
   for (const m of mods) {
-    // 停用中的也要讀：缺的函式庫可能就在某個停用的 MOD 裡
-    try { checked.push({ ...m, ...checkMod(m.path, { importerDir, cache: used }) }); } catch { /* 讀不到的略過 */ }
+    // 停用中的也要讀 ini（缺的函式庫可能在停用的 MOD 裡），但不需要掃描整個檔案樹比對缺檔
+    try { checked.push({ ...m, ...checkMod(m.path, { importerDir, cache: used, checkFiles: m.enabled }) }); } catch { /* 讀不到的略過 */ }
     if (hashesOf && m.enabled) hashes.set(m.path, hashesOf(m.path));
     await breathe();
   }

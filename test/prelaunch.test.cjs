@@ -104,3 +104,15 @@ test('ini 寫的資料夾結尾有句點：Windows 會忽略，不算缺檔', (t
   const missing = (f) => { fs.writeFileSync(path.join(root, 'mod.ini'), ini(f)); return checkMod(root, {}).issues.filter((i) => i.kind === 'missing').length; };
   assert.deepStrictEqual([missing('Skin.\\a.buf'), missing('Skin.\\b.buf')], [0, 1]);
 });
+
+test('prelaunch 對停用中 MOD 傳 checkFiles: false，只讀 namespace 不掃描檔案樹', async () => {
+  const seen = [];
+  await check(
+    [{ path: 'on', name: 'On', enabled: true }, { path: 'off', name: 'Off', enabled: false }],
+    {
+      hashesOf: () => new Set(),
+      checkMod: (p, opts) => { seen.push([p, opts.checkFiles]); return { iniCount: 1, issues: [] }; },
+    },
+  );
+  assert.deepStrictEqual(seen, [['on', true], ['off', false]]);
+});

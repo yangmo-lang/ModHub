@@ -18,13 +18,17 @@ const TOOL = {
   downloadedMsg: (p) => `已下載到 ${p}。請自己解壓縮到想放的資料夾（例如 C:\\MaaEnd），打開 MaaEnd 設定好任務，再回來選資料夾。`,
 };
 
-let hideMeEnv = false;
+const COMPACT_ME_KEY = 'modhub.daily.compact.me';
 /** 主畫面「終末地 → 自動每日」：第三方工具 MaaEnd 的資料夾、要執行的實例、定時；任務清單只讀（在 MaaEnd 裡設定） */
 export default function MaaEndDaily({ showToast, onPickWeapons, onOpenPlanner }) {
   const { st, setSt, msg, setMsg, busy, setBusy, progressText, stage, starting, refresh, save, run, runAction, download } = useAutomationTool(TOOL);
-  const [compactEnv, setCompactEnvState] = useState(hideMeEnv);
+  const [compactEnv, setCompactEnvState] = useState(() => { try { return localStorage.getItem(COMPACT_ME_KEY) === '1'; } catch { return false; } });
   const [taskReload, setTaskReload] = useState(0);
-  const toggleEnv = () => setCompactEnvState((v) => { hideMeEnv = !v; return !v; });
+  const toggleEnv = () => setCompactEnvState((v) => {
+    const next = !v;
+    try { localStorage.setItem(COMPACT_ME_KEY, next ? '1' : '0'); } catch {}
+    return next;
+  });
   if (!st) return <div className="autodaily"><div className={msg ? 'empty error-text' : 'empty'} role={msg ? 'alert' : 'status'}>{msg ? <>讀不到狀態：{msg}<br /><button className="btn" onClick={() => { setMsg(''); refresh(); }}>重試</button></> : '讀取中…'}</div></div>;
   const inst = st.instances.find((i) => i.name === st.instance);
   const setZhtw = async (on) => {
@@ -55,7 +59,7 @@ export default function MaaEndDaily({ showToast, onPickWeapons, onOpenPlanner })
             <OverlayHint game="終末地" button="MaaEnd" />
           </span>
           <div className="row">
-            <input value={st.meRoot} placeholder={st.found ? `自動找到：${st.found}` : 'MaaEnd 資料夾（含 MaaEnd.exe）'} onChange={(e) => setSt({ ...st, meRoot: e.target.value })} onBlur={() => save({ meRoot: st.meRoot.trim() })} />
+            <input value={st.meRoot} placeholder={st.found ? `自動找到：${st.found}` : 'MaaEnd 資料夾（含 MaaEnd.exe）'} onChange={(e) => setSt({ ...st, meRoot: e.target.value })} onBlur={() => save({ meRoot: st.meRoot.trim() })} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur(); }} />
             <button className="btn" onClick={async () => { const p = await api.pickFolder(); if (p) save({ meRoot: p }); }}>瀏覽</button>
           </div>
           {st.found
@@ -138,17 +142,23 @@ export default function MaaEndDaily({ showToast, onPickWeapons, onOpenPlanner })
               </span>
             </div>
           )}
-          {st.found && st.pendingUpdate && (
+          {st.found && <ElevatedSettings compact key={`${st.instance}|${st.meQuit}|${st.found}`} />}
+        </div>
+        )}
+        {st.found && st.pendingUpdate && (
+          <div className="update-settings od-settings">
             <div className="row od-zhtw">
               <b>MaaEnd 更新</b>
               <span className="card-meta">v{st.pendingUpdate} 已下載、還沒安裝。先打開 MaaEnd 讓它裝完再關掉，下次執行才套得到繁體中文補丁</span>
               <button className="btn small" disabled={starting} onClick={() => api.meOpenTool().catch((e) => setMsg(errText(e)))}>打開 MaaEnd 更新</button>
             </div>
-          )}
-          <DailyResult tool="me" result={st.lastResult} onRefresh={refresh} onRerun={() => runAction(() => api.meRerun())} onReordered={() => setTaskReload((k) => k + 1)} rerunDisabled={starting} />
-          {st.found && <ElevatedSettings compact key={`${st.instance}|${st.meQuit}|${st.found}`} />}
-          {msg && <div className="card-meta">{msg}</div>}
-        </div>
+          </div>
+        )}
+        {(st.lastResult || msg) && (
+          <div className="update-settings od-settings">
+            <DailyResult tool="me" result={st.lastResult} onRefresh={refresh} onRerun={() => runAction(() => api.meRerun())} onReordered={() => setTaskReload((k) => k + 1)} rerunDisabled={starting} />
+            {msg && <div className="card-meta">{msg}</div>}
+          </div>
         )}
 
         {st.found && (
