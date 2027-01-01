@@ -28,20 +28,33 @@ const ym = (t) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 
+const KINDS = Object.keys(KIND_LABEL);
+// by：各類卡池的最高星數與用抽卡貨幣的抽數，只看一類時用（onlyKind）
+const blankBy = () => Object.fromEntries(KINDS.map((k) => [k, { tops: 0, moneyPulls: 0 }]));
+const blankMonth = (k) => ({ ym: k, total: 0, char: 0, weapon: 0, standard: 0, other: 0, tops: 0, moneyPulls: 0, by: blankBy() });
+const topMonths = (months) => [...months].sort((a, b) => b.total - a.total).slice(0, 3).filter((m) => m.total > 0);
+
+/** 只看一類卡池：月份照樣留著（沒抽的是 0），月均才和看全部時用同一個月數 */
+export function onlyKind(s, kind) {
+  const pick = (x) => ({ ...x, char: 0, weapon: 0, standard: 0, other: 0, [kind]: x[kind], tops: x.by[kind].tops, moneyPulls: x.by[kind].moneyPulls });
+  const months = s.months.map((m) => ({ ...pick(m), total: m[kind] }));
+  return { months, totals: { ...pick(s.totals), paid: s.totals[kind] }, top: topMonths(months) };
+}
+
 /** 依月份統計；月份照時間排（舊 → 新），中間沒抽的月份補 0 */
 export function spendByMonth(records, gameId) {
   const map = new Map();
-  const totals = { paid: 0, char: 0, weapon: 0, standard: 0, other: 0, tops: 0, moneyPulls: 0 };
+  const totals = { paid: 0, char: 0, weapon: 0, standard: 0, other: 0, tops: 0, moneyPulls: 0, by: blankBy() };
   for (const r of records || []) {
     if (r.gift || r.free || !r.time) continue;
     const k = ym(r.time);
-    if (!map.has(k)) map.set(k, { ym: k, total: 0, char: 0, weapon: 0, standard: 0, other: 0, tops: 0 });
+    if (!map.has(k)) map.set(k, blankMonth(k));
     const m = map.get(k);
     const kind = poolKind(gameId, r.pool);
     m.total++; m[kind]++; totals.paid++; totals[kind]++;
-    if (r.tier === 'top') { m.tops++; totals.tops++; }
+    if (r.tier === 'top') for (const x of [m, totals]) { x.tops++; x.by[kind].tops++; }
     // 終末地武器池用武庫配額、絕區零邦布頻段用邦布券，都不是用抽卡貨幣換的
-    if (!(gameId === 'EFMI' && kind === 'weapon') && r.pool !== 'zzz:5') totals.moneyPulls++;
+    if (!(gameId === 'EFMI' && kind === 'weapon') && r.pool !== 'zzz:5') for (const x of [m, totals]) { x.moneyPulls++; x.by[kind].moneyPulls++; }
   }
   const keys = [...map.keys()].sort();
   const months = [];
@@ -50,11 +63,10 @@ export function spendByMonth(records, gameId) {
     const [ly, lm] = keys[keys.length - 1].split('-').map(Number);
     while (y < ly || (y === ly && mo <= lm)) {
       const k = `${y}-${String(mo).padStart(2, '0')}`;
-      months.push(map.get(k) || { ym: k, total: 0, char: 0, weapon: 0, standard: 0, other: 0, tops: 0 });
+      months.push(map.get(k) || blankMonth(k));
       mo++;
       if (mo > 12) { mo = 1; y++; }
     }
   }
-  const top = [...months].sort((a, b) => b.total - a.total).slice(0, 3).filter((m) => m.total > 0);
-  return { months, totals, top };
+  return { months, totals, top: topMonths(months) };
 }

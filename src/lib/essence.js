@@ -57,6 +57,50 @@ export const hasPlace = (data, w, placeId) => {
   return idx >= 0 && w.places.includes(idx);
 };
 
+/**
+ * 能刷到所有「刷得到的目標」的最少地點。由少到多試組合，同樣數量時取 placeIds 排前面的；
+ * 有用的地點超過 20 個時組合太多，改用貪婪挑法。byPlace：weaponsByPlace() 的結果
+ */
+export function minimalPlaces(placeIds, byPlace) {
+  const bits = new Map();
+  const spots = [];
+  let all = 0n;
+  for (const id of placeIds) {
+    let mask = 0n;
+    for (const w of byPlace.get(id) || []) {
+      if (!bits.has(w.id)) bits.set(w.id, 1n << BigInt(bits.size));
+      mask |= bits.get(w.id);
+    }
+    if (mask) spots.push({ id, mask });
+    all |= mask;
+  }
+  if (!all) return [];
+  if (spots.length > 20) {
+    const picked = [];
+    let got = 0n;
+    const count = (m) => m.toString(2).replace(/0/g, '').length;
+    while (got !== all) {
+      let best = spots[0];
+      for (const s of spots) if (count(s.mask & ~got) > count(best.mask & ~got)) best = s;
+      picked.push(best.id);
+      got |= best.mask;
+    }
+    return picked;
+  }
+  const search = (from, left, got) => {
+    if (!left) return got === all ? [] : null;
+    for (let i = from; i <= spots.length - left; i++) {
+      const rest = search(i + 1, left - 1, got | spots[i].mask);
+      if (rest) return [spots[i].id, ...rest];
+    }
+    return null;
+  };
+  for (let n = 1; ; n++) {
+    const hit = search(0, n, 0n);
+    if (hit) return hit;
+  }
+}
+
 /** 戰績裡角色裝備的武器 → 基質資料（不重複）。items：圖鑑武器，戰績名稱和資料表寫法不同時用它轉一手 */
 export function ownWeapons(data, characters, items = []) {
   const index = indexWeapons(data);

@@ -440,7 +440,7 @@ const processCheck = (match, runningSet) => async () => {
 
 /**
  * 執行後監看結果。結束條件：紀錄完整、工具程序出現過後（或從沒出現、也沒紀錄超過 neverSeenMs）連續兩次查不到、或超過 maxMs
- * @param opts { read(since) → summary, check() → true|false|null, isComplete(summary), onEnd(summary, reason: 'complete'|'exited'|'timeout'),
+ * @param opts { read(since) → summary, check() → true|false|null, isComplete(summary), onEnd(summary, reason: 'complete'|'exited'|'timeout', { seen：有沒有看過它的程序 }),
  *              onTick?(summary)：還沒結束時每次讀到的結果 }
  */
 function createWatcher({ read, check, isComplete, onEnd, onTick, intervalMs = POLL_MS, maxMs = MAX_MS, neverSeenMs = NEVER_SEEN_MS, now = Date.now, setIntervalImpl = setInterval, clearIntervalImpl = clearInterval }) {
@@ -456,7 +456,7 @@ function createWatcher({ read, check, isComplete, onEnd, onTick, intervalMs = PO
     job.polling = true;
     try {
       const safeRead = () => { try { return read(job.since); } catch (e) { console.warn('讀取執行結果失敗：', e); return null; } };
-      const finish = (summary, reason) => { stop(); onEnd(summary, reason); };
+      const finish = (summary, reason) => { stop(); onEnd(summary, reason, { seen: job.seen }); };
       const summary = safeRead();
       if (isComplete(summary)) return finish(summary, 'complete');
       onTick?.(summary);

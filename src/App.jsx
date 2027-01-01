@@ -17,7 +17,7 @@ import { CHAIN_SETTINGS_EVENT } from './lib/gotoChain.js';
 import { SETTINGS_SECTIONS } from './lib/settingsSections.js';
 import { setRecordsTab } from './lib/recordsTab.js';
 import { openCodexSection } from './lib/codexSection.js';
-import { ALL, UNCAT, EMPTY_FACET, loadSidebarPrefs, saveSidebarPrefs, loadModSort, saveModSort, sortMods, facetIsActive, facetOptionsOf, splitCategories, missingCharsOf, filterMods, skippedNote } from './lib/localMods.js';
+import { ALL, UNCAT, EMPTY_FACET, loadSidebarPrefs, saveSidebarPrefs, loadModSort, saveModSort, sortMods, facetIsActive, facetOptionsOf, splitCategories, missingCharsOf, filterMods, skippedNote, nameQuery } from './lib/localMods.js';
 
 // 分頁：切到才載入
 const Overview = lazyRetry(() => import('./Overview.jsx'));
@@ -744,7 +744,7 @@ export default function App() {
       out.push({
         id: `m:${m.path}`, group: 'MOD', label: m.name, hint: `${m.categoryTw || m.category}${m.enabled ? ' · 啟用中' : ''}`, hideWhenEmpty: true,
         keywords: `${m.category} ${(m.tags || []).map((t) => `#${t}`).join(' ')} ${m.note || ''} ${m.searchText || ''}`,
-        run: () => showLocal({ category: m.category, query: m.name }),
+        run: () => showLocal({ category: m.category, query: nameQuery(m.name) }),
         altRun: () => toggle(m),
         altHint: m.enabled ? 'Shift+Enter 直接停用' : 'Shift+Enter 直接啟用',
       });

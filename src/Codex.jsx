@@ -125,7 +125,9 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
   const select = (it) => { ess.clearMsg(); setSelected(it); };
   const termFilter = essSection && ess.data ? facet.term : '';
   const placeFilter = essSection && ess.data ? facet.place : '';
-  const scopeFilter = essSection && ess.data ? facet.scope : '';
+  // 角色分頁只有「只看有本機 MOD」這一種狀態篩選，不靠基質資料
+  const charHasMods = tab === 'character' && modCount.size > 0;
+  const scopeFilter = essSection && ess.data ? facet.scope : charHasMods && facet.scope === 'hasMod' ? 'hasMod' : '';
   const ownersMap = useMemo(() => (ess.data ? weaponOwners(ess.data, ess.records?.characters, weaponItems) : new Map()), [ess.data, ess.records, weaponItems]);
   const planWeaponIds = useMemo(() => new Set(planWeapons(ess.data, ess.planEntries, weaponItems).map((w) => w.id)), [ess.data, ess.planEntries, weaponItems]);
   const toggleTarget = (w) => {
@@ -148,7 +150,6 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
   };
 
   const deferredQ = useDeferredValue(q);
-  const charHasMods = tab === 'character' && modCount.size > 0;
   const sort = view.sort || 'default';
   const visible = useMemo(() => {
     if (!section) return [];
@@ -316,6 +317,7 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
           onShowLocal={(name) => { setSelected(null); onShowLocal(name); }}
           onFindMods={(term) => { setSelected(null); onFindMods(term); }}
           onOpenPlanner={onOpenPlanner && ((key) => { setSelected(null); onOpenPlanner(key); })}
+          onPlanSaved={ess.reloadPlan}
         />
         );
       })()}
@@ -456,7 +458,7 @@ function PreviewPage({ codex, modCount, onSelect, cardEssProps }) {
   );
 }
 
-function ItemDetail({ gameId, it, essence, mods, onClose, onShowLocal, onFindMods, onOpenPlanner, navIndex = -1, navTotal = 0, onPrev, onNext }) {
+function ItemDetail({ gameId, it, essence, mods, onClose, onShowLocal, onFindMods, onOpenPlanner, onPlanSaved, navIndex = -1, navTotal = 0, onPrev, onNext }) {
   const dlg = useDialog({ onClose, label: it?.name || '圖鑑詳細資料' });
   const [detail, setDetail] = useState(null);
   const [err, setErr] = useState('');
@@ -518,6 +520,7 @@ function ItemDetail({ gameId, it, essence, mods, onClose, onShowLocal, onFindMod
       const again = plan.entries.find(isIt);
       if (again) { setPlanMsg('已經在養成清單裡了'); setPlanKey(again.key); return; }
       await api.plannerSave(gameId, { ...plan, entries: [...plan.entries, cfg] });
+      onPlanSaved?.(); // 不重讀的話，「養成中」要等視窗重新取得焦點才更新
       setPlanMsg('已加入養成計算（預設算到全滿）');
       setPlanKey(cfg.key);
     } catch (e) {

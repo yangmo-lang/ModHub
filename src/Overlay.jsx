@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import { api, errText, img } from './common.jsx';
 import KeysDialog, { KeyCards } from './KeysDialog.jsx';
 import { useAppearance } from './theme.js';
-import { UNCAT, matchesQuery, soloPlan, skippedNote, presetDiff } from './lib/localMods.js';
+import { UNCAT, matchesQuery, soloPlan, skippedNote, presetDiff, tagIndex } from './lib/localMods.js';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 
@@ -250,9 +250,10 @@ export default function Overlay() {
     if (!p) return;
     const r = await api.presetApply(gameId, p.id);
     const changed = (r.enabled || 0) + (r.disabled || 0);
-    setMsg({
+    if (r.errors?.length) setMsg({ text: `「${p.name}」沒有完全套用，${r.errors.length} 個失敗：${r.errors[0]}`, kind: 'error', undo: changed > 0 });
+    else setMsg({
       text: changed ? `已套用「${p.name}」：啟用 ${r.enabled}、停用 ${r.disabled}，回遊戲按 F10 重新載入` : `「${p.name}」和目前狀態相同`,
-      kind: r.errors?.length ? 'error' : 'info',
+      kind: 'info',
       undo: changed > 0,
     });
   });
@@ -284,10 +285,11 @@ export default function Overlay() {
     if (!data?.mods) return [];
     const q = query.trim().toLowerCase();
     const byCat = new Map();
+    const known = tagIndex(data.mods);
     const catInfo = new Map((data.categories || []).map((c) => [c.name, c]));
     for (const m of data.mods) {
       if (onlyOn && !m.enabled) continue;
-      if (q && !matchesQuery(`${m.name} ${m.category} ${m.categoryTw} ${(m.tags || []).map((t) => `#${t}`).join(' ')} ${m.searchText || ''}`, q)) continue;
+      if (q && !matchesQuery(`${m.name} ${m.category} ${m.categoryTw} ${(m.tags || []).map((t) => `#${t}`).join(' ')} ${m.searchText || ''}`, q, { tags: m.tags, known })) continue;
       if (!byCat.has(m.category)) byCat.set(m.category, { key: m.category, name: m.categoryTw || m.category, cover: catInfo.get(m.category)?.cover || null, mods: [] });
       byCat.get(m.category).mods.push(m);
     }
@@ -309,9 +311,10 @@ export default function Overlay() {
     if (!keysView || !data?.mods) return [];
     const q = query.trim().toLowerCase();
     const byCat = new Map();
+    const known = tagIndex(data.mods);
     for (const m of data.mods) {
       if (!m.enabled || !((m.keyCount || 0) + (m.controlCount || 0) > 0)) continue;
-      if (q && !matchesQuery(`${m.name} ${m.category} ${m.categoryTw} ${m.searchText || ''}`, q)) continue;
+      if (q && !matchesQuery(`${m.name} ${m.category} ${m.categoryTw} ${m.searchText || ''}`, q, { tags: m.tags, known })) continue;
       if (!byCat.has(m.category)) byCat.set(m.category, { key: m.category, name: m.categoryTw || m.category, mods: [] });
       byCat.get(m.category).mods.push(m);
     }

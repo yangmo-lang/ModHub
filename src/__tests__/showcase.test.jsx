@@ -340,3 +340,22 @@ describe('展示櫃：換角色圖', () => {
     expect(btn('移除 路人')).toBeTruthy();
   });
 });
+
+describe('和我的對比', () => {
+  it('兩邊都列命座與雙暴分；我的用存著的展示櫃', async () => {
+    const own = [{ id: '1', name: '甲', level: 70, rank: '2 魂', weapon: { name: '舊武器' } }];
+    api.showcaseSaved.mockImplementation(async (_g, uid) => (uid === '100000009' ? result(uid, '我', [char('1', '甲', { badge: '6', level: 78 })]) : null));
+    await act(async () => { show({ ownUid: '100000009', own }); });
+    await search('100000001');
+    await act(async () => { fireEvent.click(screen.getByText(/與我的對比/, { selector: 'button' })); });
+    expect(screen.getByText(/^對方：/).textContent).toBe('對方：Lv.80 · 2 · 甲的武器 · 21.0 CV · 暴率 +10.5% · 暴傷 +0.0%');
+    expect(screen.getByText(/^我的：/).textContent).toBe('我的：Lv.78 · 6 · 甲的武器 · 21.0 CV · 暴率 +10.5% · 暴傷 +0.0%');
+  });
+  it('沒存過自己的：用戰績的資料，命座不重複加字，並說明怎麼比雙暴', async () => {
+    await act(async () => { show({ ownUid: '100000009', own: [{ id: '1', name: '甲', level: 70, rank: '2 魂', weapon: { name: '舊武器' } }] }); });
+    await search('100000001');
+    await act(async () => { fireEvent.click(screen.getByText(/與我的對比/, { selector: 'button' })); });
+    expect(screen.getByText(/^我的：/).textContent).toBe('我的：Lv.70 · 2 魂 · 舊武器');
+    expect(screen.getByText(/先查一次自己的 UID/)).toBeTruthy();
+  });
+});

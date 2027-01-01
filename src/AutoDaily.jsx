@@ -276,8 +276,17 @@ export function ChargePlanEditor({ idx, appId = 'charge_plan' }) {
   const [draft, setDraft] = useState({ category: nh ? '恶名狩猎' : '', type: '', mission: '', times: 1 });
   const seq = useRef(0); // 較早送出的讀取比較晚回來時不能蓋掉新的
   const saving = useRef(false);
-  const stepTimers = useRef(new Map());
-  useEffect(() => () => { for (const t of stepTimers.current.values()) clearTimeout(t); }, []);
+  const steps = useRef(new Map()); // ＋ / − 還沒寫進設定檔的次數：計畫 → { times, timer, save, sent }
+  const line = useRef(Promise.resolve()); // 一次只寫一筆：每次都是讀最新的清單再整份寫回，同時寫會互相蓋掉
+  const writing = useRef(0);
+  const scope = `${idx}|${appId}`;
+  const scopeNow = useRef(scope);
+  scopeNow.current = scope;
+  // 離開或換帳號實例：還在等的馬上寫，不能丟掉
+  useEffect(() => {
+    const map = steps.current;
+    return () => { for (const [pid, s] of [...map]) { clearTimeout(s.timer); map.delete(pid); if (!s.sent) s.save(); } };
+  }, [scope]);
   const load = () => {
     const n = ++seq.current;
     api.odAppConfig(idx, appId).then((c) => { if (n === seq.current) setCfg(c); }).catch((e) => { if (n === seq.current) setErr(errText(e)); });
@@ -297,17 +306,29 @@ export function ChargePlanEditor({ idx, appId = 'charge_plan' }) {
    * 只把這次的改動套到檔案裡最新的清單：畫面上的可能是舊的，整份存回去會蓋掉 OneDragon 記的次數和在那邊改的計畫。
    * 沒改過的計畫不送已完成次數
    */
-  const change = async (fn) => {
-    seq.current += 1;
+  const change = (fn) => {
+    const here = () => scopeNow.current === scope; // 換到別的實例了：照樣寫，但不動畫面
+    writing.current += 1;
     saving.current = true;
     setBusy(true);
+    const job = line.current.then(() => write(fn, here));
+    line.current = job;
+    return job;
+  };
+  /** 伺服器回來的清單再套上還沒寫的次數，不然連按時數字會跳回去 */
+  const withSteps = (c) => ({ ...c, plan_list: c.plan_list.map((x, k) => { const s = steps.current.get(x.plan_id || `idx:${k}`); return s ? { ...x, plan_times: s.times } : x; }) });
+  const write = async (fn, here) => {
+    if (here()) seq.current += 1;
     try {
       const fresh = await api.odAppConfig(idx, appId);
       const next = fn(fresh.plan_list);
-      setCfg(next ? await api.odSetAppConfig(idx, appId, { plan_list: next.map((p) => (fresh.plan_list.includes(p) ? { ...p, run_times: undefined } : p)) }) : fresh);
-      setErr('');
+      const got = next ? await api.odSetAppConfig(idx, appId, { plan_list: next.map((p) => (fresh.plan_list.includes(p) ? { ...p, run_times: undefined } : p)) }) : fresh;
+      if (here()) { setCfg(withSteps(got)); setErr(''); }
       return true;
-    } catch (e) { setErr(errText(e)); return false; } finally { saving.current = false; setBusy(false); }
+    } catch (e) { if (here()) setErr(errText(e)); return false; } finally {
+      writing.current -= 1;
+      if (!writing.current) { saving.current = steps.current.size > 0; setBusy(false); }
+    }
   };
   /** 改一個計畫；patch 沒有 run_times 就不送次數 */
   const edit = (p, i, patch) => change((list) => {
@@ -316,12 +337,18 @@ export function ChargePlanEditor({ idx, appId = 'charge_plan' }) {
   });
   /** 連續點 ＋ / − 時先更新畫面，防抖 300ms 後一次寫入設定檔，避免連按卡頓 */
   const stepTimes = (p, i, pid, nextVal) => {
-    setCfg((cur) => (cur ? { ...cur, plan_list: cur.plan_list.map((x, k) => (k === i ? { ...x, plan_times: nextVal } : x)) } : cur));
-    clearTimeout(stepTimers.current.get(pid));
-    stepTimers.current.set(pid, setTimeout(() => {
-      stepTimers.current.delete(pid);
-      edit(p, i, { plan_times: nextVal });
-    }, 300));
+    clearTimeout(steps.current.get(pid)?.timer);
+    const step = { times: nextVal, sent: false, save: () => edit(p, i, { plan_times: nextVal }) };
+    step.timer = setTimeout(async () => {
+      step.sent = true;
+      await step.save();
+      // 寫完才放掉：排在前面的那筆回來時，才不會把數字蓋回舊的。中間又按過就留著新的
+      if (steps.current.get(pid) === step) steps.current.delete(pid);
+      saving.current = writing.current > 0 || steps.current.size > 0;
+    }, 300);
+    steps.current.set(pid, step);
+    saving.current = true; // 等著寫的時候不要重讀
+    setCfg((cur) => (cur ? withSteps(cur) : cur));
   };
   const remove = (p, i) => change((list) => { const at = findPlan(list, p, i); return at < 0 ? null : list.filter((_, k) => k !== at); });
   const duplicate = (p, i) => change((list) => {

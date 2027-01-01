@@ -3,7 +3,7 @@ import { errText } from './lib/errText.js';
 import { useDialog } from './lib/useDialog.js';
 import { lang, ts } from './i18n/index.js';
 import {
-  bonusAtPlaces, charEquippedWeapon, indexWeapons, ownWeapons,
+  bonusAtPlaces, charEquippedWeapon, indexWeapons, minimalPlaces, ownWeapons,
   planWeapons, sameTerms, slotOf, termNames, termsOf, weaponFor, weaponOwners, weaponsByPlace,
 } from './lib/essence.js';
 
@@ -55,6 +55,14 @@ export function useEssence(gameId, active) {
   const ready = efmi && Boolean(me?.found && me.supported);
   const selected = useMemo(() => (ready && me.selected) || [], [ready, me]);
 
+  // MaaEnd 開著時不能改：按鈕鎖住，關掉後自己恢復
+  const running = ready && Boolean(me.running);
+  useEffect(() => {
+    if (!running) return undefined;
+    const t = setInterval(() => { if (!document.hidden) loadMe(); }, 10000);
+    return () => clearInterval(t);
+  }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const write = async (fn, done) => {
     setBusy(true);
     setMsg('');
@@ -79,13 +87,15 @@ export function useEssence(gameId, active) {
     error: efmi && error,
     retry: loadData,
     reload: loadMe,
+    reloadPlan: loadPlan,
     me: ready ? me : null,
     selected,
     records,
     planEntries,
     msg,
     clearMsg: () => setMsg(''),
-    busy,
+    busy: busy || running,
+    running,
     index,
     names,
     add: (id) => write(() => api.meChangeEssence({ add: [id] }), switched),
@@ -132,6 +142,7 @@ export function PlaceSelect({ data, value, onChange }) {
   );
 }
 
+const RUNNING = 'MaaEnd 正在執行，關閉後才能改基質目標';
 const FEW = 12; // MaaEnd 預設是全部 6★，全列出來會把武器擠到下面
 
 /** 計算候選武器（戰績裝備中＋養成清單裡可刷的） */
@@ -233,6 +244,7 @@ export function EssenceBar({ ess, items, onOpenDaily }) {
           </>
         )}
       </div>
+      {ess.running && <span className="es-note">{RUNNING}</span>}
       {bonus.weapons.length > 0 && (
         <div className="es-row es-bonus-row">
           <span className="es-note">{ts('同地點還可順刷：{0}', bonus.weapons.map((w) => nameOf(w.id)).join('、'))}</span>
@@ -260,24 +272,7 @@ function PlacePicker({ data, targets = [], byPlace, bonusByPlace, nameOf, value,
     return set;
   }, [picked, byPlace]);
   const uncovered = useMemo(() => (picked.length ? targets.filter((w) => !covered.has(w.id)) : []), [picked.length, targets, covered]);
-  // 貪婪演算法：自動挑出最少地點就能覆蓋所有可刷目標
-  const pickMinimal = () => {
-    const need = new Set(targets.map((w) => w.id));
-    const res = [];
-    while (need.size > 0) {
-      let best = null;
-      let bestHits = 0;
-      for (const p of list) {
-        if (res.includes(p.id)) continue;
-        const hits = (byPlace.get(p.id) || []).filter((w) => need.has(w.id)).length;
-        if (hits > bestHits) { bestHits = hits; best = p.id; }
-      }
-      if (!best || bestHits === 0) break;
-      res.push(best);
-      for (const w of byPlace.get(best) || []) need.delete(w.id);
-    }
-    setPicked(res);
-  };
+  const pickMinimal = () => setPicked(minimalPlaces(list.map((p) => p.id), byPlace));
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal es-places" onClick={(e) => e.stopPropagation()} {...dlg}>
@@ -450,6 +445,7 @@ export function EssenceDetail({ ess, weapon, items, owners, onTerm, onPlace, onO
             onClick={() => (target ? ess.remove(weapon.id) : ess.add(weapon.id))}>
             {target ? '✓ 已是基質目標' : '🎯 加入基質目標'}
           </button>
+          {ess.running && <span className="es-note"> {RUNNING}</span>}
         </div>
       )}
       {msg && <div className="card-meta" role="status">{msg}</div>}

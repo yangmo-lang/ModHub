@@ -46,10 +46,32 @@ function coreOf(importerDir) {
 }
 const healthCaches = new Map(); // 遊戲 → Map(ini 路徑 → 開遊戲前檢查解析過的內容（同樣依大小 + 時間失效）)
 const hashCache = new Map(); // ini 路徑 → TextureOverride hash（衝突偵測用，同樣依大小 + 修改時間失效）
+/**
+ * 快取超過上限時只丟用不到的；整個清掉的話，大型收藏每次掃描後都要全部重讀
+ * current：目前這款的 MOD 資料夾（一定保留）；others：其他掃過的遊戲（還是太多時先丟）
+ */
+function evictCache(cache, max, current, others) {
+  if (cache.size <= max) return;
+  const inside = (file, dirs) => {
+    for (let d = path.dirname(file); d !== path.dirname(d); d = path.dirname(d)) if (dirs.has(d)) return true;
+    return false;
+  };
+  for (const k of cache.keys()) if (!inside(k, current) && !inside(k, others)) cache.delete(k);
+  for (const k of cache.keys()) {
+    if (cache.size <= max) break;
+    if (!inside(k, current)) cache.delete(k);
+  }
+}
+const scanned = new Map(); // gameId → 最近一次掃描到的 MOD 資料夾；最後一個就是目前這款
+function noteScan(gameId, mods) {
+  scanned.delete(gameId);
+  scanned.set(gameId, new Set(mods.map((m) => path.normalize(m.path))));
+}
 function capCaches() {
-  if (keyCache.size > MAX_INI_CACHE) keyCache.clear();
-  if (libCache.size > MAX_INI_CACHE) libCache.clear();
-  if (hashCache.size > MAX_INI_CACHE) hashCache.clear();
+  const all = [...scanned.values()];
+  const current = all.pop() || new Set();
+  const others = new Set(all.flatMap((s) => [...s]));
+  for (const c of [keyCache, libCache, hashCache]) evictCache(c, MAX_INI_CACHE, current, others);
 }
 const { toCn } = chars;
 
@@ -186,6 +208,8 @@ function register(rawIpc, ctx) {
       m.controlCount = eff.modControls(m.path).length;
       m.searchText = searchText(m, m.character);
     }
+    noteScan(eff.EFF_ID, result.mods);
+    capCaches();
     return { ...base, ...result };
   }
 
@@ -219,6 +243,7 @@ function register(rawIpc, ctx) {
       // ini 裡的 [Key…] 按鍵數（有快取）
       if (Date.now() > deadline && !warmed.has(m.path)) { cold.push(m.path); m.keyCount = 0; } else m.keyCount = keybinds.modKeyBinds(m.path, keyCache).length;
     }
+    noteScan(gameId, result.mods);
     capCaches();
     if (warmed.size > MAX_INI_CACHE) warmed.clear();
     warmLater(gameId, cold);
@@ -226,7 +251,8 @@ function register(rawIpc, ctx) {
     return {
       modsDir,
       ...result,
-      allTags: tagStore().allTagsFrom(tagMap),
+      // 只數這次掃到的 MOD：刪掉的標籤留著（從資源回收筒還原時還在），但不算進清單
+      allTags: tagStore().allTagsFrom(Object.fromEntries(result.mods.filter((m) => tagMap[m.key]).map((m) => [m.key, tagMap[m.key]]))),
       allCharacters: c ? c.data.characters.map((x) => ({ id: x.id, name: x.name, nameTw: x.nameTw, en: x.en, avatar: x.avatar || null, meta: x.meta || {} })) : [],
       charDb: c ? { version: c.data.version, source: c.data.source, roleLabel: c.data.roleLabel, syncedAt: c.data.syncedAt, count: c.data.characters.length } : null,
       charDbSupported: Boolean(chars.SOURCES[gameId]),
@@ -375,6 +401,14 @@ function register(rawIpc, ctx) {
       },
     };
   };
+  /** 刪掉的 MOD 不留停用時間：之後同名的新 MOD 才不會一裝好就被當成停用很久 */
+  function forgetUsage(gameId, paths) {
+    if (gameId === eff.EFF_ID || !paths.length) return;
+    const root = config.modsDirFor(S(), gameById(gameId).id);
+    const usage = usageBatch(gameId);
+    for (const p of paths) usage.mark(presets.modKey(root, p), true);
+    usage.save();
+  }
   /** 啟用 / 停用並做成復原用的一步；啟用時記下原本的停用時間，復原後才不會變成「剛剛停用」。usage 由呼叫端 save() */
   const enableStep = (gameId, modPath, enabled, who, usage) => {
     let offAt;
@@ -536,6 +570,7 @@ ${modPath}`,
     if (r.response !== 0) return false;
     watcherOf(gameId).own([modPath], e.sender?.id);
     await trashDir(modPath);
+    forgetUsage(gameId, [modPath]);
     return true;
   });
 
@@ -690,7 +725,10 @@ ${modPath}`,
       noLink: true,
     });
     if (r.response !== 0) return { done: 0, errors: [], cancelled: true };
-    return eachMod(list, (p) => { watcherOf(gameId).own([p], e.sender?.id); return trashDir(p); });
+    const gone = [];
+    const r2 = await eachMod(list, async (p) => { watcherOf(gameId).own([p], e.sender?.id); await trashDir(p); gone.push(p); });
+    forgetUsage(gameId, gone);
+    return r2;
   });
 
   // ---------- MOD 衝突偵測（ini 的 TextureOverride hash） ----------
@@ -982,4 +1020,4 @@ ${modPath}`,
   return { scanOptions, recentScan, disableMods, applyPreset: (gameId, id) => applyPreset(gameId, id), presetMenu, randomize: (gameId, opts) => randomize(gameId, opts), trimMemory };
 }
 
-module.exports = { register };
+module.exports = { register, evictCache };

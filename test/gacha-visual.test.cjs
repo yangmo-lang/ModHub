@@ -240,3 +240,13 @@ test('平均 UP 抽數：只有出貨抽數的卡池（絕區零官方統計）�
   assert.deepEqual(vis.totals.avgUpChar, { avg: 108.5, ups: 2, pulls: 217 }, '77 + 80 + 60，不扣已墊（出貨抽數本來就不含）');
   assert.equal(vis.totals.avgUpWeapon, null, '抽數完全不明的不列入');
 });
+
+test('星鐵：兩期交錯抽時，最近抽的那期排最前面、帶目前的保底', () => {
+  const DAY = 86400000;
+  let n = 0;
+  const from = Date.now() - 5 * DAY;
+  const pulls = (bannerId, count, topAt = 0) => Array.from({ length: count }, (_, i) => ({ id: String(++n), pool: 'hsr:11', bannerId, time: from + n * 60000, name: i + 1 === topAt ? '飛霄' : '路人', tier: i + 1 === topAt ? 'top' : 'low', rarity: i + 1 === topAt ? 5 : 3 }));
+  const g = v.buildHsr([...pulls('A', 30), ...pulls('B', 20), ...pulls('A', 25, 10)], {}).groups.find((x) => x.key === 'hsr:11');
+  assert.deepEqual(g.banners.map((b) => [b.bannerId, b.pad, b.current]), [['A', 15, true], ['B', 50, false]]);
+  assert.equal(g.pityNow, 15);
+});

@@ -170,6 +170,20 @@ test('清單：登入後多出預覽幹員、可以算花費；實裝後同名�
   assert.equal((await app(null).call('planner:entities', 'EFMI')).some((e) => e.preview), false);
 });
 
+test('打開養成頁時清單和兩個模型同時要：都等同一次下載，不能有的先說找不到', async () => {
+  const s = fakeSession();
+  const a = app(s);
+  const [, m1, w1] = await Promise.all([a.call('planner:entities', 'EFMI'), a.call('planner:model', 'EFMI', 'character', 'new1'), a.call('planner:model', 'EFMI', 'character', 'new1')]);
+  assert.deepEqual([m1.name, w1.name], ['華法琳', '華法琳']);
+  assert.equal(s.calls.filter((c) => JSON.stringify(c).includes('preview-data')).length, 1);
+});
+
+test('養成清單已經有預覽幹員、預覽資料卻不見了（清過快取、換電腦）：先抓再說找不到', async () => {
+  const a = app(fakeSession());
+  assert.equal((await a.call('planner:model', 'EFMI', 'character', 'new1')).name, '華法琳');
+  await assert.rejects(a.call('planner:model', 'EFMI', 'character', 'nope'), /找不到這個養成目標/);
+});
+
 test('同步的 IPC：帶回倉庫；官方計算機讀不到就用名片', async () => {
   const a = app(fakeSession());
   const cfg = await a.call('planner:default', 'EFMI', 'character', 'chr_0001_a');

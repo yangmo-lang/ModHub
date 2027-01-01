@@ -27,16 +27,35 @@ export function saveModSort(v) {
   try { localStorage.setItem(MOD_SORT_KEY, v); } catch {}
 }
 
-/** 空白分詞 AND + `-詞` 排除搜尋（大小寫無關，text 需已小寫或由呼叫端處理） */
-export function matchesQuery(text, q) {
+// 標籤在搜尋欄裡的寫法：空白換成 _（分詞是用空白切的）
+const normTag = (s) => String(s).trim().toLowerCase().replace(/\s+/g, '_');
+export const tagToken = (tag) => `#${String(tag).trim().replace(/\s+/g, '_')}`;
+/** 清單裡所有標籤（給 matchesQuery 判斷 #詞 是不是完整的標籤） */
+export const tagIndex = (mods = []) => new Set(mods.flatMap((m) => (m.tags || []).map(normTag)));
+
+/** MOD 名稱變成安全的搜尋字串：開頭的 - 會變成排除、# 會變成找標籤，拿掉 */
+export const nameQuery = (name) => String(name || '').split(/\s+/).map((t) => t.replace(/^[-#]+/, '')).filter(Boolean).join(' ');
+
+/**
+ * 空白分詞 AND + `-詞` 排除搜尋（大小寫無關，text 需已小寫或由呼叫端處理）
+ * #詞 剛好是某個標籤時只比整個標籤（#拍照 不算 #拍照用）；還沒打完（沒有同名標籤）才用開頭比對
+ */
+export function matchesQuery(text, q, { tags = [], known = null } = {}) {
   const s = String(q || '').trim().toLowerCase();
   if (!s) return true;
   const hay = String(text || '').toLowerCase();
+  const has = (word) => {
+    if (word.length < 2 || word[0] !== '#') return hay.includes(word);
+    const want = word.slice(1);
+    const own = tags.map(normTag);
+    if (known?.has(want)) return own.includes(want);
+    return own.some((t) => t.startsWith(want)) || hay.includes(word);
+  };
   for (const tok of s.split(/\s+/)) {
     if (!tok) continue;
     if (tok.startsWith('-') && tok.length > 1) {
-      if (hay.includes(tok.slice(1))) return false;
-    } else if (!hay.includes(tok)) {
+      if (has(tok.slice(1))) return false;
+    } else if (!has(tok)) {
       return false;
     }
   }
@@ -45,19 +64,21 @@ export function matchesQuery(text, q) {
 
 /** 點標籤 chip 時在搜尋欄中疊加加入 / 移除 `#tag`（保留其他關鍵字與多標籤組合） */
 export function toggleTagToken(query, tag) {
-  const needle = `#${tag}`.toLowerCase();
+  const needle = tagToken(tag).toLowerCase();
   const parts = String(query || '').trim().split(/\s+/).filter(Boolean);
   const idx = parts.findIndex((p) => p.toLowerCase() === needle);
   if (idx >= 0) parts.splice(idx, 1);
-  else parts.push(`#${tag}`);
+  else parts.push(tagToken(tag));
   return parts.join(' ');
 }
+
+const toMs = (v) => (typeof v === 'number' ? v : Date.parse(v) || 0);
+/** 「最近」的時間：資料夾修改時間和安裝時間取新的（MOD 檢查挑最新版本也用這個） */
+export const recentAt = (m) => Math.max(Number(m.mtime) || 0, toMs(m.origin?.installedAt));
 
 export function sortMods(mods = [], modSort = 'name') {
   if (!modSort || modSort === 'name') return mods;
   const arr = [...mods];
-  const toMs = (v) => (typeof v === 'number' ? v : Date.parse(v) || 0);
-  const recentAt = (m) => Math.max(Number(m.mtime) || 0, toMs(m.origin?.installedAt));
   if (modSort === 'recent') arr.sort((a, b) => recentAt(b) - recentAt(a) || a.name.localeCompare(b.name, 'zh-Hant'));
   else if (modSort === 'enabled') arr.sort((a, b) => Number(Boolean(b.enabled)) - Number(Boolean(a.enabled)) || a.name.localeCompare(b.name, 'zh-Hant'));
   return arr;
@@ -107,9 +128,10 @@ export function passFacet(facet, meta) {
 /** 左側分類清單：角色分類（依排序）與其他分類 */
 export function splitCategories(data, { q = '', sort = 'release', facet = EMPTY_FACET } = {}) {
   const mods = data.mods || [];
+  const known = tagIndex(mods);
   const matchQ = (c) => !q || matchesQuery(`${c.name} ${c.displayName} ${c.character?.en || ''}`, q)
     // 和右側清單用同一套比對（含 #標籤 與備註），不然開了側欄篩選時搜標籤會把所有分類濾掉
-    || mods.some((m) => m.category === c.name && matchesQuery(modText(m), q));
+    || mods.some((m) => m.category === c.name && matchesQuery(modText(m), q, { tags: m.tags, known }));
   const real = (data.categories || []).filter((c) => !c.virtual);
   let charCats = real.filter((c) => c.character && passFacet(facet, c.character.meta) && matchQ(c));
   if (facet.hasMods) charCats = charCats.filter((c) => c.total > 0);
@@ -137,6 +159,7 @@ function modText(m) {
 
 export function filterMods(mods = [], { category = ALL, filter = 'all', q = '', facet = EMPTY_FACET, visibleCatNames = null, updates = null, conflicts = null } = {}) {
   const narrowed = facetIsActive(facet) || facet.hasMods;
+  const known = tagIndex(mods);
   return mods.filter((m) => {
     if (category !== ALL && m.category !== category) return false;
     if (category === ALL && narrowed && visibleCatNames && !visibleCatNames.has(m.category)) return false;
@@ -144,7 +167,7 @@ export function filterMods(mods = [], { category = ALL, filter = 'all', q = '', 
     if (filter === 'off' && m.enabled) return false;
     if (filter === 'update' && !updates?.get(m.path)?.hasUpdate) return false;
     if (filter === 'conflict' && !conflicts?.get(m.path)?.length) return false;
-    if (q && !matchesQuery(modText(m), q)) return false;
+    if (q && !matchesQuery(modText(m), q, { tags: m.tags, known })) return false;
     return true;
   });
 }

@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
-import { poolKind, spendByMonth } from '../lib/gachaSpend.js';
+import { onlyKind, poolKind, spendByMonth } from '../lib/gachaSpend.js';
 
 const t = (s) => new Date(s).getTime();
 const recs = [
@@ -50,5 +50,17 @@ describe('gachaSpend', () => {
     api.gachaGet.mockImplementationOnce(async () => ({ records: [...recs, { time: t('2026-03-03T10:00:00'), pool: 'hsr:11', tier: 'low' }] }));
     v.rerender(spend('2|5'));
     expect(await screen.findByText('800')).toBeTruthy();
+  });
+});
+
+describe('只看一類卡池', () => {
+  const at = (ym, pool, n, tier = 'low') => Array.from({ length: n }, () => ({ time: t(`${ym}-05T10:00:00`), pool, tier }));
+  it('邦布不換算；月份和最高星數跟著篩選；沒抽的月份留著', () => {
+    const s = spendByMonth([...at('2026-01', 'zzz:2', 9), ...at('2026-01', 'zzz:2', 1, 'top'), ...at('2026-03', 'zzz:5', 22), ...at('2026-03', 'zzz:5', 2, 'top')], 'ZZMI');
+    const other = onlyKind(s, 'other');
+    expect(other.totals).toMatchObject({ paid: 24, moneyPulls: 0, tops: 2 });
+    expect(other.months.map((x) => [x.ym, x.total, x.moneyPulls, x.tops])).toEqual([['2026-01', 0, 0, 0], ['2026-02', 0, 0, 0], ['2026-03', 24, 0, 2]]);
+    expect(onlyKind(s, 'char').totals).toMatchObject({ paid: 10, moneyPulls: 10, tops: 1 });
+    expect(s.months.reduce((x, y) => x + y.moneyPulls, 0)).toBe(s.totals.moneyPulls);
   });
 });

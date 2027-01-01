@@ -419,3 +419,9 @@ test('stashLocal 可於冷啟動先暫存 localStorage 並在 buildExport 帶出
   assert.deepStrictEqual(data.localData, { 'modhub.teams.SRMI': '[]' });
   dt.stashLocal({});
 });
+
+test('收藏的藍圖：匯出匯入保留是亞服還是歐美服，亂寫的不收', () => {
+  const key = 'modhub.blueprint.saved';
+  const out = JSON.parse(dt.cleanLocal({ [key]: JSON.stringify([{ code: 'EFO01a', region: 'global', server: 'eu', savedAt: 1 }, { code: 'EFO01b', region: 'global', server: 'x', savedAt: 1 }]) })[key]);
+  assert.deepEqual(out.map((x) => x.server), ['eu', undefined]);
+});

@@ -49,6 +49,20 @@ const openWeapons = () => {
 const cards = () => [...document.querySelectorAll('.codex-card .codex-name')].map((n) => n.textContent.trim());
 
 describe('圖鑑的基質詞條', () => {
+  it('MaaEnd 執行中：按鈕鎖住並說明；關掉後自己恢復', async () => {
+    me = state({ selected: ['wpn_a'], mode: 'Target', running: true });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      openWeapons();
+      await screen.findByText(/MaaEnd 正在執行，關閉後才能改/);
+      expect(screen.getByLabelText('移除 甲劍').disabled).toBe(true);
+      me = { ...me, running: false };
+      await vi.advanceTimersByTimeAsync(10000);
+      await waitFor(() => expect(screen.getByLabelText('移除 甲劍').disabled).toBe(false));
+      expect(screen.queryByText(/MaaEnd 正在執行，關閉後才能改/)).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('卡片列出三個詞條；可用詞條篩選和搜尋', async () => {
     openWeapons();
     await waitFor(() => expect(document.querySelector('.es-line')?.textContent).toBe('力量・攻擊・壓制'));

@@ -13,10 +13,12 @@ const PAGE = 20;
 
 const gameIdCache = {};
 
+/** 保留 status / cause：離線快取與更新檢查才認得出是暫時性的錯誤，不會說成「可能已下架」 */
 function friendly(e) {
-  if (e?.status === 429) return new Error('Nexus 查詢太頻繁，請稍等一下再試');
-  if (e?.status === 401 || e?.status === 403) return new Error(`Nexus 拒絕連線（HTTP ${e.status}），請稍後再試`);
-  if (e?.status >= 500) return new Error(`Nexus 伺服器暫時異常（HTTP ${e.status}），請稍後再試`);
+  const make = (message) => Object.assign(new Error(message), { status: e.status, cause: e });
+  if (e?.status === 429) return make('Nexus 查詢太頻繁，請稍等一下再試');
+  if (e?.status === 401 || e?.status === 403) return make(`Nexus 拒絕連線（HTTP ${e.status}），請稍後再試`);
+  if (e?.status >= 500) return make(`Nexus 伺服器暫時異常（HTTP ${e.status}），請稍後再試`);
   return e;
 }
 

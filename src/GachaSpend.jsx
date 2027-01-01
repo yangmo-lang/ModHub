@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CURRENCY, KIND_LABEL, spendByMonth } from './lib/gachaSpend.js';
+import { CURRENCY, KIND_LABEL, onlyKind, spendByMonth } from './lib/gachaSpend.js';
 
 const PRICE_KEY = (g) => `modhub.gachaTwd.${g}`;
 const num = (n) => Math.round(n).toLocaleString();
@@ -37,26 +37,7 @@ export default function GachaSpend({ gameId, accountId, version, T }) {
   const allStats = useMemo(() => spendByMonth(records || [], gameId), [records, gameId]);
   const baseStats = useMemo(() => spendByMonth(scoped, gameId), [scoped, gameId]);
   // 若選了單一卡池類型，僅針對該類型重算顯示用的月抽數與總抽數
-  const s = useMemo(() => {
-    if (!pickedKind) return baseStats;
-    const months = baseStats.months.map((m) => ({
-      ...m,
-      char: pickedKind === 'char' ? m.char : 0,
-      weapon: pickedKind === 'weapon' ? m.weapon : 0,
-      standard: pickedKind === 'standard' ? m.standard : 0,
-      other: pickedKind === 'other' ? m.other : 0,
-      total: m[pickedKind] || 0,
-    })).filter((m) => m.total > 0);
-    const paid = baseStats.totals[pickedKind] || 0;
-    const moneyPulls = gameId === 'EFMI' && pickedKind === 'weapon' ? 0 : paid;
-    const top = [...months].sort((a, b) => b.total - a.total).slice(0, 3);
-    return {
-      ...baseStats,
-      months,
-      top,
-      totals: { ...baseStats.totals, paid, moneyPulls },
-    };
-  }, [baseStats, pickedKind, gameId]);
+  const s = useMemo(() => (pickedKind ? onlyKind(baseStats, pickedKind) : baseStats), [baseStats, pickedKind]);
   const setPrice = (v) => { const n = Math.max(0, Number(v) || 0); setTwd(n); localStorage.setItem(PRICE_KEY(gameId), String(n)); };
   const copySummary = () => {
     const lines = [
@@ -141,8 +122,8 @@ export default function GachaSpend({ gameId, accountId, version, T }) {
           {pickedMonth && (
             <div className="card-meta" style={{ padding: '8px 10px', borderRadius: 8, background: 'rgba(124,140,255,0.08)', marginTop: 8 }}>
               <b>{pickedMonth.ym} 明細</b>：共 {pickedMonth.total} 抽（{kinds.filter((k) => pickedMonth[k] > 0).map((k) => `${KIND_LABEL[k]} ${pickedMonth[k]}`).join('、')}）
-              · 約 {num(pickedMonth.total * cur.perPull)} {cur.name}
-              {twd ? ` · 約 NT$ ${num(pickedMonth.total * twd)}` : ''}
+              · 約 {num(pickedMonth.moneyPulls * cur.perPull)} {cur.name}
+              {twd ? ` · 約 NT$ ${num(pickedMonth.moneyPulls * twd)}` : ''}
               {pickedMonth.tops > 0 ? ` · ${T?.top || ''} ${pickedMonth.tops} 個` : ''}
             </div>
           )}

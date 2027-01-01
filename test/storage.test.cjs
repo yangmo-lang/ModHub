@@ -60,6 +60,7 @@ test('清除資料快取：清掉圖鑑與養成資料表快取，但保留使�
   put('planner/model-cache/SRMI.json', 400);
   put('planner/endfield-1.0.json', 500);
   put('planner/plans.json', 55);
+  put('planner/preview-endfield.json', 66); // 要登入才抓得到，養成裡的預覽角色靠它：不是快取
   put('online-list-cache.json', 100);
   put('showcase/hsr.json', 250);
   put('gacha/SRMI/_meta/bannerhistory.json', 150);
@@ -73,6 +74,7 @@ test('清除資料快取：清掉圖鑑與養成資料表快取，但保留使�
   const r = await storage.clearDataCache({ userDataDir: s.dir });
   assert.equal(r.freed, 1700);
   assert.equal(fs.existsSync(path.join(s.dir, 'planner/plans.json')), true);
+  assert.equal(fs.existsSync(path.join(s.dir, 'planner/preview-endfield.json')), true);
   assert.equal(fs.existsSync(path.join(s.dir, 'gacha/SRMI/uid1.json')), true);
   assert.equal((await storage.usage(s.dir)).dataCache, 0);
   await assert.rejects(storage.clearDataCache({ userDataDir: s.dir, isOnline: () => false }), /沒有網路/);

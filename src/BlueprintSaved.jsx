@@ -200,7 +200,7 @@ export default function BlueprintSaved({ showToast, modeSwitch, onConvert }) {
                       <code className="bp-code">{x.code}</code>
                       <span className="bp-acts">
                         <button className="btn small ghost" onClick={() => setEditing({ code: x.code, label: x.label, tag: x.tag, note: x.note })} title="編輯名稱、標籤與備註">編輯</button>
-                        <button className="btn small" onClick={() => onConvert(x.code, x.region === 'cn' ? 'cn' : 'asia')} title="轉成其他伺服器的藍圖碼">轉換</button>
+                        <button className="btn small" onClick={() => onConvert(x.code, x.region === 'cn' ? 'cn' : x.server || 'asia')} title="轉成其他伺服器的藍圖碼">轉換</button>
                         <button className={`btn small ${copied === x.code ? 'primary' : ''}`} onClick={() => copyOne(x.code, x.label)}>{copied === x.code ? '已複製' : '複製'}</button>
                         <button
                           className={`btn small ${added ? 'ghost' : ''}`}

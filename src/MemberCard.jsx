@@ -13,6 +13,10 @@ const ART_OF = { ZZMI: { 1211: '0 0 0 24%' } }; // 麗娜在右側
 const artUrl = (u) => (/^https:\/\/act-webstatic\.hoyoverse\.com\/game_record\/hkrpg\/.+\.png$/.test(u || '') ? `${u}?x-oss-process=image/format,webp` : u || '');
 export const hideBroken = (e) => { e.currentTarget.style.display = 'none'; };
 
+/** 圖鑑裡的邦布（只有絕區零有） */
+const bangboosOf = (d) => (d?.sections || []).flatMap((s) => s.items || []).filter((x) => x.kind === 'bangboo').map((x) => ({ id: String(x.id), name: x.name, icon: x.icon || x.portrait || '' }));
+export const loadBangboos = (gameId) => Promise.resolve().then(() => api.codexGet(gameId, false)).then(bangboosOf).catch(() => []);
+
 /** 原神（沒有立繪）的立繪、絕區零的邦布清單、「找 MOD」要用的英文名；讀不到就用頭像和原名 */
 export function useCodex(gameId) {
   const [codex, setCodex] = useState({ portraits: new Map(), bangboos: [], en: new Map() });
@@ -24,7 +28,7 @@ export function useCodex(gameId) {
       setCodex({
         portraits: new Map(items.filter((x) => x.kind === 'character' && x.portrait).map((x) => [String(x.id).split('-')[0], x.portrait])),
         en: new Map(items.filter((x) => x.kind === 'character' && x.en).map((x) => [String(x.id).split('-')[0], x.en])),
-        bangboos: items.filter((x) => x.kind === 'bangboo').map((x) => ({ id: String(x.id), name: x.name, icon: x.icon || x.portrait || '' })),
+        bangboos: bangboosOf(d),
       });
     }).catch(() => {});
     return () => { alive = false; };

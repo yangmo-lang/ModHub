@@ -589,3 +589,13 @@ test('正在開遊戲、還沒交棒的那一套也算沒跑：這時關掉 ModH
   chain.onRunEnd({ tool: 'od', summary: summaryOf(1), reason: 'complete' });
   await until(() => !chain.status().running);
 });
+
+test('三月七沒有開起來：算有問題，不能說都跑完了', async () => {
+  const h = setup();
+  h.chain.start(['m7a', 'od']);
+  await h.end('m7a', null, 'nostart');
+  await h.end('od');
+  await until(() => !h.chain.status().running);
+  assert.match(h.chain.status().summary, /沒有看到它啟動/);
+  assert.equal(h.notices.at(-1).level, 'error');
+});

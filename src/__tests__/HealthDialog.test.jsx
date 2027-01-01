@@ -5,6 +5,7 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 const mod = (p, extra = {}) => ({ path: p, name: p, category: 'cat', categoryTw: '分類', enabled: true, size: 1024, files: 2, issues: [], ...extra });
 const api = {
   onModHealthProgress: vi.fn(() => () => {}),
+  setEnabledMany: vi.fn(async () => ({ done: 1, errors: [] })),
   modHealth: vi.fn(async () => ({
     mods: [
       mod('A', { level: 'warn', issues: [{ kind: 'missing', level: 'warn', text: '缺少檔案：Body.dds', file: 'mod.ini', line: 3 }, { kind: 'library', level: 'warn', library: 'rabbitfx', text: '需要「rabbitfx」（單項）' }, { kind: 'missing', level: 'info', text: '缺少檔案：Old.dds（沒有用到）' }], size: 5 * 1024 * 1024 }),
@@ -85,3 +86,18 @@ describe('HealthDialog', () => {
   });
 });
 
+
+describe('HealthDialog 重複啟用', () => {
+  it('只留最新：看修改與安裝時間，不是清單順序', async () => {
+    api.modHealth.mockResolvedValueOnce({
+      mods: [mod('Old', { mtime: 1000 }), mod('New', { mtime: 500, origin: { installedAt: 9000 } })],
+      libraries: [], duplicates: [{ kind: 'same', reason: '內容完全相同', paths: ['Old', 'New'] }], totalSize: 1, categories: [],
+    });
+    // showToast 沒給的話 ?.() 連動作都不會執行
+    const st = vi.fn();
+    render(<HealthDialog {...props()} showToast={st} />);
+    fireEvent.click(await screen.findByRole('tab', { name: '重複 1' }));
+    fireEvent.click(screen.getByRole('button', { name: /只留最新/ }));
+    await vi.waitFor(() => expect(api.setEnabledMany).toHaveBeenCalledWith('SRMI', ['Old'], false, expect.anything()));
+  });
+});

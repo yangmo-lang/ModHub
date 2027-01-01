@@ -69,7 +69,8 @@ function register(ipcMain, ctx) {
   };
   /** 登入過鷹角通行證才問得到；讀不到就用上次的，不影響原本的清單 */
   function refreshPreview() {
-    if (Date.now() - readPreview().at < PREVIEW_MS || Date.now() < efPreviewWait) return Promise.resolve();
+    // 已經在抓的要一起等：清單和模型是同時要的
+    if (!efPreviewJob && (Date.now() - readPreview().at < PREVIEW_MS || Date.now() < efPreviewWait)) return Promise.resolve();
     if (!efPreviewJob) {
       efPreviewWait = Date.now() + 10 * 60 * 1000; // 沒登入或讀不到：十分鐘內不再試，不要每次打開都等
       efPreviewJob = (async () => {
@@ -167,9 +168,13 @@ function register(ipcMain, ctx) {
       if (gameId === 'EFMI') {
         const [d, icons] = await Promise.all([ef(), efIcons()]);
         const part = (x) => (kind === 'character' ? x.characters : x.weapons);
-        const early = part(readPreview()).find((x) => x.id === id);
         // 預覽時加的目標，實裝後改用資料表的（官方和資料表的 id 可能不同，用名字接）
-        m = part(d).find((x) => x.id === id) || (early && part(d).find((x) => x.name === early.name)) || early;
+        const find = () => {
+          const early = part(readPreview()).find((x) => x.id === id);
+          return part(d).find((x) => x.id === id) || (early && part(d).find((x) => x.name === early.name)) || early;
+        };
+        m = find();
+        if (!m) { await refreshPreview(); m = find(); } // 換電腦或資料不見了：預覽的先抓再說找不到
         if (!m) throw new Error('找不到這個養成目標');
         m = { ...m, icon: m.icon || efIconFor(icons, m.name, m.id) };
       } else {

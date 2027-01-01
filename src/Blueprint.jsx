@@ -6,7 +6,7 @@ import BlueprintImport from './BlueprintImport.jsx';
 import { addToList, loadList, saveList, subscribeImportList } from './lib/importList.js';
 import BlueprintSites from './BlueprintSites.jsx';
 import BlueprintSaved from './BlueprintSaved.jsx';
-import { addSaved, loadSaved, removeSaved, subscribeSaved } from './lib/blueprintSaved.js';
+import { addSaved, loadSaved, migrateFavs, removeSaved, restoreSaved, subscribeSaved } from './lib/blueprintSaved.js';
 import { useFindKey } from './lib/useFindKey.js';
 import { errText } from './lib/errText.js';
 
@@ -14,14 +14,6 @@ const api = window.modhub;
 const fmtFull = (t) => (t ? new Date(t).toLocaleString(locale()) : '');
 const SERVER_KEY = 'modhub.blueprint.server';
 const MODE_KEY = 'modhub.blueprint.mode';
-const FAV_KEY = 'modhub.blueprint.favs';
-
-function loadFavs() {
-  try {
-    const list = JSON.parse(localStorage.getItem(FAV_KEY) || '[]');
-    return new Set(Array.isArray(list) ? list : []);
-  } catch { return new Set(); }
-}
 
 /** 依名稱（或分段標題）、分類與收藏過濾；底下沒有東西的分段標題不顯示 */
 export function filterEntries(entries, q, favs, onlyFav, sectionFilter = '') {
@@ -47,6 +39,7 @@ export function filterEntries(entries, q, favs, onlyFav, sectionFilter = '') {
 }
 
 /** 藍圖分頁：藍圖庫（一圖流）／更多網站（社群網站的原始網頁）／跨服轉換（AKEBluePrint）／匯入遊戲（MaaEnd）／我的收藏 */
+let toldFull = false; // 舊 ★ 放不下只講一次，不要每次打開分頁都跳
 export default function Blueprint({ showToast }) {
   const [mode, setMode] = useState(() => (['convert', 'sites', 'import', 'saved'].includes(localStorage.getItem(MODE_KEY)) ? localStorage.getItem(MODE_KEY) : 'library'));
   const [prefill, setPrefill] = useState(null);
@@ -54,6 +47,9 @@ export default function Blueprint({ showToast }) {
   const [savedCount, setSavedCount] = useState(() => loadSaved().length);
   useEffect(() => subscribeImportList((list) => setImportCount(list.length)), []);
   useEffect(() => subscribeSaved((list) => setSavedCount(list.length)), []);
+  useEffect(() => {
+    if (migrateFavs().full && !toldFull) { toldFull = true; showToast('個人收藏已滿（最多 200 個），部分未加入', 'error'); }
+  }, [showToast]);
   const pick = (m) => { setMode(m); localStorage.setItem(MODE_KEY, m); };
   // 藍圖庫的碼按「轉換」：帶到跨服轉換（一圖流的歐美服 key 是 eu-us）
   const toConvert = (code, region) => { setPrefill({ code, source: region === 'eu-us' ? 'eu' : region, n: Date.now() }); pick('convert'); };
@@ -97,7 +93,9 @@ function BlueprintLibrary({ showToast, modeSwitch, onConvert }) {
   useEffect(() => () => clearTimeout(copyTimer.current), []);
   const [q, setQ] = useState('');
   const [onlyFav, setOnlyFav] = useState(false);
-  const [favs, setFavs] = useState(loadFavs);
+  // ★ 只看「★ 收藏」那一份清單
+  const [favs, setFavs] = useState(() => new Set(loadSaved().map((x) => x.code)));
+  useEffect(() => subscribeSaved((list) => setFavs(new Set(list.map((x) => x.code)))), []);
   const [inImport, setInImport] = useState(() => new Set(loadList().map((x) => x.code)));
   useEffect(() => subscribeImportList((list) => setInImport(new Set(list.map((x) => x.code)))), []);
   // 偵測本機終末地遊戲伺服器：尚未手動選過伺服器時自動切過去，並在伺服器按鈕上標記
@@ -112,17 +110,25 @@ function BlueprintLibrary({ showToast, modeSwitch, onConvert }) {
     }).catch(() => {});
     return () => { alive = false; };
   }, []);
-  const toggleFav = (code, label = '', tag = '', regionKey = '') => setFavs((old) => {
-    const next = new Set(old);
-    if (next.delete(code)) {
-      removeSaved(code);
-    } else {
-      next.add(code);
-      addSaved({ code, label, tag, region: regionKey === 'cn' ? 'cn' : 'global' });
+  const toggleFav = (code, label = '', tag = '', regionKey = '') => {
+    const list = loadSaved();
+    const index = list.findIndex((x) => x.code === code);
+    if (index < 0) {
+      const r = addSaved({ code, label, tag, region: regionKey === 'cn' ? 'cn' : 'global', server: regionKey === 'eu-us' ? 'eu' : regionKey });
+      if (r.full) showToast('個人收藏已滿（最多 200 個）', 'error');
+      return;
     }
-    localStorage.setItem(FAV_KEY, JSON.stringify([...next]));
-    return next;
-  });
+    const old = list[index];
+    removeSaved(code);
+    // 有自己寫的備註或改過名稱的，誤按要救得回來
+    if (old.note || (old.label && old.label !== String(label).trim().slice(0, 80))) {
+      showToast('已從個人收藏移除', 'info', {
+        label: '復原',
+        plain: true,
+        run: () => { if (restoreSaved(old, index).full) showToast('個人收藏已滿（最多 200 個）', 'error'); },
+      });
+    }
+  };
 
   const load = async (force) => {
     setBusy(true);

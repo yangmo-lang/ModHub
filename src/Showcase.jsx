@@ -13,6 +13,11 @@ const SOURCE_URL = 'https://enka.network/';
 const onlyDigits = (s) => String(s || '').replace(/\D/g, '').slice(0, 12);
 const pad2 = (n) => String(n).padStart(2, '0');
 const clock = (t) => { const d = new Date(t); return t && !Number.isNaN(d.getTime()) ? `${pad2(d.getHours())}:${pad2(d.getMinutes())}` : ''; };
+/** 對比用的一行：等級、命座與精煉、武器、雙暴 */
+const compareText = (c, s) => [
+  `Lv.${c.level || '?'}`, badgeOf(c) || c.rank, c.weapon?.name,
+  s?.showCv && `${s.subCv.toFixed(1)} CV`, s?.showCv && ts('暴率 +{0}%', s.totalCr.toFixed(1)), s?.showCv && ts('暴傷 +{0}%', s.totalCd.toFixed(1)),
+].filter(Boolean).join(' · ');
 const badgeOf = (c) => (c.badge && String(c.badge) !== '0' ? String(c.badge) : '');
 const MAX_CHIPS = 8;
 const dayOf = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
@@ -208,6 +213,16 @@ export default function Showcase({ gameId, ownUid, own, showToast, focus, onOwnF
   const mine = Boolean(result && ownUid && String(result.uid) === String(ownUid));
   const planFor = usePlanButtons(gameId, mine && Boolean(selected), onOpenPlanner, showToast);
   const myMatch = !mine && selected ? own?.find((c) => sameChar(gameId, selected, c)) : null;
+  // 我自己展示櫃存著的同一位：有裝備可以比雙暴分
+  const [mySaved, setMySaved] = useState(null);
+  useEffect(() => {
+    if (!comparing || !ownUid || mine) return undefined;
+    let on = true;
+    setMySaved(null);
+    Promise.resolve().then(() => api.showcaseSaved(gameId, String(ownUid))).then((r) => { if (on) setMySaved(r || null); }).catch(() => {});
+    return () => { on = false; };
+  }, [comparing, gameId, ownUid, mine]);
+  const myShown = myMatch ? mySaved?.characters?.find((c) => sameChar(gameId, c, selected)) : null;
   const owned = mine && selected ? own?.find((c) => sameChar(gameId, selected, c)) : null;
   const plan = mine && selected ? planFor(owned ? { ...owned, level: Math.max(owned.level || 0, selected.level || 0) } : selected) : null;
   const local = selected ? categoryOf(gameId, selected, categories) : null;
@@ -300,8 +315,9 @@ export default function Showcase({ gameId, ownUid, own, showToast, focus, onOwnF
                     {comparing && myMatch && (
                       <div className="sc-summary" style={{ marginBottom: 8 }}>
                         <b>⚖ 與我的對比</b>
-                        <span>對方：Lv.{selected.level || '?'}{selected.rank != null ? ` · ${selected.rank}命/魂` : ''}{selected.weapon?.name ? ` · ${selected.weapon.name}` : ''}</span>
-                        <span>我的：Lv.{myMatch.level || '?'}{myMatch.rank != null ? ` · ${myMatch.rank}命/魂` : ''}{myMatch.weapon?.name ? ` · ${myMatch.weapon.name}` : ''}</span>
+                        <span>對方：{compareText(selected, summary)}</span>
+                        <span>我的：{compareText(myShown || myMatch, myShown?.relics?.length ? summarizeRelics(myShown.relics, gameId) : null)}</span>
+                        {!myShown && summary.showCv && <span className="card-meta">先查一次自己的 UID，才有我的雙暴分可以比</span>}
                       </div>
                     )}
                     {relics.length > 0 ? (

@@ -240,3 +240,29 @@ describe('LocalView 右鍵選單', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 });
+
+describe('LocalView 大圖與跳到 MOD', () => {
+  const list = ['A', 'B'].map((n) => ({ id: `M/c/${n}`, path: `M/c/${n}`, name: `${n} -Red`, folderName: n, category: '流萤', categoryTw: '流螢', enabled: true, preview: `M/c/${n}/p.png`, mtime: 0 }));
+  const dataOf = (mods) => ({ gameId: 'SRMI', mods, categories: [], modsDir: 'M' });
+
+  it('停用後資料夾改名，大圖跟著同一個 MOD', async () => {
+    const { props, rerender } = renderView({ data: dataOf(list), visibleMods: list });
+    fireEvent.contextMenu(screen.getByText('A -Red', { selector: '.card-title' }).closest('.card'));
+    await rtlAct(async () => { fireEvent.click(screen.getByRole('menuitem', { name: '檢視大圖…' })); });
+    const off = [{ ...list[0], id: 'M/c/DISABLED_A', path: 'M/c/DISABLED_A', enabled: false }, list[1]];
+    rerender(<LocalView {...props} data={dataOf(off)} visibleMods={off} />);
+    const box = document.querySelector('.lightbox');
+    expect(box.textContent).toContain('啟用 MOD');
+    expect(box.textContent).toContain('1/2'); // 上下一個還在
+  });
+
+  it('從小重疊清單點名稱：用全部篩選加上安全的名稱', async () => {
+    const pair = { a: list[0], b: list[1], shared: 1, major: false };
+    const { props } = renderView({ data: dataOf(list), visibleMods: list, insights: { ...insights, conflictPairs: [pair] } });
+    fireEvent.click(screen.getByText('1 組小重疊'));
+    fireEvent.click(screen.getByText(/只有小部分重疊/));
+    fireEvent.click(screen.getByText('A -Red', { selector: '.cf-mod button' }));
+    expect(props.setFilter).toHaveBeenCalledWith('all');
+    expect(props.setQuery).toHaveBeenCalledWith('A Red');
+  });
+});

@@ -103,7 +103,11 @@ function createTray(ctx) {
   function applyPreset(gameId, id, name) {
     return Promise.resolve()
       .then(() => ctx.onApplyPreset(gameId, id))
-      .then((r) => balloon(`已套用「${name}」`, `啟用 ${r?.enabled || 0} 個、停用 ${r?.disabled || 0} 個${r?.missing?.length ? `，${r.missing.length} 個找不到` : ''}。遊戲內按 F10 重新載入。`))
+      .then((r) => {
+        const counts = `啟用 ${r?.enabled || 0} 個、停用 ${r?.disabled || 0} 個${r?.missing?.length ? `，${r.missing.length} 個找不到` : ''}`;
+        if (r?.errors?.length) balloon(`「${name}」沒有完全套用`, `${counts}，${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
+        else balloon(`已套用「${name}」`, `${counts}。遊戲內按 F10 重新載入。`);
+      })
       .catch((e) => balloon('無法套用組合', String(e?.message || e), 'error'));
   }
 
@@ -111,7 +115,9 @@ function createTray(ctx) {
     if (!ctx.onRandomize) return Promise.resolve();
     return Promise.resolve()
       .then(() => ctx.onRandomize(gameId))
-      .then((r) => balloon(`${label}隨機換裝完成`, r?.categories ? `${r.categories} 個角色換好了（啟用 ${r.enabled || 0}、停用 ${r.disabled || 0}）。遊戲內按 F10 重新載入。` : '沒有可以換裝的角色。'))
+      .then((r) => r?.errors?.length
+        ? balloon(`${label}隨機換裝沒有全部完成`, `${r.categories || 0} 個角色換好了，${r.errors.length} 個失敗：${r.errors[0]}`, 'error')
+        : balloon(`${label}隨機換裝完成`, r?.categories ? `${r.categories} 個角色換好了（啟用 ${r.enabled || 0}、停用 ${r.disabled || 0}）。遊戲內按 F10 重新載入。` : '沒有可以換裝的角色。'))
       .catch((e) => balloon('隨機換裝失敗', String(e?.message || e), 'error'));
   }
 

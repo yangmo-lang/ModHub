@@ -525,7 +525,7 @@ async function checkAll(mods, { onProgress, importerDir = '', modsRoot = '', own
       const root = path.resolve(m.path).toLowerCase().length;
       for (const [f, n] of [...st.index].filter(([f]) => !f.endsWith('.modhub.json')).sort((a, b) => (a[0] < b[0] ? -1 : 1))) files.update(`${f.slice(root)}:${n}\n`);
       out[idx] = {
-        path: m.path, name: m.name, category: m.category, enabled: m.enabled, size: st.size, files: st.files, issues, origin: m.origin || null,
+        path: m.path, name: m.name, category: m.category, enabled: m.enabled, size: st.size, files: st.files, issues, origin: m.origin || null, mtime: m.mtime || 0,
         fingerprint: c.fingerprint, content: st.files ? files.digest('hex') : null, namespaces: c.namespaces, needs: c.needs, keys: c.keys,
       };
       done++;

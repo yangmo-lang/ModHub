@@ -54,21 +54,26 @@ function NumberBox({ value, min, max, onChange }) {
   );
 }
 
+// 從別處貼來的「1,234」或全形「１２」要認得，不然會被當成 0
+const plainNum = (s) => String(s).normalize('NFKC').replace(/[,\s]/g, '');
+
 /** 背包持有數量輸入框：支援絕對數值與 +12 / -5 相對加減；失焦或按 Enter 才提交，避免在「缺口」分頁打到一半因缺口歸零而整列消失 */
 function InventoryBox({ value, onCommit, onFocus, onBlur, onClick }) {
   const [v, setV] = useState(value == null ? '' : String(value));
   useEffect(() => setV(value == null ? '' : String(value)), [value]);
   const commit = () => {
-    const trimmed = v.trim();
+    const typed = plainNum(v);
     const prev = value == null ? '' : String(value);
-    if (trimmed === prev) return;
-    if (/^[+-]\d+$/.test(trimmed)) {
-      const next = Math.max(0, (Number(value) || 0) + Number(trimmed));
+    if (typed === prev) { setV(prev); return; }
+    if (/^[+-]\d+$/.test(typed)) {
+      const next = Math.max(0, (Number(value) || 0) + Number(typed));
       setV(String(next));
       onCommit(String(next));
       return;
     }
-    onCommit(trimmed);
+    if (!Number.isFinite(Number(typed))) { setV(prev); return; } // 看不懂的不要蓋掉原本的數量
+    setV(typed);
+    onCommit(typed);
   };
   return (
     <input className="num small" type="text" inputMode="numeric" value={v} placeholder="持有" title="輸入持有數，或輸入 +12 / -5 相對加減"
@@ -314,6 +319,34 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
     else inventory[id] = Math.max(0, Number(n) || 0);
     return { ...p, inventory };
   });
+
+  // 「✓ 補滿」要補到多少：缺口是上次計算時的，要加在當時的持有數上；剛改過數量、連按都不會多補
+  const fullOf = (m) => Math.max(Number(plan.inventory[m.id]) || 0, (result?.materials?.find((x) => x.id === m.id)?.have || 0) + m.short);
+  const fillShort = (m) => {
+    const g = gameId;
+    const prev = plan.inventory[m.id];
+    const next = fullOf(m);
+    if (next === Number(prev)) return;
+    setInventory(m.id, String(next));
+    showToast(`已補滿「${m.name}」（${fmt(next)}）`, 'info', {
+      label: '復原',
+      plain: true,
+      run: () => undoInventory(g, (inv) => {
+        const back = { ...inv };
+        if (prev == null) delete back[m.id];
+        else back[m.id] = prev;
+        return back;
+      }),
+    });
+  };
+  // 背包的復原：按下時可能已經換遊戲，只能改原本那一款
+  const undoInventory = async (g, change) => {
+    const apply = (p) => ({ ...p, inventory: change(p.inventory || {}) });
+    try {
+      if (live.current?.gameId === g) live.current.apply(apply);
+      else await savePlan(api, g, apply(await readPlan(api, g)));
+    } catch (e) { showToast(`復原失敗：${errText(e)}`, 'error'); }
+  };
 
   // 從 HoYoLAB 同步目前進度與背包（星鐵 / 絕區零 / 原神）
   const canHoyo = gameId === 'SRMI' || gameId === 'ZZMI' || gameId === 'GIMI' || gameId === 'EFMI';
@@ -637,9 +670,10 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
                 )}
                 {Object.keys(plan.inventory).length > 0 && (
                   <button type="button" className="btn small ghost" title="清空所有手動或同步的背包持有數量" onClick={() => {
+                    const g = gameId;
                     const prevInv = { ...planRef.current.inventory };
                     setPlan((p) => ({ ...p, inventory: {} }));
-                    showToast('已清空背包持有數量', 'info', { label: '復原', plain: true, run: () => setPlan((p) => ({ ...p, inventory: prevInv })) });
+                    showToast('已清空背包持有數量', 'info', { label: '復原', plain: true, run: () => undoInventory(g, () => prevInv) });
                   }}>清空背包</button>
                 )}
               </div>
@@ -671,16 +705,10 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
                             <button
                               type="button"
                               className="btn small ghost"
-                              title={`將持有數量直接設為 ${fmt(m.need)}`}
+                              title={`將持有數量補到 ${fmt(fullOf(m))}`}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                const prev = plan.inventory[m.id];
-                                setInventory(m.id, String(m.need));
-                                showToast(`已補滿「${m.name}」（${fmt(m.need)}）`, 'info', {
-                                  label: '復原',
-                                  plain: true,
-                                  run: () => setInventory(m.id, prev == null ? '' : String(prev)),
-                                });
+                                fillShort(m);
                               }}
                             >
                               ✓ 補滿

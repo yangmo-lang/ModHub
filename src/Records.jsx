@@ -7,7 +7,8 @@ import { getRecordsTab, setRecordsTab } from './lib/recordsTab.js';
 import { LEVEL_CAP, undertrained } from './lib/undertrained.js';
 import { Face, rarityClass, shortRefine } from './RecordFace.jsx';
 import usePlanButtons from './usePlanButtons.jsx';
-import { MAX_TEAMS, TEAM_SIZE, loadTeams, nextTeamName, saveTeams } from './lib/teams.js';
+import { loadBangboos } from './MemberCard.jsx';
+import { MAX_TEAMS, TEAM_SIZE, buddyOf, loadTeams, nextTeamName, saveTeams } from './lib/teams.js';
 
 const Teams = lazyRetry(() => import('./Teams.jsx'));
 const Showcase = lazyRetry(() => import('./Showcase.jsx'));
@@ -170,7 +171,7 @@ function Floor({ f, charMap, cap, onRelics, onSaveTeam, chTitle }) {
                   {label && <span className="rec-team-label">{label}</span>}
                   {onSaveTeam && ownIds.length > 0 && (
                     <button type="button" className="link rec-save-team" title="把這支通關隊伍存到配隊頁"
-                      onClick={() => onSaveTeam(ownIds, [chTitle, f.name, label].filter(Boolean).join(' '))}>＋ 存為配隊</button>
+                      onClick={() => onSaveTeam(ownIds, [chTitle, f.name].filter(Boolean).join(' '), label)}>＋ 存為配隊</button>
                   )}
                 </div>
               )}
@@ -428,10 +429,13 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner, ca
 
   const ownUid = data?.role?.uid;
   const openRelics = ownUid ? (c) => { setTab('showcase'); setFocus({ uid: String(ownUid), id: String(c.id), name: c.name }); } : undefined;
-  const saveChallengeTeam = (memberIds, hintName) => {
+  const saveChallengeTeam = async (memberIds, hintName, label = '') => {
     const size = TEAM_SIZE[gameId] || 4;
     const members = memberIds.slice(0, size);
     if (!members.length) return;
+    // 絕區零的邦布寫在標籤裡：存成配隊的邦布，不放進隊名
+    const buddyName = gameId === 'ZZMI' ? buddyOf(label) : '';
+    const buddy = buddyName ? (await loadBangboos(gameId)).find((b) => b.name === buddyName) || null : null;
     const existing = loadTeams(gameId);
     const sig = [...members].sort().join(',');
     if (existing.some((x) => [...x.members].sort().join(',') === sig)) {
@@ -442,10 +446,10 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner, ca
       showToast?.(`配隊已達上限（${MAX_TEAMS} 隊），請先刪除舊的再新增`, 'error');
       return;
     }
-    const cleanName = String(hintName || '').replace(/\s+/g, ' ').trim().slice(0, 20) || nextTeamName(existing);
-    const next = [...existing, { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`, name: cleanName, members, buddy: null }];
+    const cleanName = String([hintName, buddy ? '' : label].filter(Boolean).join(' ')).replace(/\s+/g, ' ').trim().slice(0, 20) || nextTeamName(existing);
+    const next = [...existing, { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`, name: cleanName, members, buddy }];
     if (saveTeams(gameId, next)) {
-      showToast?.(`已存為配隊「${cleanName}」`, 'info', { label: '前往配隊', onClick: () => setTab('teams') });
+      showToast?.(`已存為配隊「${cleanName}」`, 'info', { label: '前往配隊', plain: true, run: () => setTab('teams') });
     } else {
       showToast?.('配隊存不起來，請檢查本機空間', 'error');
     }

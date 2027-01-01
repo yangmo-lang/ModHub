@@ -292,7 +292,7 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
         onClick={() => {
           if (saved) { removeSaved(text); showToast('已從個人收藏移除'); }
           else {
-            const r = addSaved({ code: text, label: name || '', tag: target ? `${regionName(target)}轉換` : '', region: guessRegion(text) });
+            const r = addSaved({ code: text, label: name || '', tag: target ? `${regionName(target)}轉換` : '', region: guessRegion(text), server: target });
             if (r.full) showToast('個人收藏已滿（最多 200 個）', 'error');
             else showToast('已加入個人藍圖收藏');
           }

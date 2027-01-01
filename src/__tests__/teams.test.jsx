@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, within, act, waitFor } from '@testing-library/react';
 import { MAX_TEAMS, challengeTeams, loadTeams, mergeTeams, nextTeamName, saveTeams, toggleMember } from '../lib/teams.js';
 
 const api = {
@@ -193,5 +193,35 @@ describe('配隊頁', () => {
     await vi.waitFor(() => expect(api.recordsRenderBanner).toHaveBeenCalledTimes(1));
     expect(api.recordsRenderBanner.mock.calls[0][2].title).toBe('我的隊伍');
     expect(JSON.parse(localStorage.getItem('modhub.recordsBanner')).teamTitle).toEqual({ SRMI: '我的隊伍' });
+  });
+});
+
+describe('批次刪除與挑戰隊伍', () => {
+  it('刪除後又複製了別隊，復原只把刪掉的放回去', async () => {
+    store([team('a', '一隊', ['1']), team('b', '二隊', ['2'])]);
+    const toast = vi.fn();
+    show({ showToast: toast });
+    fireEvent.click(screen.getByText('☑ 選擇多隊'));
+    fireEvent.click(screen.getByLabelText('勾選匯出：一隊'));
+    fireEvent.click(screen.getByText('刪除所選'));
+    fireEvent.click(screen.getByRole('button', { name: '複製' }));
+    act(() => toast.mock.calls.at(-1)[2].run());
+    expect(loadTeams('SRMI').map((x) => x.name)).toEqual(['一隊', '二隊', '二隊 副本']);
+    expect(screen.getByLabelText('二隊 副本')).toBeTruthy();
+  });
+
+  it('絕區零：存為配隊帶邦布、不放進隊名；按「前往配隊」會切過去', async () => {
+    const toast = vi.fn();
+    const challenges = [{ key: 'shiyu', title: '式輿防衛戰', period: '本期', name: '', begin: '', end: '', hasData: true, summary: [], floors: [{ name: '第 7 防線', result: '', detail: '', time: '', teams: [{ label: '上半 · 邦布 鯊牙布', members: [{ id: '1', level: 60 }, { id: '2', level: 60 }] }] }] }];
+    api.recordsGet.mockResolvedValue({ ...data({ challenges }), role: { uid: '1', name: 'x' }, roles: [], stats: [], fetchedAt: 1 });
+    render(<Records gameId="ZZMI" showToast={toast} />);
+    fireEvent.click(await screen.findByText(/^挑戰/));
+    fireEvent.click(await screen.findByText('＋ 存為配隊'));
+    await waitFor(() => expect(loadTeams('ZZMI')).toHaveLength(1));
+    expect(loadTeams('ZZMI')[0]).toMatchObject({ name: '式輿防衛戰 第 7 防線', members: ['1', '2'], buddy: { id: '54001', name: '鯊牙布' } });
+    const action = toast.mock.calls.at(-1)[2];
+    expect(action.plain).toBe(true);
+    act(() => action.run());
+    expect(await screen.findByLabelText('式輿防衛戰 第 7 防線')).toBeTruthy();
   });
 });

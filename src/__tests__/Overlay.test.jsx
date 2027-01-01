@@ -253,3 +253,17 @@ describe('Overlay 攻略影片', () => {
     expect(api.overlayHide).not.toHaveBeenCalled();
   });
 });
+
+describe('Overlay 預設組合', () => {
+  it('有失敗時不能說已套用或狀態相同', async () => {
+    api.presetList.mockResolvedValue([{ id: 'p1', name: '日常', enabled: [] }]);
+    api.presetApply = vi.fn(async () => ({ enabled: 0, disabled: 0, missing: [], errors: ['A：資料夾被占用'] }));
+    render(<Overlay />);
+    await act(async () => { showCb({ gameId: 'SRMI', detected: true }); });
+    await act(async () => { fireEvent.click(await screen.findByText(/日常/)); });
+    await act(async () => { fireEvent.click(screen.getByText('套用')); });
+    expect(await screen.findByText(/「日常」沒有完全套用，1 個失敗：A：資料夾被占用/)).toBeTruthy();
+    expect(screen.queryByText(/狀態相同|已套用/)).toBeNull();
+    api.presetList.mockResolvedValue([]);
+  });
+});

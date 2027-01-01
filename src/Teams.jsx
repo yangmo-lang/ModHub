@@ -276,7 +276,7 @@ export default function Teams({ gameId, data, showToast, onExport, onRelics, onO
         };
         const removePicked = () => {
           if (!pickedTeams.length) return;
-          const prev = teams;
+          const gone = teams.map((team, index) => ({ team, index })).filter((x) => pickedIds.has(x.team.id));
           const next = teams.filter((t) => !pickedIds.has(t.id));
           saveTeams(gameId, next);
           setTeams(next);
@@ -285,7 +285,13 @@ export default function Teams({ gameId, data, showToast, onExport, onRelics, onO
           showToast?.(`已刪除 ${pickedTeams.length} 隊`, 'info', {
             label: '復原',
             plain: true,
-            run: () => { saveTeams(gameId, prev); setTeams(prev); },
+            // 刪除後可能又新增、複製或改過：只把刪掉的放回去
+            run: () => {
+              const back = loadTeams(gameId);
+              for (const { team, index } of gone) if (!back.some((x) => x.id === team.id)) back.splice(Math.min(index, back.length), 0, team);
+              if (back.length > MAX_TEAMS) { showToast?.(`配隊已達上限（${MAX_TEAMS} 隊），放不回去`, 'error'); return; }
+              commit(back);
+            },
           });
         };
         return (

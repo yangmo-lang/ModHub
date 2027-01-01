@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { moveFocus } from '../lib/kbNav.js';
-import { ALL, EMPTY_FACET, sortChars, sortMods, matchesQuery, toggleTagToken, splitCategories, missingCharsOf, filterMods, nextSelection, pruneSelection, followId, soloPlan, facetOptionsOf, passFacet, loadSidebarPrefs, saveSidebarPrefs } from '../lib/localMods.js';
+import { ALL, EMPTY_FACET, sortChars, sortMods, matchesQuery, toggleTagToken, splitCategories, missingCharsOf, filterMods, nextSelection, pruneSelection, followId, soloPlan, facetOptionsOf, passFacet, loadSidebarPrefs, saveSidebarPrefs, nameQuery } from '../lib/localMods.js';
 
 const cat = (name, o = {}) => ({ name, displayName: o.displayName || name, total: o.total ?? 1, enabled: o.enabled ?? 0, character: o.character || null, virtual: o.virtual });
 const mod = (id, category, o = {}) => ({ id, path: id, name: o.name || id, category, categoryTw: category, enabled: o.enabled ?? true });
@@ -150,5 +150,28 @@ describe('啟用 / 停用後的選取與搜尋', () => {
     ];
     expect(sortMods(list, 'recent').map((m) => m.id)).toEqual(['2', '3', '1']);
     expect(sortMods(list, 'enabled').map((m) => m.id)).toEqual(['2', '3', '1']);
+  });
+});
+
+describe('跳到指定 MOD 與標籤比對', () => {
+  it('名稱裡的 -詞、#詞 不會變成排除或找標籤', () => {
+    const list = [{ id: 'a', name: 'Kafka -Red #2', category: 'c', enabled: true }];
+    expect(nameQuery('Kafka -Red #2')).toBe('Kafka Red 2');
+    expect(filterMods(list, { q: nameQuery(list[0].name) })).toHaveLength(1);
+  });
+  it('有空白的標籤能用 chip 開關；完整的 #標籤 不會比到更長的標籤', () => {
+    const list = [
+      { id: 'a', name: 'A', category: 'c', enabled: true, tags: ['拍照'], searchText: '#拍照' },
+      { id: 'b', name: 'B', category: 'c', enabled: true, tags: ['拍照用'], searchText: '#拍照用' },
+      { id: 'c', name: 'C', category: 'c', enabled: true, tags: ['New Skin'], searchText: '#new skin' },
+    ];
+    const ids = (q) => filterMods(list, { q }).map((m) => m.id);
+    expect(ids('#拍照')).toEqual(['a']);
+    expect(ids('-#拍照')).toEqual(['b', 'c']);
+    expect(ids('#拍')).toEqual(['a', 'b']); // 還沒打完：開頭比對
+    const q = toggleTagToken('', 'New Skin');
+    expect(q).toBe('#New_Skin');
+    expect(ids(q)).toEqual(['c']);
+    expect(toggleTagToken(q, 'New Skin')).toBe('');
   });
 });

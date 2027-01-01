@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 const DAY = 86400000;
 const NOW = new Date(2026, 5, 20, 12).getTime();
@@ -80,6 +80,15 @@ describe('抽卡頁的「進行中」', () => {
     expect(screen.queryByText(/剩餘 110 抽可獲得/)).toBeNull();
     expect(screen.getByText(/最後一次抽是 28 天前/)).toBeTruthy();
     expect(screen.getByText('目前已墊 3 抽')).toBeTruthy();
+  });
+
+  it('逐抽頁：上一期是比較早的那期', async () => {
+    await show('EFMI', { ...ef(5), banners: [banner({ id: 'b', name: '甲池', current: true, end: NOW - DAY }), banner({ id: 'a', name: '舊池', end: NOW - 40 * DAY })] });
+    fireEvent.click(screen.getByText('甲池').closest('.g-banner')?.querySelector('button') || screen.getByText('甲池'));
+    expect((await screen.findByText('下一期 ›')).disabled).toBe(true);
+    fireEvent.click(screen.getByText('‹ 上一期'));
+    expect(await screen.findByRole('heading', { name: /舊池/ })).toBeTruthy();
+    expect(screen.getByText('‹ 上一期').disabled).toBe(true);
   });
 
   it('絕區零官方統計：卡池都結束了仍看得到已墊', async () => {

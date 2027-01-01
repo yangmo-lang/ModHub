@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api, errText } from '../common.jsx';
 import { formatSize } from '../hooks.js';
+import { recentAt } from '../lib/localMods.js';
 import ArchivePanel from './ArchivePanel.jsx';
 import { useDialog } from '../lib/useDialog.js';
 
@@ -88,12 +89,12 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
     if (r.errors.length) throw new Error(`已停用 ${r.done} 個，${r.errors.length} 個失敗：${r.errors[0]}`);
     return `已停用 ${r.done} 個有問題的 MOD（遊戲內按 F10 重新載入）`;
   });
-  /** 重複群組批次停用：每組只保留最新（mtime 最大）的一個啟用，其餘啟用中的一次停用 */
+  /** 重複群組批次停用：每組只保留最新（修改或安裝時間最大）的一個啟用，其餘啟用中的一次停用 */
   const disableExtraDups = (groups, label) => work(async () => {
     const toOff = [];
     for (const g of groups) {
       const mods = g.paths.map((p) => byPath.get(p)).filter(Boolean);
-      const on = mods.filter((m) => m.enabled).sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
+      const on = mods.filter((m) => m.enabled).sort((a, b) => recentAt(b) - recentAt(a)); // 一樣或沒有時間就照原本順序
       for (const m of on.slice(1)) toOff.push(m.path);
     }
     const uniq = [...new Set(toOff)];

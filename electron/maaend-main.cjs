@@ -435,9 +435,16 @@ function register(ipcMain, ctx) {
     return { args, instance };
   }
 
+  /** 跑完留著的視窗關了沒；查不到程序清單時不算關了 */
+  async function checkLeftover() {
+    if (!leftoverSince) return;
+    const set = await auto.runningSet();
+    if (set && !set.has(me.EXE.toLowerCase())) leftoverSince = 0;
+  }
   ipcMain.handle('me:status', async () => {
     const r = await auto.withRunning(status(), me.EXE.toLowerCase());
-    if (!r.running) leftoverSince = 0;
+    // 看一次分頁就清掉的話，依序執行會把跑完留著的視窗當成還在忙：真的關了才清
+    await checkLeftover();
     return r;
   });
   ipcMain.handle('me:setBypassModCheck', (_e, on) => {
@@ -557,7 +564,7 @@ function register(ipcMain, ctx) {
   // 查程序清單要 0.4 秒左右：和任務清單分開問，清單先出來（寫入時會再擋一次）
   ipcMain.handle('me:running', async () => {
     const on = await processRunning(me.EXE);
-    if (!on) leftoverSince = 0;
+    if (!on) await checkLeftover();
     return on;
   });
   ipcMain.handle('me:setTasks', (_e, instanceId, list) => write((dir) => meTasks.setTasks(dir, instanceId, Array.isArray(list) ? list.slice(0, 300) : [])));
@@ -619,9 +626,10 @@ function register(ipcMain, ctx) {
     const c = current();
     if (!c) return { found: false, instance: '' };
     const running = await processRunning(me.EXE);
-    if (!running) leftoverSince = 0;
-    if (!running && !busy && !importing && !retry.active()) { tidyExtras(c); keepExtra(c.found); }
-    return { found: true, instance: c.instance, running, ...essenceState(c.found, c.id) };
+    if (!running) await checkLeftover();
+    const using = running || busy || importing || retry.active(); // 準備中也不能改（write 會擋）
+    if (!using) { tidyExtras(c); keepExtra(c.found); }
+    return { found: true, instance: c.instance, running: using, ...essenceState(c.found, c.id) };
   });
   ipcMain.handle('me:changeEssence', (_e, change) => {
     const list = (v) => (Array.isArray(v) ? v.slice(0, 500).map(String) : []);

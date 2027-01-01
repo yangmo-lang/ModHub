@@ -62,6 +62,9 @@ export function toggleMember(members, id, size) {
   return members.length >= size ? members : [...members, id];
 }
 
+/** 挑戰紀錄標籤裡的邦布名字（只有絕區零有） */
+export const buddyOf = (label) => /邦布 (.+)$/.exec(label || '')?.[1] || '';
+
 /** 挑戰紀錄裡用過的隊伍（本期在前、不看順序去重複），只留自己有的角色。buddy 是邦布的名字（只有絕區零寫在標籤裡） */
 export function challengeTeams(challenges, characters, size) {
   const own = new Map((characters || []).map((c) => [charId(c), c]));
@@ -78,7 +81,7 @@ export function challengeTeams(challenges, characters, size) {
         const key = [...members].sort().join(',');
         if (members.length < 2 || seen.has(key)) continue;
         seen.add(key);
-        const buddy = /邦布 (.+)$/.exec(team.label || '')?.[1] || '';
+        const buddy = buddyOf(team.label);
         out.push({ label: [ch.title, floor.name].filter(Boolean).join(' · '), members, buddy });
         if (out.length >= CHALLENGE_MAX) return out;
       }

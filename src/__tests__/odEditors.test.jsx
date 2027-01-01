@@ -110,6 +110,40 @@ describe('副本計畫', () => {
     expect(file.plans.map((p) => p.run_times)).toEqual([4, 1]);
   });
 
+  it('＋ 連按、接著按別的計畫、馬上離開，都不會漏存', async () => {
+    file.plans = [plan('a'), plan('b')];
+    const slow = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    const set = api.odSetAppConfig.getMockImplementation();
+    api.odSetAppConfig.mockImplementation(async (...a) => { await slow(150); return set(...a); }); // 查程序清單要一下子
+    try {
+      render(<ChargePlanEditor idx={1} />);
+      const plus = () => screen.getAllByLabelText('增加 1 次');
+      await waitFor(() => plus());
+      fireEvent.click(plus()[0]);
+      await act(() => slow(320)); // a 正在寫
+      fireEvent.click(plus()[1]);
+      fireEvent.click(plus()[0]);
+      await act(() => slow(200)); // 第一筆回來了，畫面不能跳回去
+      expect(screen.getAllByText('0/7')).toHaveLength(1);
+      cleanup(); // 還沒到 300ms 就離開
+      await waitFor(() => expect(file.plans.map((p) => p.plan_times)).toEqual([7, 6]));
+    } finally { api.odSetAppConfig.mockImplementation(set); }
+  });
+
+  it('前一筆還在寫的時候繼續按：數字不會跳回去，最後存的是看到的', async () => {
+    const slow = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    const set = api.odSetAppConfig.getMockImplementation();
+    api.odSetAppConfig.mockImplementation(async (...a) => { await slow(600); return set(...a); });
+    try {
+      await open();
+      const shown = [];
+      for (let i = 0; i < 3; i++) { fireEvent.click(screen.getByLabelText('增加 1 次')); await act(() => slow(i < 2 ? 450 : 0)); shown.push(Number(times().value)); }
+      expect(shown).toEqual([6, 7, 8]);
+      await waitFor(() => expect(file.plans[0].plan_times).toBe(8), { timeout: 4000 });
+      await waitFor(() => expect(Number(times().value)).toBe(8));
+    } finally { api.odSetAppConfig.mockImplementation(set); }
+  });
+
   it('自己改已完成次數才會送', async () => {
     await open();
     fireEvent.click(screen.getByTitle(/編隊、自動戰鬥/));

@@ -115,6 +115,7 @@ function outcome(summary, reason) {
   const notrun = (summary?.tasks || []).filter((t) => t.status === 'notrun' || t.status === 'running').length;
   const base = { ok: summary?.ok || 0, fail: summary?.fail || 0, notrun };
   const late = reason === 'timeout' ? '超過時間上限還沒結束' : '';
+  if (reason === 'nostart') return { ...base, state: 'error', message: '沒有看到它啟動' };
   if (!summary || summary.none) return { ...base, state: 'norecord', message: late || '沒有執行紀錄' };
   return { ...base, state: base.fail || notrun ? 'fail' : 'ok', message: late || summary.error || '', detail: detailOf(summary) };
 }

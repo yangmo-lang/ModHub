@@ -11,13 +11,16 @@ async function fileSize(p) {
   try { return (await fs.promises.lstat(p)).size; } catch { return 0; }
 }
 
+// preview-endfield.json 不算：要登入才抓得到，官方下架後也靠它認得已經加進養成的預覽角色
+const isPlannerCacheName = (name) => /^endfield-.*\.json$/i.test(name);
+
 /** 養成資料夾裡的快取檔（只挑快取，不動使用者的 plans.json 與備份） */
 async function plannerCacheFiles(userDataDir) {
   const dir = path.join(userDataDir, 'planner');
   let entries;
   try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return []; }
   return entries
-    .filter((e) => e.isFile() && (/^endfield-.*\.json$/i.test(e.name) || e.name === 'preview-endfield.json'))
+    .filter((e) => e.isFile() && isPlannerCacheName(e.name))
     .map((e) => path.join(dir, e.name));
 }
 
@@ -56,7 +59,6 @@ async function dataCacheSize(userDataDir) {
 const DATA_CACHE_SET = new Set(DATA_CACHE_FILES);
 const CHROMIUM_CACHE_SET = new Set(CHROMIUM_CACHES);
 const ROOT_CACHE_DIRS = new Set([...CHROMIUM_CACHES, 'thumbs', 'ShaderCache', 'GrShaderCache']);
-const isPlannerCacheName = (name) => /^endfield-.*\.json$/i.test(name) || name === 'preview-endfield.json';
 
 /**
  * 單次分類遍歷 userDataDir，避免先算總量再重複掃描各子資料夾造成雙倍磁碟 I/O

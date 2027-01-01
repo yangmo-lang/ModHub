@@ -174,3 +174,16 @@ test('從系統匣啟動：成功有回饋；遊戲已在執行先講，30 秒�
   await t.launch('ZZMI', { gui: true });
   assert.equal(calls.length, 3, '只開 XXMI 視窗不用檢查');
 });
+
+test('套用組合有失敗：氣球講失敗數與原因，不說已套用', async () => {
+  const { trays, Tray, Menu } = fakes();
+  const t = createTray({
+    Tray, Menu, icon: 'x', getWindow: () => null, getSettings: () => ({}), getHotkey: () => '', onOverlay() {}, onQuit() {},
+    onApplyPreset: async () => ({ enabled: 0, disabled: 0, missing: [], errors: ['A：被占用'] }),
+  });
+  await t.applyPreset('SRMI', 'p1', '日常');
+  const b = trays[0].balloons.at(-1);
+  assert.equal(b.iconType, 'error');
+  assert.match(b.title, /沒有完全套用/);
+  assert.match(b.content, /1 個失敗：A：被占用/);
+});

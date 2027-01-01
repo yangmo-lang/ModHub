@@ -168,7 +168,7 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
   const [variant, setVariant] = useState(() => (a.variants.length > 1 && a.variants.includes(job.replaceVariant) ? job.replaceVariant : ''));
   const [nestedPassword, setNestedPassword] = useState('');
   const sortedChars = useMemo(() => [...characters].sort((x, y) => x.nameTw.localeCompare(y.nameTw, 'zh-Hant')), [characters]);
-  const otherCats = categories.filter((c) => !c.character && !c.virtual);
+  const otherCats = useMemo(() => categories.filter((c) => !c.character && !c.virtual), [categories]);
   // place：拖到哪個角色上（explicit）、或拖進來時正在看哪個角色。明確拖上去的最優先，其次檔名認出來的，再來才是正在看的
   const [target, setTarget] = useState(place?.explicit ? place.target : job.suggest ? `char:${job.suggest.charId}` : place?.target || '');
   const defaultName = (x) => (x.rootName && !/^[0-9a-f-]{36}$/i.test(x.rootName) ? x.rootName : job.title);
@@ -214,7 +214,7 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
     if (!catNeedle) return;
     if (matchedChars.length === 1 && matchedCats.length === 0) setTarget(`char:${matchedChars[0].id}`);
     else if (matchedChars.length === 0 && matchedCats.length === 1) setTarget(`cat:${matchedCats[0].name}`);
-  }, [catNeedle, matchedChars, matchedCats]);
+  }, [catNeedle]); // eslint-disable-line react-hooks/exhaustive-deps -- 只在搜尋字改變時選一次，之後可以自己改選
   // 終末地的 EFF MOD：每次問要裝到 EFF 還是 XXMI（取代既有版本時預設沿用原本的位置）
   const askLoader = job.gameId === 'EFMI' && a.effMod;
   const [loader, setLoader] = useState(askLoader ? (job.replaceLoader === 'eff' ? 'eff' : '') : 'xxmi');

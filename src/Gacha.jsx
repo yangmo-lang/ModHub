@@ -573,8 +573,9 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack, onSele
   const [bq, setBq] = useState('');
   const banners = group?.banners || [];
   const bannerIdx = banners.indexOf(banner);
-  const prevBanner = bannerIdx > 0 ? banners[bannerIdx - 1] : null;
-  const nextBanner = bannerIdx >= 0 && bannerIdx < banners.length - 1 ? banners[bannerIdx + 1] : null;
+  // 清單是新的在前：上一期（比較早的）在後面
+  const prevBanner = bannerIdx >= 0 && bannerIdx < banners.length - 1 ? banners[bannerIdx + 1] : null;
+  const nextBanner = bannerIdx > 0 ? banners[bannerIdx - 1] : null;
   useEffect(() => {
     let alive = true;
     setGridErr('');

@@ -24,13 +24,17 @@ function register(ipcMain, ctx) {
 
   // 執行後監看三月七小助手的執行紀錄；沒有紀錄就不回報（見 daily-result.cjs summarizeM7a）
   let watchedSince = 0;
+  let launched = false; // 正在監看的是這次自己啟動的（不是重開 ModHub 後接著看的）
   let leftoverSince = 0; // 本次工作階段由 ModHub 啟動且已跑完但視窗仍開著的那一次；關掉後即清零
   const report = daily.reporter(ctx, 'm7a', () => watchedSince);
   const watcher = daily.createWatcher({
     read: (since) => daily.summarizeM7a(root(), { since }),
     check: daily.processCheck((n) => n === m7a.EXE.toLowerCase(), auto.runningSet),
     isComplete: (s) => Boolean(s?.finished),
-    onEnd: (summary, reason) => {
+    onEnd: (summary, why, { seen } = {}) => {
+      // 沒紀錄不一定有問題，但程序從頭到尾沒出現過就是沒開起來
+      const reason = launched && !seen && why === 'exited' && (!summary || summary.none) ? 'nostart' : why;
+      if (reason === 'nostart' && !ctx.chainBusy?.()) ctx.notify?.({ title: '三月七小助手：沒有啟動', body: '等了很久都沒有看到它的視窗，這次沒有執行。請手動開一次三月七小助手看看', level: 'error', gameId: 'SRMI' });
       if (reason === 'complete' && watchedSince > 0) leftoverSince = watchedSince;
       ctx.onRunEnd?.({ tool: 'm7a', summary, reason });
       if (summary) report(summary, reason); else { ctx.saveSettings({ m7aReportedAt: watchedSince }); ctx.emit('daily:changed'); }
@@ -44,7 +48,7 @@ function register(ipcMain, ctx) {
     match: m7a.EXE.toLowerCase(),
     read: (since) => daily.summarizeM7a(root(), { since }),
     watching: () => watcher.active(),
-    start: (since) => { watchedSince = since; watcher.start(since); },
+    start: (since) => { watchedSince = since; launched = false; watcher.start(since); },
   });
 
   /** 上次執行的結果；讀不到不影響其他狀態 */
@@ -146,6 +150,7 @@ function register(ipcMain, ctx) {
     ctx.saveSettings({ m7aLastRunDate: od.dateKey(new Date()) });
     ctx.emit('m7a:started', { reason, task: o.m7aTask });
     watchedSince = since;
+    launched = true;
     watcher.start(since);
     return { args, task: o.m7aTask };
   }
@@ -156,9 +161,16 @@ function register(ipcMain, ctx) {
     return dir;
   };
 
+  /** 跑完留著的視窗關了沒；查不到程序清單時不算關了 */
+  async function checkLeftover() {
+    if (!leftoverSince) return;
+    const set = await auto.runningSet();
+    if (set && !set.has(m7a.EXE.toLowerCase())) leftoverSince = 0;
+  }
   ipcMain.handle('m7a:status', async () => {
     const r = await auto.withRunning(status(), m7a.EXE.toLowerCase());
-    if (!r.running) leftoverSince = 0;
+    // 看一次分頁就清掉的話，依序執行會把跑完留著的視窗當成還在忙：真的關了才清
+    await checkLeftover();
     return r;
   });
   ipcMain.handle('m7a:run', async () => {
@@ -188,7 +200,7 @@ function register(ipcMain, ctx) {
   // 查程序清單要 0.4 秒左右：和設定分開問，畫面先出來（寫入時會再擋一次）
   ipcMain.handle('m7a:running', async () => {
     const on = await processRunning(m7a.EXE);
-    if (!on) leftoverSince = 0;
+    if (!on) await checkLeftover();
     return on;
   });
   const LOCKED = '三月七小助手正在執行任務中：請等任務結束或關閉視窗再修改設定';

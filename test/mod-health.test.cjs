@@ -233,3 +233,10 @@ test('少了也不影響外觀的貼圖：RabbitFX 用原本的、選單圖示�
     'Components-9 t=aaaa0002 BC7-sRGB.dds': ['warn', ''], // 找不到這個部位，不敢斷定
   });
 });
+
+test('checkAll 帶出修改時間（重複時挑最新版用）', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'health-mtime-'));
+  w(path.join(root, 'A', 'mod.ini'), '[Constants]\n');
+  const r = await h.checkAll([{ path: path.join(root, 'A'), name: 'A', category: 'Y', enabled: true, mtime: 1234 }]);
+  assert.strictEqual(r.mods[0].mtime, 1234);
+});

@@ -154,6 +154,17 @@ describe('壓縮檔密碼與安裝確認', () => {
     expect(screen.getByText('放到哪個分類')).toBeTruthy();
   });
 
+  it('搜尋只命中一個時自動選，之後還是可以自己改', () => {
+    const cats = [{ name: 'Other' }, { name: 'UI' }];
+    const dlg = () => <InstallDialog job={{ ...base }} characters={[{ id: 2, name: 'Firefly', nameTw: '流螢' }, ...Array.from({ length: 12 }, (_, i) => ({ id: 10 + i, name: `c${i}`, nameTw: `角色${i}` }))]} categories={[...cats]} onClose={() => {}} onDone={() => {}} />;
+    render(dlg());
+    fireEvent.change(screen.getByPlaceholderText(/搜尋/), { target: { value: '流螢' } });
+    const sel = [...document.querySelectorAll('select')].find((s) => s.value === 'char:2');
+    expect(sel).toBeTruthy();
+    fireEvent.change(sel, { target: { value: '' } });
+    expect(sel.value).toBe('');
+  });
+
   it('改解壓縮檔裡的壓縮檔後顯示新的分析結果', async () => {
     api.unpackJob.mockResolvedValue({ analysis: { ...analysis, rootName: 'Inner', variants: [] } });
     render(<InstallDialog job={{ ...base, analysis: { ...analysis, variants: [], nestedArchives: ['a.zip'] } }} characters={[]} categories={[]} onClose={() => {}} onDone={() => {}} />);

@@ -149,6 +149,7 @@ function cleanLocalValue(key, value) {
         tag: typeof x.tag === 'string' ? x.tag.trim().slice(0, 32) : '',
         note: typeof x.note === 'string' ? x.note.trim().slice(0, 200) : '',
         region: x.region === 'cn' || x.region === 'global' ? x.region : '',
+        ...((x.server === 'asia' || x.server === 'eu') && { server: x.server }),
         savedAt: Number(x.savedAt) > 0 ? Number(x.savedAt) : 0,
       });
       if (out.length >= 200) break;

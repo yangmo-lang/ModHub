@@ -74,6 +74,15 @@ describe('HoyoDaily', () => {
 });
 
 describe('兌換碼對話框', () => {
+  it('巡檢全部遊戲：連不上和沒成功的要講，不能說沒有新碼', async () => {
+    const toast = vi.fn();
+    window.modhub.hoyoAutoRedeem = async () => ({ attempted: 1, games: { SRMI: { ok: ['A1B2C'], failed: 0 }, ZZMI: { ok: [], failed: 2 }, GIMI: { ok: [], failed: 0, error: '連不上 HoYoLAB' } } });
+    render(<RedeemDialog onClose={() => {}} showToast={toast} />);
+    fireEvent.click(await screen.findByText(/立即巡檢全部遊戲/));
+    await vi.waitFor(() => expect(toast).toHaveBeenCalled());
+    expect(toast).toHaveBeenLastCalledWith('成功兌換 星鐵 +1 組；絕區零：2 組沒有兌換成功；原神：連不上 HoYoLAB', 'error');
+    delete window.modhub.hoyoAutoRedeem;
+  });
   it('切到別的遊戲、角色還在讀取時不能按兌換', async () => {
     const old = window.modhub.hoyoRoles;
     window.modhub.hoyoRoles = (g) => (g === 'SRMI' ? Promise.resolve([{ uid: '800', name: '甲' }]) : new Promise(() => {}));

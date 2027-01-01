@@ -352,3 +352,32 @@ test('衝突：掃描後立刻問可沿用檔案資訊，ModHub 改過 MOD 之�
   await call('mods:scan', 'SRMI');
   assert.equal((await call('mods:conflicts', 'SRMI', true)).pairs.length, 1);
 });
+
+test('刪掉的 MOD：標籤不算進清單但留著；停用時間一起清掉', async () => {
+  const { call, mods } = setup();
+  const skinA = path.join(mods, 'Kafka', 'SkinA');
+  await call('tags:update', 'SRMI', [skinA], { add: ['泳裝'] });
+  const off = await call('mods:setEnabled', 'SRMI', skinA, false);
+  const usage = () => JSON.parse(fs.readFileSync(path.join(userData, 'mod-usage.json'), 'utf8')).SRMI || {};
+  assert.ok(usage()['Kafka/SkinA']);
+  assert.deepEqual((await call('mods:scan', 'SRMI')).allTags, [{ tag: '泳裝', count: 1 }]);
+  fakeElectron.dialog.showMessageBox = async () => ({ response: 0 });
+  try { await call('mods:trash', 'SRMI', off); } finally { fakeElectron.dialog.showMessageBox = async () => ({ response: 1 }); }
+  assert.equal(usage()['Kafka/SkinA'], undefined);
+  assert.deepEqual((await call('mods:scan', 'SRMI')).allTags, []);
+  mk(mods, 'Kafka/SkinA/mod.ini'); // 從資源回收筒還原
+  assert.deepEqual((await call('mods:scan', 'SRMI')).allTags, [{ tag: '泳裝', count: 1 }]);
+});
+
+test('ini 快取超過上限：只丟用不到的，目前這款的一個都不丟', () => {
+  const dir = (n) => path.resolve('lib', n);
+  const ini = (n) => path.join(dir(n), 'sub', 'mod.ini');
+  const fill = () => new Map(['a', 'b', 'other', 'gone'].map((n) => [ini(n), 1]));
+  const keys = (c) => [...c.keys()];
+  let c = fill();
+  modsMain.evictCache(c, 3, new Set([dir('a'), dir('b')]), new Set([dir('other')]));
+  assert.deepEqual(keys(c), [ini('a'), ini('b'), ini('other')]);
+  c = fill();
+  modsMain.evictCache(c, 1, new Set([dir('a'), dir('b')]), new Set([dir('other')]));
+  assert.deepEqual(keys(c), [ini('a'), ini('b')], '使用中的超過上限也留著');
+});

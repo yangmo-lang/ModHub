@@ -770,7 +770,7 @@ function hsrBanners(pool, list, isStd, icons, bhPools) {
     byId.get(k).push(r);
   }
   const banners = [...byId.entries()]
-    .sort((a, b) => a[1][0].time - b[1][0].time)
+    .sort((a, b) => a[1].at(-1).time - b[1].at(-1).time || a[1][0].time - b[1][0].time) // 兩期交錯抽：最近抽的那期才是目前的保底
     .map(([gid, recs]) => {
       const entries = [];
       // 角色池：用 bannerhistory 對照這期的 UP（星緣相邀的角色也算歪）；沒有資料或光錐池沿用常駐判斷

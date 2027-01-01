@@ -5,7 +5,7 @@ import { lazyRetry } from '../PageBoundary.jsx';
 import { api, errText, img } from '../common.jsx';
 import MoreMenu from '../MoreMenu.jsx';
 import { ago } from '../hooks.js';
-import { ALL, UNCAT, MOD_SORTS, toggleTagToken, nextSelection, pruneSelection, followId, soloPlan, skippedNote } from '../lib/localMods.js';
+import { ALL, UNCAT, MOD_SORTS, toggleTagToken, nextSelection, pruneSelection, followId, soloPlan, skippedNote, tagToken, nameQuery } from '../lib/localMods.js';
 import { MOD_MIME, dragPaths } from '../lib/dragMods.js';
 import { moveFocus, columnsOf } from '../lib/kbNav.js';
 import { useDialog } from '../lib/useDialog.js';
@@ -579,7 +579,9 @@ export default function LocalView({
     onTagClick: (tag) => cardRef.current.setQuery(toggleTagToken(cardRef.current.query, tag)),
     onLightbox: (m) => cardRef.current.setLightboxMod(m),
   }), []);
-  const liveLightboxMod = lightboxMod ? (data.mods.find((x) => x.id === lightboxMod.id) || lightboxMod) : null;
+  // 啟用 / 停用會改資料夾名稱（id 跟著變）：跟到新的，上下一個和空白鍵才接得下去
+  const lightboxId = lightboxMod && followId(lightboxMod.id, data.mods);
+  const liveLightboxMod = lightboxMod ? (data.mods.find((x) => x.id === lightboxId) || lightboxMod) : null;
 
   return (
     <>
@@ -634,7 +636,7 @@ export default function LocalView({
         <div className="tag-filter" role="group" aria-label="依標籤篩選">
           {data.allTags.slice(0, 20).map(({ tag, count }) => {
             const toks = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-            const on = toks.includes(`#${tag}`.toLowerCase());
+            const on = toks.includes(tagToken(tag).toLowerCase());
             return <button key={tag} className={`tag-chip ${on ? 'active' : 'ghost'}`} aria-pressed={on} onClick={() => setQuery(toggleTagToken(query, tag))}>#{tag} <small>{count}</small></button>;
           })}
         </div>
@@ -806,7 +808,7 @@ export default function LocalView({
       {showHealth && (
         <HealthDialog scanId={scanId} busy={busy} refreshKey={healthKey}
           onClose={() => setShowHealth(false)}
-          onShow={(m) => { setShowHealth(false); setCategory(m.category); setQuery(m.name); setFilter('all'); }}
+          onShow={(m) => { setShowHealth(false); setCategory(m.category); setQuery(nameQuery(m.name)); setFilter('all'); }}
           onOpen={(m) => api.openPath(scanId, m.path)}
           onDisable={async (m) => { await act(() => api.setEnabled(scanId, m.path, false), `已停用：${m.name}（遊戲內按 F10 重新載入）`); setHealthKey((k) => k + 1); }}
           onEnable={async (m) => { await act(() => api.setEnabled(scanId, m.path, true), `已啟用：${m.name}（遊戲內按 F10 重新載入）`); setHealthKey((k) => k + 1); }}
@@ -819,7 +821,7 @@ export default function LocalView({
       {showConflicts && (
         <ConflictsDialog pending={conflictsPending} pairs={conflictPairs} busy={busy} modByPath={modByPath} catLabel={catLabel}
           onClose={() => setShowConflicts(false)}
-          onShow={(m) => { setShowConflicts(false); setCategory(m.category); setQuery(''); setFilter('conflict'); }}
+          onShow={(m) => { setShowConflicts(false); setCategory(m.category); setQuery(nameQuery(m.name)); setFilter('all'); }} // 「衝突」篩選只有大部分重疊的，小重疊會是空清單
           onDisable={(m) => act(() => api.setEnabled(scanId, m.path, false), `已停用：${m.name}（遊戲內按 F10 重新載入）`)} />
       )}
 
