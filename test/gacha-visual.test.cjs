@@ -56,7 +56,7 @@ test('絕區零：官方統計 → 卡池（is_up、目前卡池、尚未開放�
   assert.deepEqual(g.banners.map((b) => b.name), ['賽維里安', '蕾米埃爾'], '繁體、不含尚未開放');
   const hist = g.banners[1];
   assert.deepEqual(hist.entries.map((e) => [e.name, e.isUp]), [['蕾米埃爾', true], ['萊卡恩', false]]);
-  assert.equal(out.totals.upWin, 0.5);
+  assert.deepEqual([out.totals.upWin, out.totals.upKnown, out.totals.upSure], [0, 1, 1], '歪了之後那一隻是大保底，不算沒歪');
 });
 
 test('逐抽格子：T 編號與各稀有度計數', () => {
@@ -222,7 +222,7 @@ test('星鐵：用 bannerhistory 對照當時的 UP（星緣相邀的刃算歪�
   assert.equal(marks.pearl, '刃- 真珠+');
   assert.equal(marks.qianye, '千冶•刃+ 真珠+', '同時開的兩個 UP 各一次分不出來時都算 UP');
   assert.equal(marks.aha, '刃- 星神★阿哈+');
-  assert.equal(vis.totals.upKnown, 6);
+  assert.deepEqual([vis.totals.upWin, vis.totals.upKnown, vis.totals.upSure], [0.5, 4, 2], '大保底拿到的兩隻不列入');
   // 沒有 bannerhistory 資料時沿用常駐名單（刃不在名單 → 算 UP）
   const old = v.buildHsr(recs('x', 200, ['刃']), {}, {});
   assert.equal(old.groups[0].banners[0].entries[0].isUp, true);

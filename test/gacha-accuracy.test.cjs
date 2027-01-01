@@ -317,3 +317,40 @@ test('終末地武器：推斷出 UP 之後，「幾抽內保證」也算已經�
   const std = build(weapon('weaponbox_a', ['破碎君王'], 1)).groups.find((x) => x.key === 'weapon');
   assert.equal(std.bigPity.gotUp, false);
 });
+
+// ---------- 不歪率 ----------
+
+const hsrTops = (ups, pool = 'hsr:11') => ups.map((up, i) => ({ id: String(i + 1), pool, bannerId: 'A', name: up ? '希兒' : '姬子', tier: 'top', rarity: 5, time: at(6, 1) + i * 1000 }));
+const rate = (v) => [v.totals.upWin, v.totals.upKnown, v.totals.upSure];
+
+test('不歪率：每次都歪再大保底是 0%，不是 50%；沒歪過是 100%', () => {
+  assert.deepEqual(rate(visual.addUpAverages(visual.buildHsr(hsrTops([0, 1, 0, 1])))), [0, 2, 2]);
+  assert.deepEqual(rate(visual.addUpAverages(visual.buildHsr(hsrTops([1, 1, 1])))), [1, 3, 0]);
+  assert.deepEqual(rate(visual.addUpAverages(visual.buildHsr(hsrTops([1, 0, 1, 1, 0])))), [0.5, 4, 1]);
+  assert.deepEqual(rate(visual.addUpAverages(visual.buildHsr([]))), [null, 0, 0]);
+});
+
+test('不歪率：大保底跨期延續，角色和光錐各算各的；同一秒的十連照抽到的順序', () => {
+  const recs = hsrTops([0, 1]);
+  recs[1].bannerId = 'B';
+  assert.deepEqual(rate(visual.addUpAverages(visual.buildHsr(recs))), [0, 1, 1]);
+  const cone = { ...hsrTops([1], 'hsr:12')[0], id: '9', name: '某光錐', time: at(6, 2) };
+  assert.deepEqual(rate(visual.addUpAverages(visual.buildHsr([...hsrTops([0]), cone]))), [0.5, 2, 0]);
+  assert.deepEqual(rate(visual.addUpAverages(visual.buildHsr(hsrTops([1, 0, 1]).map((r) => ({ ...r, time: at(6, 1) }))))), [0.5, 2, 1]);
+});
+
+test('不歪率：上一個分不出有沒有歪時，這一個是不是大保底也不知道，不列入', () => {
+  const top = (isUp, time) => ({ type: 'top', name: 'x', isUp, free: false, time });
+  const v = visual.addUpAverages({ totals: {}, groups: [{ key: 'GACHA_TYPE_CHARACTER_RETURN', banners: [{ entries: [top(false, 4), top(true, 3), top(true, 2), top(null, 1)] }] }] });
+  assert.deepEqual(rate(v), [0.5, 2, 0]);
+});
+
+test('不歪率：終末地歪了不保證下一個；付費滿 120 抽（武器 80 抽）必得的才不列入', () => {
+  const SP = 'E_CharacterGachaPoolType_Special';
+  const char = (tops) => Array.from({ length: 130 }, (_, i) => ({ id: `c:${i + 1}`, pool: `char:${SP}`, bannerId: 'A', name: tops[i + 1] || '低', tier: tops[i + 1] ? 'top' : 'low', rarity: tops[i + 1] ? 6 : 4, time: at(6, 1) + i }));
+  const run = (tops) => rate(visual.addUpAverages(visual.buildEndfield(char(tops), { A: { up6: '甲' } })));
+  assert.deepEqual(run({ 50: '乙', 100: '甲' }), [0.5, 2, 0]);
+  assert.deepEqual(run({ 50: '乙', 120: '甲' }), [0, 1, 1]);
+  assert.deepEqual(run({ 50: '甲', 120: '甲' }), [1, 2, 0], '已經拿過 UP，第 120 抽就不是保證');
+  assert.deepEqual(rate(build(weapon('weaponbox_a', ['驍勇', '', '', '驍勇', '', '', '', '甲武器'], 1))), [0, 2, 1]);
+});

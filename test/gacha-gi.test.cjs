@@ -72,7 +72,8 @@ test('原神：圖像化總覽依卡池分期判斷 UP / 歪', () => {
   assert.deepEqual(all.map((e) => [e.name, e.isUp]).sort(), [['納維萊特', true], ['迪盧克', false], ['閒雲', true]].sort());
   const wp = v.groups.find((g) => g.key === 'gi:302');
   assert.equal(wp.banners[0].entries[0].isUp, false, '常駐武器算歪');
-  assert.equal(v.totals.upKnown, 4);
+  // 歪迪盧克 → 納維萊特是大保底（不列入）→ 閒雲沒歪；武器歪一次
+  assert.deepEqual([v.totals.upWin, v.totals.upKnown, v.totals.upSure], [1 / 3, 3, 1]);
 });
 
 test('兩期相接：最後一天和開池當天各算各的期；只有資料對不上時才放寬一天', () => {

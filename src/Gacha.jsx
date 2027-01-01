@@ -262,7 +262,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
                 <h1>{vis.account.name || '我'} 的抽卡數據統計</h1>
                 <button type="button" className="btn small" title="複製抽卡統計與各池保底摘要" onClick={() => {
                   const lines = [`${gameName} · ${vis.account.name || '我'} 抽卡統計`];
-                  lines.push(`總抽數：${vis.totals.pulls}${vis.totals.free ? ` (+${vis.totals.free})` : ''} ｜ ${T.top} 出率：${pct(vis.totals.topRate)} ｜ UP 佔比：${pct(vis.totals.upWin)}`);
+                  lines.push(`總抽數：${vis.totals.pulls}${vis.totals.free ? ` (+${vis.totals.free})` : ''} ｜ ${T.top} 出率：${pct(vis.totals.topRate)} ｜ UP 不歪率：${pct(vis.totals.upWin)}`);
                   if (vis.totals.avgUpChar) lines.push(`平均限定${T.top}角色：${vis.totals.avgUpChar.avg.toFixed(1)} 抽`);
                   if (vis.totals.avgUpWeapon) lines.push(`平均限定${WEAPON_WORD[gameId] || '武器'}：${vis.totals.avgUpWeapon.avg.toFixed(1)} 抽`);
                   for (const g of vis.groups) {
@@ -291,7 +291,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
             <div className="g-stats">
               <div className="g-stat"><b>{vis.totals.pulls.toLocaleString()}{vis.totals.free ? <em>+{vis.totals.free}</em> : null}</b><span>總累計抽數</span></div>
               <div className="g-stat"><b>{pct(vis.totals.topRate)}</b><span>{T.top} 出率（含保底）</span></div>
-              <div className="g-stat" title={`限定卡池抽到的 ${T.top} 裡，當期 UP 佔多少（大保底拿到的也算）`}><b>{pct(vis.totals.upWin)}</b><span>UP 佔比</span></div>
+              <div className="g-stat" title={`有機會歪的 ${vis.totals.upKnown || 0} 次裡，拿到 UP 的比例（保底必中的 ${vis.totals.upSure || 0} 次不算）`}><b>{pct(vis.totals.upWin)}</b><span>UP 不歪率</span></div>
               {vis.totals.avgUpChar && (
                 <div className="g-stat" title={`限定角色卡池：${vis.totals.avgUpChar.pulls} 抽（不含目前已墊）÷ ${vis.totals.avgUpChar.ups} 個 UP`}>
                   <b>{vis.totals.avgUpChar.avg.toFixed(1)}</b><span>平均限定{T.top}角色抽數</span>
@@ -615,6 +615,7 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack, onSele
     return () => io.disconnect();
   }, [limit, shown.length]);
   const tops = banner.entries.filter((e) => e.type === 'top');
+  const fair = tops.filter((t) => t.isUp != null && !t.free && !t.sure); // 有機會歪的：保底必中的不算
 
   return (
     <div className="g-detail">
@@ -636,7 +637,7 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack, onSele
       <div className="g-stats">
         <div className="g-stat"><b>{banner.pulls != null ? <>{banner.pulls - (banner.free || 0)}{banner.free ? <em>+{banner.free}</em> : null}</> : '—'}</b><span>當期總抽數</span></div>
         <div className="g-stat"><b>{tops.length}</b><span>{T.top} 數量</span></div>
-        <div className="g-stat"><b>{tops.filter((t) => t.isUp !== null).length ? pct(tops.filter((t) => t.isUp).length / tops.filter((t) => t.isUp !== null).length) : '—'}</b><span>本期 UP 佔比</span></div>
+        <div className="g-stat"><b>{fair.length ? pct(fair.filter((t) => t.isUp).length / fair.length) : '—'}</b><span>本期不歪率</span></div>
       </div>
 
       {banner.upList?.length > 0 && (

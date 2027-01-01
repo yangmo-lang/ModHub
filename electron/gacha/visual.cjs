@@ -2,7 +2,7 @@
 //
 // 產出：
 // {
-//   totals: { pulls, free, tops, topRate, upWin, upKnown, source },
+//   totals: { pulls, free, tops, topRate, upWin（不歪率）, upKnown（有機會歪的次數）, upSure（保底必中、不列入的）, source },
 //   groups: [{ key, label, pityNow, pityMax, bigPity?, banners: [Banner] }],   // 依卡池類型分頁
 // }
 // Banner: { id, name, version?, start, end, current, pulls, free, upName, upIcon,
@@ -54,8 +54,6 @@ function buildEndfield(records, poolInfo = {}, icons = {}) {
   }
 
   const groups = [];
-  let upWins = 0;
-  let upKnown = 0;
   for (const [gkey, list] of groupsMap) {
     const isWeapon = gkey === 'weapon';
     const meta = isWeapon ? { label: '武器申領', order: 4, pityMax: 40, bigMax: 80, limited: true } : EF_CHAR[gkey.slice(5)] || { label: list[0].poolName, order: 9, pityMax: 80 };
@@ -87,10 +85,9 @@ function buildEndfield(records, poolInfo = {}, icons = {}) {
           if (info?.up6) isUp = info.up6 === r.name;
           else if (!isWeapon) isUp = !roster.has(r.name);
         }
-        if (isUp !== null && !r.free) { upKnown++; if (isUp) upWins++; }
         if (isUp) b.gotUp = true;
         // 頭像一律用方形角色圖（官方 up6_avatar 是橫長的名牌圖，不能當頭像）
-        b.entries.push({ type: 'top', name: r.name, icon: iconOf(icons, r.name), pity: r.free ? 0 : pityFor(pk).n, isUp, free: Boolean(r.free), time: r.time, nth: b.pulls, rarity: r.rarity });
+        b.entries.push({ type: 'top', name: r.name, icon: iconOf(icons, r.name), pity: r.free ? 0 : pityFor(pk).n, isUp, free: Boolean(r.free), time: r.time, nth: b.pulls, paidNth: b.paid, rarity: r.rarity });
         if (!r.free) pityFor(pk).reset();
       }
       b.pityAfter = pityFor(pk).n;
@@ -130,7 +127,7 @@ function buildEndfield(records, poolInfo = {}, icons = {}) {
   const free = pulls.filter((r) => r.free).length;
   const tops = pulls.filter((r) => r.tier === 'top').length;
   return {
-    totals: { pulls: pulls.length - free, free, tops, topRate: pulls.length ? tops / pulls.length : 0, upWin: upKnown ? upWins / upKnown : null, upKnown, topLabel: '6★', source: 'records' },
+    totals: { pulls: pulls.length - free, free, tops, topRate: pulls.length ? tops / pulls.length : 0, ...winRate(groups), topLabel: '6★', source: 'records' },
     groups,
   };
 }
@@ -238,7 +235,7 @@ function mergeHistory(vis, history, records, icons = {}) {
   const label = history.source === 'lcx' ? '離愁軒' : '匯入';
   const links = historyLinks(history, records);
   for (const g of vis.groups) if (links[g.key]?.carry) applyCarry(g, links[g.key].carry);
-  let addPulls = 0, addFree = 0, addTops = 0, addUpWin = 0, addUpKnown = 0;
+  let addPulls = 0, addFree = 0, addTops = 0;
   for (const [gkey, banners] of Object.entries(history.groups)) {
     const first = firstOf[gkey];
     // ModHub 第一筆紀錄的「當天」之前（摘要只有日期，同一天的算重複）
@@ -250,10 +247,13 @@ function mergeHistory(vis, history, records, icons = {}) {
       const link = links[gkey]?.partial;
       const partial = !whole && link?.banner === b ? link : null;
       const { add = 0, pad = b.pad } = real?.get(b) || {};
+      // 這一池付費第幾抽出的（保證必得的那一隻不算「沒歪」）
+      let paidNth = 0;
+      const nthOf = new Map(paidTops(b.entries).map((e) => [e, paidNth += Number(e.pity)]));
       const firstTop = add ? paidTops(b.entries)[0] : null;
       const tops = b.entries.filter((e) => e.type === 'top' && e.time < cutoff);
       if (!whole && !tops.length) continue;
-      const entries = (whole ? b.entries : tops).map((e) => (e.type === 'top' ? { ...e, ...(e === firstTop && { pity: Number(e.pity) + add }), icon: iconOf(icons, e.name), rarity: 6 } : e)).reverse();
+      const entries = (whole ? b.entries : tops).map((e) => (e.type === 'top' ? { ...e, ...(e === firstTop && { pity: Number(e.pity) + add }), ...(nthOf.get(e) > 0 && { paidNth: nthOf.get(e) }), icon: iconOf(icons, e.name), rarity: 6 } : e)).reverse();
       const t = entries.filter((e) => e.type === 'top');
       out.push({
         id: `hist|${gkey}|${b.name}|${b.start}`,
@@ -274,7 +274,6 @@ function mergeHistory(vis, history, records, icons = {}) {
       });
       if (whole && b.total != null) { addPulls += b.total; addFree += b.free || 0; } else if (partial) addPulls += partial.pulls;
       addTops += t.length;
-      for (const e of t) if (e.isUp != null) { addUpKnown++; if (e.isUp) addUpWin++; }
     }
     if (!out.length) continue;
     let g = vis.groups.find((x) => x.key === gkey);
@@ -290,11 +289,9 @@ function mergeHistory(vis, history, records, icons = {}) {
   }
   vis.groups.sort((a, b) => a.order - b.order);
   const T = vis.totals;
-  const upWin = T.upWin != null ? T.upWin * T.upKnown : 0;
   const pulls = T.pulls + addPulls;
   const tops = T.tops + addTops;
-  const known = T.upKnown + addUpKnown;
-  vis.totals = { ...T, pulls, free: T.free + addFree, tops, topRate: pulls ? tops / (pulls + T.free + addFree) : 0, upWin: known ? (upWin + addUpWin) / known : null, upKnown: known, history: label };
+  vis.totals = { ...T, pulls, free: T.free + addFree, tops, topRate: pulls ? tops / (pulls + T.free + addFree) : 0, ...winRate(vis.groups), history: label };
   return vis;
 }
 
@@ -399,16 +396,7 @@ function refineEndfieldUps(vis, { standard = [], order = new Map(), poolInfo = {
       b.tops = summarizeTops(b.entries);
     }
   }
-  // 重算 UP 不歪率（限定角色 + 武器，不含免費抽）
-  let known = 0;
-  let wins = 0;
-  for (const grp of vis.groups) {
-    if (!/Special|^weapon$|Joint|Rerun/.test(grp.key)) continue;
-    for (const b of grp.banners) for (const e of b.entries) {
-      if (e.type === 'top' && !e.free && e.isUp != null) { known++; if (e.isUp) wins++; }
-    }
-  }
-  vis.totals = { ...vis.totals, upWin: known ? wins / known : null, upKnown: known };
+  vis.totals = { ...vis.totals, ...winRate(vis.groups) };
   return vis;
 }
 
@@ -462,6 +450,7 @@ function addUpAverages(vis) {
   for (const g of vis.groups) g.avgUp = upAverage([g]);
   vis.totals = {
     ...vis.totals,
+    ...winRate(vis.groups), // UP 判定（推斷、猜測）都定案了才是最後的數字
     avgUpChar: upAverage(vis.groups.filter((g) => CHAR_LIMITED.has(g.key))),
     avgUpWeapon: upAverage(vis.groups.filter((g) => WEAPON_LIMITED.has(g.key))),
   };
@@ -517,15 +506,35 @@ function upJudgeForBanner(recs, bhPools) {
   return (name) => upNames.has(name);
 }
 
-/** 依各群組裡的出貨重算 UP 不歪率（限定池、不含免費抽） */
-function upWinFromGroups(groups, isLimitedKey) {
+/**
+ * 不歪率 ＝ 有機會歪的那幾次裡，拿到 UP 的比例。必中的標上 sure、不列入，否則永遠比實際高：
+ *   - 星鐵、原神、絕區零：上一個歪了，下一個就是大保底（跨期延續，同一種卡池共用）
+ *   - 終末地：歪了不保證下一個；每期付費滿 120 抽（武器 80 抽，一次申領 10 抽）還沒拿到 UP 才必得
+ * 上一個分不出有沒有歪時，這一個是不是大保底也不知道，同樣不列入；免費抽不算
+ */
+function winRate(groups) {
   let known = 0;
   let wins = 0;
+  let sure = 0;
   for (const g of groups) {
-    if (!isLimitedKey(g.key)) continue;
-    for (const b of g.banners) for (const e of b.entries) if (e.type === 'top' && !e.free && e.isUp != null) { known++; if (e.isUp) wins++; }
+    if (!CHAR_LIMITED.has(g.key) && !WEAPON_LIMITED.has(g.key) && !/Joint/.test(g.key)) continue;
+    const ef = g.key === 'weapon' || g.key.startsWith('char:');
+    const spark = g.key === 'weapon' ? [71, 80] : [EF_CHAR[g.key.slice(5)]?.bigMax, EF_CHAR[g.key.slice(5)]?.bigMax];
+    // 各期由新到舊、期內也是：先全部反過來，同一秒的（十連）才會照抽到的順序
+    const tops = [...g.banners].reverse().flatMap((b) => [...paidTops(b.entries)].reverse().map((e) => ({ e, b })))
+      .sort((x, y) => (x.e.time || 0) - (y.e.time || 0));
+    const got = new Set(); // 終末地：這一期已經拿過 UP
+    let prev; // 上一個是不是 UP；undefined：這是第一個
+    for (const { e, b } of tops) {
+      delete e.sure;
+      const must = ef ? !got.has(b) && e.paidNth >= spark[0] && e.paidNth <= spark[1] : prev === false;
+      const unclear = e.isUp == null || (!ef && prev === null);
+      if (must && e.isUp) { e.sure = true; sure++; } else if (!unclear) { known++; if (e.isUp) wins++; }
+      if (e.isUp) got.add(b);
+      prev = e.isUp ?? null;
+    }
   }
-  return { upWin: known ? wins / known : null, upKnown: known };
+  return { upWin: known ? wins / known : null, upKnown: known, upSure: sure };
 }
 
 // ---------------- 絕區零 ----------------
@@ -549,8 +558,6 @@ function buildZzz(records, official, icons = {}, opts = {}) {
   if (!official?.types) return buildZzzFromRecords(records, icons, opts);
   const now = opts.now ?? Date.now();
   const groups = [];
-  let upCount = 0;
-  let sCount = 0;
   for (const [type, t] of Object.entries(official.types)) {
     const meta = ZZZ_TYPES[type] || { label: type, order: 9 };
     const st = t.stat || {};
@@ -587,7 +594,6 @@ function buildZzz(records, official, icons = {}, opts = {}) {
       ...(t.cur || []).filter((p) => !/NOT_START/.test(p.gacha_state || '')).map((p) => toBanner(p, true)),
       ...(t.hist || []).filter((p) => (p.cur_records || []).length).map((p) => toBanner(p, false)),
     ].sort((a, b) => verKey(b.version).localeCompare(verKey(a.version)) || (b.current - a.current) || (Boolean(b.over) - Boolean(a.over)) || b.end - a.end);
-    if (meta.limited) { upCount += Number(st.up_count) || 0; sCount += Number(st.s_count) || 0; }
     groups.push({
       key: type,
       label: meta.label,
@@ -626,7 +632,7 @@ function buildZzz(records, official, icons = {}, opts = {}) {
     }
   }
   return {
-    totals: { pulls: total, free: 0, tops: s, topRate: total ? s / total : 0, upWin: sCount ? upCount / sCount : null, upKnown: sCount, topLabel: 'S', source: 'official', ...(newer ? { officialStale: { at: official.fetchedAt, newer } } : {}) },
+    totals: { pulls: total, free: 0, tops: s, topRate: total ? s / total : 0, ...winRate(groups), topLabel: 'S', source: 'official', ...(newer ? { officialStale: { at: official.fetchedAt, newer } } : {}) },
     groups: groups.filter((g) => g.pulls || g.banners.length),
   };
 }
@@ -709,7 +715,7 @@ function buildZzzFromRecords(records, icons, { bhPools, now = Date.now() } = {})
   }
   const tops = records.filter((r) => r.tier === 'top');
   return {
-    totals: { pulls: records.length, free: 0, tops: tops.length, topRate: records.length ? tops.length / records.length : 0, ...upWinFromGroups(groups, (k) => CHAR_LIMITED.has(k) || WEAPON_LIMITED.has(k)), topLabel: 'S', source: 'records' },
+    totals: { pulls: records.length, free: 0, tops: tops.length, topRate: records.length ? tops.length / records.length : 0, ...winRate(groups), topLabel: 'S', source: 'records' },
     groups,
   };
 }
@@ -839,7 +845,7 @@ function buildHsr(records, icons = {}, { bhPools } = {}) {
   });
   const tops = records.filter((r) => r.tier === 'top');
   return {
-    totals: { pulls: records.length, free: 0, tops: tops.length, topRate: records.length ? tops.length / records.length : 0, ...upWinFromGroups(groups, (k) => HSR_POOLS.find((p) => p.key === k)?.limited), topLabel: '5★', source: 'records' },
+    totals: { pulls: records.length, free: 0, tops: tops.length, topRate: records.length ? tops.length / records.length : 0, ...winRate(groups), topLabel: '5★', source: 'records' },
     groups,
   };
 }
@@ -884,7 +890,7 @@ function buildGi(records, icons = {}, { bhPools } = {}) {
   });
   const tops = records.filter((r) => r.tier === 'top');
   return {
-    totals: { pulls: records.length, free: 0, tops: tops.length, topRate: records.length ? tops.length / records.length : 0, ...upWinFromGroups(groups, (k) => GI_POOLS.find((p) => p.key === k)?.limited), topLabel: '5★', source: 'records' },
+    totals: { pulls: records.length, free: 0, tops: tops.length, topRate: records.length ? tops.length / records.length : 0, ...winRate(groups), topLabel: '5★', source: 'records' },
     groups,
   };
 }
