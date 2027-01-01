@@ -130,3 +130,30 @@ test('復原時資料夾被占用：這一筆留著可以再試，不會跳去�
   u.undo('SRMI'); // 資料夾不在了：再試也沒用，不留
   assert.equal(u.peek('SRMI'), null);
 });
+
+test('封存的都還原後拿掉記號，Ctrl+Z 直接輪到更早的操作', () => {
+  const u = createUndo();
+  u.record('SRMI', '啟用「a」', [{ from: 'x', to: 'y' }]);
+  u.gone('SRMI', '封存 2 個 MOD', 'archive', ['SRMI/a.7z', 'SRMI/b.7z']);
+  u.restored('SRMI/a.7z');
+  assert.strictEqual(u.peek('SRMI').gone, 'archive', '還有一個沒還原');
+  u.restored('SRMI/b.7z');
+  assert.strictEqual(u.peek('SRMI').label, '啟用「a」');
+  u.restored('SRMI/沒記到.7z');
+});
+
+test('刪除、封存留記號：復原時說明在哪裡，不去動更早的操作；再按一次才輪到它', () => {
+  const root = tmp();
+  const from = path.join(root, 'DISABLED_a');
+  const to = path.join(root, 'a');
+  mk(to);
+  const u = createUndo({ max: 2 });
+  u.record('SRMI', '啟用「a」', [{ from, to }]);
+  u.gone('SRMI', '刪除「b」', 'trash');
+  assert.strictEqual(u.peek('SRMI').gone, 'trash');
+  assert.deepStrictEqual(u.undo('SRMI'), { label: '刪除「b」', done: 0, errors: [], gone: 'trash' });
+  assert.ok(fs.existsSync(to), '更早啟用的還在');
+  assert.strictEqual(u.undo('SRMI').done, 1);
+  for (let i = 0; i < 5; i++) u.gone('SRMI', `封存 ${i}`, 'archive');
+  assert.strictEqual(u._stack.length, 2, '一樣受筆數上限');
+});

@@ -1,5 +1,5 @@
 // GameBanana（apiv11，公開 API，不需登入）
-const { fetchJson } = require('../net.cjs');
+const { fetchJson, INTERACTIVE } = require('../net.cjs');
 
 const API = 'https://gamebanana.com/apiv11';
 const GAME_IDS = { SRMI: 18366, WWMI: 20357, ZZMI: 19567, EFMI: 21842, GIMI: 8552 };
@@ -40,7 +40,7 @@ function friendly(e) {
   if (e.name === 'SyntaxError') return make('GameBanana 回傳的不是資料（可能在維護或要求人機驗證），請稍後再試', { status: 503 });
   return make(`連不上 GameBanana，請檢查網路（${e.message}）`);
 }
-const get = async (url) => { try { return await fetchJson(url); } catch (e) { throw friendly(e); } };
+const get = async (url, retry) => { try { return await fetchJson(url, { retry }); } catch (e) { throw friendly(e); } };
 
 // 格式對不上時要講出來：默默當成空列表會顯示「沒有結果」，還會把上次存的列表蓋掉
 const changed = () => new Error('GameBanana 回應的格式和預期不同，讀不到資料（網站可能改版，請更新 ModHub）');
@@ -84,7 +84,7 @@ async function list(gameId, { sort = 'new', page = 1, search = '' } = {}) {
     url = `${API}/Mod/Index?_nPerpage=15&_nPage=${page}&_sSort=${SORTS[sort] || 'Generic_Newest'}&_aFilters[Generic_Game]=${gid}`;
   }
   // 列表的 403 是網站擋下連線，不是某個 MOD 有問題：可以先顯示上次的列表。單一 MOD 的 403 可能是作者設為私人，不算暫時性
-  const r = await get(url).catch((e) => { throw e.status === 403 ? Object.assign(e, { temporary: true }) : e; });
+  const r = await get(url, INTERACTIVE).catch((e) => { throw e.status === 403 ? Object.assign(e, { temporary: true }) : e; });
   const items = records(r).filter((x) => !x._sModelName || x._sModelName === 'Mod').map(normalize);
   return { items, hasMore: r._aMetadata ? !r._aMetadata._bIsComplete : items.length > 0, total: r._aMetadata?._nRecordCount ?? null };
 }
@@ -125,7 +125,7 @@ async function byAuthor(gameId, authorId, { page = 1, perPage = 15 } = {}) {
   const gid = GAME_IDS[gameId];
   if (!gid) throw new Error('GameBanana 沒有這個遊戲');
   const id = encodeURIComponent(String(authorId));
-  const r = await get(`${API}/Mod/Index?_nPerpage=${perPage}&_nPage=${page}&_sSort=Generic_Newest&_aFilters[Generic_Submitter]=${id}&_aFilters[Generic_Game]=${gid}`);
+  const r = await get(`${API}/Mod/Index?_nPerpage=${perPage}&_nPage=${page}&_sSort=Generic_Newest&_aFilters[Generic_Submitter]=${id}&_aFilters[Generic_Game]=${gid}`, INTERACTIVE);
   const items = records(r).map(normalize);
   return { items, hasMore: r._aMetadata ? !r._aMetadata._bIsComplete : false, total: r._aMetadata?._nRecordCount ?? null };
 }

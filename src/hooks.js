@@ -12,11 +12,12 @@ let toastSeq = 0;
 /** 畫面下方的提示訊息；最多同時三則，後來的訊息不會蓋掉還沒看完的錯誤 */
 export function useToast() {
   const [toasts, setToasts] = useState([]);
-  const show = useCallback((msg, kind = 'info', action = null) => setToasts((list) => {
-    const t = { msg, kind, action, id: ++toastSeq };
+  // slot：同一種連續操作（例如一個接一個開關 MOD）只留最新一則，不要疊起來擋住畫面
+  const show = useCallback((msg, kind = 'info', action = null, slot = '') => setToasts((list) => {
+    const t = { msg, kind, action, id: ++toastSeq, ...(slot && { slot }) };
     t.until = Date.now() + toastTtl(t);
     // 舊訊息的「復原」拿掉：按下去復原的是最新一次操作，不是那則訊息講的那次（plain 的按鈕各做各的，留著）。keepUndo：這則只是補充同一次操作，前一則的「復原」還有效
-    const next = [...list.filter((x) => !(x.msg === msg && x.kind === kind)).map((x) => (x.action && !x.action.plain && !action?.keepUndo ? { ...x, action: null } : x)), t];
+    const next = [...list.filter((x) => !(x.msg === msg && x.kind === kind) && !(slot && x.slot === slot)).map((x) => (x.action && !x.action.plain && !action?.keepUndo ? { ...x, action: null } : x)), t];
     while (next.length > MAX_TOASTS) {
       const i = next.findIndex((x) => x.kind !== 'error');
       next.splice(i >= 0 && i < next.length - 1 ? i : 0, 1);

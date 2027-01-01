@@ -87,7 +87,8 @@ async function walk(language) {
     if (gameCount < 5) problems.push(`遊戲按鈕只有 ${gameCount} 個`);
   } finally {
     await app.close().catch(() => {});
-    fs.rmSync(base, { recursive: true, force: true });
+    // Electron 剛關掉時檔案可能還鎖著；刪不掉就留在暫存資料夾，不要蓋掉上面真正的結果
+    try { fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (e) { console.log(`  暫存資料夾沒刪掉：${e.code}`); }
   }
 
   console.log(`[${language}] 走過 ${visited.length} 個畫面：${visited.join('、')}`);

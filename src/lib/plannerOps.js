@@ -41,6 +41,15 @@ export function targetCosts(result, key, currencyId) {
   return costs;
 }
 
+/** 「這個目標需要」要列的材料：把使用經驗道具的貨幣加進去，需要量才不會比缺口少。只給畫面用，扣背包走 targetCosts */
+export function entryMaterials(result, key, currencyId) {
+  const list = result?.perEntry.find((e) => e.key === key)?.materials || [];
+  const costs = targetCosts(result, key, currencyId);
+  const extra = currencyId && costs[currencyId] && !list.some((m) => String(m.id) === String(currencyId))
+    ? (result.materials || []).filter((m) => String(m.id) === String(currencyId)) : [];
+  return [...list, ...extra].map((m) => ({ ...m, count: costs[m.id] }));
+}
+
 /** 補足經驗要幾個道具：和後端同一套（高級的先填，餘數用最低級補滿） */
 function buyList(items, need) {
   const sorted = [...(items || [])].sort((a, b) => b.exp - a.exp);

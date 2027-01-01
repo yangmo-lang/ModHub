@@ -5,6 +5,7 @@
  * 所以 r 星平均掉 E / 3^(r - base) 個（同一個秘境掉不同星級時，這樣分開算加起來剛好等於合成後的總次數）
  * base 是 null 的來源只掉一種星級，平均掉 E 個
  * 數字是滿級世界 / 均衡等級的社群統計平均，只是估算；每個材料的來源都可以改，也可以自訂
+ * perWeek：每週最多領幾次。預設同一種來源合計；weekGroup 'each' 是每種材料各算（原神每個週本各領一次，可以同時進行）
  */
 export const STAMINA = {
   GIMI: { name: '原粹樹脂', perDay: 180 },
@@ -18,26 +19,29 @@ export const SOURCES = {
     weapon: { label: '武器秘境', cost: 20, base: 2, E: 12 },
     gem: { label: '世界 BOSS（元素寶石）', cost: 40, base: 2, E: 10 },
     boss: { label: '世界 BOSS（突破材料）', cost: 40, base: null, E: 2.6 },
-    weekly: { label: '週本', cost: 60, base: null, E: 0.9 },
+    weekly: { label: '週本', cost: 60, base: null, E: 0.9, perWeek: 1, weekGroup: 'each' },
     mora: { label: '地脈之花（摩拉）', cost: 20, base: null, E: 60000 },
   },
   SRMI: {
     calyx: { label: '擬造花萼（赤）', cost: 10, base: 2, E: 12 },
     shadow: { label: '凝滯虛影', cost: 30, base: null, E: 3.5 },
-    echo: { label: '歷戰餘響', cost: 30, base: null, E: 1 },
+    echo: { label: '歷戰餘響', cost: 30, base: null, E: 3, perWeek: 3 }, // 每次 2～4 個
   },
   ZZMI: {
     sim: { label: '實戰模擬室', cost: 20, base: 2, E: 10 },
     expert: { label: '專業挑戰室', cost: 40, base: null, E: 2 },
-    notorious: { label: '惡名狩獵', cost: 60, base: null, E: 1 },
+    notorious: { label: '惡名狩獵', cost: 60, base: null, E: 1, perWeek: 3 },
   },
 };
 
 const BY_ID = {
   GIMI: [[/^202$/, 'mora'], [/^104319$/, 'none']], // 摩拉、智識之冕
-  SRMI: [[/^2$/, 'none'], [/^1105\d\d$/, 'echo'], [/^241$/, 'none']], // 信用點、歷戰餘響材料、命運的足跡
-  ZZMI: [[/^10$/, 'none'], [/^1105\d\d$/, 'expert'], [/^1100\d\d$/, 'notorious']], // 丁尼、專業挑戰室、惡名狩獵
+  // 11[1-5] 開頭是怪物掉落：光錐突破同時用到它和花萼材料，用途分不出來
+  SRMI: [[/^2$/, 'none'], [/^11[1-5]\d{3}$/, 'none'], [/^1105\d\d$/, 'echo'], [/^241$/, 'none']], // 信用點、歷戰餘響材料、命運的足跡
+  ZZMI: [[/^10$/, 'none'], [/^100941$/, 'none'], [/^1105\d\d$/, 'expert'], [/^1100\d\d$/, 'notorious']], // 丁尼、專業挑戰室、惡名狩獵；100941「倉鼠籠」訪問器不用電量
 };
+/** 沒算進天數時要點名的貨幣：缺的量大，不講會以為天數已經包含 */
+const CURRENCY_ID = { GIMI: '202', SRMI: '2', ZZMI: '10' };
 
 /** 猜材料從哪裡來（用在哪裡 + 星級）；猜不到或不用體力的回 'none' */
 export function guessSource(gameId, m) {
@@ -89,10 +93,24 @@ export function dropOf(src, rarity) {
   return src.E / 3 ** Math.max(0, (rarity || src.base) - src.base);
 }
 
+/** 週本每週次數有限：體力夠也要等。第一週當天就能打，所以最後一次落在第 (週數 - 1) * 7 + 1 天 */
+function weeklyDays(rows, table) {
+  const sums = new Map();
+  for (const r of rows) {
+    const s = typeof r.source === 'string' ? table[r.source] : null;
+    if (!s?.perWeek || !r.runs) continue;
+    const key = s.weekGroup === 'each' ? `${r.source}:${r.id}` : r.source;
+    sums.set(key, { runs: (sums.get(key)?.runs || 0) + r.runs, perWeek: s.perWeek });
+  }
+  // 減一點點：18 / 0.9 這類除法的誤差不要多算一週
+  return Math.max(0, ...[...sums.values()].map((x) => (Math.ceil(x.runs / x.perWeek - 1e-6) - 1) * 7 + 1));
+}
+
 /**
  * materials: 養成計算結果的材料（有 short 的才算）
  * farm: { perDay, sources: { [id]: 'none' | 來源 key | { cost, drop } } }
- * 回傳 { rows: [{ id, name, short, source, runs, stamina }], stamina, days, perDay, unknown }
+ * 回傳 { rows: [{ id, name, short, source, runs, stamina }], stamina, days, perDay, unknown, weekly, left }
+ * weekly：天數是被每週次數卡住的；left：缺很多卻沒算進天數的（經驗、貨幣）
  */
 export function estimate(gameId, materials, farm = {}) {
   const table = SOURCES[gameId] || {};
@@ -126,5 +144,13 @@ export function estimate(gameId, materials, farm = {}) {
     }
   }
   const stamina = Math.ceil(total);
-  return { rows, stamina, days: perDay ? stamina / perDay : null, perDay, unknown };
+  const byStamina = perDay ? stamina / perDay : null;
+  const byWeek = weeklyDays(rows, table);
+  const weekly = byStamina != null && byWeek > Math.max(1, byStamina); // 一週內打得完就不算被卡住
+  const skipped = rows.filter((r) => !r.stamina);
+  const left = [
+    ...(skipped.some((r) => r.isExp) ? ['經驗'] : []),
+    ...skipped.filter((r) => String(r.id) === CURRENCY_ID[gameId]).map((r) => r.name),
+  ];
+  return { rows, stamina, days: weekly ? byWeek : byStamina, perDay, unknown, weekly, left };
 }

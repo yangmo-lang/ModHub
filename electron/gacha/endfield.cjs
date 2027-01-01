@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const { humanize } = require('../err-text.cjs');
 const os = require('node:os');
 const path = require('node:path');
-const { UA, retryFetch } = require('../net.cjs');
+const { UA, retryFetch, isTransient } = require('../net.cjs');
 const { toTw } = require('../characters.cjs');
 
 const CHAR_POOLS = {
@@ -208,7 +208,7 @@ async function fetchRecords(auth, known = new Set(), onProgress) {
 
 /**
  * 卡池內容（公開 API，不需 token）：UP 6★ 名稱、UP 立繪、池內所有 6★
- * 只有近期卡池查得到，舊卡池回傳 null
+ * 只有近期卡池查得到，官方沒有的（舊卡池）回傳 null；連不上就丟錯，呼叫端才不會記成「查無」
  */
 async function fetchPoolContent(provider, serverId, poolId, lang = 'zh-tw') {
   try {
@@ -223,7 +223,10 @@ async function fetchPoolContent(provider, serverId, poolId, lang = 'zh-tw') {
       all6: (p.all || []).filter((x) => Number(x.rarity) === 6).map((x) => toTw(x.name)),
       fetchedAt: Date.now(),
     };
-  } catch { return null; }
+  } catch (e) {
+    if (isTransient(e) || e?.name === 'SyntaxError') throw e; // 回來的是網頁（登入 Wi-Fi、維護頁）也是沒連上
+    return null;
+  }
 }
 
 /** 依紀錄重建保底規則（不需連網） */

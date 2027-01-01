@@ -150,11 +150,14 @@
 .more-list button { padding: 9px 12px; border: 0; border-radius: 7px; background: none; color: var(--text); text-align: left; white-space: nowrap; cursor: pointer; }
 .more-list button:hover:not(:disabled), .more-list button:focus-visible { background: var(--panel-2); }
 .more-list button:disabled { color: var(--muted); cursor: default; }
+@media (max-height: 560px) { .more-list button { padding-block: 5px; } } /* 最小視窗加大字：工具列換成好幾行，選單要排緊一點才不會超出視窗底 */
 .density-seg button { padding: 7px 10px; font-size: 14px; line-height: 1; }
 .grid-more { grid-column: 1 / -1; text-align: center; color: var(--muted); font-size: 12px; padding: 12px; }
-/* 清單模式把「有更新」「衝突」改成名稱後面的小標籤 */
-.grid.density-list .card.has-update .card-title::after { content: '有更新'; margin-left: 8px; padding: 1px 6px; border-radius: 99px; background: rgba(180, 83, 9, 0.95); color: #fff; font-size: 10px; font-weight: 600; vertical-align: 2px; }
-:root[lang='en'] .grid.density-list .card.has-update .card-title::after { content: 'Update'; }
+/* 清單模式把「有更新」放在說明最前面：接在名稱後面的話，名稱一長就被切掉 */
+.card-cat { display: none; }
+.grid.density-list .card-cat { display: inline; color: var(--text); font-weight: 600; }
+.grid.density-list .card.has-update .card-meta::before { content: '有更新'; margin-right: 8px; padding: 1px 6px; border-radius: 99px; background: rgba(180, 83, 9, 0.95); color: #fff; font-size: 10px; font-weight: 600; vertical-align: 2px; }
+:root[lang='en'] .grid.density-list .card.has-update .card-meta::before { content: 'Update'; }
 .grid.density-list .card.has-conflict .card-title::before { content: '⚠ '; color: #fca5a5; }
 
 /* ---------- 改名、換預覽圖 ---------- */
@@ -204,8 +207,10 @@
 .modal.tag-dialog { width: min(520px, 94vw); display: flex; flex-direction: column; gap: 10px; }
 .tag-edit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
 .tag-edit input { flex: 1; min-width: 140px; border: none; background: transparent; padding: 4px; }
+.tag-edit input:focus-visible { outline: none; } /* 焦點畫在外框上，不要框裡再一個框 */
+.tag-edit:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .tag-suggest { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.tag-dialog textarea { width: 100%; resize: vertical; }
+.tag-dialog textarea { width: 100%; resize: vertical; padding: 8px 10px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 13px; }
 .thumb-btn.tag-btn { right: 38px; }
 .grid.density-list .thumb-btn.tag-btn { right: 28px; }
 .grid.density-list .card-tags { display: none; }
@@ -214,7 +219,9 @@
 .online-card:hover .fav-btn, .fav-btn.on, .fav-btn:focus-visible { opacity: 1; }
 .fav-btn.on { color: #ffd34d; }
 .fav-badge { top: 32px; }
-.author-list { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 10px; align-items: center; }
+.author-top { display: flex; flex-direction: column; gap: 6px; padding: 10px 16px 0; }
+.app.has-bg .author-top { padding-bottom: 10px; }
+.author-list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .author-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 2px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; }
 .author-chip img { width: 20px; height: 20px; border-radius: 50%; }
 .follow-btn { margin-left: 6px; font-size: 12px; }
@@ -361,7 +368,7 @@
 .lightbox-nav:hover { background: var(--panel); }
 .thumb-btn.zoom-btn { right: 64px; }
 .thumb:not(:has(.tag-btn)) .thumb-btn.zoom-btn { right: 35px; }
-.install-cat-search { margin: 4px 0 6px; width: 100%; }
+.install-cat-search { flex: none; margin: 4px 0 6px; width: 100%; }
 .fav-search { max-width: 210px; height: 28px; font-size: 12px; }
 .plan-head-row { justify-content: space-between; align-items: center; gap: 8px; }
 .plan-prog { margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 11px; background: var(--panel-2); color: var(--muted); font-variant-numeric: tabular-nums; }

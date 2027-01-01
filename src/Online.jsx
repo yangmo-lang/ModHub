@@ -460,20 +460,22 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
           {!feed && <div className="empty small">讀取中…</div>}
           {feed && (
             <>
-              <div className="author-list">
-                {feed.authors.length === 0 && <span className="card-meta">還沒有追蹤作者。打開 GameBanana 的 MOD 詳細資料，按作者旁的「＋追蹤」。</span>}
-                {feed.authors.map((a) => (
-                  <span key={a.id} className="author-chip">
-                    <button className="link author-open" title={`看 ${a.name} 發布的 MOD`} onClick={() => openAuthor(a)}>
-                      {a.avatar && <img src={a.avatar} alt="" referrerPolicy="no-referrer" />}{a.name}
-                    </button>
-                    <button className="link" aria-label={`取消追蹤 ${a.name}`} title="取消追蹤" onClick={() => toggleAuthor(a)}>×</button>
-                  </span>
-                ))}
-                {feed.authors.length > 0 && <button className="link" onClick={loadAuthorsFeed}>↻ 重新整理</button>}
+              <div className="author-top">
+                <div className="author-list">
+                  {feed.authors.length === 0 && <span className="card-meta">還沒有追蹤作者。打開 GameBanana 的 MOD 詳細資料，按作者旁的「＋追蹤」。</span>}
+                  {feed.authors.map((a) => (
+                    <span key={a.id} className="author-chip">
+                      <button className="link author-open" title={`看 ${a.name} 發布的 MOD`} onClick={() => openAuthor(a)}>
+                        {a.avatar && <img src={a.avatar} alt="" referrerPolicy="no-referrer" />}{a.name}
+                      </button>
+                      <button className="link" aria-label={`取消追蹤 ${a.name}`} title="取消追蹤" onClick={() => toggleAuthor(a)}>×</button>
+                    </span>
+                  ))}
+                  {feed.authors.length > 0 && <button className="link" onClick={loadAuthorsFeed}>↻ 重新整理</button>}
+                </div>
+                {feed.error && <div className="error-text">{feed.error} <button className="link" onClick={loadAuthorsFeed}>重試</button></div>}
+                {feed.errors?.length > 0 && <div className="card-meta">部分作者讀取失敗：{feed.errors.slice(0, 3).join('；')}</div>}
               </div>
-              {feed.error && <div className="error-text">{feed.error} <button className="link" onClick={loadAuthorsFeed}>重試</button></div>}
-              {feed.errors?.length > 0 && <div className="card-meta">部分作者讀取失敗：{feed.errors.slice(0, 3).join('；')}</div>}
               <div className="grid">
                 {feed.items.filter((x) => showAdult || !x.adult).map((it) => (
                   <OnlineCard key={`${it.source}:${it.id}`} it={it} fav={isFav(it)} onFav={() => toggleFav(it)} onOpen={() => openDetail(it)} onAuthor={openAuthor} badge={it.isNew ? '新' : null} />

@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import { api, errText, img } from './common.jsx';
 import KeysDialog, { KeyCards } from './KeysDialog.jsx';
 import { useAppearance } from './theme.js';
-import { UNCAT, inGame, matchesQuery, soloPlan, skippedNote, presetDiff, tagIndex } from './lib/localMods.js';
+import { GONE_WHERE, UNCAT, inGame, matchesQuery, soloPlan, skippedNote, presetDiff, tagIndex } from './lib/localMods.js';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 
@@ -275,7 +275,8 @@ export default function Overlay() {
   });
   const undoLast = () => run(async () => {
     const r = await api.undoMod(scanId);
-    if (r?.errors?.length) setMsg({ text: `${r.label}：${r.done ? `復原了 ${r.done} 個，` : '沒有復原：'}${r.errors.length} 個失敗：${r.errors[0]}`, kind: 'error' });
+    if (r?.gone) setMsg({ text: `${r.label}不能在這裡復原：${GONE_WHERE[r.gone]}。再按一次 Ctrl+Z 會復原更早的操作`, kind: 'error' });
+    else if (r?.errors?.length) setMsg({ text: `${r.label}：${r.done ? `復原了 ${r.done} 個，` : '沒有復原：'}${r.errors.length} 個失敗：${r.errors[0]}`, kind: 'error' });
     else setMsg({ text: r ? `已復原：${r.label}，${isEff ? '重新載入遊戲即可生效' : '回遊戲按 F10 重新載入'}` : '沒有可以復原的操作', kind: 'info' });
   });
   const undoRef = useRef(null);

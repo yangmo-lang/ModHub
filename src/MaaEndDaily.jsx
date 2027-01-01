@@ -84,7 +84,7 @@ export default function MaaEndDaily({ showToast, onPickWeapons, onOpenPlanner })
           {st.found && (
             <div className="row">
               <label className="inline">執行實例
-                <select className="sel" value={st.instance} disabled={!st.instances.length} onChange={(e) => save({ meInstance: e.target.value })}>
+                <select className="sel fit" value={st.instance} disabled={!st.instances.length} onChange={(e) => save({ meInstance: e.target.value })}>
                   {!st.instances.length && <option value="">（沒有實例）</option>}
                   {st.instances.map((i) => <option key={i.id || i.name} value={i.name}>{i.name}{i.name === st.defaultName ? '（MaaEnd 的自動執行實例）' : ''}</option>)}
                 </select>
@@ -101,7 +101,7 @@ export default function MaaEndDaily({ showToast, onPickWeapons, onOpenPlanner })
           {st.found && st.meLaunchVia === 'maaend' && st.launch && (
             <div className="row">
               <label className="inline">伺服器
-                <select className="sel" value={st.meRegion || ''} onChange={(e) => save({ meRegion: e.target.value })}>
+                <select className="sel fit" value={st.meRegion || ''} onChange={(e) => save({ meRegion: e.target.value })}>
                   <option value="">自動{st.launch.guess ? `（判斷為 ${REGION_LABEL[st.launch.guess]}）` : st.launch.pretask?.region ? `（沿用 MaaEnd：${REGION_LABEL[st.launch.pretask.region] || st.launch.pretask.region}）` : '（判斷不出來）'}</option>
                   {Object.entries(REGION_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                 </select>

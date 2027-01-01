@@ -213,7 +213,9 @@ img.cat-cover { object-position: center top; }
 .app:has(.modal-bg) .toasts { left: 16px; transform: none; align-items: flex-start; max-width: max(200px, calc(50vw - 336px)); }
 /* 視窗窄時左下角是對話框的選項和按鈕：改放上面，只會遮到標題 */
 @media (max-width: 1100px) { .app:has(.modal-bg) .toasts { top: 12px; bottom: auto; } }
-.toasts .toast { position: static; transform: none; pointer-events: auto; max-width: 100%; white-space: pre-line; overflow-wrap: anywhere; }
+/* 提示不擋滑鼠：連續開關 MOD 時，底下那排卡片的開關要按得到；提示上的按鈕照常能按，錯誤訊息要能選字複製 */
+.toasts .toast button, .toasts .toast.error { pointer-events: auto; }
+.toasts .toast { position: static; transform: none; pointer-events: none; max-width: 100%; white-space: pre-line; overflow-wrap: anywhere; }
 .toast-close { margin-left: 12px; background: none; border: 0; color: var(--muted); cursor: pointer; }
 
 /* 總覽的「今天還沒做」 */

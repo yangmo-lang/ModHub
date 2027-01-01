@@ -83,7 +83,9 @@ export default function GachaPlanner({ gameId, group, T, alwaysOpen = false }) {
   const open = alwaysOpen || openSaved;
   const [start, setStart] = useState(auto);
   const [extra, setExtra] = useState(''); // 試算用：預計再存幾抽（不改動實際資源存檔）
-  useEffect(() => { setStart(auto); }, [auto]);
+  // 看內容不看物件：背景補到卡池資料時 group 會換新，紀錄沒變就不要洗掉自己填的
+  const { pity, guaranteed, bannerPaid, gotUp } = auto;
+  useEffect(() => { setStart({ pity, guaranteed, bannerPaid, gotUp }); }, [pity, guaranteed, bannerPaid, gotUp]);
   // 手上的抽卡資源和戰績的角色圖共用，填一次就好；終末地武器池看武庫配額
   const weapon = gameId === 'EFMI' && modelKey === 'efWeapon';
   const [res0, setRes] = useState(() => loadRes(gameId));

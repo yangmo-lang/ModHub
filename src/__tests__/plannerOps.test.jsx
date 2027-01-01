@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
-import { completeEntry, currencyShare, restoreEntry, singleView, targetCosts } from '../lib/plannerOps.js';
+import { completeEntry, currencyShare, entryMaterials, restoreEntry, singleView, targetCosts } from '../lib/plannerOps.js';
 
 const api = {};
 window.modhub = api;
@@ -180,5 +180,40 @@ describe('已有全清', () => {
     await waitFor(() => expect(store.SRMI.entries[0].cur.nodes).toEqual([]));
     await undoLast();
     await waitFor(() => expect(store.SRMI.entries[0].cur.nodes).toEqual(['n1']));
+  });
+});
+
+describe('這個目標需要', () => {
+  it('需要量含使用經驗道具的貨幣，不會比缺口少；扣背包的數字不變', () => {
+    expect(entryMaterials(result, 'k2', 'gold').map((m) => [m.id, m.count])).toEqual([['gem', 20], ['gold', 199]]);
+    const own = { ...result, perEntry: result.perEntry.map((e) => (e.key === 'k2' ? { ...e, materials: [...e.materials, { id: 'gold', count: 50 }] } : e)) };
+    expect(entryMaterials(own, 'k2', 'gold').find((m) => m.id === 'gold').count).toBe(249);
+    expect(targetCosts(own, 'k2', 'gold').gold).toBe(249);
+  });
+});
+
+describe('切走再回來', () => {
+  const calc = async (_g, plan) => ({ materials: [], exp: [], expItemIds: [], notes: [], failed: [], perEntry: plan.entries.map((e) => ({ key: e.key, cfg: e, exp: {}, materials: [], short: {}, shortExp: {} })) });
+  it('停在同一個目標和「只看」；目標不見了就選第一個', async () => {
+    let entries = [entry('p1', '1'), entry('p2', '2')];
+    Object.assign(api, {
+      plannerGet: vi.fn(async () => ({ entries, inventory: {} })), plannerSave: vi.fn(async () => true), plannerCalc: vi.fn(calc),
+      plannerEntities: vi.fn(async () => [{ kind: 'character', id: '1', name: '甲' }, { kind: 'character', id: '2', name: '乙' }]),
+      plannerModel: vi.fn(async () => ({ error: 'x' })), onPlannerProgress: () => () => {},
+    });
+    const open = async () => { const r = render(<Planner gameId="SRMI" gameName="星鐵" showToast={() => {}} />); await screen.findByText(/^只看/); return r; };
+    const active = () => document.querySelector('.pl-entry.active').textContent;
+    const a = await open();
+    fireEvent.click(document.querySelectorAll('.pl-entry')[1]);
+    fireEvent.click(await screen.findByText('只看 乙'));
+    a.unmount();
+    const b = await open();
+    expect(active()).toContain('乙');
+    expect(screen.getByText('只看 乙').className).toContain('active');
+    b.unmount();
+    entries = [entry('p1', '1'), entry('p3', '2')];
+    await open();
+    expect(active()).toContain('甲');
+    expect(screen.getByText('只看 甲').className).not.toContain('active');
   });
 });

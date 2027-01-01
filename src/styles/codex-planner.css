@@ -113,14 +113,19 @@
   .planner .ed-table .sel { width: 100%; max-width: 116px; padding-inline: 4px; }
   .planner .ed-table th, .planner .ed-table td { padding-inline: 4px; }
 }
+/* 三欄時彙總只有 250px：材料名稱和數量自己一行，按鈕與持有數移到下一行，不然文字只剩幾個像素寬 */
+@media (min-width: 901px) and (max-width: 1200px) {
+  .planner .mat-row { flex-wrap: wrap; justify-content: flex-end; }
+  .planner .mat-text { flex-basis: calc(100% - 50px); }
+}
 /* 更窄（最小視窗加大字）：三欄放不下，彙總移到下面，中間才看得到「目標」那一欄 */
 @media (max-width: 900px) {
-  .app .planner { grid-template-columns: 210px minmax(0, 1fr); grid-template-rows: calc(100% - 56px) auto; overflow-y: auto; }
+  .app .planner { grid-template-columns: 210px minmax(0, 1fr); grid-template-rows: calc(100% - 56px) max-content; overflow-y: auto; } /* 用 auto 的話彙總只分到 56px，內容會超出自己的底色 */
   .planner .pl-summary { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); }
 }
 .app.no-cats { grid-template-columns: 124px 1fr; }
 .app.no-cats > .cats { display: none; }
-.planner { flex: 1; min-height: 0; display: grid; grid-template-columns: 250px 1fr 360px; }
+.planner { flex: 1; min-height: 0; display: grid; grid-template-columns: 270px 1fr 360px; }
 .pl-targets, .pl-summary { display: flex; flex-direction: column; min-height: 0; background: var(--panel); }
 .pl-targets { border-right: 1px solid var(--line); }
 .pl-summary { border-left: 1px solid var(--line); }
@@ -131,14 +136,14 @@
 .pl-sync .btn.small { margin: 0; }
 .pl-sync small { color: var(--muted); font-size: 11px; }
 .pl-list { overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
-.pl-entry { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.pl-entry { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
 .pl-entry:hover { background: var(--panel-2); }
 .pl-entry.active { background: #2a2f45; }
 .pl-entry-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .pl-entry-text b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-entry-text small { color: var(--muted); font-size: 12px; }
 .pl-entry .x:focus-visible { opacity: 1 !important; }
-.pl-entry .x { background: none; border: 0; color: var(--muted); font-size: 18px; opacity: 0; }
+.pl-entry .x { flex: none; width: 18px; padding: 0; background: none; border: 0; color: var(--muted); font-size: 18px; opacity: 0; }
 .pl-entry:hover .x { opacity: 1; }
 .pl-entry .x:hover { color: var(--danger); }
 .pl-icon { border-radius: 8px; object-fit: cover; object-position: center top; background: var(--panel-2); flex: none; }

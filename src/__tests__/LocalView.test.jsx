@@ -259,6 +259,8 @@ describe('LocalView 大圖與跳到 MOD', () => {
   it('從小重疊清單點名稱：用全部篩選加上安全的名稱', async () => {
     const pair = { a: list[0], b: list[1], shared: 1, major: false };
     const { props } = renderView({ data: dataOf(list), visibleMods: list, insights: { ...insights, conflictPairs: [pair] } });
+    expect(screen.queryByText('1 組小重疊')).toBeNull(); // 平常不佔工具列
+    fireEvent.click(screen.getByRole('button', { name: '更多動作' }));
     fireEvent.click(screen.getByText('1 組小重疊'));
     fireEvent.click(screen.getByText(/只有小部分重疊/));
     fireEvent.click(screen.getByText('A -Red', { selector: '.cf-mod button' }));

@@ -448,6 +448,8 @@ interface ModhubApi {
   gachaLcxClose(): Promise<any>;
   /** 事件 gacha:progress；回傳取消訂閱的函式 */
   onGachaProgress(cb: (payload: any) => void): () => void;
+  /** 事件 gacha:refreshed；回傳取消訂閱的函式 */
+  onGachaRefreshed(cb: (payload: any) => void): () => void;
   /** hoyo:notes */
   hoyoNotes(): Promise<any>;
   /** hoyo:signStatus */

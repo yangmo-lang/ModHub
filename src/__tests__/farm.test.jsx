@@ -66,3 +66,38 @@ it('天數列表：天賦書的輪替跟著材料走', () => {
   render(<FarmDays gameId="GIMI" materials={[{ id: 'n', name: '「新書」的教導', rarity: 2, uses: ['skill'], short: 3, week: 1 }]} exp={[]} onChange={() => {}} />);
   expect(screen.getByTitle('天賦秘境開放：週二、五、週日')).toBeTruthy();
 });
+
+describe('週本每週次數與沒算到的', () => {
+  const weekly = (id, short) => ({ id, name: id, rarity: 5, uses: ['skill'], short });
+  it('原神每種週本各算，取最久的；第一週當天就能打', () => {
+    const r = estimate('GIMI', [weekly('a', 18), weekly('b', 9)], {}); // 20 次與 10 次
+    expect([r.weekly, r.days]).toEqual([true, 19 * 7 + 1]);
+    expect(estimate('GIMI', [weekly('a', 0.9)], { perDay: 180 }).weekly).toBe(false); // 一次：當天就打完
+  });
+  it('星鐵、絕區零的週本合計每週 3 次；體力比較久時照體力', () => {
+    const echo = (id, short) => ({ id, rarity: 4, uses: ['skill'], short });
+    expect(estimate('SRMI', [echo('110504', 12), echo('110505', 12), echo('110506', 12)], {}).days).toBe(3 * 7 + 1);
+    expect(estimate('ZZMI', [echo('110005', 9)], {}).days).toBe(15);
+    const slow = estimate('ZZMI', [echo('110005', 9)], { perDay: 10 });
+    expect([slow.weekly, slow.days]).toEqual([false, 54]);
+  });
+  it('怪物掉落與倉鼠籠不用體力', () => {
+    expect(guessSource('SRMI', { id: '114013', rarity: 4, uses: ['wstage'] })).toBe('none');
+    expect(guessSource('SRMI', { id: '110183', rarity: 4, uses: ['wstage'] })).toBe('calyx');
+    expect(guessSource('ZZMI', { id: '100941', rarity: 4, uses: ['skill'] })).toBe('none');
+  });
+  it('經驗、信用點沒算到時寫「至少」並點名；都算到就不寫', () => {
+    const mats = [{ id: '110183', name: '月狂獠牙', rarity: 4, uses: ['skill'], short: 139 }, { id: '2', name: '信用點', rarity: 3, uses: ['skill'], short: 1e6 }];
+    const exp = [{ pool: 'hsrChar', label: '角色經驗', shortExp: 1e6 }];
+    const r = render(<FarmDays gameId="SRMI" materials={mats} exp={exp} farm={{}} onChange={() => {}} />);
+    expect(screen.getByText('至少')).toBeTruthy();
+    expect(screen.getByText('沒算：經驗、信用點')).toBeTruthy();
+    r.rerender(<FarmDays gameId="SRMI" materials={mats.slice(0, 1)} exp={[]} farm={{}} onChange={() => {}} />);
+    expect(screen.getByText('大約')).toBeTruthy();
+    expect(screen.queryByText(/^沒算/)).toBeNull();
+  });
+  it('只缺沒算到的：不寫 0 天', () => {
+    render(<FarmDays gameId="SRMI" materials={[]} exp={[{ pool: 'hsrChar', label: '角色經驗', shortExp: 500 }]} farm={{}} onChange={() => {}} />);
+    expect(screen.getAllByText('—')).toHaveLength(2);
+  });
+});

@@ -98,3 +98,12 @@ describe('天數的經驗道具', () => {
     expect(r.stamina).toBe(500);
   });
 });
+
+it('圖鑑的卡池：已結束的排最後', async () => {
+  const H = 3600000;
+  const pool = (name, from, to) => ({ type: '角色卡池', name, start: Date.now() + from * H, end: Date.now() + to * H, items: [] });
+  api.codexGet = vi.fn(async () => ({ gameId: 'SRMI', source: 'nanoka.cc', fetchedAt: 1, sections: [], preview: { note: '', groups: [], pools: [pool('舊池', -90, -9), pool('現在', -5, 50), pool('下一期', 50, 90)], activities: [], news: [] } }));
+  render(<Codex gameId="ZZMI" gameName="絕區零" categories={[]} onShowLocal={() => {}} onFindMods={() => {}} />);
+  await screen.findByText('現在');
+  expect([...document.querySelectorAll('.pool-head b')].map((b) => b.textContent)).toEqual(['現在', '下一期', '舊池']);
+});

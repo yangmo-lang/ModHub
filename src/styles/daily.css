@@ -54,7 +54,8 @@
 /* 絕區零自動每日 */
 .autodaily { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .autodaily .ad-title { font-size: 15px; }
-.ad-body { overflow: auto; padding: 4px 20px 32px; display: flex; flex-direction: column; gap: 12px; max-width: 980px; }
+.ad-body { overflow: auto; padding: 4px 20px 32px; display: flex; flex-direction: column; gap: 12px; }
+.ad-body > * { max-width: 940px; } /* 寬度限制在內容上：限制整個捲動區的話，捲軸會卡在畫面中間，右邊空白處也捲不動 */
 .od-task.open { background: var(--panel-2); }
 .od-task-detail { margin: 2px 0 8px 26px; padding: 10px 12px; border-left: 2px solid var(--accent); background: var(--panel); border-radius: 0 8px 8px 0; }
 .od-detail { display: flex; flex-direction: column; gap: 6px; }
@@ -122,6 +123,21 @@
 .app.has-bg .toolbar, .app.has-bg .viewtabs { background: rgba(20, 22, 28, var(--glass)); }
 .app.has-bg .card { background: rgba(27, 30, 38, var(--glass-card)); }
 .app.has-bg .games, .app.has-bg .cats, .app.has-bg .toolbar, .app.has-bg .viewtabs, .app.has-bg .card { backdrop-filter: blur(8px); }
+/* 沒有自己底色的文字直接疊在圖上會看不清：整頁都是字的捲動區鋪一層底，卡片牆上方的說明列接著工具列的底；卡片之間仍看得到圖。
+   捲動區不加模糊：backdrop-filter 會讓裡面的全螢幕對話框改以它定位 */
+.app.has-bg { --veil: 20, 22, 28; }
+:root:not([data-theme='light']) .app.has-bg { --muted: #b3b9c9; --accent: #98a5ff; --accent-2: #b0b9ff; --danger: #ff9595; } /* 亮圖透過半透明底會把底色提亮，次要文字、連結、錯誤訊息跟著提亮一點 */
+:root[data-theme='light'] .app.has-bg { --veil: 244, 245, 248; --muted: #444a5a; --accent: #3e4cc8; --accent-2: #2f3cac; --danger: #a01010; } /* 淺色反過來：暗圖會把底色壓暗，字要深一點 */
+:root[data-theme='light'] .app.has-bg :is(.g-gap.strong, .warn-text) { color: #8a3c06; }
+.app.has-bg :is(.ad-body, .pl-editor, .blueprint-body, .codex-body:has(> .preview-page)) { background: rgba(var(--veil), var(--glass-card)); }
+.app.has-bg :is(.ad-body, .blueprint-body) { flex: 1; } /* 內容短時底也鋪到最下面，不要切在半空中 */
+.app.has-bg :is(.overview .ov-head, .tag-filter, .online-meta:not(:empty), .author-top, .author-head, .map-bar) { background: rgba(var(--veil), var(--glass)); backdrop-filter: blur(8px); }
+.app.has-bg :is(.bulk-bar, .bp-clip-bar) { background: linear-gradient(rgba(124, 140, 255, 0.12) 0 0), rgba(var(--veil), var(--glass)); }
+.app.has-bg .overview .ov-head { margin: -16px -20px 14px; padding: 16px 20px 12px; }
+.app.has-bg .toolbar + .tag-filter { padding-top: 8px; }
+.app.has-bg .online-meta:not(:empty) { padding-bottom: 10px; }
+/* 空白頁、讀取中、讀取失敗的訊息：只在沒有底的地方補一塊 */
+.app.has-bg .main :is(.empty, .es-fail, .more.error-text, .crash):not(:empty, :is(.modal, .planner, .ad-body, .gacha-body, .blueprint-body, .preview-page) *) { padding: 12px 18px; border-radius: 10px; background: rgba(var(--veil), var(--glass-card)); }
 .bg-settings .bg-row { display: flex; gap: 12px; align-items: center; }
 .bg-preview { width: 128px; aspect-ratio: 16 / 9; border-radius: 8px; border: 1px solid var(--line); background: var(--bg) center / cover no-repeat; display: grid; place-items: center; color: var(--muted); font-size: 12px; flex: none; }
 .bg-settings .bg-ctl { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0; }

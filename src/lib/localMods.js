@@ -72,6 +72,8 @@ export function toggleTagToken(query, tag) {
   return parts.join(' ');
 }
 
+/** 刪除、封存的東西在哪裡（Ctrl+Z 救不回來時告訴使用者） */
+export const GONE_WHERE = { trash: '請到 Windows 的資源回收筒還原', archive: '請到「MOD 檢查 → 封存」還原' };
 /** 遊戲真的會載入：自己啟用，而且所在的分類資料夾沒有整個停用（DISABLED_ 開頭） */
 export const inGame = (m) => Boolean(m.enabled && !m.parentDisabled);
 

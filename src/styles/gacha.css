@@ -128,16 +128,23 @@ textarea.paste { width: 100%; min-height: 90px; background: var(--bg); border: 1
 .g-hitrow { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
 .g-grid-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .g-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
-.g-cell { display: flex; align-items: center; gap: 10px; background: #fff; border-left: 4px solid #a855f7; border-radius: 10px; padding: 8px 10px; }
-.g-cell.g-mid { border-left-color: #eab308; }
-.g-cell.g-top { border-left-color: #f97316; background: #fff7ed; }
+.g-cell { display: flex; align-items: center; gap: 10px; background: #fff; border-left: 4px solid #3b82f6; border-radius: 10px; padding: 8px 10px; }
+.g-cell.g-mid { border-left-color: #a855f7; }
+.g-cell.g-top { border-left-color: #eab308; background: #fffbeb; }
 .g-cell-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .g-cell-text b { color: #1f2328; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .g-cell-text small, .g-cell-num small { color: #5f6675; font-size: 11px; }
 .g-cell-num { display: flex; flex-direction: column; align-items: flex-end; }
-.g-cell-num b { font-size: 22px; font-weight: 900; color: #9333ea; line-height: 1; }
-.g-cell.g-mid .g-cell-num b { color: #8a5200; }
-.g-cell.g-top .g-cell-num b { color: #c2410c; }
+.g-cell-num b { font-size: 22px; font-weight: 900; color: #2563eb; line-height: 1; }
+.g-cell.g-mid .g-cell-num b { color: #9333ea; }
+.g-cell.g-top .g-cell-num b { color: #8a5200; }
+/* 終末地是 6★ 橘、5★ 黃、4★ 紫；其他遊戲是金、紫、藍 */
+.g-grid.ef .g-cell { border-left-color: #a855f7; }
+.g-grid.ef .g-cell.g-mid { border-left-color: #eab308; }
+.g-grid.ef .g-cell.g-top { border-left-color: #f97316; background: #fff7ed; }
+.g-grid.ef .g-cell-num b { color: #9333ea; }
+.g-grid.ef .g-cell.g-mid .g-cell-num b { color: #8a5200; }
+.g-grid.ef .g-cell.g-top .g-cell-num b { color: #c2410c; }
 
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #2a2f45; border: 1px solid var(--accent); padding: 10px 18px; border-radius: 10px; font-size: 13px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4); }
 .toast.error { border-color: var(--danger); background: #3a1f24; }

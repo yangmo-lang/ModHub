@@ -72,6 +72,7 @@ const ModCard = memo(function ModCard({
   const doSetPreview = onSetPreview || (actions?.onSetPreview && (() => actions.onSetPreview(m)));
   const doTags = onTags || (canTag && actions?.onTags && (() => actions.onTags(m)));
   const doTagClick = onTagClick || (actions?.onTagClick && ((tag) => actions.onTagClick(tag)));
+  const doFocus = actions?.onFocus && (() => actions.onFocus(m));
   const doLightbox = onLightbox || (canLightbox && actions?.onLightbox && (() => actions.onLightbox(m)));
 
   // 改名：雙擊名稱進入編輯，Enter 或點別處儲存、Esc 取消
@@ -115,7 +116,7 @@ const ModCard = memo(function ModCard({
     if (selecting || e.ctrlKey || e.metaKey || e.shiftKey) {
       e.preventDefault();
       doSelect({ shift: e.shiftKey });
-    }
+    } else doFocus?.(); // 點過的那張就是接下來空白鍵、F2、Delete 的對象
   };
   return (
     <article className={`card ${m.enabled ? 'on' : 'off'} ${selected ? 'selected' : ''} ${selecting ? 'selecting' : ''} ${hasUpdate ? 'has-update' : ''} ${conflicts?.length ? 'has-conflict' : ''} ${focused ? 'kb-focus' : ''}`} onClick={onCardClick} onMouseDown={onMouseDown} onContextMenu={doContextMenu} aria-selected={selected}
@@ -193,6 +194,7 @@ const ModCard = memo(function ModCard({
           </div>
         )}
         <div className="card-meta">
+          <span className="card-cat">{m.categoryTw || m.category} · </span>
           {m.parentDisabled && <span className="badge manual" title="這個分類的資料夾名稱以 DISABLED 開頭，遊戲不會載入裡面的 MOD。要使用的話，在檔案總管把開頭的 DISABLED_ 刪掉">分類停用中</span>}
           {m.loader === 'eff' ? `EFF${m.effFormat ? ` 格式 ${m.effFormat}` : ''}${m.effId ? ` · id ${m.effId}` : ''}` : `${m.iniCount} 個 ini`} · {fmtDate(m.mtime)}
           {m.origin?.version ? ` · v${String(m.origin.version).replace(/^v/i, '')}` : ''}

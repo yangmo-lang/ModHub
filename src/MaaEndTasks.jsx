@@ -250,7 +250,7 @@ export default function MaaEndTasks({ instanceId, instanceName, onPickWeapons, r
       {err && <div className="error-text">{err}</div>}
       <span className="card-meta">
         勾選、順序與 ⚙ 裡的選項直接寫回 MaaEnd 的設定（config\mxu-MaaEnd.json，第一次會先備份成 .modhub-bak）；沒改過的選項沿用 MaaEnd 的預設值。
-        啟動遊戲的前置任務與切換帳號不在這裡顯示（ModHub 會先透過 XXMI 開遊戲）。
+        啟動遊戲的前置任務與切換帳號不在這裡顯示。
       </span>
     </div>
   );

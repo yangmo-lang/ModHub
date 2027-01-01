@@ -573,6 +573,7 @@ ${modPath}`,
     if (r.response !== 0) return false;
     watcherOf(gameId).own([modPath], e.sender?.id);
     await trashDir(modPath);
+    undo.gone(gameId, `刪除「${name}」`, 'trash');
     forgetUsage(gameId, [modPath]);
     return true;
   });
@@ -662,12 +663,17 @@ ${modPath}`,
     }
     return { done, errors };
   };
+  /** 整批改名、搬移時先不監看資料夾（electron/watcher.cjs 的 pause） */
+  const eachQuiet = async (gameId, who, paths, fn) => {
+    const resume = watcherOf(gameId).pause(who ?? null);
+    try { return await eachMod(paths, fn); } finally { resume(); }
+  };
   // opts.group：同一個 group 的多次呼叫復原時算一筆（例如「只啟用這個」先停用再啟用）
   ipcMain.handle('mods:setEnabledMany', async (e, gameId, paths, enabled, opts = {}) => {
     const who = e.sender?.id;
     const steps = [];
     const usage = usageBatch(gameId);
-    const r = await eachMod(paths, (p) => steps.push(enableStep(gameId, p, enabled, who, usage)));
+    const r = await eachQuiet(gameId, who, paths, (p) => steps.push(enableStep(gameId, p, enabled, who, usage)));
     usage.save();
     undo.record(gameId, opts.label || `${enabled ? '啟用' : '停用'} ${steps.length} 個 MOD`, steps, opts.group);
     return r;
@@ -676,7 +682,7 @@ ${modPath}`,
   const disableMods = async (gameId, paths, label) => {
     const steps = [];
     const usage = usageBatch(gameId);
-    const r = await eachMod(paths, (p) => steps.push(enableStep(gameId, p, false, null, usage)));
+    const r = await eachQuiet(gameId, null, paths, (p) => steps.push(enableStep(gameId, p, false, null, usage)));
     usage.save();
     undo.record(gameId, label, steps);
     return r;
@@ -684,7 +690,7 @@ ${modPath}`,
   ipcMain.handle('mods:moveMany', async (e, gameId, paths, target, opts = {}) => {
     const root = config.modsDirFor(S(), gameById(gameId).id);
     const steps = [];
-    const r = await eachMod(paths, (p) => steps.push({ from: p, to: moveRaw(gameId, root, p, target, e.sender?.id) }));
+    const r = await eachQuiet(gameId, e.sender?.id, paths, (p) => steps.push({ from: p, to: moveRaw(gameId, root, p, target, e.sender?.id) }));
     followPresetsMany(gameId, root, steps);
     undo.record(gameId, opts.label || `移動 ${steps.length} 個 MOD`, steps, opts.group);
     return r;
@@ -731,6 +737,7 @@ ${modPath}`,
     const gone = [];
     const r2 = await eachMod(list, async (p) => { watcherOf(gameId).own([p], e.sender?.id); await trashDir(p); gone.push(p); });
     forgetUsage(gameId, gone);
+    if (gone.length) undo.gone(gameId, gone.length === 1 ? `刪除「${nameOf(gone[0])}」` : `刪除 ${gone.length} 個 MOD`, 'trash');
     return r2;
   });
 
@@ -929,17 +936,21 @@ ${modPath}`,
   ipcMain.handle('archive:archive', async (_e, gameId, paths) => {
     const { id, root } = archiveGame(gameId);
     let saved = 0;
+    const archived = []; // { name, id }
     const r = await fileOps.track('正在封存 MOD', '', () => eachMod(paths, async (p) => {
       scanner.assertInside(root, p);
       const size = (await health.dirStats(p)).size;
       const a = await archive.archiveMod({ gameId: id, modsRoot: root, modPath: p, archiveRoot: archiveRoot(), run7z: installer.run7z, size });
       saved += Math.max(0, size - a.archiveSize);
+      archived.push({ name: nameOf(p), id: a.id });
     }));
+    if (archived.length) undo.gone(gameId, archived.length === 1 ? `封存「${archived[0].name}」` : `封存 ${archived.length} 個 MOD`, 'archive', archived.map((x) => x.id));
     return { ...r, saved };
   });
   ipcMain.handle('archive:restore', async (_e, gameId, archiveId) => {
     const { id, root } = archiveGame(gameId);
     const r = await fileOps.track('正在還原封存的 MOD', root, () => archive.restore({ archiveRoot: archiveRoot(), id: archiveId, modsRoot: root, run7z: installer.run7z, moveDir: installer.moveDirAsync, uniqueTarget: installer.uniqueTarget, scanOpts: scanOptions(id, LIGHT) }));
+    undo.restored(archiveId);
     if (r.movedFrom) followPresets(id, root, r.movedFrom, r.path); // 換了位置：標籤、備註、預設組合跟過去
     return r;
   });

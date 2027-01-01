@@ -60,6 +60,9 @@ async function withRetry(fn, { tries = 3, baseMs = 700, retryIf = isTransient, s
 /** 預設逾時：伺服器一直不回應時，不讓畫面轉圈好幾分鐘（Node 的 fetch 預設要 300 秒才放棄） */
 const DEFAULT_TIMEOUT_MS = 30000;
 
+/** 有人在畫面前等的讀取（清單）：10 秒沒回應就放棄、不再重試逾時；馬上失敗的連線錯誤照常重試 */
+const INTERACTIVE = { timeoutMs: 10000, retryTimeouts: false };
+
 const hostOf = (url) => { try { return new URL(url).hostname; } catch { return String(url); } };
 function timeoutError(url, ms) {
   const e = new Error(`連線逾時（${hostOf(url)} 超過 ${Math.round(ms / 1000)} 秒沒有回應）`);
@@ -96,9 +99,9 @@ async function readBody(url, r, how, timeoutMs = DEFAULT_TIMEOUT_MS) {
 
 /**
  * 和 fetch 一樣，但遇到斷線、逾時或 HTTP 429/5xx 會自動重試（預設只重試 GET，POST 要明確 retryPost）。
- * 每次嘗試各自有 timeoutMs 的逾時（預設 30 秒，0 = 不限）
+ * 每次嘗試各自有 timeoutMs 的逾時（預設 30 秒，0 = 不限）；retryTimeouts = false：逾時就不再試
  */
-async function retryFetch(url, init = {}, { tries = 3, retryPost = false, sleep, timeoutMs = DEFAULT_TIMEOUT_MS, fetchImpl = (...a) => fetch(...a) } = {}) {
+async function retryFetch(url, init = {}, { tries = 3, retryPost = false, retryTimeouts = true, sleep, timeoutMs = DEFAULT_TIMEOUT_MS, fetchImpl = (...a) => fetch(...a) } = {}) {
   const method = String(init.method || 'GET').toUpperCase();
   const once = () => fetchWithTimeout(url, init, { timeoutMs, fetchImpl });
   if (method !== 'GET' && method !== 'HEAD' && !retryPost) return once();
@@ -113,7 +116,7 @@ async function retryFetch(url, init = {}, { tries = 3, retryPost = false, sleep,
       throw e;
     }
     return r;
-  }, { tries, sleep, signal: init.signal });
+  }, { tries, sleep, signal: init.signal, retryIf: (e) => isTransient(e) && (retryTimeouts || !e.timeout) });
 }
 
 async function fetchJson(url, { headers = {}, method = 'GET', body, retry } = {}) {
@@ -289,4 +292,4 @@ function safeFileName(name, fallback = 'download.bin') {
   return n && n !== '.' && n !== '..' ? n.slice(0, 180) : fallback;
 }
 
-module.exports = { UA, DEFAULT_TIMEOUT_MS, fetchJson, getText, retryFetch, fetchWithTimeout, withRetry, isTransient, download, safeFileName };
+module.exports = { UA, DEFAULT_TIMEOUT_MS, INTERACTIVE, fetchJson, getText, retryFetch, fetchWithTimeout, withRetry, isTransient, download, safeFileName };

@@ -1,5 +1,5 @@
 // 操作復原：啟用 / 停用、移動、改名其實都是「資料夾改名」，記下每一步的 from → to，復原時反過來改回去
-// 刪除不在這裡（已經移到資源回收筒，從回收筒還原即可）
+// 刪除、封存不能這樣復原（在資源回收筒、封存清單），只記一筆記號：不記的話 Ctrl+Z 會去復原更早、不相干的操作
 const fs = require('node:fs');
 const path = require('node:path');
 const { fsError } = require('./scanner.cjs');
@@ -59,9 +59,24 @@ function createUndo({ max = MAX, now = () => Date.now() } = {}) {
     return seq;
   }
 
+  /** 記下「東西已經不在原位」的操作；where：'trash' | 'archive'；ids：封存的 id，還原時用來拿掉記號 */
+  function gone(gameId, label, where, ids = []) {
+    stack.push({ id: ++seq, gameId, label, steps: [], gone: where, ids: [...ids], group: null, at: now() });
+    const mine = stack.filter((x) => x.gameId === gameId);
+    if (mine.length > max) stack.splice(stack.indexOf(mine[0]), 1);
+  }
+
+  /** 封存的東西還原了：整批都還原後拿掉那筆記號，不然 Ctrl+Z 還會叫人去還原 */
+  function restored(archiveId) {
+    const i = stack.findIndex((x) => x.gone && x.ids.includes(archiveId));
+    if (i < 0) return;
+    stack[i].ids = stack[i].ids.filter((x) => x !== archiveId);
+    if (!stack[i].ids.length) stack.splice(i, 1);
+  }
+
   const peek = (gameId) => {
     const top = lastOf(gameId);
-    return top ? { id: top.id, label: top.label, count: top.steps.length, at: top.at } : null;
+    return top ? { id: top.id, label: top.label, count: top.steps.length, at: top.at, ...(top.gone && { gone: top.gone }) } : null;
   };
 
   /**
@@ -72,6 +87,7 @@ function createUndo({ max = MAX, now = () => Date.now() } = {}) {
     const top = lastOf(gameId);
     if (!top) return null;
     stack.splice(stack.indexOf(top), 1);
+    if (top.gone) return { label: top.label, done: 0, errors: [], gone: top.gone };
     const errors = [];
     const locked = []; // 被別的程式占用、關掉就能再試的步驟
     let done = 0;
@@ -114,7 +130,7 @@ function createUndo({ max = MAX, now = () => Date.now() } = {}) {
     return { label: top.label, done, errors };
   }
 
-  return { record, peek, undo, _stack: stack };
+  return { record, gone, restored, peek, undo, _stack: stack };
 }
 
 module.exports = { createUndo, MAX };

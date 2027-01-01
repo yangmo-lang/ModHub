@@ -260,6 +260,7 @@ contextBridge.exposeInMainWorld('modhub', {
   gachaLcxRead: (accountId) => ipcRenderer.invoke('gacha:lcxRead', accountId),
   gachaLcxClose: () => ipcRenderer.invoke('gacha:lcxClose'),
   onGachaProgress: on('gacha:progress'),
+  onGachaRefreshed: on('gacha:refreshed'),
   hoyoNotes: () => ipcRenderer.invoke('hoyo:notes'),
   hoyoSignStatus: () => ipcRenderer.invoke('hoyo:signStatus'),
   hoyoSign: (gameId) => ipcRenderer.invoke('hoyo:sign', gameId),

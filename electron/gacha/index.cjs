@@ -146,22 +146,60 @@ function register(ipcMain, ctx) {
   // ---- 終末地卡池內容快取（UP 角色、立繪）：存在 _meta 資料夾，不會被當成帳號 ----
   const poolsFile = () => path.join(dir('EFMI'), '_meta', 'pools.json');
   const loadPools = () => { try { return JSON.parse(fs.readFileSync(poolsFile(), 'utf8')); } catch { return {}; } };
-  async function refreshPoolInfo(provider, serverId, records) {
+  /**
+   * @param force 使用者按了更新：剛才連不上也再查一次
+   * @returns 查到了新的內容（畫面要重讀）
+   */
+  async function refreshPoolInfo(provider, serverId, records, force = false) {
+    if (!force && coolingDown('EFMI')) return false;
     const cache = loadPools();
-    const ids = [...new Set(records.map((r) => r.bannerId).filter(Boolean)), 'standard'];
+    const ids = ['standard', ...new Set(records.map((r) => r.bannerId).filter(Boolean))]; // 常駐名單每個卡池判斷歪都要用，先查
+    let wrote = false;
+    let failed = 0; // 連續幾個失敗
     let changed = false;
     for (const id of ids) {
       const c = cache[id];
       // 查到的不再查；查不到的（舊卡池）一天最多重試一次
       if (c && (c.up6 || c.all6?.length || Date.now() - (c.fetchedAt || 0) < 86400000)) continue;
-      const info = await ef.fetchPoolContent(provider, serverId, id);
+      let info;
+      try { info = await ef.fetchPoolContent(provider, serverId, id); } catch (e) {
+        // 連不上：不能記成查無（一整天不會再查），剩下的也不用一個一個等逾時。
+        // 官方有回應、只是這一個出錯就先跳過，不要擋住後面的；連續三個都這樣才當成整個壞了
+        failedAt.set('EFMI', Date.now());
+        if (++failed >= 3 || !(/^HTTP \d/.test(e.message) || e.name === 'SyntaxError')) break;
+        continue;
+      }
+      failed = 0;
       cache[id] = info || { missing: true, fetchedAt: Date.now() };
-      changed = true;
+      wrote = true;
+      if (info) changed = true;
     }
-    if (changed) {
+    if (wrote) {
       fs.mkdirSync(path.dirname(poolsFile()), { recursive: true });
       fs.writeFileSync(poolsFile(), JSON.stringify(cache));
     }
+    return changed;
+  }
+
+  // ---- 畫面先用本機有的資料，這些在背景補；真的有新內容才通知畫面重讀 ----
+  const failedAt = new Map(); // 遊戲 → 上次連不上的時間：離線時不要每切一次帳號都再等一輪逾時
+  const coolingDown = (gameId) => Date.now() - (failedAt.get(gameId) || 0) < 10 * 60 * 1000;
+  const refreshing = new Map(); // 遊戲 → { done, next }：同一個遊戲同時只跑一個
+  /** @param run 回傳有沒有新內容。正在跑時先記著，跑完再接著跑最後一次要求的（可能是另一個帳號，卡池不同） */
+  function refreshLater(gameId, run) {
+    const cur = refreshing.get(gameId);
+    if (cur) { cur.next = run; return cur.done; }
+    const me = { next: run };
+    me.done = (async () => {
+      while (me.next) {
+        const job = me.next;
+        me.next = null;
+        if (await job().catch(() => false)) ctx.emit('gacha:refreshed', { gameId });
+      }
+      refreshing.delete(gameId);
+    })();
+    refreshing.set(gameId, me);
+    return me.done;
   }
 
   /** 上次更新已經超過官方保留期限：中間抽的可能查不到了，更新完要講，不然看起來像是完整的 */
@@ -182,7 +220,7 @@ function register(ipcMain, ctx) {
     if (!data.records.length && !data.history) return { data, added: 0, warning, empty: true };
     save('EFMI', data);
     progress({ stage: '讀取卡池資訊' });
-    await refreshPoolInfo(auth.provider, auth.serverId, data.records).catch(() => {});
+    await refreshLater('EFMI', () => refreshPoolInfo(auth.provider, auth.serverId, data.records, true));
     return { data, added: records.length, warning: joinWarn(warning, lostNote('EFMI', old)) };
   }
 
@@ -360,6 +398,7 @@ function register(ipcMain, ctx) {
   // ---- 圖像化總覽 ----
   const iconMapCache = new Map(); // gameId → { sig, map }
   const HAS_CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
+  const codexWait = new Set(); // 正在等第一份圖鑑的遊戲
   async function iconMap(gameId) {
     try {
       const codexFile = path.join(ctx.userData(), 'codex', `${gameId}.json`);
@@ -371,9 +410,17 @@ function register(ipcMain, ctx) {
         return { ...hit.map };
       }
       // 有舊的圖鑑快取就先用：離線或網路很慢時，看舊紀錄不必等圖鑑下載（新的在背景更新，下次打開生效）
-      const cached = readCodexCache(ctx.userData(), gameId);
-      if (cached) Promise.resolve(ctx.getCodex(gameId)).catch(() => {});
-      const c = cached || await ctx.getCodex(gameId);
+      const c = readCodexCache(ctx.userData(), gameId);
+      const fresh = Promise.resolve(ctx.getCodex(gameId));
+      if (!c) {
+        // 還沒有圖鑑：先不顯示頭像，抓到再通知畫面補上
+        if (!codexWait.has(gameId)) {
+          codexWait.add(gameId);
+          fresh.then(() => { if (readCodexCache(ctx.userData(), gameId)) ctx.emit('gacha:refreshed', { gameId }); }).catch(() => {}).finally(() => codexWait.delete(gameId));
+        } else fresh.catch(() => {});
+        return {};
+      }
+      fresh.catch(() => {});
       const map = {};
       for (const s of c.sections) for (const it of s.items) {
         if (!it.icon) continue;
@@ -385,18 +432,15 @@ function register(ipcMain, ctx) {
     } catch { return {}; }
   }
 
-  const bannerFailedAt = new Map();
-
   // ---- bannerhistory 的卡池歷史（星鐵 / 絕區零）：用來對照每一抽當時的 UP，快取 12 小時，失敗就用舊的 ----
   // 舊版快取沒有 kind（分不出贈送、自選名單）：不管多新都重抓；抓不到才沿用，由 visual.markUpGuess 標成不確定
-  async function bannerPools(gameId) {
-    if (gameId !== 'SRMI' && gameId !== 'ZZMI' && gameId !== 'GIMI') return [];
+  /** @returns 卡池有沒有變（畫面要重讀） */
+  async function refreshBanners(gameId) {
     const f = path.join(dir(gameId), '_meta', 'bannerhistory.json');
     let cache = null;
     try { cache = JSON.parse(fs.readFileSync(f, 'utf8')); } catch {}
-    if (cache && visual.hasPoolKinds(cache.pools) && Date.now() - cache.fetchedAt < 12 * 3600 * 1000) return cache.pools;
-    // 剛失敗過就直接用舊的：離線時不要每切一次帳號都再等一輪逾時
-    if (Date.now() - (bannerFailedAt.get(gameId) || 0) < 10 * 60 * 1000) return cache?.pools || [];
+    if (cache && visual.hasPoolKinds(cache.pools) && Date.now() - cache.fetchedAt < 12 * 3600 * 1000) return false;
+    if (coolingDown(gameId)) return false;
     try {
       const html = await require('../net.cjs').getText(schedule.bhUrl(gameId), { headers: { Accept: 'text/html' }, timeoutMs: 8000 });
       const pools = schedule.parseBannerHistory(html)
@@ -405,10 +449,10 @@ function register(ipcMain, ctx) {
       if (!pools.length) throw new Error('沒有卡池資料');
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, JSON.stringify({ fetchedAt: Date.now(), pools }));
-      return pools;
+      return JSON.stringify(pools) !== JSON.stringify(cache?.pools);
     } catch {
-      bannerFailedAt.set(gameId, Date.now());
-      return cache?.pools || [];
+      failedAt.set(gameId, Date.now());
+      return false;
     }
   }
 
@@ -430,8 +474,8 @@ function register(ipcMain, ctx) {
     if (gameId === 'EFMI') {
       const provider = d.account.provider || 'gryphline';
       const serverId = d.account.serverId || (provider === 'gryphline' ? '2' : '1');
-      await refreshPoolInfo(provider, serverId, d.records).catch(() => {});
-    }
+      refreshLater(gameId, () => refreshPoolInfo(provider, serverId, d.records));
+    } else refreshLater(gameId, () => refreshBanners(gameId));
     const icons = await iconMap(gameId);
     // 官方統計裡的圖示也加進去（逐抽格子用）
     if (d.official?.types) {
@@ -446,7 +490,7 @@ function register(ipcMain, ctx) {
       // 沒有官方 UP 資料的卡池：依常駐名單與角色實裝順序推斷 UP / 歪（包含歪出以前的限定角色）；武器池共用常駐武器名單
       v = visual.refineEndfieldUps(v, { standard: pools.standard?.all6 || [], order: endfieldOrder(), poolInfo: pools });
     } else {
-      const bhPools = await bannerPools(gameId);
+      const bhPools = readBanners(gameId);
       v = gameId === 'SRMI' ? visual.buildHsr(d.records, icons, { bhPools })
         : gameId === 'GIMI' ? visual.buildGi(d.records, icons, { bhPools })
           : visual.buildZzz(d.records, d.official, icons, { bhPools });

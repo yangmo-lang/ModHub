@@ -179,18 +179,41 @@ async function readImageSize(file) {
   }
 }
 
-/** 簡單的併發限制：同時最多 max 個工作在跑 */
-function limiter(max) {
+const BATCH_MS = 50; // 這段時間內一起來的算同一批（同一個畫面的圖）
+
+/**
+ * 併發限制：同時最多 max 個工作在跑。後來的一批先做，不然快速捲過去的幾百張排在前面，眼前的圖要等十幾秒；
+ * 同一批照先後做，畫面才會由上往下出現。舊的最後仍會做完
+ */
+function limiter(max, { now = Date.now } = {}) {
   let active = 0;
-  const queue = [];
+  const batches = []; // { at, jobs }，最後一個最新
+  const add = (job) => {
+    const last = batches[batches.length - 1];
+    if (last && now() - last.at < BATCH_MS) last.jobs.push(job);
+    else batches.push({ at: now(), jobs: [job] });
+  };
   const next = () => {
-    if (active >= max || !queue.length) return;
+    if (active >= max || !batches.length) return;
     active++;
-    const { fn, resolve, reject } = queue.shift();
+    const batch = batches[batches.length - 1];
+    const { fn, resolve, reject } = batch.jobs.shift();
+    if (!batch.jobs.length) batches.pop();
     Promise.resolve().then(fn).then(resolve, reject).finally(() => { active--; next(); });
   };
-  const run = (fn) => new Promise((resolve, reject) => { queue.push({ fn, resolve, reject }); next(); });
-  run.pending = () => active + queue.length;
+  const run = (fn, key) => new Promise((resolve, reject) => { add({ fn, key, resolve, reject }); next(); });
+  run.pending = () => active + batches.reduce((n, b) => n + b.jobs.length, 0);
+  /** 還在排隊的又被要了一次（捲回來、切分類重畫）：移到最新的一批 */
+  run.touch = (key) => {
+    for (const b of batches) {
+      const i = b.jobs.findIndex((j) => j.key === key);
+      if (i < 0) continue;
+      const [job] = b.jobs.splice(i, 1);
+      if (!b.jobs.length) batches.splice(batches.indexOf(b), 1);
+      add(job);
+      return;
+    }
+  };
   return run;
 }
 
@@ -226,7 +249,7 @@ async function getThumbAsync(dir, file, width, make, { limit = defaultLimit, sta
   }
   const out = path.join(dir, thumbName(file, st, w));
   try { await fs.promises.access(out); return rememberDecision(dKey, out); } catch {}
-  if (inflight.has(out)) return inflight.get(out);
+  if (inflight.has(out)) { limit.touch?.(out); return inflight.get(out); }
   const job = limit(async () => {
     try { await fs.promises.access(out); return rememberDecision(dKey, out); } catch {}
     let size = null;
@@ -251,7 +274,7 @@ async function getThumbAsync(dir, file, width, make, { limit = defaultLimit, sta
     }
     await fs.promises.rename(tmp, out);
     return rememberDecision(dKey, out);
-  }).finally(() => inflight.delete(out));
+  }, out).finally(() => inflight.delete(out));
   inflight.set(out, job);
   return job;
 }

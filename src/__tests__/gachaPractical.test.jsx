@@ -85,3 +85,29 @@ describe('大保底提示', () => {
     expect(startFromGroup({ banners: [] }).guaranteed).toBe(false);
   });
 });
+
+describe('卡池分頁', () => {
+  afterEach(cleanup);
+  it('花費頁只亮花費；切走再回來停在同一個卡池，沒有那個卡池就回第一個', async () => {
+    const g = (key, label) => ({ key, label, pulls: 1, pityNow: 0, pityMax: 90, banners: [] });
+    let groups = [g('hsr:11', '角色池'), g('hsr:12', '光錐池')];
+    api.gachaAccounts = vi.fn(async () => [{ id: '1', uid: '1' }]);
+    api.gachaVisual = vi.fn(async () => ({ account: { id: '1' }, updatedAt: Date.now(), recordCount: 1, totals: { pulls: 2, source: 'records' }, groups }));
+    api.gachaGet = vi.fn(async () => ({ records: [] }));
+    const open = () => render(<Gacha gameId="SRMI" gameName="星鐵" showToast={() => {}} />);
+    const active = () => [...document.querySelectorAll('.g-tabs .active')].map((b) => b.textContent);
+    const a = open();
+    fireEvent.click(await screen.findByText('💰 花費'));
+    expect(active()).toEqual(['💰 花費']);
+    fireEvent.click(screen.getByText('光錐池'));
+    a.unmount();
+    const b = open();
+    await screen.findByText('💰 花費');
+    expect(active()).toEqual(['光錐池1']);
+    b.unmount();
+    groups = groups.slice(0, 1);
+    open();
+    await screen.findByText('💰 花費');
+    expect(active()).toEqual(['角色池1']);
+  });
+});

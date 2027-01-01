@@ -17,7 +17,7 @@ import { CHAIN_SETTINGS_EVENT } from './lib/gotoChain.js';
 import { SETTINGS_SECTIONS } from './lib/settingsSections.js';
 import { setRecordsTab } from './lib/recordsTab.js';
 import { openCodexSection } from './lib/codexSection.js';
-import { ALL, UNCAT, EMPTY_FACET, loadSidebarPrefs, saveSidebarPrefs, loadModSort, saveModSort, sortMods, facetIsActive, facetOptionsOf, splitCategories, missingCharsOf, filterMods, inGame, skippedNote, nameQuery } from './lib/localMods.js';
+import { ALL, UNCAT, EMPTY_FACET, loadSidebarPrefs, saveSidebarPrefs, loadModSort, saveModSort, sortMods, facetIsActive, facetOptionsOf, splitCategories, missingCharsOf, filterMods, GONE_WHERE, inGame, skippedNote, nameQuery } from './lib/localMods.js';
 
 // 分頁：切到才載入
 const Overview = lazyRetry(() => import('./Overview.jsx'));
@@ -404,20 +404,20 @@ export default function App() {
   openDailyRef.current = (g) => openFromOverview(g, 'daily');
 
   // 執行會改動 MOD 的操作；做完重新掃描。這次操作有記到復原紀錄的話，訊息旁邊出現「復原」
-  const act = async (fn, okMsg) => {
+  const act = async (fn, okMsg, slot) => {
     setBusy(true);
     const start = Date.now() - 50;
     const fixes = fixesNow(scanId);
     try {
       await fn();
-      if (okMsg) showToast(okMsg);
+      if (okMsg) showToast(okMsg, 'info', null, slot);
     } catch (e) {
       showToast(errText(e), 'error');
     } finally {
       await rescan();
     }
     const top = await api.undoPeek?.(scanId).catch(() => null);
-    if (top && top.at >= start) attachToast({ label: '復原', run: undoLast });
+    if (top && !top.gone && top.at >= start) attachToast({ label: '復原', run: undoLast });
     tellFixes(scanId, fixes, showToast);
   };
   const undoLast = async () => {
@@ -426,6 +426,7 @@ export default function App() {
     try {
       const r = await api.undoMod(scanId);
       if (!r) showToast('沒有可以復原的操作');
+      else if (r.gone) showToast(`${r.label}不能在這裡復原：${GONE_WHERE[r.gone]}。再按一次 Ctrl+Z 會復原更早的操作`, 'error');
       else if (r.errors.length) showToast(`${r.label}：${r.done ? `復原了 ${r.done} 個，` : '沒有復原：'}${r.errors.length} 個失敗：${r.errors[0]}`, 'error');
       else showToast(`已復原：${r.label}（遊戲內按 F10 重新載入）`);
     } catch (e) {
@@ -459,7 +460,7 @@ export default function App() {
       ? data.mods.filter((x) => x.enabled && x.category === m.category && x.path !== m.path) : [];
     const also = m.parentDisabled && !m.enabled ? '。所在的分類停用中，遊戲還是不會載入' : others.length ? `。同角色另有啟用中：${others.slice(0, 2).map((x) => x.name).join('、')}${others.length > 2 ? ` 等 ${others.length} 個` : ''}` : '';
     setFlip(m.path);
-    return act(() => api.setEnabled(scanId, m.path, !m.enabled), `${m.enabled ? '已停用' : '已啟用'}：${m.name}（遊戲內按 F10 重新載入）${also}`).finally(() => setFlip(''));
+    return act(() => api.setEnabled(scanId, m.path, !m.enabled), `${m.enabled ? '已停用' : '已啟用'}：${m.name}（遊戲內按 F10 重新載入）${also}`, 'toggle').finally(() => setFlip(''));
   };
   // 刪除 = 移到資源回收筒（主程序會先跳確認視窗）；按取消就不顯示訊息
   const trash = async (m) => {
@@ -536,6 +537,8 @@ export default function App() {
     }
     installFiles(files);
   };
+  /** 搜尋的角色還沒有 MOD、只對得到一位：直接給去線上找的按鈕 */
+  const searchedChar = query && missingChars.length === 1 ? missingChars[0] : null;
   /** 去線上搜這個角色（空字串 = 清掉搜尋） */
   const findOnline = (c) => { setOnlineSeed({ term: c ? c.en || c.name : '', charId: c?.id || '', n: Date.now() }); setView('online'); };
   const catChar = data.categories.find((c) => c.name === category)?.character || null;
@@ -845,7 +848,7 @@ export default function App() {
           missingChars={missingChars} showMissing={showMissing} setShowMissing={setShowMissing} createCat={sbCreateCat}
           onEditCategory={sbEditCategory}
           conflictsByCat={insights.conflictsByCat}
-          onPickMissing={view === 'online' ? sbPickMissing : null}
+          onPickMissing={sbPickMissing}
           onDropFiles={isEff ? null : sbDropFiles}
           onDropMods={isEff ? null : sbDropMods}
         />
@@ -927,7 +930,8 @@ export default function App() {
             toggle={toggle} trash={trash} moveMod={moveMod} insights={insights}
             settings={state?.settings || {}} gameName={game?.short || ''}
             onSaveSettings={async (patch) => { await api.saveSettings(patch); await loadState(); }}
-            category={category} findOnline={catChar && { name: catChar.nameTw, open: () => findOnline(catChar) }}
+            category={category} xxmiOk={xxmiOk} onOpenXxmi={() => launchGame(true)}
+            findOnline={searchedChar ? { name: searchedChar.nameTw, open: () => findOnline(searchedChar) } : catChar && !query ? { name: catChar.nameTw, open: () => findOnline(catChar) } : null}
             facetActive={facetActive} onClearFacet={() => setFacet((f) => ({ ...EMPTY_FACET, hasMods: f.hasMods }))}
             fixRequest={fixRequest} onFixHandled={() => setFixRequest(null)}
             onOpenOnline={() => setView('online')} onShowWelcome={() => setWelcome(true)}
@@ -954,7 +958,13 @@ export default function App() {
           onDone={(p, fixes) => {
             const doneId = installing.id;
             const doneGame = installing.gameId;
-            showToast(`已安裝到 ${p}（遊戲內按 F10 重新載入）`);
+            // 整條路徑太長又看不出重點：講名稱和分類，並可以直接跳過去看（裝到 EFF 的不在這個清單）
+            const [folder, mod] = String(p).split(/[\\/]/).slice(-2);
+            const gameDir = state?.games.find((g) => g.id === doneGame)?.modsDir || '';
+            const inMods = Boolean(gameDir) && String(p).toLowerCase().startsWith(gameDir.toLowerCase());
+            const place = inMods && String(p).split(/[\\/]/).length > gameDir.split(/[\\/]/).length + 1 ? data.categories.find((c) => c.name === folder)?.displayName || folder : '';
+            const modName = mod.replace(/^DISABLED_/i, '');
+            showToast(`${place ? `已安裝「${modName}」到 ${place}` : `已安裝「${modName}」`}（遊戲內按 F10 重新載入）`, 'info', inMods ? { label: '在清單裡看', plain: true, run: () => showInstalled(doneGame, p) } : null);
             tellFixes(doneGame, fixes, showToast);
             if (doneGame === gameId) rescan();
             // 連續安裝接力：還有其他待安裝（未按稍後）的工作時自動接開下一個

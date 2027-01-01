@@ -39,6 +39,7 @@ function register(ipcMain, ctx) {
   }
   let efData = null;
   let efLoading = null;
+  const EF_WAIT_MS = 4000;
 
   const readPlans = () => readJson(plansFile(), () => ({}), { validate: isObject });
   const writePlans = (all) => writeJson(plansFile(), all, { space: 1, backup: true });
@@ -88,12 +89,33 @@ function register(ipcMain, ctx) {
     .openEndfield({ login: require('../gacha/login.cjs'), prev: require('../overview.cjs').readRecords(ctx.userData())?.EFMI, onProgress: p })))({ onProgress });
 
   // ---------- 終末地資料 ----------
+  /** 用到舊資料的合成一行：離線時十幾個目標各講一次會洗版 */
+  const staleNote = (models) => {
+    const old = [...new Map(models.filter((m) => m.staleAt).map((m) => [m.name, m])).values()];
+    if (!old.length) return [];
+    const at = day(Math.min(...old.map((m) => m.staleAt)));
+    return [old.length === 1 ? `讀不到最新資料，${old[0].name}用的是 ${at} 下載的養成資料` : `讀不到最新資料，${old[0].name}等 ${old.length} 個目標用的是 ${at} 下載的養成資料`];
+  };
   async function ef(force = false) {
     if (efData && !force) return efData;
     if (!efLoading) {
-      efLoading = endfield.loadEndfield(ctx.userData(), { force, onProgress: (p) => ctx.emit('planner:progress', { gameId: 'EFMI', ...p }) })
+      const job = endfield.loadEndfield(ctx.userData(), { force, onProgress: (p) => ctx.emit('planner:progress', { gameId: 'EFMI', ...p }) })
         .then((d) => { efData = d; return d; })
-        .finally(() => { efLoading = null; });
+        .finally(() => { if (efLoading === job) efLoading = null; });
+      efLoading = job;
+      if (!force && endfield.cachedDataFiles(path.join(ctx.userData(), 'planner')).length) {
+        // 本機有上次的資料：官方沒回應時最多等 4 秒就先用，背景抓到新的再換
+        let timer;
+        const old = new Promise((r) => { timer = setTimeout(r, EF_WAIT_MS); })
+          .then(() => endfield.loadEndfield(ctx.userData(), { fetchManifest: async () => null }))
+          .then((d) => {
+            if (efData) return efData; // 剛好抓完
+            job.then(() => { catalogs.delete('EFMI'); for (const k of models.keys()) if (k.startsWith('EFMI:')) models.delete(k); }, () => {});
+            return d;
+          });
+        efLoading = Promise.race([job, old]).finally(() => clearTimeout(timer));
+        job.finally(() => { efLoading = null; }).catch(() => {});
+      }
     }
     return efLoading;
   }
@@ -185,11 +207,11 @@ function register(ipcMain, ctx) {
         const hit = await disk.get(gameId, `${kind}:${id}`, version, () => {
           if (!version) throw new Error('讀不到遊戲資料版本（沒有連上網路？）');
           return nanoka.buildModel(gameId, kind, id, version, { name: meta.name, icon: meta.icon, rarity: meta.rarity });
-        });
+        }, { onFresh: () => models.delete(key) });
         m = hit.data;
         if (hit.staleAt) {
           ttl = STALE_MEMO_MS;
-          m = { ...m, notes: [...(m.notes || []), `讀不到最新資料，${m.name}用的是 ${day(hit.staleAt)} 下載的養成資料`] };
+          m = { ...m, staleAt: hit.staleAt };
         }
       }
       models.set(key, { until: Date.now() + ttl, value: m });
@@ -217,7 +239,7 @@ function register(ipcMain, ctx) {
           const hit = await disk.get(gameId, 'items', version, () => {
             if (!version) throw new Error('讀不到遊戲資料版本');
             return nanoka.itemCatalog(gameId, version);
-          });
+          }, { onFresh: () => catalogs.delete(gameId) });
           items = hit.data;
           if (hit.staleAt) ttl = STALE_MEMO_MS;
         } catch {
@@ -295,7 +317,7 @@ function register(ipcMain, ctx) {
       })),
       expItemIds: [...expItemIds],
       failed,
-      notes: [...new Set([...list.flatMap((x) => x.model.notes || []), ...(note ? [note] : [])])],
+      notes: [...new Set([...list.flatMap((x) => x.model.notes || []), ...staleNote(list.map((x) => x.model)), ...(note ? [note] : [])])],
     };
   });
   async function cnSync({ gameId, role, login, hoyosync, plan, onProgress }) {

@@ -367,6 +367,9 @@ function PreviewPage({ codex, modCount, onSelect, cardEssProps }) {
     for (const s of codex.sections) for (const it of s.items) m.set(`${it.kind}:${it.id}`, it);
     return m;
   }, [codex]);
+  // 已結束的排最後：打開這頁是要看現在和接下來的卡池
+  const ended = (x) => poolStatus(x).cls === 'ended';
+  const pools = [...p.pools].sort((a, b) => ended(a) - ended(b));
   return (
     <div className="preview-page">
       <p className="preview-note">{p.note}</p>
@@ -385,7 +388,7 @@ function PreviewPage({ codex, modCount, onSelect, cardEssProps }) {
         <section className="pv-section">
           <h3>{codex.gameId === 'EFMI' ? '目前卡池' : '近期與未來卡池'}<span>{p.pools.length}</span></h3>
           <div className="pool-list">
-            {p.pools.map((pool, i) => {
+            {pools.map((pool, i) => {
               const st = poolStatus(pool);
               return (
                 <div key={i} className={`pool ${st.cls}`}>

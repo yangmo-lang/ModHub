@@ -9,14 +9,14 @@ export default function FarmDays({ gameId, materials, exp, farm = {}, onChange }
   const st = STAMINA[gameId] || { name: '體力', perDay: 0 };
   const table = SOURCES[gameId] || {};
   const res = useMemo(() => estimate(gameId, [...materials, ...expMaterials(exp)], farm), [gameId, materials, exp, farm]);
-  const expLeft = res.rows.filter((r) => r.isExp && !r.stamina);
   const setFarm = (patch) => onChange({ ...farm, ...patch });
   const setSource = (id, v) => setFarm({ sources: { ...(farm.sources || {}), [id]: v } });
   const days = res.days;
   const noTable = !STAMINA[gameId]; // 鳴潮、終末地沒有內建掉落資料：顯示 0 會讓人以為不用刷
   const counted = res.rows.filter((r) => r.stamina > 0).length;
-  const skipped = res.rows.filter((r) => !r.isExp).length - res.rows.filter((r) => !r.isExp && r.stamina > 0).length;
-  const blank = noTable && !counted && res.rows.length > 0;
+  const skipped = res.rows.filter((r) => !r.isExp && !r.stamina && !res.left.includes(r.name)).length; // 貨幣另外點名
+  const least = counted > 0 && days >= 1 && res.left.length > 0; // 還有沒算到的：數字只是下限
+  const blank = !counted && res.rows.length > 0 && (noTable || res.left.length > 0);
   const eta = !blank && days != null && days > 0 ? (() => {
     const d = new Date(Date.now() + Math.ceil(days) * 86400000);
     return `${d.getMonth() + 1}/${d.getDate()}`;
@@ -30,18 +30,15 @@ export default function FarmDays({ gameId, materials, exp, farm = {}, onChange }
           <small>{st.name}</small>
         </div>
         <div>
-          <small>大約</small>
+          <small>{least ? '至少' : '大約'}</small>
           <b>{blank || days == null ? '—' : days < 1 && days > 0 ? '<1' : Math.ceil(days)}</b>
-          <small>天{eta ? `（預計 ${eta}）` : ''}</small>
+          <small>天{eta ? `（${least ? '最快' : '預計'} ${eta}）` : ''}</small>
         </div>
       </div>
+      {res.weekly && <div className="card-meta">受週本每週次數限制</div>}
+      {res.left.length > 0 && <div className="card-meta bad">沒算：{res.left.join('、')}</div>}
       {noTable && res.rows.length > 0 && <div className="card-meta">這個遊戲沒有內建掉落資料：在要刷的材料選「自訂」填每次體力和掉落數，才會算天數。</div>}
       {skipped > 0 && <div className="card-meta">{skipped} 種缺的材料沒有算進上面的數字（不用體力，或還沒設定來源）。</div>}
-      {expLeft.length > 0 && (
-        <div className="card-meta bad">
-          經驗道具還沒算進天數（還差 {fmt(expLeft.reduce((s, r) => s + r.short, 0))} EXP），實際要更久。要算的話在下面的「經驗道具」選「自訂」，填刷一次拿到多少經驗。
-        </div>
-      )}
       <label className="farm-day">每天可用
         <input className="num small" type="number" min="0" value={res.perDay || ''} placeholder="0"
           onChange={(e) => setFarm({ perDay: Math.max(0, Number(e.target.value) || 0) })} aria-label="每天可用體力" />

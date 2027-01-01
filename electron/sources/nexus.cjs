@@ -3,7 +3,7 @@
 //  下載：v1 download_link，需要使用者自己的 API 金鑰
 //    - Premium 會員：可直接取得下載連結
 //    - 免費會員：Nexus 規定要從網頁按「Mod Manager Download」，產生 nxm:// 連結（含 key/expires）才能下載
-const { fetchJson } = require('../net.cjs');
+const { fetchJson, INTERACTIVE } = require('../net.cjs');
 
 const GQL = 'https://api.nexusmods.com/v2/graphql';
 const V1 = 'https://api.nexusmods.com/v1';
@@ -28,10 +28,10 @@ function friendly(e) {
   return e;
 }
 
-async function gql(query, variables) {
+async function gql(query, variables, retry) {
   let r;
   try {
-    r = await fetchJson(GQL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, variables }), retry: { retryPost: true } });
+    r = await fetchJson(GQL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, variables }), retry: { retryPost: true, ...retry } });
   } catch (e) { throw friendly(e); }
   if (r.errors?.length) throw new Error(`Nexus：${r.errors[0].message}`);
   return r.data;
@@ -100,6 +100,7 @@ async function list(gameId, { sort = 'new', page = 1, search = '' } = {}) {
   const d = await gql(
     `query($f: ModsFilter, $s: [ModsSort!], $o: Int, $c: Int) { mods(filter: $f, sort: $s, offset: $o, count: $c) { totalCount nodes { ${FIELDS} } } }`,
     { f: filter, s: [SORTS[sort] || SORTS.new], o: (page - 1) * PAGE, c: PAGE },
+    INTERACTIVE,
   );
   const items = nodesOf(d).map((n) => normalize(n, domain));
   return { items, total: d.mods.totalCount, hasMore: page * PAGE < d.mods.totalCount };

@@ -21,7 +21,7 @@ export default function ChallengeBrief({ brief, onOpen }) {
           <span className={`ov-ch-state ${c.state}`} title={c.highlight}>
             {c.state === 'done' ? `已打${c.highlight ? ` · ${c.highlight}` : ''}` : '查詢時還沒打'}
           </span>
-          <span className={`ov-pool-time ${c.daysLeft <= 3 ? 'soon' : ''}`}>{c.hoursLeft ? `剩 ${c.hoursLeft} 小時` : `剩 ${c.daysLeft} 天`}</span>
+          <span className={`ov-pool-time ${c.state !== 'done' && c.daysLeft <= 3 ? 'soon' : ''}`}>{c.hoursLeft ? `剩 ${c.hoursLeft} 小時` : `剩 ${c.daysLeft} 天`}</span>
         </div>
       )))}
       {fetchedAt && <span className="card-meta">{ago(fetchedAt)}查的</span>}

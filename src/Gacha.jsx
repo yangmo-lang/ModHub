@@ -56,6 +56,7 @@ export default function Gacha(props) {
 
 let handledPlanReq = 0; // 已經打開過的「抽卡規劃」請求：切遊戲會重建整頁，不要又自己打開
 const updating = new Map(); // 遊戲 → 進行中的更新：切走再回來時接上，不用重按也不會重複按
+const lastGroup = new Map(); // 遊戲 → 上次看的卡池：切分頁會卸載這一頁，回來要停在同一個
 
 function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
   const [supported, setSupported] = useState(null);
@@ -68,7 +69,8 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
   const [progress, setProgress] = useState(null);
   const [error, setError] = useState('');
   const [pasting, setPasting] = useState(false);
-  const [groupKey, setGroupKey] = useState('');
+  const [groupKey, setGroupKey] = useState(() => lastGroup.get(gameId) || '');
+  useEffect(() => { if (groupKey) lastGroup.set(gameId, groupKey); }, [gameId, groupKey]);
   const [detail, setDetail] = useState(null); // { group, banner }
   const [logins, setLogins] = useState(null);
   const [loginBusy, setLoginBusy] = useState('');
@@ -105,6 +107,25 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
     }
     setLoading(false);
   };
+  // 背景查到新的卡池或圖鑑資料：照目前的帳號重讀，不動選的卡池、開著的明細與捲動位置
+  const quietSeq = useRef(0);
+  const reloadQuiet = async () => {
+    const seq = loadSeq.current;
+    const quiet = ++quietSeq.current;
+    if (!accountId) return;
+    const v = await Promise.resolve(api.gachaVisual(gameId, accountId)).catch(() => null); // 讀不到就留著現在的畫面
+    if (!v || seq !== loadSeq.current || quiet !== quietSeq.current) return; // 期間換了帳號、按了更新：那邊會自己讀
+    setVis(v);
+    setDetail((d) => {
+      if (!d) return d;
+      const group = v.groups.find((g) => g.key === d.group.key);
+      const banner = group?.banners[d.group.banners.indexOf(d.banner)];
+      return banner && banner.start === d.banner.start && group.banners.length === d.group.banners.length ? { group, banner } : d; // 卡池重新分過就先留著舊的
+    });
+  };
+  const quietRef = useRef(null);
+  quietRef.current = reloadQuiet;
+  useEffect(() => api.onGachaRefreshed?.((p) => p.gameId === gameId && quietRef.current()), [gameId]);
   const loadAccounts = async (preferId) => {
     let list;
     // 讀不到清單時說原因，不要一直停在「讀取紀錄中…」
@@ -312,7 +333,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
                 const soft = pMax > 0 && pity > 0 && ((mk?.softStart && pity >= mk.softStart) || (pMax - pity <= 15));
                 const guar = Boolean(mk?.guarantee && lastTopUp(g) === false);
                 return (
-                  <button key={g.key} className={g.key === group?.key ? 'active' : ''} onClick={() => setGroupKey(g.key)}>
+                  <button key={g.key} className={groupKey !== SPEND && g.key === group?.key ? 'active' : ''} onClick={() => setGroupKey(g.key)}>
                     {g.label}
                     <small>{g.pulls ? g.pulls.toLocaleString() : ''}</small>
                     {pMax > 0 && pity > 0 && (
@@ -326,7 +347,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
             </div>
 
             {groupKey === SPEND && <GachaSpend gameId={gameId} accountId={accountId} version={`${vis.updatedAt}|${vis.recordCount}`} T={T} />}
-            {group && groupKey !== SPEND && <GroupView key={group.key} gameId={gameId} group={group} allGroups={vis.groups} T={T} onOpen={(banner, grp) => setDetail({ group: grp || group, banner })} />}
+            {group && groupKey !== SPEND && <GroupView key={group.key} gameId={gameId} accountId={vis.account?.id} group={group} allGroups={vis.groups} T={T} onOpen={(banner, grp) => setDetail({ group: grp || group, banner })} />}
 
             {vis.totals.source === 'records' && (
               <p className="card-meta center">{gameId === 'ZZMI' ? '提示：登入 HoYoLAB 後按「用帳號更新」，可取得官方統計（全部版本、UP 判定與每期卡池）。' : '提示：'}逐抽紀錄 API 只保留{keepText(gameId)}，請定期更新。</p>
@@ -368,7 +389,7 @@ export function PlanView({ gameId, vis, T, onClose }) {
         ))}
         <button onClick={onClose} title="回到抽卡紀錄">← 回抽卡紀錄</button>
       </div>
-      <GachaPlanner key={`${gameId}|${pool.key}|${group.key}`} gameId={gameId} group={group} T={T} alwaysOpen />
+      <GachaPlanner key={`${gameId}|${vis?.account?.id}|${pool.key}|${group.key}`} gameId={gameId} group={group} T={T} alwaysOpen />
     </div>
   );
 }
@@ -405,7 +426,7 @@ function Intro({ gameId, gameName, T, cnOnly }) {
 }
 
 /** 一種卡池類型：最近幾期大欄位 + 過往卡池速覽 */
-function GroupView({ gameId, group, allGroups, T, onOpen }) {
+function GroupView({ gameId, accountId, group, allGroups, T, onOpen }) {
   const [search, setSearch] = useState('');
   const [onlyOff, setOnlyOff] = useState(false);
   const [searchAll, setSearchAll] = useState(false);
@@ -437,7 +458,7 @@ function GroupView({ gameId, group, allGroups, T, onOpen }) {
   const showNext = (b, i) => i === 0 && Boolean(b.current || b.over) && !(ended && group.key === 'weapon');
   return (
     <>
-      <GachaPlanner key={`${gameId}|${group.key}`} gameId={gameId} group={group} T={T} />
+      <GachaPlanner key={`${gameId}|${accountId}|${group.key}`} gameId={gameId} group={group} T={T} />
       <div className="row g-search-bar">
         {group.avgUp && (
           <p className="g-avg">
@@ -577,10 +598,11 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack, onSele
   // 清單是新的在前：上一期（比較早的）在後面
   const prevBanner = bannerIdx >= 0 && bannerIdx < banners.length - 1 ? banners[bannerIdx + 1] : null;
   const nextBanner = bannerIdx > 0 ? banners[bannerIdx - 1] : null;
+  const at = `${group?.key}|${banner.id}|${banner.start}`; // 背景更新後物件會換新，但還是同一期：搜尋字和已經展開的格子要留著
+  useEffect(() => { setBq(''); }, [gameId, accountId, at]);
   useEffect(() => {
     let alive = true;
     setGridErr('');
-    setBq('');
     if (banner.history) { setGrid([]); return () => {}; }
     const opts = gameId === 'EFMI'
       ? (group.key === 'weapon' ? { isWeaponGroup: true, bannerId: banner.id } : { pool: group.key, bannerId: banner.id })
@@ -604,7 +626,7 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack, onSele
   }, [grid]);
   const [limit, setLimit] = useState(150);
   const moreRef = useRef(null);
-  useEffect(() => { setLimit(150); }, [gameId, accountId, group, banner, tier, bNeedle]);
+  useEffect(() => { setLimit(150); }, [gameId, accountId, at, tier, bNeedle]);
   useEffect(() => {
     const el = moreRef.current;
     if (!el || limit >= shown.length || typeof IntersectionObserver === 'undefined') return undefined;
@@ -680,7 +702,7 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack, onSele
         </div>
       )}
       {grid && !shown.length && <div className="g-empty">{banner.history ? `這期來自${banner.history}，只有出貨摘要，沒有逐抽紀錄` : "沒有可顯示的逐抽紀錄"}</div>}
-      <div className="g-grid">
+      <div className={`g-grid ${gameId === 'EFMI' ? 'ef' : ''}`}>
         {shown.slice(0, limit).map((x) => (
           <div key={x.id} className={`g-cell g-${x.tier}`} title={`${x.banner || ''} ${fmtFull(x.time)}`}>
             <Avatar src={x.icon} name={x.name} size={46} />

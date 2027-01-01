@@ -7,7 +7,7 @@ import { BookDay } from './GiToday.jsx';
 import { bookDays, gameWeekday } from './lib/giDomains.js';
 import { useDialog } from './lib/useDialog.js';
 import { readPlan, savePlan } from './lib/plannerSave.js';
-import { applySync, completeEntry, otherAccount, restoreEntry, unsureAccount, sameSide, singleView, targetCosts } from './lib/plannerOps.js';
+import { applySync, completeEntry, entryMaterials, otherAccount, restoreEntry, unsureAccount, sameSide, singleView, targetCosts } from './lib/plannerOps.js';
 import { pressable } from './lib/a11y.js';
 import { matchCharacter, ownedIds, withProgress } from './lib/plannerAdd.js';
 import { errText } from './lib/errText.js';
@@ -89,6 +89,7 @@ function InventoryBox({ value, onCommit, onFocus, onBlur, onClick }) {
 const live = { current: null };
 
 let lastTab = 'short'; // 右側彙總上次看的是缺口、全部還是天數（切分頁會卸載這一頁）
+const lastPick = new Map(); // 遊戲 → { key, only }：切去戰績對照再回來，要停在同一個目標
 
 export default function Planner({ gameId, gameName, showToast, focusKey, onOpenDaily }) {
   const [plan, setPlan] = useState({ entries: [], inventory: {} });
@@ -138,12 +139,16 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
       // 從圖鑑「去調整」過來：選剛加的那個；用過就清掉，下次進來照舊選第一個
       const want = focusKey?.current;
       if (focusKey) focusKey.current = null;
-      setSelected((p.entries.find((e) => e.key === want) || p.entries[0])?.key || null); setLoadedFor(gameId); } })
+      const last = lastPick.get(gameId);
+      const back = !want && p.entries.some((e) => e.key === last?.key); // 目標可能已經移除：照舊選第一個
+      setSelected(back ? last.key : (p.entries.find((e) => e.key === want) || p.entries[0])?.key || null); setOnlyOne(Boolean(back && last.only)); setLoadedFor(gameId); } })
       // 存檔暫時讀不到：不能當成空的（馬上會自動存檔蓋掉），停在這裡讓使用者重試
       .catch((e) => alive && showToast(`養成目標讀取失敗：${errText(e)}。請切到別的分頁再回來`, 'error'));
     const off = api.onPlannerProgress((p) => p.gameId === gameRef.current && setProgress(p.done >= p.total ? null : p));
     return () => { alive = false; off(); };
   }, [gameId, focusKey, showToast]);
+
+  useEffect(() => { if (loaded) lastPick.set(gameId, { key: selected, only: onlyOne }); }, [loaded, gameId, selected, onlyOne]);
 
   // 清單單獨讀：失敗時可以只重試清單
   useEffect(() => {
@@ -587,7 +592,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
         {sel && selModel === 'loading' && <div className="empty">讀取養成資料…</div>}
         {sel && selModel?.error && <div className="empty">讀取失敗：{selModel.error} <button className="btn small" onClick={retry}>重試</button></div>}
         {sel && selModel && selModel !== 'loading' && !selModel.error && (
-          <Editor key={sel.key} gameId={gameId} model={selModel} cfg={sel} onChange={(fn) => updateEntry(sel.key, fn)} perEntry={perEntry}
+          <Editor key={sel.key} gameId={gameId} model={selModel} cfg={sel} onChange={(fn) => updateEntry(sel.key, fn)} perEntry={perEntry} needs={perEntry ? entryMaterials(result, selected, selModel.currencyId) : []}
             onBigChange={(what, mutate, restore) => bigChange(sel.key, what, mutate, restore)} onFinish={() => finishEntry(sel.key, selModel.currencyId)} />
         )}
       </section>
@@ -619,7 +624,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
             {showOne && <small className="card-meta">缺口已扣掉排前面的目標用掉的。</small>}
           </div>
         )}
-        {!result && <div className="card-meta pad">加入目標後會在這裡顯示所需材料</div>}
+        {!result && <div className="card-meta pad">{plan.entries.length ? '計算中…' : '加入目標後會在這裡顯示所需材料'}</div>}
         {result?.failed?.length > 0 && (
           <div className="warn-box" role="alert">
             {result.failed.map((f) => entityMap.get(`${f.kind}:${f.id}`)?.name || f.id).join('、')} 的資料讀不到（{result.failed[0].error}），下面的數字沒有算進去。
@@ -760,7 +765,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
   );
 }
 
-function Editor({ gameId, model, cfg, onChange, perEntry, onBigChange, onFinish }) {
+function Editor({ gameId, model, cfg, onChange, perEntry, needs, onBigChange, onFinish }) {
   const maxStage = model.stages.reduce((m, s) => Math.max(m, s.stage), 0);
   const capOf = (stage) => model.stages.find((s) => s.stage === stage + 1)?.level ?? model.maxLevel;
   // 改等級時突破階段跟著調到合理範圍；不調的話，原本的高階突破會把等級拉回去，等級就降不下來
@@ -894,10 +899,10 @@ function Editor({ gameId, model, cfg, onChange, perEntry, onBigChange, onFinish 
             {Object.entries(perEntry.exp).map(([pool, n]) => (
               <span key={pool} className="chip-s">{fmt(n)} EXP{perEntry.shortExp?.[pool] ? <span className="bad">（缺 {fmt(perEntry.shortExp[pool])}）</span> : null}</span>
             ))}
-            {perEntry.materials.map((m) => (
+            {needs.map((m) => (
               <span key={m.id} className="cost-chip" title={m.name}><Icon src={m.icon} name={m.name} size={22} />{m.name} ×{fmt(m.count)}{perEntry.short?.[m.id] ? <span className="bad">（缺 {fmt(perEntry.short[m.id])}）</span> : null}</span>
             ))}
-            {!perEntry.materials.length && !Object.keys(perEntry.exp).length && <span className="card-meta">已達成目標</span>}
+            {!needs.length && !Object.keys(perEntry.exp).length && <span className="card-meta">已達成目標</span>}
           </div>
         </div>
       )}

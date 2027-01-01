@@ -71,3 +71,9 @@ describe('總覽的挑戰', () => {
     expect(getRecordsTab()).toBe('challenges');
   });
 });
+
+it('快到期只提醒還沒打的', () => {
+  render(<ChallengeBrief onOpen={() => {}} brief={{ fetchedAt: Date.now(), items: [item('moc', '忘卻之庭', { state: 'done', daysLeft: 1, hoursLeft: 20 }), item('pf', '虛構敘事', { daysLeft: 2 })] }} />);
+  expect(screen.getByText('剩 20 小時').className).not.toMatch(/soon/);
+  expect(screen.getByText('剩 2 天').className).toMatch(/soon/);
+});

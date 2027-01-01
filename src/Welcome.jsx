@@ -109,7 +109,7 @@ export default function Welcome({ onDone, onClose, reload = () => window.locatio
                 {picked?.root === root && !picked.ok && (
                   <div className="warn-box" role="alert">這個資料夾裡沒有 XXMI Launcher，選錯的話 ModHub 會找不到 MOD。請選裡面有 Resources 和 SRMI、WWMI 等子資料夾的那一層。</div>
                 )}
-                {chosen && !chosen.games.length && (
+                {(chosen || (picked?.root === root && picked.ok && picked)) && !(chosen || picked).games.length && (
                   <div className="info-box">還沒有任何遊戲的 Mods 資料夾：打開 XXMI Launcher，選你要玩的遊戲啟動一次（沒裝遊戲的話先裝遊戲），再回來按「重新尋找」。</div>
                 )}
               </div>

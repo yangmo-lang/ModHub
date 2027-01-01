@@ -207,7 +207,7 @@ function Lightbox({ mod, modIndex = -1, modTotal = 0, onStepMod = null, busy, on
 export default function LocalView({
   gameId, scanId, isEff, data, busy, visibleMods, query, setQuery, filter, setFilter, modSort = 'name', setModSort = null,
   rescan, setShowPresets, onShowSettings, showToast, act, setPicker, setKeysFor, setCategory,
-  toggle, trash, moveMod, insights, settings = {}, gameName = '', onSaveSettings, onOpenOnline, onShowWelcome, findOnline = null, category = '',
+  toggle, trash, moveMod, insights, settings = {}, gameName = '', onSaveSettings, onOpenOnline, onShowWelcome, xxmiOk = null, onOpenXxmi = null, findOnline = null, category = '',
   facetActive = false, onClearFacet, fixRequest = null, onFixHandled, memo = null,
 }) {
   const searchRef = useRef(null);
@@ -219,6 +219,7 @@ export default function LocalView({
   const [tagging, setTagging] = useState(null); // [mod]
   const [showRandom, setShowRandom] = useState(false);
   const [focusId, setFocusId] = useState(null); // 鍵盤焦點所在的卡片
+  const followFocus = useRef(false); // 用方向鍵移動時才捲過去；滑鼠點的本來就看得到，捲了反而會點不準第二下
   const [lightboxMod, setLightboxMod] = useState(null); // 預覽圖大圖檢視
   const [shotFor, setShotFor] = useState(null); // 換預覽圖的 MOD
   const [healthKey, setHealthKey] = useState(0);
@@ -363,6 +364,7 @@ export default function LocalView({
         e.preventDefault();
         if (i >= limit) setLimit((l) => Math.max(l, i + 1));
         const m = list[i];
+        followFocus.current = true;
         setFocusId(m.id);
         if (e.shiftKey) {
           const r = nextSelection(kbRef.current.selected, list, m.id, { shift: true, anchor: kbRef.current.anchor ?? fid ?? m.id });
@@ -388,7 +390,8 @@ export default function LocalView({
     return () => window.removeEventListener('keydown', onKey);
   }, [scanId, isEff, limit]);
   useEffect(() => {
-    if (!focusId) return;
+    if (!focusId || !followFocus.current) return;
+    followFocus.current = false;
     gridRef.current?.querySelector('.card.kb-focus')?.scrollIntoView?.({ block: 'nearest' });
   }, [focusId]);
   useEffect(() => { setFocusId(null); }, [scanId]);
@@ -551,6 +554,7 @@ export default function LocalView({
   const cardRef = useRef({});
   cardRef.current = { select, selected, selectedMods, startUpdate, skipUpdate: insights.skipUpdate, solo, toggle, moveMod, setPicker, scanId, setKeysFor, trash, rename, setShotFor, setTagging, setQuery, query, setLightboxMod };
   const cardActions = useMemo(() => ({
+    onFocus: (m) => setFocusId(m.id),
     onSelect: (m, o) => { setFocusId(m.id); cardRef.current.select(m, o); },
     onDragStart: (m, e) => {
       const paths = dragPaths(m, cardRef.current.selected, cardRef.current.selectedMods);
@@ -619,12 +623,15 @@ export default function LocalView({
             ⚠ {l.users.length} 個 MOD 缺「{l.name}」
           </button>
         ))}
-        {conflictPairs.length > 0 && (majorConflicts > 0
+        {/* 平常只留上面的「衝突 N」：掃描後才算得出來，多一顆按鈕會把工具列擠成兩行，卡片整片往下跳 */}
+        {filter === 'conflict' && conflictPairs.length > 0 && (majorConflicts > 0
           ? <button className="btn warn-btn" onClick={() => setShowConflicts(true)} title="啟用中的 MOD 改到同一個模型">⚠ {majorConflicts} 組衝突</button>
           : <button className="btn" onClick={() => setShowConflicts(true)} title="啟用中的 MOD 有一小部分重疊，通常看不出差別">{conflictPairs.length} 組小重疊</button>)}
         {!isEff && !data.missing && data.modsDir && <button className="btn" onClick={() => setShowPresets(true)} disabled={busy} title="儲存或切換一組 MOD 的啟用狀態">🗂 預設組合</button>}
         <MoreMenu label="更多動作" items={[
           { label: busy ? '掃描中…' : '↻ 重新掃描（F5）', disabled: busy, onClick: () => rescan() },
+          // 只有小重疊時沒有「衝突」篩選可按
+          !majorConflicts && conflictPairs.length > 0 && { label: `${conflictPairs.length} 組小重疊`, title: '啟用中的 MOD 有一小部分重疊，通常看不出差別', onClick: () => setShowConflicts(true) },
           ...(!data.missing && data.modsDir ? [
             { label: '🩺 檢查 MOD', title: '找出缺檔、缺少前置 MOD、不會載入或重複安裝的 MOD，看每個 MOD 占多少空間', onClick: () => setShowHealth(true) },
             !isEff && { label: '🎲 隨機換裝', title: '每個角色隨機挑一個 MOD 啟用', disabled: busy, onClick: () => setShowRandom(true) },
@@ -689,7 +696,18 @@ export default function LocalView({
       {data.missing ? (
         isEff
           ? <div className="empty">找不到終末地的遊戲資料夾{data.eff?.gameDir ? <>：<code>{data.eff.gameDir}</code></> : ''}<br />請到「設定」指定 EFF 遊戲資料夾（Endfield.exe 所在的資料夾）。</div>
-          : (
+          : xxmiOk && onOpenXxmi ? (
+            <div className="empty guide">
+              <b>XXMI 還沒開過{gameName || '這個遊戲'}</b>
+              <span>按「開啟 XXMI」，在裡面選這個遊戲啟動一次，它就會建立放 MOD 的資料夾；好了之後回來按「重新掃描」。</span>
+              <code>{data.modsDir}</code>
+              <div className="row">
+                <button className="btn primary" onClick={onOpenXxmi}>開啟 XXMI</button>
+                <button className="btn" disabled={busy} onClick={() => rescan()}>重新掃描</button>
+                <button className="link" onClick={onShowSettings}>XXMI 裝在別的地方？</button>
+              </div>
+            </div>
+          ) : (
             <div className="empty guide">
               <b>找不到 Mods 資料夾</b>
               <code>{data.modsDir}</code>
@@ -717,7 +735,7 @@ export default function LocalView({
       ) : visibleMods.length === 0 ? (
         <div className="empty">{busy ? '掃描中…' : filter === 'update' ? '沒有可以更新的 MOD' : filter === 'conflict' ? '沒有偵測到衝突' : '沒有符合條件的 MOD'}
           {!busy && narrowed && filter !== 'update' && filter !== 'conflict' && <><br /><button className="btn" onClick={clearAll}>清除搜尋與篩選</button></>}
-          {!busy && findOnline && filter === 'all' && !query && <><br /><button className="btn primary" onClick={findOnline.open}>去線上找「{findOnline.name}」的 MOD</button></>}
+          {!busy && findOnline && filter === 'all' && <><br /><button className="btn primary" onClick={findOnline.open}>去線上找「{findOnline.name}」的 MOD</button></>}
         </div>
       ) : (
         <div ref={gridRef} className={`grid density-${density} ${selecting ? 'selecting' : ''}`}>

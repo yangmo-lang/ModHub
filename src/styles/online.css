@@ -9,6 +9,8 @@
 .online-card:hover { border-color: var(--accent); transform: translateY(-2px); }
 .online-card .thumb { aspect-ratio: 16 / 10; }
 .chip.state { left: auto; right: 6px; background: rgba(22, 101, 52, 0.9); }
+/* 角色名稱太長時讓出右邊的「已安裝」「有更新」 */
+.online-card .chip:has(+ .chip.state:not(.fav-badge)) { max-width: calc(100% - 82px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip.state.update { background: rgba(180, 83, 9, 0.95); }
 .chip.adult { top: auto; bottom: 6px; background: rgba(153, 27, 27, 0.85); }
 .more { display: flex; justify-content: center; padding: 8px 0 24px; }

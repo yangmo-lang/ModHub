@@ -68,38 +68,52 @@ function defaultConfig(model, key) {
   });
 }
 
-function addTo(map, mats, mult = 1, uses = null, use = '') {
+function addTo(map, mats) {
   for (const m of mats || []) {
     if (!m || !m.id || !m.count) continue;
-    map.set(String(m.id), (map.get(String(m.id)) || 0) + m.count * mult);
-    if (uses) {
+    map.set(String(m.id), (map.get(String(m.id)) || 0) + m.count);
+  }
+}
+
+/** 每種材料在這個角色（武器）身上用在哪裡：id → Set(用途) */
+function usesOf(model) {
+  const uses = new Map();
+  const add = (mats, use) => {
+    for (const m of mats || []) {
+      if (!m?.id || !m.count) continue;
       if (!uses.has(String(m.id))) uses.set(String(m.id), new Set());
       uses.get(String(m.id)).add(use);
     }
-  }
+  };
+  if (model.currencyId && model.levels.some((r) => r.gold)) add([{ id: model.currencyId, count: 1 }], 'gold');
+  for (const st of model.stages) add(st.materials, model.kind === 'weapon' ? 'wstage' : 'cstage');
+  for (const sk of model.skills) for (const mats of Object.values(sk.costs || {})) add(mats, 'skill');
+  for (const n of model.nodes) add(n.materials, 'node');
+  return uses;
 }
 
 /** 單一目標的需求：{ materials: Map<id, count>, exp: { pool: amount } } */
 function calcEntry(model, rawCfg) {
   const cfg = normalizeConfig(model, rawCfg);
   const materials = new Map();
-  const uses = new Map(); // id → Set('gold' | 'stage' | 'skill' | 'node')：給「要刷幾天」猜材料從哪裡來
+  // 看整個模型、不看目前進度：突破做完後怪物掉落只剩技能用得到，會被猜成天賦本
+  const uses = usesOf(model); // id → Set('gold' | 'stage' | 'skill' | 'node')：給「要刷幾天」猜材料從哪裡來
   const exp = {};
   const { cur, tgt } = cfg;
   for (const row of model.levels) {
     if (row.level >= cur.level && row.level < tgt.level) {
       if (row.exp) exp[row.pool] = (exp[row.pool] || 0) + row.exp;
-      if (row.gold && model.currencyId) addTo(materials, [{ id: model.currencyId, count: row.gold }], 1, uses, 'gold');
+      if (row.gold && model.currencyId) addTo(materials, [{ id: model.currencyId, count: row.gold }]);
     }
   }
-  for (const st of model.stages) if (st.stage > cur.stage && st.stage <= tgt.stage) addTo(materials, st.materials, 1, uses, `${model.kind === 'weapon' ? 'w' : 'c'}stage`);
+  for (const st of model.stages) if (st.stage > cur.stage && st.stage <= tgt.stage) addTo(materials, st.materials);
   for (const sk of model.skills) {
     const a = cur.skills[sk.id] ?? sk.minLevel;
     const b = tgt.skills[sk.id] ?? a;
-    for (let lvl = a + 1; lvl <= b; lvl++) addTo(materials, sk.costs[lvl], 1, uses, 'skill');
+    for (let lvl = a + 1; lvl <= b; lvl++) addTo(materials, sk.costs[lvl]);
   }
   const have = new Set(cur.nodes);
-  for (const n of model.nodes) if (tgt.nodes.includes(n.id) && !have.has(n.id)) addTo(materials, n.materials, 1, uses, 'node');
+  for (const n of model.nodes) if (tgt.nodes.includes(n.id) && !have.has(n.id)) addTo(materials, n.materials);
   return { cfg, materials, exp, uses };
 }
 

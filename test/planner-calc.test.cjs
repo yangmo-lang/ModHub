@@ -80,3 +80,12 @@ test('原神背包：不缺的材料只知道下限，缺的才是確切數量',
   assert.deepEqual([...atLeast], []);
   assert.deepEqual(inv, { 1: 25, 2: 6 });
 });
+
+test('材料用途看整個模型：突破做完後，怪物掉落不會變成只有技能用到', () => {
+  const m = { ...model, stages: model.stages.map((s) => ({ ...s, materials: [...s.materials, { id: 'mob', count: 1 }] })), skills: model.skills.map((s) => ({ ...s, costs: Object.fromEntries(Object.entries(s.costs).map(([k, v]) => [k, [...v, { id: 'mob', count: 2 }]])) })) };
+  const full = defaultConfig(m, 'k');
+  const r = summarize([{ model: m, cfg: { ...full, cur: { ...full.cur, level: m.maxLevel, stage: full.tgt.stage } } }], {}, {});
+  const mob = r.materials.find((x) => x.id === 'mob');
+  assert.deepEqual(mob.uses, ['cstage', 'skill']);
+  assert.equal(mob.need, m.skills.reduce((s, k) => s + Object.keys(k.costs).length * 2, 0), '數量只算還沒完成的');
+});
