@@ -190,7 +190,10 @@ function codexDir(t, chars) {
   global.fetch = async (u) => new Response(JSON.stringify(/manifest/.test(u) ? { hsr: { live: '4.0', latest: '4.0' } } : src.chars));
   fs.mkdirSync(path.join(dir, 'codex'));
   const file = path.join(dir, 'codex', 'SRMI.json');
-  return { dir, src, write: (d) => fs.writeFileSync(file, JSON.stringify(d)), read: () => JSON.parse(fs.readFileSync(file, 'utf8')) };
+  // Windows 的修改時間很粗，連寫兩次常常一樣；大小又相同時 getCodex 會用記憶體裡的舊內容。每次寫都往後撥一秒
+  let bump = 0;
+  const write = (d) => { fs.writeFileSync(file, JSON.stringify(d)); const at = new Date(Date.now() + ++bump * 1000); fs.utimesSync(file, at, at); };
+  return { dir, src, write, read: () => JSON.parse(fs.readFileSync(file, 'utf8')) };
 }
 const people = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [1001 + i, { zh: `角色${i}`, en: `C${i}`, rank: 'x5', release: 1 }]));
 const HOUR = 3600 * 1000;
