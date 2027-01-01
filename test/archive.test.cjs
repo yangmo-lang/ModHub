@@ -110,3 +110,17 @@ test('封存途中 MOD 被啟用或換成新版：不刪、不留封存；壓到
     assert.deepEqual(fs.readdirSync(path.join(root, 'SRMI')), []);
   }
 });
+
+test('封存途中改了裡面的檔案：不刪、不留封存', async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-arc-'));
+  const mods = path.join(base, 'Mods'); const root = path.join(base, 'archive');
+  mk(mods, 'DISABLED_A/sub/a.ini', 'old');
+  const dir = path.join(mods, 'DISABLED_A');
+  const fake = async (args) => {
+    if (args[0] === 'a') fs.writeFileSync(args.find((x) => /\.7z/.test(x)), 'zip');
+    else fs.writeFileSync(path.join(dir, 'sub/a.ini'), 'edited');
+  };
+  await assert.rejects(archive.archiveMod({ gameId: 'SRMI', modsRoot: mods, modPath: dir, archiveRoot: root, run7z: fake }), /改動過/);
+  assert.equal(fs.readFileSync(path.join(dir, 'sub/a.ini'), 'utf8'), 'edited');
+  assert.deepEqual(fs.readdirSync(path.join(root, 'SRMI')), []);
+});

@@ -8,7 +8,7 @@
  */
 export const MODELS = {
   hoyoChar: { label: '角色', base: 0.006, softStart: 74, step: 0.06, hard: 90, win: 0.5, guarantee: true },
-  giWeapon: { label: '武器', base: 0.007, softStart: 63, step: 0.07, hard: 80, win: 0.375, guarantee: true, note: '有兩把 UP 武器；用「定軌」指定想要的那把，歪一次之後下一把必定是它' },
+  giWeapon: { label: '武器', base: 0.007, softStart: 63, step: 0.07, hard: 80, win: 0.375, carryWin: 0.5, guarantee: true, note: '有兩把 UP 武器；用「定軌」指定想要的那把，歪一次之後下一把必定是它' },
   hsrCone: { label: '光錐', base: 0.008, softStart: 66, step: 0.07, hard: 80, win: 0.75, guarantee: true },
   zzzEngine: { label: '音擎', base: 0.01, softStart: 65, step: 0.07, hard: 80, win: 0.75, guarantee: true },
   efChar: { label: '角色', base: 0.008, softStart: 66, step: 0.05, hard: 80, win: 0.5, guarantee: false, spark: 120 },
@@ -40,23 +40,24 @@ export function topRate(m, pity) {
 
 /**
  * 模擬抽 maxPulls 抽的機率分布
- * start: { pity, guaranteed, bannerPaid, gotUp }（bannerPaid / gotUp 只有終末地的 spark 用得到）
+ * start: { pity, guaranteed, carried, bannerPaid, gotUp }（bannerPaid / gotUp 只有終末地的 spark 用得到）
+ * carried（只有原神武器池）：上一期歪的。定軌在換期時清零，只剩「下一把必為 UP」，而 UP 有兩把，想要的那把是一半
  * 回傳 { atLeast(n)：抽 n 抽時拿到 ≥ copies 個 UP 的機率陣列 cdf[n]（n = 0..maxPulls） }
  */
-export function simulate(m, { pity = 0, guaranteed = false, bannerPaid = 0, gotUp = false } = {}, copies = 1, maxPulls = 1000) {
+export function simulate(m, { pity = 0, guaranteed = false, carried = false, bannerPaid = 0, gotUp = false } = {}, copies = 1, maxPulls = 1000) {
   const P = m.hard;
   const K = Math.max(1, copies);
-  // dist[c][g][p]：已拿到 c 個 UP（c 到 K 就停在 K）、是否大保底、已墊 p 抽
-  const mk = () => Array.from({ length: K + 1 }, () => [new Float64Array(P), new Float64Array(P)]);
+  // dist[c][g][p]：已拿到 c 個 UP（c 到 K 就停在 K）、g 是 0 一般 / 1 大保底 / 2 上一期帶來的（carried）、已墊 p 抽
+  const mk = () => Array.from({ length: K + 1 }, () => [new Float64Array(P), new Float64Array(P), new Float64Array(P)]);
   let dist = mk();
-  dist[0][guaranteed && m.guarantee ? 1 : 0][Math.min(pity, P - 1)] = 1;
+  dist[0][!m.guarantee ? 0 : guaranteed ? 1 : carried && m.carryWin ? 2 : 0][Math.min(pity, P - 1)] = 1;
   const cdf = new Float64Array(maxPulls + 1);
   for (let t = 1; t <= maxPulls; t++) {
     const next = mk();
     next[K] = dist[K]; // 已達成的直接留著
-    const sparkNow = m.spark && !gotUp && bannerPaid + t === m.spark;
+    const sparkNow = m.spark && !gotUp && bannerPaid + t >= m.spark;
     for (let c = 0; c < K; c++) {
-      for (let g = 0; g < 2; g++) {
+      for (let g = 0; g < 3; g++) {
         const row = dist[c][g];
         for (let p = 0; p < P; p++) {
           const w = row[p];
@@ -65,7 +66,7 @@ export function simulate(m, { pity = 0, guaranteed = false, bannerPaid = 0, gotU
           if (sparkNow && c === 0) { next[1][g][0] += w; continue; }
           const r = topRate(m, p);
           if (r < 1) next[c][g][p + 1] += w * (1 - r);
-          const win = g ? 1 : m.win;
+          const win = g === 1 ? 1 : g === 2 ? m.carryWin : m.win;
           next[Math.min(K, c + 1)][0][0] += w * r * win;
           if (win < 1) next[c][m.guarantee ? 1 : 0][0] += w * r * (1 - win);
         }

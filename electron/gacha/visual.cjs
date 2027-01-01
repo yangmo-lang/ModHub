@@ -394,6 +394,8 @@ function refineEndfieldUps(vis, { standard = [], order = new Map(), poolInfo = {
       }
       if (up) { b.upName = up; b.upInferred = true; remember(up); }
       b.tops = summarizeTops(b.entries);
+      b.gotUp = tops.some((e) => e.isUp === true) || Boolean(b.gotUp && tops.some((e) => e.isUp == null)); // 前面先當成 UP 的，這裡可能改成歪；分不出來的照舊
+      if (b.current && g.bigPity?.name === b.name) g.bigPity.gotUp = b.gotUp;
     }
   }
   vis.totals = { ...vis.totals, ...winRate(vis.groups) };
@@ -638,7 +640,7 @@ function buildZzz(records, official, icons = {}, opts = {}) {
 }
 
 // 常駐 S（拿來判斷「歪」）：常駐頻段出過的 + 已知常駐代理人
-const ZZZ_STANDARD_S = ['貓又', '「11號」', '11號', '珂蕾妲', '萊卡恩', '格莉絲', '麗娜', '鋼鐵肉墊', '硫磺石', '啜泣搖籃', '燃獄齒輪', '拘縛者', '加農轉子'];
+const ZZZ_STANDARD_S = ['貓又', '「11號」', '11號', '珂蕾妲', '萊卡恩', '格莉絲', '麗娜', '鋼鐵肉墊', '硫磺石', '啜泣搖籃', '燃獄齒輪', '拘縛者', '嵌合編譯器'];
 
 /**
  * 沒有官方統計時，用逐抽紀錄推算「每期卡池」。

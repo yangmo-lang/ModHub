@@ -47,7 +47,10 @@ export default function BlueprintImport({ showToast, modeSwitch, onConvert, onCo
     api.meImportState()
       .then((s) => { if (!alive) return; setState(s); if (s.last) setResult(s.last); })
       .catch((e) => { if (alive) setError(errText(e)); });
-    return () => { alive = false; off?.(); };
+    // 照提示去開過 MaaEnd 再回來：重新看一次準備好了沒、是哪一服
+    const again = () => { api.meImportState().then((s) => { if (alive) setState(s); }).catch(() => {}); };
+    window.addEventListener('focus', again);
+    return () => { alive = false; off?.(); window.removeEventListener('focus', again); };
   }, []);
 
   // 排隊轉換或其他分頁異動清單時即時同步

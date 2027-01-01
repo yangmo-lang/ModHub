@@ -82,6 +82,7 @@ function odEvidence(root, since, failed) {
   if (from < 0) return none;
   for (const t of [...failed].sort((a, b) => a.at - b.at)) {
     // 任務紀錄比紀錄檔那一行慢幾毫秒；下一個任務也緊接著開始，不能抓太寬
+    if (ymd(t.at) !== ymd(since)) continue; // 過了午夜：那一段在隔天的檔案裡，拿這個檔會對到別的任務
     let end = -1;
     for (let i = from; i < lines.length && time(lines[i]) <= t.at + 200; i++) if (/^指令\[ .+? \] 执行失败/.test(lines[i].text)) end = i;
     if (end < 0) continue;

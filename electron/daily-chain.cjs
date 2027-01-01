@@ -147,6 +147,7 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
   let waiter = null; // { id, resolve }：正在等哪一套的監看結束
   let wake = () => {}; // 按停止時叫醒兩套之間的等待
   let stopped = Promise.resolve();
+  let startedAt = 0; // 這一輪開始的時間
 
   const status = () => ({ ...state, queue: [...state.queue], done: state.done.map((d) => ({ ...d })) });
   const left = () => (state.running ? [...(handing ? [handing] : []), ...state.queue] : []);
@@ -234,7 +235,8 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
 
   function finish(note) {
     // 執行期間到點、還在排隊的依序定時：這一輪就算數，不要結束或按停止後又自己開一輪
-    onStart(now());
+    // 換日（凌晨 4 點）前開始的算昨天的，只蓋掉 4 點前到點的：今天的定時照跑，已經完成的工具它自己會略過
+    onStart(state.stopping || gameDay(startedAt) === gameDay(now()) ? now() : new Date(now()).setHours(4, 0, 0, 0) - 1);
     const left = state.queue.map((id) => SHORT[id]);
     const parts = [...state.done.map(itemText), left.length && `${left.join('、')}沒有執行`, note].filter(Boolean);
     // 三月七沒有紀錄不一定是失敗（見 daily-result.cjs），其他兩套沒有紀錄就是有問題
@@ -329,7 +331,8 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
       starting = false;
     }
     // 排隊中的依序定時看到這個就知道已經跑過了
-    onStart(now());
+    startedAt = now();
+    onStart(startedAt);
     state = { ...idle(), running: true, queue: [...p.order], done: [...p.skipped, ...missing].map((s) => skipDone(s.message, s.id)) };
     remember([...p.order]);
     saveLast(null);

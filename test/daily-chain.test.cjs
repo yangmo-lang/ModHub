@@ -635,3 +635,23 @@ test('保底的逾時：睡眠不算，監看真的壞掉還是會停下來', as
   await until(() => !chain.status().running);
   assert.match(chain.status().summary, /超過時間上限/);
 });
+
+test('換日前開始、換日後才結束：不算今天的，排隊中的定時照跑；按停止的還是算數', async () => {
+  const day = (h, m) => new Date(2027, 0, 2, h, m).getTime();
+  const round = async (stop) => {
+    queue._reset();
+    const at = [];
+    const h = setup({ onStart: (t) => at.push(t) });
+    h.t = day(3, 50);
+    await h.chain.start(['m7a']);
+    await until(() => h.runs.length === 1);
+    h.t = day(4, 40);
+    if (stop) h.chain.stop();
+    await h.end('m7a');
+    await h.finished();
+    return at.at(-1);
+  };
+  const normal = await round(false);
+  assert.ok(normal > day(3, 58) && normal < day(4, 0), '4 點前到點的算跑過了，4 點後的照跑');
+  assert.ok(await round(true) >= day(4, 40));
+});

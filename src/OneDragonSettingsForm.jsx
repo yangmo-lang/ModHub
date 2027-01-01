@@ -1,14 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import useOdReload from './useOdReload.js';
+import useSaveQueue from './lib/useSaveQueue.js';
 import { api, errText, MoveButtons } from './common.jsx';
 
 /** 一條龍任務的細項設定：依主程序 onedragon-settings 的定義表產生表單，改了就直接寫回 OneDragon */
 export default function OneDragonSettingsForm({ idx, appId }) {
   const [cfg, setCfg] = useState(null);
   const [err, setErr] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { busy, run, saving } = useSaveQueue();
   const seq = useRef(0); // 較早送出的讀取比較晚回來時不能蓋掉新的
-  const saving = useRef(false);
   const load = () => {
     const n = ++seq.current;
     api.odSettings(idx, appId).then((c) => { if (n === seq.current) setCfg(c); }).catch((e) => { if (n === seq.current) setErr(errText(e)); });
@@ -17,11 +17,16 @@ export default function OneDragonSettingsForm({ idx, appId }) {
   const root = useOdReload(load, saving);
   if (err && !cfg) return <div className="error-text">{err}</div>;
   if (!cfg) return <div className="card-meta">讀取中…</div>;
-  const save = async (patch) => {
+  const save = (patch, soft = false) => {
     seq.current += 1;
-    saving.current = true;
-    setBusy(true);
-    try { setCfg(await api.odSetSettings(idx, appId, patch)); setErr(''); return true; } catch (e) { setErr(errText(e)); return false; } finally { saving.current = false; setBusy(false); }
+    if (!saving.current) setErr(''); // 排在後面的那筆存成功，不能把前一筆的錯誤清掉
+    return run(async () => {
+      try {
+        const r = await api.odSetSettings(idx, appId, patch);
+        if (saving.current === 1) setCfg(r); // 後面還有沒存的，等最後一筆的回應
+        return true;
+      } catch (e) { setErr(errText(e)); return false; }
+    }, soft);
   };
   if (appId === 'redemption_code') return <RedemptionCodes root={root} cfg={cfg} save={save} busy={busy} err={err} />;
   const v = cfg.values;
@@ -29,7 +34,7 @@ export default function OneDragonSettingsForm({ idx, appId }) {
   return (
     <div ref={root} className="od-detail od-form">
       {cfg.fields.filter(visible).map((f) => (
-        <Field key={f.key} f={f} value={v[f.key]} cfg={cfg} busy={busy} onChange={(val) => { setCfg({ ...cfg, values: { ...v, [f.key]: val } }); save({ [f.key]: val }); }} />
+        <Field key={f.key} f={f} value={v[f.key]} cfg={cfg} busy={busy} onChange={(val, soft) => { setCfg((c) => ({ ...c, values: { ...c.values, [f.key]: val } })); save({ [f.key]: val }, soft); }} />
       ))}
       {err && <div className="error-text">{err}</div>}
     </div>
@@ -62,7 +67,7 @@ function Field({ f, value, cfg, busy, onChange }) {
   if (f.type === 'int') {
     const shown = draft ?? String(value ?? '');
     // 清空後離開：維持原本的數字，不能存成 0
-    const commit = () => { if (draft?.trim() && draft !== String(value)) onChange(Number(draft)); setDraft(null); };
+    const commit = () => { if (draft?.trim() && draft !== String(value)) onChange(Number(draft), true); setDraft(null); };
     return (
       <label className="inline" title={title}>{f.label}
         <input type="number" className="od-times" min={f.min} max={f.max} value={shown} disabled={busy}

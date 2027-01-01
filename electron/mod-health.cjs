@@ -523,10 +523,11 @@ async function checkAll(mods, { onProgress, importerDir = '', modsRoot = '', own
       }
       const files = crypto.createHash('sha1');
       const root = path.resolve(m.path).toLowerCase().length;
-      for (const [f, n] of [...st.index].filter(([f]) => !f.endsWith('.modhub.json')).sort((a, b) => (a[0] < b[0] ? -1 : 1))) files.update(`${f.slice(root)}:${n}\n`);
+      const fileList = [...st.index].filter(([f]) => !f.endsWith('.modhub.json')).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([f, size]) => ({ rel: f.slice(root), size }));
+      for (const f of fileList) files.update(`${f.rel}:${f.size}\n`);
       out[idx] = {
         path: m.path, name: m.name, category: m.category, enabled: m.enabled && !m.parentDisabled, ...(m.parentDisabled && { parentDisabled: true }), size: st.size, files: st.files, issues, origin: m.origin || null, mtime: m.mtime || 0,
-        fingerprint: c.fingerprint, content: st.files ? files.digest('hex') : null, namespaces: c.namespaces, needs: c.needs, keys: c.keys,
+        fingerprint: c.fingerprint, content: st.files ? files.digest('hex') : null, namespaces: c.namespaces, needs: c.needs, keys: c.keys, fileList,
       };
       done++;
       if (onProgress && (done % 5 === 0 || done === mods.length)) onProgress({ done, total: mods.length });
@@ -535,6 +536,7 @@ async function checkAll(mods, { onProgress, importerDir = '', modsRoot = '', own
   const core = coreNamespaces(importerDir);
   const actualModsRoot = modsRoot || (importerDir ? path.join(importerDir, 'Mods') : '');
   const libraries = checkLibraries(out, core && new Set([...core, ...looseNamespaces(actualModsRoot, mods.map((m) => m.path))]));
+  await confirmSame(out);
   const duplicates = findDuplicates(out);
   for (const m of out) {
     m.issues.sort(bySeverity);
@@ -544,8 +546,34 @@ async function checkAll(mods, { onProgress, importerDir = '', modsRoot = '', own
     delete m.needs;
     delete m.keys;
     delete m.content;
+    delete m.fileList;
   }
   return { mods: out, libraries, duplicates, totalSize: out.reduce((s, m) => s + m.size, 0), categories: categorySizes(out) };
+}
+
+/**
+ * ini 和每個檔案大小都一樣的，再比貼圖、模型的內容：同尺寸同格式的貼圖大小本來就相同，不同配色會被當成同一份。
+ * 只讀這幾組的檔案，而且一分出不同就停；讀不到的不能說相同
+ */
+async function confirmSame(list) {
+  const groups = new Map();
+  for (const m of list) {
+    if (!m.fingerprint || !m.content) continue;
+    const k = `${m.fingerprint}:${m.content}`;
+    groups.set(k, [...(groups.get(k) || []), m]);
+  }
+  const sha = (file) => new Promise((resolve) => {
+    const h = crypto.createHash('sha1');
+    fs.createReadStream(file).on('data', (d) => h.update(d)).on('end', () => resolve(h.digest('hex'))).on('error', () => resolve(`?${file}`));
+  });
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    const rels = g[0].fileList.filter((f) => !f.rel.endsWith('.ini')).sort((a, b) => a.size - b.size).map((f) => f.rel);
+    for (const rel of rels) {
+      if (new Set(g.map((m) => m.content)).size === g.length) break;
+      for (const m of g) m.content += `|${await sha(path.join(m.path, rel))}`;
+    }
+  }
 }
 
 /** 兩個 MOD 改到的東西有多少是一樣的（0～1，以比較小的那個為準） */

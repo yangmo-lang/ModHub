@@ -5,9 +5,9 @@
 // 這裡負責列出、還原、刪除（移到資源回收筒）與「每個 MOD 只保留最近 N 份」
 const fs = require('node:fs');
 const path = require('node:path');
-const { moveDir, moveDirAsync, uniqueTarget, isInside } = require('./installer.cjs');
+const { moveDir, moveDirAsync, uniqueTarget, isInside, removeTree } = require('./installer.cjs');
 const fileOps = require('./file-ops.cjs');
-const { fsError, isLoose, demoteCover } = require('./scanner.cjs');
+const { fsError, isLoose, demoteCover, looseName } = require('./scanner.cjs');
 const { writeJsonQuiet } = require('./json-store.cjs');
 
 const MOD_RE = /^(.*)-(\d{13})$/; // <資料夾名>-<Date.now()>
@@ -151,8 +151,22 @@ async function prune(root, keep, trash) {
   return ids.length;
 }
 
+/** 複製備份途中當機或磁碟滿留下的半成品（原本的 MOD 沒有動）：列表不顯示、使用者找不到，超過一天的清掉 */
+function dropPartials(root, now = Date.now()) {
+  let groups = [];
+  try { groups = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()); } catch { return; }
+  for (const g of groups) {
+    for (const e of fs.readdirSync(path.join(root, g.name), { withFileTypes: true })) {
+      if (!e.isDirectory() || !e.name.startsWith('DISABLED_.modhub-partial-')) continue;
+      const full = path.join(root, g.name, e.name);
+      try { if (now - fs.statSync(full).mtimeMs > 86400000) removeTree(full); } catch { /* 下次再清 */ }
+    }
+  }
+}
+
 /** 安裝更新後依設定自動清理（backupKeep 沒設或 0 = 全部保留） */
 async function autoPrune(root, keep, trash) {
+  dropPartials(root);
   const k = Number(keep) || 0;
   if (k <= 0 || !fs.existsSync(root)) return 0;
   return prune(root, k, trash);
@@ -286,7 +300,13 @@ async function restoreNow(root, id, o) {
   if (o.asDisabled && !/^disabled_?/i.test(destName)) destName = `DISABLED_${destName}`;
   let dest = path.join(categoryDir, destName);
   const disabled = /^disabled_?/i.test(destName);
-  const clean = destName.replace(/^DISABLED_?/i, '');
+  let clean = destName.replace(/^DISABLED_?/i, '');
+  // 原本的分類不在了、要放到最外層：資料夾名稱剛好是角色名的話會被當成分類，換個名稱（封存還原也是這樣）
+  const lost = !bak && original && isLoose(modsRoot, dest) && !isLoose(modsRoot, original);
+  if (lost && o.scanOpts) {
+    clean = looseName(full, clean, o.scanOpts);
+    dest = path.join(categoryDir, `${disabled ? 'DISABLED_' : ''}${clean}`);
+  }
   if (fs.existsSync(path.join(categoryDir, clean)) || fs.existsSync(path.join(categoryDir, `DISABLED_${clean}`))) {
     dest = uniqueTarget(categoryDir, clean);
     if (disabled) dest = path.join(path.dirname(dest), `DISABLED_${path.basename(dest)}`);
@@ -302,6 +322,7 @@ async function restoreNow(root, id, o) {
   }
   await fs.promises.rm(`${full}.json`, { force: true }).catch(() => {});
   if (isLoose(modsRoot, dest)) demoteCover(dest);
+  if (lost) o.onMoved?.(original, dest);
   return dest;
 }
 

@@ -19,7 +19,7 @@ export const SOURCES = {
     weapon: { label: '武器秘境', cost: 20, base: 2, E: 12 },
     gem: { label: '世界 BOSS（元素寶石）', cost: 40, base: 2, E: 10 },
     boss: { label: '世界 BOSS（突破材料）', cost: 40, base: null, E: 2.6 },
-    weekly: { label: '週本', cost: 60, base: null, E: 0.9, perWeek: 1, weekGroup: 'each' },
+    weekly: { label: '週本', cost: 30, base: null, E: 0.9, perWeek: 1, weekGroup: 'each', cheap: 3 }, // 每週前 3 次半價，第 4 次起 60
     mora: { label: '地脈之花（摩拉）', cost: 20, base: null, E: 60000 },
   },
   SRMI: {
@@ -35,7 +35,7 @@ export const SOURCES = {
 };
 
 const BY_ID = {
-  GIMI: [[/^202$/, 'mora'], [/^104319$/, 'none']], // 摩拉、智識之冕
+  GIMI: [[/^202$/, 'mora'], [/^104319$/, 'none'], [/^114\d{3}$/, 'weapon']], // 摩拉、智識之冕、武器秘境材料（2～5★）；112 開頭是怪物掉落
   // 11[1-5] 開頭是怪物掉落：光錐突破同時用到它和花萼材料，用途分不出來
   SRMI: [[/^2$/, 'none'], [/^11[1-5]\d{3}$/, 'none'], [/^1105\d\d$/, 'echo'], [/^241$/, 'none']], // 信用點、歷戰餘響材料、命運的足跡
   ZZMI: [[/^10$/, 'none'], [/^100941$/, 'none'], [/^1105\d\d$/, 'expert'], [/^1100\d\d$/, 'notorious']], // 丁尼、專業挑戰室、惡名狩獵；100941「倉鼠籠」訪問器不用電量
@@ -106,6 +106,19 @@ function weeklyDays(rows, table) {
   return Math.max(0, ...[...sums.values()].map((x) => (Math.ceil(x.runs / x.perWeek - 1e-6) - 1) * 7 + 1));
 }
 
+/** 每週前 cheap 次半價：同一週要打的超過幾次，多的那幾次補到原價 */
+function weeklyExtra(rows, table) {
+  let extra = 0;
+  for (const [key, s] of Object.entries(table)) {
+    if (!s.cheap) continue;
+    const runs = rows.filter((r) => r.source === key).map((r) => r.runs);
+    for (let w = 0; w < Math.max(0, ...runs); w++) {
+      extra += Math.max(0, runs.reduce((n, r) => n + Math.min(1, Math.max(0, r - w)), 0) - s.cheap) * s.cost;
+    }
+  }
+  return extra;
+}
+
 /**
  * materials: 養成計算結果的材料（有 short 的才算）
  * farm: { perDay, sources: { [id]: 'none' | 來源 key | { cost, drop } } }
@@ -143,7 +156,7 @@ export function estimate(gameId, materials, farm = {}) {
       rows.push({ id: m.id, name: m.name, icon: m.icon, rarity: m.rarity, week: m.week, isExp: m.isExp, short: m.short, source: pick || 'none', label, runs: 0, stamina: 0, guessed: farm.sources?.[m.id] == null });
     }
   }
-  const stamina = Math.ceil(total);
+  const stamina = Math.ceil(total + weeklyExtra(rows, table));
   const byStamina = perDay ? stamina / perDay : null;
   const byWeek = weeklyDays(rows, table);
   const weekly = byStamina != null && byWeek > Math.max(1, byStamina); // 一週內打得完就不算被卡住

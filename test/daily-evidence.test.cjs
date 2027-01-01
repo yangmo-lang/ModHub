@@ -188,3 +188,11 @@ test('只重跑沒完成的之後，和第一次合起來看', () => {
   assert.deepEqual([r.ok, r.fail, r.failed, r.warnings.length], [4, 1, ['協議空間'], 1]);
   assert.match(d.noticeOf({ ...r, retried: 'MaaEnd 剛更新' }).body, /已經自動重跑過一次/);
 });
+
+test('一條龍跨過午夜：午夜後失敗的那項不拿前一天別項的紀錄充當', () => {
+  const since = at(24, 23, 50);
+  const { log } = stuck(['email'], since);
+  const root = odRoot({}, log, 'log.txt.2026-12-24');
+  const r = ev.odEvidence(root, since, [{ id: 'email', at: since + 200005 }, { id: 'coffee', at: at(25, 0, 10) }]);
+  assert.deepEqual(Object.keys(r.lines), ['email']);
+});

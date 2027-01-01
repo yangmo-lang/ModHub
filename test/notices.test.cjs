@@ -110,3 +110,12 @@ test('人在不在看：工具關掉遊戲後焦點自己落回來不算；動�
   assert.equal(someoneWatching({ locked: true, idleSeconds: 0 }, o(3600)), false);
   assert.equal(someoneWatching(null, o(0)), true);
 });
+
+test('隔天以後才講的氣球要寫日期', () => {
+  const said = [];
+  const now = new Date(2027, 0, 2, 9, 0).getTime();
+  const n = createNotices({ isVisible: () => false, balloon: (_t, body) => said.push(body), now: () => now });
+  n.notify({ title: 'a', body: '失敗', at: new Date(2026, 11, 30, 4, 52).getTime() });
+  n.notify({ title: 'b', body: '失敗', at: new Date(2027, 0, 2, 4, 52).getTime() });
+  assert.deepEqual(said, ['12/30 04:52 失敗', '失敗']);
+});

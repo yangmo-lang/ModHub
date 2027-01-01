@@ -268,10 +268,15 @@ export default function LocalView({
   // 看的還是同一份清單才捲回去
   const listKey = JSON.stringify([category, query, filter, density, facetActive]);
   const back = useRef(kept?.listKey === listKey ? kept.at : null); // { id, top }：上次最上面那張卡片
+  const listOf = `${scanId}|${mine}|${listKey}`;
+  const lastList = useRef(listOf);
   useEffect(() => {
     const at = back.current && mine ? visibleMods.findIndex((m) => m.id === followId(back.current.id, visibleMods)) : -1;
-    setLimit(Math.max(PAGE, at + PAGE));
-  }, [visibleMods.length, scanId, filter, mine]); // eslint-disable-line react-hooks/exhaustive-deps
+    // 同一份清單只是少一張、多一張（停用、刪除、裝好）：已經畫出來的留著，不然會跳回前面
+    const same = lastList.current === listOf;
+    lastList.current = listOf;
+    setLimit((l) => Math.max(same ? l : PAGE, at + PAGE));
+  }, [visibleMods.length, listOf]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     if (!back.current || !mine || !gridRef.current) return;
     const i = visibleMods.findIndex((m) => m.id === followId(back.current.id, visibleMods));

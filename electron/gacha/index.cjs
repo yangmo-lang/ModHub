@@ -37,6 +37,33 @@ function register(ipcMain, ctx) {
   const file = (gameId, accountId) => path.join(dir(gameId), `${String(accountId).replace(/[^\w.-]/g, '_')}.json`);
   // 官方只保留約 6 個月（終末地約 90 天），這份蓋掉就救不回來：壞檔先用 .bak 還原，讀不到就丟錯，不能當成沒有紀錄
   const readAccount = (f, opts) => readJson(f, null, { validate: (d) => isObject(d) && isObject(d.account) && Array.isArray(d.records), ...opts });
+  // 匯入的檔案、以前從外文版遊戲更新的紀錄，名稱可能是英文、日文或空白：依物品 id 換成繁中，UP 與常駐才對得到
+  const HAN = /[\u3400-\u9fff]/;
+  const FOREIGN = /[\u3041-\u3096\u30a1-\u30fa\uac00-\ud7af]/;
+  const needsName = (n) => !n || !HAN.test(n) || FOREIGN.test(n);
+  const nameCache = new Map(); // gameId → { sig, names }
+  function codexNames(gameId) {
+    let sig = '';
+    try { const st = fs.statSync(path.join(ctx.userData(), 'codex', `${gameId}.json`)); sig = `${st.mtimeMs}:${st.size}`; } catch { return null; }
+    const hit = nameCache.get(gameId);
+    if (hit?.sig === sig) return hit.names;
+    const names = new Map();
+    for (const s of readCodexCache(ctx.userData(), gameId)?.sections || []) for (const it of s.items || []) {
+      const n = toTw(it.name || it.zh || '');
+      if (it.id && !needsName(n)) names.set(String(it.id), n);
+    }
+    nameCache.set(gameId, { sig, names });
+    return names;
+  }
+  /** @returns 都是中文名稱了（不用再試） */
+  function fixNames(gameId, records) {
+    if (!HOYO[gameId]) return true; // 終末地的圖鑑編號和抽卡紀錄不同
+    const bad = records.filter((r) => r.itemId && needsName(r.name));
+    if (!bad.length) return true;
+    const names = codexNames(gameId);
+    for (const r of bad) r.name = names?.get(String(r.itemId)) || r.name;
+    return bad.every((r) => !needsName(r.name));
+  }
   // 帳號檔案快取（依 mtimeMs:size 失效，避免 gacha:overview 重複同步讀檔與排序）
   const accountCache = new Map();
   const readCached = (gameId, f, opts) => {
@@ -44,12 +71,16 @@ function register(ipcMain, ctx) {
       const st = fs.statSync(f);
       const sig = `${st.mtimeMs}:${st.size}`;
       const hit = accountCache.get(f);
-      if (hit && hit.sig === sig) return hit.data;
+      if (hit && hit.sig === sig) {
+        if (!hit.named) hit.named = fixNames(gameId, hit.data.records); // 上次還沒有圖鑑
+        return hit.data;
+      }
       const d = readAccount(f, opts);
       if (!d) return null;
+      const named = fixNames(gameId, d.records);
       if (gameId === 'EFMI') d.records.sort(stats.compareRecord); // 舊版存的同一次十連，順序可能是錯的
       if (accountCache.size >= 64) accountCache.clear();
-      accountCache.set(f, { sig, data: d });
+      accountCache.set(f, { sig, data: d, named });
       return d;
     } catch {
       accountCache.delete(f);
@@ -602,6 +633,7 @@ function register(ipcMain, ctx) {
         if (!b.records.length) continue; // 整批都讀不出來：不要建一個空帳號
         const old = load(gameId, b.uid);
         const before = old?.records?.length || 0;
+        fixNames(gameId, b.records);
         // 同一筆以本機的為準：別的工具匯出的檔案常缺名稱等欄位
         const records = stats.mergeRecords(b.records, old?.records);
         const data = { ...old, account: { id: b.uid, uid: b.uid, timezone: b.timezone, ...old?.account }, updatedAt: importedAt(old, b.records), records };
@@ -633,6 +665,7 @@ function register(ipcMain, ctx) {
   const trimMemory = () => {
     accountCache.clear();
     iconMapCache.clear();
+    nameCache.clear();
   };
   return { trimMemory };
 }

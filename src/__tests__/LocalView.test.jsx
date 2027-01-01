@@ -105,6 +105,22 @@ describe('LocalView 顯示方式', () => {
     expect(container.querySelectorAll('.card').length).toBe(120);
     expect(screen.getByText(/還有 180 個/)).toBeTruthy();
   });
+
+  it('往下看到後面時停用一個：已經畫出來的留著；換篩選才從頭', () => {
+    let more;
+    vi.stubGlobal('IntersectionObserver', class { constructor(cb) { more = () => cb([{ isIntersecting: true }]); } observe() {} disconnect() {} });
+    const many = Array.from({ length: 400 }, (_, i) => ({ id: `m${i}`, path: `m${i}`, name: `M${i}`, folderName: `M${i}`, category: 'UI', categoryTw: 'UI', enabled: true, iniCount: 1, mtime: 0 }));
+    const data = { gameId: 'SRMI', mods: many, categories: [], modsDir: 'M' };
+    const { container, rerender, props } = renderView({ visibleMods: many, data, filter: 'enabled' });
+    const count = () => container.querySelectorAll('.card').length;
+    rtlAct(() => more());
+    expect(count()).toBe(240);
+    rerender(<LocalView {...props} visibleMods={many.slice(1)} />);
+    expect(count()).toBe(240);
+    rerender(<LocalView {...props} visibleMods={many.slice(1)} filter="all" />);
+    expect(count()).toBe(120);
+    vi.unstubAllGlobals();
+  });
 });
 
 describe('Overview', () => {

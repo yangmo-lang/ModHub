@@ -346,6 +346,11 @@ function register(ipcMain, ctx) {
     const roles = await login().hoyoRoles(hd.GAMES[gameId].biz);
     // 國服沒有網頁兌換，只能在遊戲裡輸入：只有國服角色時講明，不要說成沒登入
     if (roles?.length && roles.every((r) => r.cn)) return 'cn';
+    // 連不上和沒登入要分開講，不然會叫人白白重新登入
+    if (!roles?.some((r) => !r.cn)) {
+      const off = await offlineMessage(gameId, sidesOf(gameId).find((s) => !s.cn));
+      if (off) throw new Error(off);
+    }
     return roles ? roles.filter((r) => !r.cn).map((r) => ({ uid: r.uid, name: r.name, server: r.server, region: r.region })) : null;
   });
   ipcMain.handle('hoyo:codesUsed', (_e, gameId, uid) => readState().codes?.[`${gameId}|${uid}`] || {});

@@ -414,7 +414,7 @@ app.whenReady().then(() => {
   ipcMain.handle('diag:export', async () => {
     const r = await dialog.showSaveDialog(mainWin, {
       title: '匯出診斷資訊',
-      defaultPath: path.join(app.getPath('desktop'), `ModHub-診斷-${new Date().toISOString().slice(0, 10)}.txt`),
+      defaultPath: path.join(app.getPath('desktop'), `ModHub-診斷-${new Date().toLocaleDateString('sv-SE')}.txt`),
       filters: [{ name: '文字檔', extensions: ['txt'] }],
     });
     if (r.canceled || !r.filePath) return null;

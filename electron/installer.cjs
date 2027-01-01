@@ -435,9 +435,14 @@ function md5File(file) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const IO_BATCH = 12;
+/**
+ * 一批一批做。有一個失敗也要等同一批的都停下來才丟錯：
+ * 還在背景刪除、複製的話，呼叫端的補救（把檔案複製回去、清掉半成品）會跟它們互相打架，MOD 可能整個不見
+ */
 async function runBatched(items, fn) {
   for (let i = 0; i < items.length; i += IO_BATCH) {
-    await Promise.all(items.slice(i, i + IO_BATCH).map(fn));
+    const bad = (await Promise.allSettled(items.slice(i, i + IO_BATCH).map(fn))).find((r) => r.status === 'rejected');
+    if (bad) throw bad.reason;
   }
 }
 

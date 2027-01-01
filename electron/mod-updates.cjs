@@ -147,9 +147,11 @@ function compareFiles(files, origin = {}) {
   if (cur) {
     const stem = fileStem(cur.name || origin.fileName);
     const newer = stem ? candidates.filter((f) => f !== cur && fileStem(f.name) === stem && isNewer(f.date, cur.date || origin.updatedAt) && !isLower(f, cur)) : [];
-    // 原檔還在、檔名只差尾巴一個單純的數字（skin_10 / skin_20）：可能是另一個造型，不是新版
-    const plain = (f) => !f.version && /(?:^|[^\dv.])\d+$/i.test(bareName(f.name).replace(/[._-]?\d+(?:[._]\d+)+$/, 'x'));
-    if (newer.length === 1 && live.includes(cur) && plain(cur) && plain(newer[0])) return { state: 'choose', candidates };
+    // 原檔還在、檔名只差尾巴一個單純的數字或編號（skin_10 / skin_20、acheron_1a / _1b、2k / 4k）：可能是另一個造型，不是新版
+    // 寫成 v2、1.2，或有填版本欄位的才確定是版本
+    const sure = (f) => /\d/.test(f.version || '') || /(?:^|[^a-z])v\d+[a-z]?$|\d[._-]\d+[a-z]?$/i.test(bareName(f.name));
+    const vague = (f) => !sure(f) && /\d[a-z]?$/i.test(bareName(f.name));
+    if (newer.length === 1 && live.includes(cur) && (vague(newer[0]) || (vague(cur) && !sure(newer[0])))) return { state: 'choose', candidates };
     if (newer.length === 1) return { state: 'new', file: newer[0], candidates };
     if (newer.length > 1) return { state: 'choose', candidates };
     if (live.includes(cur)) return { state: 'same', candidates };

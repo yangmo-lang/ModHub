@@ -259,6 +259,7 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
     if (!failed.length) return;
     await Promise.all(failed.map((h) => api().bpConvForget(h.id).catch(() => {})));
     if (job && failed.some((h) => h.id === job.id)) setJob(null);
+    setHStatus((s) => (s === 'failed' ? 'all' : s));
     showToast(`已清除 ${failed.length} 筆失敗紀錄`);
     loadHistory();
   };
@@ -456,14 +457,14 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
             <>
               <div className="row" style={{ alignItems: 'center', marginTop: 16, flexWrap: 'wrap', gap: 8 }}>
                 <h3 className="bp-section" style={{ margin: 0 }}>我的轉換紀錄{history.length ? `（${history.length}）` : ''}</h3>
-                {failedCount > 0 && okCount > 0 && (
+                {((failedCount > 0 && okCount > 0) || (hStatus !== 'all' && history.length > 0)) && (
                   <div className="seg small">
                     <button className={hStatus === 'all' ? 'active' : ''} onClick={() => setHStatus('all')}>全部</button>
                     <button className={hStatus === 'succeeded' ? 'active' : ''} onClick={() => setHStatus('succeeded')}>成功 {okCount}</button>
                     <button className={hStatus === 'failed' ? 'active' : ''} onClick={() => setHStatus('failed')}>失敗 {failedCount}</button>
                   </div>
                 )}
-                {targets.length >= 2 && (
+                {(targets.length >= 2 || (hTarget !== 'all' && history.length > 0)) && (
                   <div className="seg small">
                     <button className={hTarget === 'all' ? 'active' : ''} onClick={() => setHTarget('all')}>全部目標</button>
                     {REGIONS.filter(([k]) => targets.includes(k)).map(([k, n]) => (
@@ -480,7 +481,7 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
                   <button className="link danger" onClick={clearFailed}>清除失敗（{failedCount}）</button>
                 )}
                 <span className="spacer" />
-                {history.length >= 4 && (
+                {(history.length >= 4 || hq) && (
                   <input className="search" value={hq} onChange={(e) => setHq(e.target.value)} placeholder="搜尋名稱或藍圖碼…" aria-label="搜尋轉換紀錄" style={{ maxWidth: 220 }} />
                 )}
               </div>

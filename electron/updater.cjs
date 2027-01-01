@@ -25,6 +25,9 @@ function shouldRecheck(state, now, maxAge) {
   return !state.checkedAt || now - state.checkedAt >= maxAge;
 }
 
+/** 上次沒查成（剛從睡眠醒來、還沒有網路）：下一輪就再試，不用等 4 小時 */
+const recheckAge = (state) => (state.status === 'error' ? RECHECK_TICK / 2 : RECHECK_EVERY);
+
 /** 版本比較：'0.1.10' > '0.1.9' */
 function newer(a, b) {
   const pa = String(a).replace(/^v/, '').split(/[.-]/).map((x) => parseInt(x, 10) || 0);
@@ -96,6 +99,11 @@ function register(ipcMain, { emit, beforeInstall }) {
   const set = (patch) => { state = { ...state, ...patch }; emit('update:status', state); return state; };
   const done = (patch) => set({ ...patch, checkedAt: Date.now() }); // 一次檢查結束（有結果或失敗）
 
+  // 已經查到有新版，之後只是一次沒連上：保留「有新版本」，不要讓提示消失
+  let known = null;
+  const found = (patch) => { known = patch; return done(patch); };
+  const failed = (error, downloadFailed = false) => done(known && !downloadFailed ? { ...known, error: null } : { status: 'error', error, downloadFailed });
+
   let updater = null;
   function ensureUpdater() {
     if (updater || state.mode !== 'installer') return updater;
@@ -104,11 +112,11 @@ function register(ipcMain, { emit, beforeInstall }) {
     updater.autoInstallOnAppQuit = true;   // 已下載的更新在關閉程式時安裝
     updater.disableWebInstaller = true;    // 只發完整安裝檔；不設的話每次檢查都會記一筆警告
     updater.on('checking-for-update', () => set({ status: 'checking', error: null, downloadFailed: false }));
-    updater.on('update-available', (info) => done({ status: 'available', latest: info.version, notes: info.releaseNotes || null }));
-    updater.on('update-not-available', (info) => done({ status: 'latest', latest: info.version }));
+    updater.on('update-available', (info) => found({ status: 'available', latest: info.version, notes: info.releaseNotes || null }));
+    updater.on('update-not-available', (info) => { known = null; done({ status: 'latest', latest: info.version }); });
     updater.on('download-progress', (p) => set({ status: 'downloading', percent: Math.round(p.percent || 0) }));
     updater.on('update-downloaded', (info) => set({ status: 'downloaded', latest: info.version, percent: 100 }));
-    updater.on('error', (e) => done({ status: 'error', error: errText(e), downloadFailed: state.status === 'downloading' || state.downloadFailed }));
+    updater.on('error', (e) => failed(errText(e), state.status === 'downloading' || Boolean(state.downloadFailed)));
     return updater;
   }
 
@@ -116,7 +124,7 @@ function register(ipcMain, { emit, beforeInstall }) {
     if (state.mode === 'dev') return set({ status: 'dev' });
     if (state.mode === 'installer') {
       if (['downloading', 'downloaded'].includes(state.status)) return state;
-      try { await ensureUpdater().checkForUpdates(); } catch (e) { done({ status: 'error', error: errText(e) }); }
+      try { await ensureUpdater().checkForUpdates(); } catch (e) { failed(errText(e)); }
       return state;
     }
     // portable：只查最新版號
@@ -124,9 +132,11 @@ function register(ipcMain, { emit, beforeInstall }) {
     try {
       const j = await require('./net.cjs').getText(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'ModHub' }, as: 'json', timeoutMs: 15000 });
       const latest = String(j.tag_name || '').replace(/^v/, '');
-      return done(newer(latest, state.version) ? { status: 'available', latest } : { status: 'latest', latest });
+      if (newer(latest, state.version)) return found({ status: 'available', latest });
+      known = null;
+      return done({ status: 'latest', latest });
     } catch (e) {
-      return done({ status: 'error', error: e.message });
+      return failed(e.message);
     }
   }
 
@@ -162,8 +172,8 @@ function register(ipcMain, { emit, beforeInstall }) {
       }, CLEAN_AFTER);
     }
     // 一直開著（或縮在系統匣）也會發現新版本
-    setInterval(() => { if (shouldRecheck(state, Date.now(), RECHECK_EVERY)) check(); }, RECHECK_TICK);
+    setInterval(() => { if (shouldRecheck(state, Date.now(), recheckAge(state))) check(); }, RECHECK_TICK);
   }
 }
 
-module.exports = { register, newer, shouldRecheck, cleanPendingUpdate, updaterCacheDirName, RELEASES_PAGE, RECHECK_EVERY, SETTINGS_MAX_AGE };
+module.exports = { register, newer, shouldRecheck, recheckAge, cleanPendingUpdate, updaterCacheDirName, RELEASES_PAGE, RECHECK_EVERY, SETTINGS_MAX_AGE };

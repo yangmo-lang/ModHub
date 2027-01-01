@@ -76,6 +76,19 @@ const PART = '.part';
 function folderId(dir) {
   try { const s = fs.statSync(dir, { bigint: true }); return `${s.dev}:${s.ino}`; } catch { return ''; }
 }
+/** 裡面每個檔案的大小與修改時間：封存途中換了預覽圖、改了 ini 就會不一樣 */
+async function contentSign(dir) {
+  const out = [];
+  const walk = async (d) => {
+    for (const e of await fs.promises.readdir(d, { withFileTypes: true })) {
+      const full = path.join(d, e.name);
+      if (e.isDirectory()) await walk(full);
+      else { const s = await fs.promises.lstat(full); out.push(`${full.slice(dir.length)}:${s.size}:${s.mtimeMs}`); }
+    }
+  };
+  await walk(dir);
+  return out.sort().join('\n');
+}
 /** 上次壓到一半被關掉留下的（超過一天的才清，別次封存可能還在壓） */
 function dropStaleParts(dir, now) {
   for (const f of fs.readdirSync(dir)) {
@@ -107,10 +120,11 @@ async function archiveMod({ gameId, modsRoot, modPath, archiveRoot, run7z, rm = 
   dropStaleParts(dir, now);
   const before = folderId(modPath);
   try {
+    const sign = await contentSign(modPath);
     await run7z(['a', '-t7z', '-mx=5', '-bd', '-bso0', '-bsp0', part, modPath]);
     await run7z(['t', part, '-bd', '-bso0', '-bsp0']);
     // 壓縮期間使用者可能啟用了它、或裝了新版：那已經不是壓進去的那一份，不能刪
-    if (!before || folderId(modPath) !== before) throw new Error(`「${folder}」在封存途中被改動過，沒有封存`);
+    if (!before || folderId(modPath) !== before || await contentSign(modPath).catch(() => '') !== sign) throw new Error(`「${folder}」在封存途中被改動過，沒有封存`);
     fs.renameSync(part, file);
   } catch (e) {
     fs.rmSync(part, { force: true });

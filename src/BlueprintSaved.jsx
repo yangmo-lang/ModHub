@@ -29,6 +29,9 @@ export default function BlueprintSaved({ showToast, modeSwitch, onConvert }) {
     return [...counts.entries()].sort((a, b) => b[1] - a[1]);
   }, [items]);
 
+  // 篩選中的標籤已經沒有人用了：標籤鈕跟著消失，不能還照著篩
+  useEffect(() => { if (tagFilter && !allTags.some(([t]) => t === tagFilter)) setTagFilter(''); }, [allTags, tagFilter]);
+
   const visible = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return items.filter((x) => {
@@ -155,7 +158,14 @@ export default function BlueprintSaved({ showToast, modeSwitch, onConvert }) {
               return (
                 <div key={x.code} className="bp-item bp-saved-item">
                   {isEd ? (
-                    <div className="bp-saved-edit">
+                    <div
+                      className="bp-saved-edit"
+                      onKeyDown={(e) => {
+                        if (e.target.tagName !== 'INPUT' || e.nativeEvent.isComposing) return;
+                        if (e.key === 'Enter') { e.preventDefault(); saveEdit(); }
+                        else if (e.key === 'Escape') setEditing(null);
+                      }}
+                    >
                       <input
                         className="bp-inline-edit"
                         value={editing.label}
@@ -177,10 +187,6 @@ export default function BlueprintSaved({ showToast, modeSwitch, onConvert }) {
                         onChange={(e) => setEditing({ ...editing, note: e.target.value })}
                         placeholder="備註（選填）"
                         aria-label="備註"
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') { e.preventDefault(); saveEdit(); }
-                          else if (e.key === 'Escape') setEditing(null);
-                        }}
                       />
                       <div className="row" style={{ gap: 6 }}>
                         <button className="btn small primary" onClick={saveEdit}>儲存</button>

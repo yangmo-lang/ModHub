@@ -240,3 +240,17 @@ test('checkAll 帶出修改時間（重複時挑最新版用）', async () => {
   const r = await h.checkAll([{ path: path.join(root, 'A'), name: 'A', category: 'Y', enabled: true, mtime: 1234 }]);
   assert.strictEqual(r.mods[0].mtime, 1234);
 });
+
+test('checkAll：貼圖大小相同但內容不同是不同配色，不能說留一份就好', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'health-'));
+  const mods = ['Red', 'Blue', 'Red2'].map((n) => path.join(root, n));
+  for (const p of mods) {
+    w(path.join(p, 'mod.ini'), '[TextureOverrideA]\nhash = 1234abcd\nps-t0 = ResourceX\n[ResourceX]\nfilename = Body.dds\n');
+    w(path.join(p, 'Body.dds'), p.endsWith('Blue') ? 'bbbb' : 'rrrr');
+  }
+  const r = await h.checkAll(mods.map((p) => ({ path: p, name: path.basename(p), category: 'Y', enabled: true, origin: null })));
+  assert.deepStrictEqual(r.duplicates.map((d) => [d.kind, d.paths]), [['same', [mods[0], mods[2]]]]);
+  const two = await h.checkAll(mods.slice(0, 2).map((p) => ({ path: p, name: path.basename(p), category: 'Y', enabled: true, origin: null })));
+  assert.deepStrictEqual(two.duplicates.map((d) => d.kind), ['variant']);
+  assert.ok(!('fileList' in r.mods[0]));
+});

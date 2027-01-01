@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import useSaveQueue from './lib/useSaveQueue.js';
 import { loadWithRunning } from './lib/loadWithRunning.js';
 import { api, errText, GearButton, MoveButtons } from './common.jsx';
 import { MaaEndEssenceSummary, useEssence } from './Essence.jsx';
@@ -62,7 +63,7 @@ function OptionField({ k, ctx, depth = 0 }) {
   if (def.controller && ctx.controller && !def.controller.includes(ctx.controller)) return null;
   if (def.resource && ctx.resource && !def.resource.includes(ctx.resource)) return null;
   const v = valueOf(def, ctx.values[k]);
-  const set = (nv) => ctx.save(k, nv);
+  const set = (nv, soft) => ctx.save(k, nv, soft);
   const tip = short(def.description);
   let field;
   if (def.type === 'switch') {
@@ -79,7 +80,7 @@ function OptionField({ k, ctx, depth = 0 }) {
     field = <MultiField def={def} value={v.caseNames} busy={ctx.busy} tip={tip} onSave={(caseNames) => set({ type: 'checkbox', caseNames })} />;
   } else if (def.type === 'input') {
     const values = draft || v.values;
-    const commit = () => { if (draft && JSON.stringify(draft) !== JSON.stringify(v.values)) set({ type: 'input', values: draft }); setDraft(null); };
+    const commit = () => { if (draft && JSON.stringify(draft) !== JSON.stringify(v.values)) set({ type: 'input', values: draft }, true); setDraft(null); };
     field = (
       <div className="me-opt-inputs" title={tip}>
         {def.inputs.length > 1 && <span className="me-opt-label">{def.label}</span>}
@@ -113,7 +114,7 @@ function OptionField({ k, ctx, depth = 0 }) {
 export default function MaaEndTasks({ instanceId, instanceName, onPickWeapons, reloadKey = 0 }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { busy, run, saving } = useSaveQueue();
   const [open, setOpen] = useState(null);
   const [adding, setAdding] = useState('');
   const [q, setQ] = useState('');
@@ -143,9 +144,20 @@ export default function MaaEndTasks({ instanceId, instanceName, onPickWeapons, r
   if (!instanceId) return <span className="card-meta">MaaEnd 裡還沒有實例：請先打開 MaaEnd，建立實例（分頁）。</span>;
   if (!data) return err ? <div className="error-text">{err}</div> : <div className="card-meta">讀取 MaaEnd 任務…</div>;
 
-  const act = async (fn, after) => {
-    setBusy(true);
-    try { setData(await fn()); setErr(''); ess.reload(); after?.(); } catch (e) { setErr(errText(e)); load(true); } finally { setBusy(false); }
+  const act = (fn, after, soft = false) => {
+    if (!saving.current) setErr(''); // 排在後面的那筆存成功，不能把前一筆的錯誤清掉
+    return run(async () => {
+      try {
+        const r = await fn();
+        if (saving.current === 1) setData(r); // 後面還有沒存的，等最後一筆的回應
+        ess.reload(); after?.();
+      } catch (e) { setErr(errText(e)); load(true); }
+    }, soft);
+  };
+  const saveOption = (id, k, v, soft) => {
+    // 先反映在畫面上：同一個選項有好幾格時，接著填的那一格才不會把剛改的蓋回去
+    setData((d) => ({ ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, values: { ...x.values, [k]: v } } : x)) }));
+    return act(() => api.meSetOption(instanceId, id, k, v), null, soft);
   };
   const saveList = (next) => {
     setData({ ...data, tasks: next });
@@ -199,7 +211,7 @@ export default function MaaEndTasks({ instanceId, instanceName, onPickWeapons, r
           const i = data.tasks.findIndex((x) => x.id === t.id);
           const isOpen = open === t.id;
           const canDrag = !busy && !data.running && !filtering;
-          const ctx = { options: data.options, values: t.values, controller: data.controller, resource: data.resource, busy: busy || data.running, save: (k, v) => act(() => api.meSetOption(instanceId, t.id, k, v)) };
+          const ctx = { options: data.options, values: t.values, controller: data.controller, resource: data.resource, busy: busy || data.running, save: (k, v, soft) => saveOption(t.id, k, v, soft) };
           return (
             <React.Fragment key={t.id}>
               <div

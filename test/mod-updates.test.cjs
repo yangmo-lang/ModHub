@@ -158,3 +158,9 @@ test('compareFiles：原檔還在、檔名只差尾巴一個單純的數字時�
   assert.equal(state(f('1', 'skin_1.0.zip', 1), f('2', 'skin_1.1.zip', 9)), 'new');
   assert.equal(state(f('1', 'skin_10.zip', 1, { version: '1.0' }), f('2', 'skin_20.zip', 9, { version: '2.0' })), 'new');
 });
+
+test('compareFiles：原檔還在、只是編號不同（1a / 1b、2k / 4k、後來加的 _18）請使用者選', () => {
+  const state = (a, b) => u.compareFiles([{ id: '1', name: a, date: 1e12 }, { id: '2', name: b, date: 1.1e12 }], { fileId: '1', fileName: a }).state;
+  for (const [a, b] of [['acheron_1a.zip', 'acheron_1b.zip'], ['Firefly 2B.zip', 'Firefly 9S.zip'], ['dress_2k.zip', 'dress_4k.zip'], ['robin.zip', 'robin_18.zip']]) assert.equal(state(a, b), 'choose', `${a} ${b}`);
+  for (const [a, b] of [['robin.zip', 'robin_v2.zip'], ['robin_v1.zip', 'robin_v1b.zip'], ['robin_1.zip', 'robin_1.1.zip'], ['robin.zip', 'Robin.zip']]) assert.equal(state(a, b), 'new', `${a} ${b}`);
+});

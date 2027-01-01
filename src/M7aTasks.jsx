@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import useSaveQueue from './lib/useSaveQueue.js';
 import { loadWithRunning } from './lib/loadWithRunning.js';
 import { api, errText, GearButton, MoveButtons } from './common.jsx';
 
@@ -9,7 +10,7 @@ import { api, errText, GearButton, MoveButtons } from './common.jsx';
 export default function M7aTasks({ gameExe = '' }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { busy, run, saving } = useSaveQueue();
   const [open, setOpen] = useState(null); // 展開 ⚙ 設定的任務 id
   const [q, setQ] = useState('');
   const [onlyOn, setOnlyOn] = useState(false);
@@ -36,17 +37,19 @@ export default function M7aTasks({ gameExe = '' }) {
     );
   }
 
-  const save = async (patch) => {
-    setBusy(true);
-    try {
-      setData(await api.m7aSetSettings(patch));
-      setErr('');
-    } catch (e) {
-      setErr(errText(e));
-      load(true);
-    } finally {
-      setBusy(false);
-    }
+  const save = (patch, soft = false) => {
+    // 先反映在畫面上：緊接著的下一筆（例如改完次數馬上按另一個計畫的＋）才會以新的內容為準
+    setData((d) => ({ ...d, values: { ...d.values, ...patch }, tasks: d.tasks.map((t) => (t.enableKey in patch ? { ...t, enabled: patch[t.enableKey] } : t)) }));
+    if (!saving.current) setErr(''); // 排在後面的那筆存成功，不能把前一筆的錯誤清掉
+    return run(async () => {
+      try {
+        const r = await api.m7aSetSettings(patch);
+        if (saving.current === 1) setData(r); // 後面還有沒存的，等最後一筆的回應
+      } catch (e) {
+        setErr(errText(e));
+        load(true);
+      }
+    }, soft);
   };
 
   const onCount = data.tasks.filter((t) => t.enabled).length;
@@ -82,7 +85,7 @@ export default function M7aTasks({ gameExe = '' }) {
             value={v[f.key]}
             data={data}
             busy={busy || data.running}
-            onChange={(val) => save({ [f.key]: val })}
+            onChange={(val, soft) => save({ [f.key]: val }, soft)}
           />
         ))}
       </div>
@@ -125,7 +128,7 @@ export default function M7aTasks({ gameExe = '' }) {
                         value={v[f.key]}
                         data={data}
                         busy={busy || data.running}
-                        onChange={(val) => save({ [f.key]: val })}
+                        onChange={(val, soft) => save({ [f.key]: val }, soft)}
                       />
                     ))}
                   </div>
@@ -190,7 +193,7 @@ function Field({ f, value, data, busy, onChange }) {
   if (f.type === 'int') {
     const shown = draft ?? String(value ?? '');
     const commit = () => {
-      if (draft?.trim() && draft !== String(value ?? '')) onChange(Number(draft)); // 清空後離開：維持原本的數字，不能存成 0
+      if (draft?.trim() && draft !== String(value ?? '')) onChange(Number(draft), true); // 清空後離開：維持原本的數字，不能存成 0
       setDraft(null);
     };
     return (
@@ -219,9 +222,9 @@ function Field({ f, value, data, busy, onChange }) {
       <div className="row" title={title}>
         <label className="inline">
           {f.label}：從
-          <DraftNumber min={f.min} max={f.max} value={a} disabled={busy} onCommit={(n) => onChange([n, b])} />
+          <DraftNumber min={f.min} max={f.max} value={a} disabled={busy} onCommit={(n) => onChange([n, b], true)} />
           到
-          <DraftNumber min={f.min} max={f.max} value={b} disabled={busy} onCommit={(n) => onChange([a, n])} />
+          <DraftNumber min={f.min} max={f.max} value={b} disabled={busy} onCommit={(n) => onChange([a, n], true)} />
         </label>
       </div>
     );
@@ -277,7 +280,7 @@ function PowerPlanEditor({ f, value, data, busy, onChange }) {
     next.splice(idx + 1, 0, [...value[idx]]);
     onChange(next);
   };
-  const setCount = (idx, n) => onChange(value.map((r, i) => (i === idx ? [r[0], r[1], Math.max(1, Math.min(999, Number(n) || 1))] : r)));
+  const setCount = (idx, n, soft = false) => onChange(value.map((r, i) => (i === idx ? [r[0], r[1], Math.max(1, Math.min(999, Number(n) || 1))] : r)), soft);
   const move = (idx, d) => {
     const j = idx + d;
     if (j < 0 || j >= value.length) return;
@@ -305,7 +308,7 @@ function PowerPlanEditor({ f, value, data, busy, onChange }) {
             <button type="button" className="icon-btn" disabled={busy || cur <= 1} onClick={() => setCount(i, cur - 1)} title="減少 1 次" aria-label="減少 1 次">−</button>
             <label className="inline">
               次數
-              <DraftNumber min={1} max={999} value={row[2]} disabled={busy} onCommit={(n) => setCount(i, n)} />
+              <DraftNumber min={1} max={999} value={row[2]} disabled={busy} onCommit={(n) => setCount(i, n, true)} />
             </label>
             <button type="button" className="icon-btn" disabled={busy || cur >= 999} onClick={() => setCount(i, cur + 1)} title="增加 1 次" aria-label="增加 1 次">＋</button>
             <button type="button" className="time-chip" disabled={busy || cur >= 999} onClick={() => setCount(i, cur + 6)} title="增加 6 次">+6</button>

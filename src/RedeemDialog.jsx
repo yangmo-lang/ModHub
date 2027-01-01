@@ -31,6 +31,8 @@ export function RedeemDialog({ onClose, showToast, initialGame, onOpenRecords })
   const [gameId, setGameIdState] = useState(() => [initialGame, localStorage.getItem(REDEEM_KEY)].find((g) => HOYO_GAMES.includes(g)) || 'SRMI');
   const setGameId = (g) => { setGameIdState(g); localStorage.setItem(REDEEM_KEY, g); };
   const [roles, setRoles] = useState(undefined); // undefined = 讀取中；null = 沒登入
+  const [rolesErr, setRolesErr] = useState(''); // 連不上，不是沒登入
+  const [rolesTry, setRolesTry] = useState(0);
   const [uid, setUid] = useState('');
   const [usedMap, setUsedMap] = useState({});
   const [text, setText] = useState('');
@@ -71,10 +73,10 @@ export function RedeemDialog({ onClose, showToast, initialGame, onOpenRecords })
   useEffect(() => {
     let alive = true; // 很快切到別的遊戲時，較慢回來的上一款角色清單不能蓋掉現在這款
     const seq = ++fetchSeq.current;
-    setRoles(undefined); setUid(''); setResults(null); setUsedMap({}); setOnline(null); setFetchErr('');
+    setRoles(undefined); setRolesErr(''); setUid(''); setResults(null); setUsedMap({}); setOnline(null); setFetchErr('');
     api.hoyoRoles(gameId)
       .then((r) => { if (alive) { setRoles(r); setUid(Array.isArray(r) ? r[0]?.uid || '' : ''); } })
-      .catch(() => { if (alive) { setRoles(null); setUid(''); } });
+      .catch((e) => { if (alive) { setRoles(null); setUid(''); setRolesErr(errText(e)); } });
     if (api.hoyoCodesFetch) {
       setFetching(true);
       Promise.resolve(api.hoyoCodesFetch(gameId, false))
@@ -83,7 +85,7 @@ export function RedeemDialog({ onClose, showToast, initialGame, onOpenRecords })
         .finally(() => { if (alive && seq === fetchSeq.current) setFetching(false); });
     }
     return () => { alive = false; };
-  }, [gameId]);
+  }, [gameId, rolesTry]);
   useEffect(() => {
     if (!uid) { setUsedMap({}); return undefined; }
     let alive = true;
@@ -173,6 +175,7 @@ export function RedeemDialog({ onClose, showToast, initialGame, onOpenRecords })
           </div>
           {roles === undefined ? <span className="card-meta">讀取角色中…</span>
             : roles === 'cn' ? <span className="card-meta">國服沒有網頁兌換，請在遊戲裡輸入兌換碼</span>
+            : rolesErr ? <span className="card-meta error-text">{rolesErr} · <button className="link" onClick={() => setRolesTry((n) => n + 1)}>重試</button></span>
             : !roles?.length ? <span className="card-meta error-text">這個遊戲還沒登入 HoYoLAB{onOpenRecords ? <> · <button className="link" onClick={() => { onClose(); onOpenRecords(gameId); }}>去登入</button></> : '（到抽卡紀錄或戰績分頁登入）'}</span>
               : (
                 <select className="sel" value={uid} disabled={busy} onChange={(e) => setUid(e.target.value)}>

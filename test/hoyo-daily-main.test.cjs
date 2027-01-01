@@ -381,3 +381,14 @@ test('自動兌換：上次的時間在未來（系統時間曾經調快）也�
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(count(), 1, '之後照常 6 小時一次');
 });
+
+test('兌換碼的角色清單：登入過但連不上要講連不上，不能說成沒登入', async (t) => {
+  const h = setup();
+  const keep = fakeLogin.hoyoRoles;
+  t.after(() => { h.api.stop(); fakeLogin.hoyoRoles = keep; delete fakeLogin.status; });
+  fakeLogin.hoyoRoles = async () => null;
+  fakeLogin.status = async () => ({ loggedIn: true, error: 'fetch failed' });
+  await assert.rejects(h.call('hoyo:roles', 'SRMI'), /fetch failed/);
+  fakeLogin.status = async () => ({ loggedIn: false });
+  assert.equal(await h.call('hoyo:roles', 'SRMI'), null);
+});

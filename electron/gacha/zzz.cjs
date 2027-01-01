@@ -57,7 +57,7 @@ function parseAuthUrl(url) {
     sign_type: p.get('sign_type') || '2',
     game_biz: biz,
     region: p.get('region') || '',
-    lang: p.get('lang') || 'zh-tw',
+    lang: /_cn$/.test(biz) ? 'zh-cn' : 'zh-tw', // 不跟遊戲語言走：UP、常駐名單都用繁中名稱比對
     host: API_HOST[biz] || API_HOST.nap_global,
   };
 }

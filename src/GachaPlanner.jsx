@@ -54,17 +54,21 @@ export function lastTopUp(group) {
 /** 這個卡池目前的狀態：已墊、是否大保底（最近一次出最高星是歪的）、終末地本期已付費 */
 export function startFromGroup(group, now = Date.now()) {
   let last = null;
+  let from = null;
   for (const b of group?.banners || []) {
     for (const e of b.entries || []) {
-      if (e.type === 'top' && !e.free && (!last || (e.time || 0) > (last.time || 0))) last = e;
+      if (e.type === 'top' && !e.free && (!last || (e.time || 0) > (last.time || 0))) { last = e; from = b; }
     }
   }
+  // 原神武器：定軌只在同一期有效，上一期歪的只保證下一把是 UP（兩把之一）
+  const carried = group?.key === 'gi:302' && last?.isUp === false && (!from.current || now - last.time > 21 * 86400000);
   const ended = endedBannerDays(group, now) > 0;
   return {
     // 終末地武器每池各自保底：那池結束了，墊的抽數也不會帶到新的
     pity: ended && group.key === 'weapon' ? 0 : group?.pityNow || 0,
     // lastUp：最近一隻不在出貨清單裡時（官方統計比逐抽紀錄舊）由主程序直接告知
-    guaranteed: group?.lastUp != null ? !group.lastUp : last ? last.isUp === false : false,
+    guaranteed: !carried && (group?.lastUp != null ? !group.lastUp : last ? last.isUp === false : false),
+    ...(carried && { carried }),
     // 上一期的付費抽數不會帶到新卡池：照舊帶入會把機率算得太高
     bannerPaid: ended ? 0 : group?.bigPity?.paid || 0,
     gotUp: ended ? false : Boolean(group?.bigPity?.gotUp),
@@ -84,8 +88,8 @@ export default function GachaPlanner({ gameId, group, T, alwaysOpen = false }) {
   const [start, setStart] = useState(auto);
   const [extra, setExtra] = useState(''); // 試算用：預計再存幾抽（不改動實際資源存檔）
   // 看內容不看物件：背景補到卡池資料時 group 會換新，紀錄沒變就不要洗掉自己填的
-  const { pity, guaranteed, bannerPaid, gotUp } = auto;
-  useEffect(() => { setStart({ pity, guaranteed, bannerPaid, gotUp }); }, [pity, guaranteed, bannerPaid, gotUp]);
+  const { pity, guaranteed, carried, bannerPaid, gotUp } = auto;
+  useEffect(() => { setStart({ pity, guaranteed, carried, bannerPaid, gotUp }); }, [pity, guaranteed, carried, bannerPaid, gotUp]);
   // 手上的抽卡資源和戰績的角色圖共用，填一次就好；終末地武器池看武庫配額
   const weapon = gameId === 'EFMI' && modelKey === 'efWeapon';
   const [res0, setRes] = useState(() => loadRes(gameId));
@@ -100,7 +104,7 @@ export default function GachaPlanner({ gameId, group, T, alwaysOpen = false }) {
   const basePulls = resPulls(gameId, res0, weapon);
   const addPulls = Math.max(0, Math.floor(Number(extra) || 0));
   const total = basePulls + addPulls;
-  const startEdited = start.pity !== auto.pity || start.guaranteed !== auto.guaranteed || start.bannerPaid !== auto.bannerPaid || start.gotUp !== auto.gotUp;
+  const startEdited = start.pity !== auto.pity || start.guaranteed !== auto.guaranteed || Boolean(start.carried) !== Boolean(auto.carried) || start.bannerPaid !== auto.bannerPaid || start.gotUp !== auto.gotUp;
   const res = useMemo(() => (m && open ? plan(modelKey, start, { pulls: total, copies }) : null), [m, open, modelKey, start, total, copies]);
   if (!m) return null;
 
@@ -137,7 +141,10 @@ export default function GachaPlanner({ gameId, group, T, alwaysOpen = false }) {
             </select> 個 {upWord}</label>
             <label>目前已墊 <input type="number" min="0" max={m.hard - 1} value={start.pity} onChange={(e) => setStart({ ...start, pity: num(e.target.value, m.hard - 1) })} aria-label="目前已墊" /> 抽</label>
             {m.guarantee && (
-              <label className="check"><input type="checkbox" checked={start.guaranteed} onChange={(e) => setStart({ ...start, guaranteed: e.target.checked })} /> 大保底（上一個歪了）</label>
+              <label className="check"><input type="checkbox" checked={start.guaranteed} onChange={(e) => setStart({ ...start, guaranteed: e.target.checked, carried: false })} /> 大保底（上一個歪了）</label>
+            )}
+            {m.carryWin && (
+              <label className="check" title="換期時定軌會清零：下一把必為 UP，但有兩把，想要的那把是一半機會"><input type="checkbox" checked={Boolean(start.carried)} onChange={(e) => setStart({ ...start, carried: e.target.checked, guaranteed: false })} /> 上一期歪的</label>
             )}
             {m.spark && (
               <label>本期已付費 <input type="number" min="0" max={m.spark} value={start.bannerPaid} onChange={(e) => setStart({ ...start, bannerPaid: num(e.target.value, m.spark) })} aria-label="本期已付費" /> 抽

@@ -978,7 +978,7 @@ ${modPath}`,
     const current = backups.currentOf(entry, mods, modsRoot);
     // 分不出是不是同一個，而且同一頁的 MOD 還開著：另外放、先停用，免得兩份在遊戲裡打架
     const asDisabled = !current && Boolean(entry.source && entry.modId) && mods.some((m) => m.enabled && m.origin?.source === entry.source && String(m.origin.modId) === String(entry.modId));
-    const dest = await backups.restoreAsync(backupRoot(), id, { modsRoot, current, asDisabled });
+    const dest = await backups.restoreAsync(backupRoot(), id, { modsRoot, current, asDisabled, scanOpts: scanOptions(gameId, LIGHT), onMoved: (from, to) => followPresets(gameId, modsRoot, from, to) });
     return { path: dest, gameId, swapped: Boolean(current), asDisabled };
   });
 

@@ -66,3 +66,9 @@ test('快取資料夾名稱讀自 app-update.yml', (t) => {
   assert.equal(updaterCacheDirName(c.root), 'modhub-updater');
   assert.equal(updaterCacheDirName(c.pending), '');
 });
+
+test('沒查成（沒有網路）：下一輪就再試，不等 4 小時', () => {
+  const { recheckAge, shouldRecheck } = require('../electron/updater.cjs');
+  const after = (status) => { const s = { status, checkedAt: 1e12 }; return shouldRecheck(s, 1e12 + 30 * 60000, recheckAge(s)); };
+  assert.deepEqual([after('error'), after('latest')], [true, false]);
+});

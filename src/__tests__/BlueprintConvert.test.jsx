@@ -121,6 +121,18 @@ describe('BlueprintConvert 追蹤與紀錄', () => {
     api.bpConvHistory.mockResolvedValue([]);
   });
 
+  it('只看失敗時清除失敗：回到全部，成功的紀錄還看得到', async () => {
+    const ok = { ...JOB, id: 'ok', status: 'succeeded', name: '成功那筆', outputCode: 'EFO01ok' };
+    const bad = { ...JOB, id: 'bad', status: 'failed', name: '失敗那筆' };
+    api.bpConvHistory.mockResolvedValueOnce([ok, bad]).mockResolvedValueOnce([ok]);
+    render(<BlueprintConvert showToast={() => {}} />);
+    fireEvent.click(await screen.findByText('失敗 1'));
+    expect(screen.queryByText(/成功那筆/)).toBeNull();
+    fireEvent.click(screen.getByText(/清除失敗/));
+    expect(await screen.findByText(/成功那筆/)).toBeTruthy();
+    expect(screen.queryByText(/失敗那筆/)).toBeNull();
+  });
+
   it('移除追蹤中的紀錄後不再查進度', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     api.bpConvHistory.mockResolvedValueOnce([JOB]);

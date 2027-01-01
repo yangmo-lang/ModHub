@@ -167,3 +167,29 @@ test('一次搬很多個：備份說明只讀一遍，位置照順序跟著改',
   const rel = (n) => JSON.parse(real(note(n), 'utf8')).originalRel;
   assert.deepEqual([rel('M0'), rel('M7'), rel('M8')], ['c\\M0', 'b\\M7', 'a\\M8']);
 });
+
+test('restoreAsync：原本的分類不在了，名稱剛好是角色名時補上 MOD，並告知從哪裡換過來', async () => {
+  const root = tmp();
+  const mods = path.join(root, 'Mods');
+  fs.mkdirSync(mods);
+  const bak = path.join(root, 'backups', 'SRMI', 'Firefly-1700000000001');
+  mkMod(path.join(bak, 'Body'));
+  fs.writeFileSync(`${bak}.json`, JSON.stringify({ originalRel: path.join('流萤', 'Firefly') }));
+  const moved = [];
+  const scanOpts = { knownCategories: new Set(['firefly']), matchCharacter: (n) => (/^firefly$/i.test(n) ? { id: '1', name: '流萤' } : null), guessCharacter: () => null, characters: [], light: true };
+  const dest = await backups.restoreAsync(path.join(root, 'backups'), 'SRMI/Firefly-1700000000001', { modsRoot: mods, current: null, scanOpts, onMoved: (a, b) => moved.push([a, b]) });
+  assert.equal(dest, path.join(mods, 'Firefly MOD'));
+  assert.deepEqual(moved, [[path.join(mods, '流萤', 'Firefly'), dest]]);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('複製到一半留下的半成品：超過一天的清掉，剛開始的和正式的備份不動', async () => {
+  const root = tmp();
+  const at = (n) => path.join(root, 'SRMI', n);
+  for (const n of ['DISABLED_.modhub-partial-old', 'DISABLED_.modhub-partial-now', 'Skin-1700000000001']) mkMod(at(n));
+  const old = new Date(Date.now() - 2 * 86400000);
+  for (const n of ['DISABLED_.modhub-partial-old', 'Skin-1700000000001']) fs.utimesSync(at(n), old, old);
+  await backups.autoPrune(root, 0, () => assert.fail('保留份數沒設，不能清備份'));
+  assert.deepEqual(fs.readdirSync(path.join(root, 'SRMI')).sort(), ['DISABLED_.modhub-partial-now', 'Skin-1700000000001']);
+  fs.rmSync(root, { recursive: true, force: true });
+});

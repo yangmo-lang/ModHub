@@ -2,6 +2,14 @@ import { locale } from './i18n/index.js';
 import { useEffect, useRef } from 'react';
 import { api } from './common.jsx';
 
+/** 補看的通知發生在什麼時候；不是今天的要連日期一起寫 */
+export function whenText(at, now = Date.now()) {
+  if (!at) return '';
+  const d = new Date(at);
+  const day = d.toDateString() === new Date(now).toDateString() ? '' : `${d.getMonth() + 1}/${d.getDate()} `;
+  return `${day}${d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', hour12: false })} `;
+}
+
 /**
  * 自動每日工具（一條龍、MaaEnd、三月七小助手）的啟動、失敗與定時排隊提示
  * @param openDaily (gameId) 切到那個遊戲的「自動每日」；失敗的提示會帶「看結果」
@@ -20,7 +28,7 @@ export default function useDailyToasts(toast, openDaily) {
         .then((list) => {
           if (!alive) return;
           (Array.isArray(list) ? list : []).forEach((n, i) => {
-            const t = setTimeout(() => { timers.delete(t); if (alive) toast(`${n.at ? `${new Date(n.at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', hour12: false })} ` : ''}${n.title}：${n.body}`, n.level === 'error' ? 'error' : undefined, see(n.gameId)); }, i * 3600);
+            const t = setTimeout(() => { timers.delete(t); if (alive) toast(`${whenText(n.at)}${n.title}：${n.body}`, n.level === 'error' ? 'error' : undefined, see(n.gameId)); }, i * 3600);
             timers.add(t);
           });
         })

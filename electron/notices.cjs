@@ -11,6 +11,12 @@ const NOT_STARTED = {
 };
 const POKE_MS = 2000;
 
+/** 隔天以後才補看的要寫日期，不然會以為是今天的 */
+function dayText(at, now) {
+  const d = new Date(at);
+  return d.toDateString() === new Date(now).toDateString() ? '' : `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} `;
+}
+
 /**
  * 人是不是真的在看：沒鎖定、最近有人操作，而且「視窗得到焦點之後」還有人動過。
  * 每日工具的模擬點擊也會把閒置時間歸零；它把遊戲關掉後，Windows 會自己把焦點還給 ModHub，這時其實沒有人在
@@ -61,7 +67,7 @@ function createNotices({ isVisible, isSeen = isVisible, balloon, poke = () => {}
     if (hiddenOnly && isVisible()) return;
     const seen = !hiddenOnly && isSeen();
     if (seen && toasted) return;
-    if (!seen) { try { balloon(title, body, level); } catch { /* 氣球跳不出來也要留著紀錄 */ } }
+    if (!seen) { try { balloon(title, `${dayText(at, now())}${body}`, level); } catch { /* 氣球跳不出來也要留著紀錄 */ } }
     if (!replay) return;
     queue = [...queue, { title, body, level, ...(gameId ? { gameId } : {}), at }].slice(-max);
     watch();

@@ -217,3 +217,25 @@ test('install：裡面只有可執行檔時不裝出空資料夾，檔案也不�
     assert.ok(fs.existsSync(path.join(staging, 'Tool', 'setup.exe')));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('跨磁碟搬移：刪除失敗時其他檔案還在刪，也要等它們停下來再補回，一個都不能少', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-move-'));
+  const src = path.join(dir, 'a', 'mod');
+  const dest = path.join(dir, 'b', 'mod');
+  fs.mkdirSync(path.join(src, 'sub'), { recursive: true });
+  fs.mkdirSync(path.dirname(dest));
+  fs.writeFileSync(path.join(src, 'a.png'), 'a');
+  for (let i = 0; i < 40; i++) fs.writeFileSync(path.join(src, 'sub', `${i}.dds`), 'x');
+  crossDrive(t);
+  const unlink = fs.promises.unlink;
+  t.mock.method(fs.promises, 'unlink', async (p) => {
+    if (p === path.join(src, 'a.png')) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    await new Promise((r) => setTimeout(r, 10));
+    return unlink(p);
+  });
+  await assert.rejects(inst.moveDirAsync(src, dest), /EBUSY/);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(fs.readdirSync(path.join(src, 'sub')).length, 40);
+  assert.equal(fs.readFileSync(path.join(src, 'a.png'), 'utf8'), 'a');
+  assert.equal(fs.existsSync(dest), false);
+});

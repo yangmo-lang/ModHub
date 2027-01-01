@@ -404,6 +404,7 @@ function fillMeta(data, game) {
   const M = META[game];
   for (const c of data?.characters || []) {
     if (!c.meta) continue;
+    if (c.meta.release) c.meta.preview = c.meta.release > Date.now(); // 同步之後才實裝的，不用再按一次同步
     for (const k of ['element', 'role']) {
       const code = c.meta[`${k}Code`] ?? c.meta[k] ?? LATE_META[game]?.[c.id]?.[k];
       if (code != null && M?.[k]?.[code]) c.meta[k] = M[k][code];

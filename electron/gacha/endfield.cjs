@@ -41,7 +41,7 @@ function parseGachaUrl(url) {
     provider: m[1],
     token,
     serverId: u.searchParams.get('server') || u.searchParams.get('server_id') || u.searchParams.get('serverId') || '1',
-    lang: u.searchParams.get('lang') || 'zh-tw',
+    lang: 'zh-tw', // 不跟遊戲語言走：官方卡池內容也是用繁中讀的，名稱要對得上
   };
 }
 
