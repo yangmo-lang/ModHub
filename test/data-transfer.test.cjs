@@ -425,3 +425,37 @@ test('收藏的藍圖：匯出匯入保留是亞服還是歐美服，亂寫的�
   const out = JSON.parse(dt.cleanLocal({ [key]: JSON.stringify([{ code: 'EFO01a', region: 'global', server: 'eu', savedAt: 1 }, { code: 'EFO01b', region: 'global', server: 'x', savedAt: 1 }]) })[key]);
   assert.deepEqual(out.map((x) => x.server), ['eu', undefined]);
 });
+
+test('終末地舊卡池的 UP 一起帶走：這台電腦查到的優先，查不到的不帶', () => {
+  const a = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-pool-')); const b = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-pool-'));
+  const at = (ud) => path.join(ud, 'gacha', 'EFMI', '_meta', 'pools.json');
+  write(at(a), { p1: { name: '一', up6: '甲', all6: ['甲'] }, p2: { missing: true, fetchedAt: 1 }, p3: { up6: '丙', all6: [] } });
+  write(at(b), { p1: { missing: true, fetchedAt: 9 }, p3: { up6: '這台', all6: [] } });
+  const data = JSON.parse(JSON.stringify(dt.buildExport(a, {}, { settingKeys: KEYS })));
+  assert.deepStrictEqual(Object.keys(data.efPools), ['p1', 'p3']);
+  dt.applyImport(b, {}, data, ['gacha'], { settingKeys: KEYS });
+  const got = read(at(b));
+  assert.deepStrictEqual([got.p1.up6, got.p3.up6], ['甲', '這台']);
+});
+
+test('匯入前的備份包含介面那邊的資料，而且可以直接再匯入', () => {
+  const ud = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-local-'));
+  dt.stashLocal({ 'modhub.gachaTwd.SRMI': '12' });
+  const r = dt.applyImport(ud, {}, { app: 'ModHub', format: dt.FORMAT, localData: { 'modhub.gachaTwd.SRMI': '99' } }, ['localData'], { settingKeys: KEYS });
+  const saved = dt.validate(read(path.join(r.backupDir, 'local-data.json')));
+  assert.strictEqual(saved.localData['modhub.gachaTwd.SRMI'], '12');
+  assert.strictEqual(dt.summarize(saved).localData.values['modhub.gachaTwd.SRMI'], '12');
+  dt.stashLocal({});
+});
+
+test('終末地的繁中補丁開關與自選刷取地點會帶走；地點格式不對就不收', (t) => {
+  const keys = ['meZhtw', 'meEssencePlaces'];
+  const main = fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.cjs'), 'utf8');
+  for (const k of keys) assert.match(/const TRANSFER_KEYS = [^;]+;/.exec(main)[0], new RegExp(`'${k}'`));
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'modhub-dt-me-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const opt = { settingKeys: keys, defaults: { meZhtw: true, meEssencePlaces: [] } };
+  const run = (settings) => dt.applyImport(dir, {}, { app: 'ModHub', kind: 'data', format: 1, settings }, ['settings'], opt).settings;
+  assert.deepStrictEqual(run({ meZhtw: false, meEssencePlaces: ['a'] }), { meZhtw: false, meEssencePlaces: ['a'] });
+  assert.deepStrictEqual(run({ meZhtw: 'x', meEssencePlaces: [1] }), {});
+});

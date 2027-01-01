@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { readJson, writeJson, isObject } = require('./json-store.cjs');
-const { renameDir } = require('./scanner.cjs');
+const { renameDir, isCategoryAt, looseName, demoteCover } = require('./scanner.cjs');
 const { removeTree } = require('./installer.cjs');
 
 const DAY = 86400000;
@@ -71,6 +71,19 @@ function candidates(mods, usage = {}, { days = 30, now = Date.now() } = {}) {
 
 const sidecar = (file) => file.replace(/\.7z$/i, '.json');
 
+const PART = '.part';
+/** 資料夾的識別碼：換成別的資料夾或不在了就會不一樣 */
+function folderId(dir) {
+  try { const s = fs.statSync(dir, { bigint: true }); return `${s.dev}:${s.ino}`; } catch { return ''; }
+}
+/** 上次壓到一半被關掉留下的（超過一天的才清，別次封存可能還在壓） */
+function dropStaleParts(dir, now) {
+  for (const f of fs.readdirSync(dir)) {
+    if (!f.endsWith(`.7z${PART}`)) continue;
+    try { if (now - fs.statSync(path.join(dir, f)).mtimeMs > DAY) fs.rmSync(path.join(dir, f), { force: true }); } catch { /* 下次再清 */ }
+  }
+}
+
 /** 壓縮 → 檢查壓縮檔 → 寫說明檔 → 刪原資料夾（任何一步失敗都不刪原資料夾） */
 async function archiveMod({ gameId, modsRoot, modPath, archiveRoot, run7z, rm = removeTree, size = 0, now = Date.now() }) {
   const rel = path.relative(modsRoot, modPath);
@@ -89,11 +102,18 @@ async function archiveMod({ gameId, modsRoot, modPath, archiveRoot, run7z, rm = 
   const dir = path.join(archiveRoot, gameId);
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${folder}-${now}.7z`);
+  // 檢查過才改成正式名稱：壓到一半被關掉的話，清單上不能出現打不開的封存
+  const part = `${file}${PART}`;
+  dropStaleParts(dir, now);
+  const before = folderId(modPath);
   try {
-    await run7z(['a', '-t7z', '-mx=5', '-bd', '-bso0', '-bsp0', file, modPath]);
-    await run7z(['t', file, '-bd', '-bso0', '-bsp0']);
+    await run7z(['a', '-t7z', '-mx=5', '-bd', '-bso0', '-bsp0', part, modPath]);
+    await run7z(['t', part, '-bd', '-bso0', '-bsp0']);
+    // 壓縮期間使用者可能啟用了它、或裝了新版：那已經不是壓進去的那一份，不能刪
+    if (!before || folderId(modPath) !== before) throw new Error(`「${folder}」在封存途中被改動過，沒有封存`);
+    fs.renameSync(part, file);
   } catch (e) {
-    fs.rmSync(file, { force: true });
+    fs.rmSync(part, { force: true });
     throw e;
   }
   const info = {
@@ -132,8 +152,11 @@ function resolveId(archiveRoot, id) {
   return file;
 }
 
-/** 還原到原本的位置（同名已存在就加編號）；成功後刪掉封存檔 */
-async function restore({ archiveRoot, id, modsRoot, run7z, moveDir, uniqueTarget, now = Date.now() }) {
+/**
+ * 還原到原本的位置（同名已存在就加編號）；成功後刪掉封存檔
+ * @param scanOpts 掃描選項；給了才會檢查原本的分類還算不算分類，不算就改放 Mods 最外層，並回傳 movedFrom（原本的路徑）
+ */
+async function restore({ archiveRoot, id, modsRoot, run7z, moveDir, uniqueTarget, scanOpts = null, now = Date.now() }) {
   const file = resolveId(archiveRoot, id);
   const info = readJson(sidecar(file)) || {};
   const staging = path.join(archiveRoot, `_restore-${now}`);
@@ -143,18 +166,23 @@ async function restore({ archiveRoot, id, modsRoot, run7z, moveDir, uniqueTarget
     const top = fs.readdirSync(staging, { withFileTypes: true }).filter((e) => e.isDirectory());
     const src = top.length === 1 ? path.join(staging, top[0].name) : staging;
     const folder = info.folder || (top.length === 1 ? top[0].name : path.basename(file, '.7z'));
-    const parent = path.join(modsRoot, info.category || '');
+    let parent = path.join(modsRoot, info.category || '');
     const rel = path.relative(modsRoot, parent);
     if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('原本的位置不在 Mods 資料夾裡');
+    // 靠 _cover 圖辨識的分類被刪掉後，重建的空資料夾認不出是分類：放進去的話，整個資料夾會變成一個啟用中的 MOD
+    const lost = Boolean(scanOpts && info.category && !isCategoryAt(parent, scanOpts));
+    if (lost) parent = modsRoot;
     fs.mkdirSync(parent, { recursive: true });
     // uniqueTarget 用不含 DISABLED_ 的名稱比對，啟用 / 停用版本都不會撞名；停用中的照樣還原成停用
     const m = /^(DISABLED_?)(.*)$/i.exec(folder);
-    const free = uniqueTarget(parent, m ? m[2] : folder);
+    const clean = m ? m[2] : folder;
+    const free = uniqueTarget(parent, lost ? looseName(src, clean, scanOpts) : clean);
     const dest = m ? path.join(parent, `${m[1]}${path.basename(free)}`) : free;
-    moveDir(src, dest);
+    await moveDir(src, dest); // 跨磁碟是複製，要用非同步的版本，不然整個視窗會停住
     fs.rmSync(file, { force: true });
     fs.rmSync(sidecar(file), { force: true });
-    return { path: dest, name: info.name || folder };
+    if (lost) demoteCover(dest); // 最外層的資料夾有 _cover 會被當成分類
+    return { path: dest, name: info.name || folder, ...(lost && { movedFrom: path.join(parent, info.category, folder) }) };
   } finally {
     removeTree(staging);
   }

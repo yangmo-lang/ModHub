@@ -249,6 +249,7 @@ function register(ipcMain, ctx) {
     all[gameId] = {
       entries: Array.isArray(plan?.entries) ? plan.entries : [],
       inventory: plan?.inventory && typeof plan.inventory === 'object' ? plan.inventory : {},
+      ...(plan?.syncUid && { syncUid: String(plan.syncUid) }), // 背包是哪個帳號的：換帳號同步時不能混在一起
       ...(plan?.farm && typeof plan.farm === 'object' ? { farm: plan.farm } : {}), // 「要刷幾天」：每天體力與各材料的來源
     };
     writePlans(all);

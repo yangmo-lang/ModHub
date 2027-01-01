@@ -156,7 +156,7 @@ export function RedeemDialog({ onClose, showToast, initialGame, onOpenRecords })
       const nameOf = (gid) => GAME_NAME[gid] || gid;
       const parts = games.filter(([, g]) => g?.ok?.length).map(([gid, g]) => `${nameOf(gid)} +${g.ok.length}`);
       // 連不上或送出失敗的要講，不能說成沒有新碼
-      const bad = games.filter(([, g]) => g?.error || g?.failed).map(([gid, g]) => (g.error ? `${nameOf(gid)}：${g.error}` : `${nameOf(gid)}：${g.failed} 組沒有兌換成功`));
+      const bad = games.filter(([, g]) => g?.error || g?.expired || g?.failed).map(([gid, g]) => (g.error || g.expired ? `${nameOf(gid)}：${g.error || g.expired}` : `${nameOf(gid)}：${g.failed} 組沒有兌換成功`));
       if (bad.length) showToast?.(`${parts.length ? `成功兌換 ${parts.join('、')} 組；` : ''}${bad.join('；')}`, 'error');
       else if (parts.length) showToast?.(`自動巡檢完成：成功兌換 ${parts.join('、')} 組新碼！`);
       else showToast?.(r?.attempted ? `自動巡檢完成（檢查了 ${r.attempted} 組，沒有新的可用兌換碼）` : '自動巡檢完成：目前沒有未領取的新兌換碼');

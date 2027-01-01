@@ -118,3 +118,15 @@ test('清除下載暫存：沒有活躍下載時清掉 downloads 與 staging；�
   assert.equal((await storage.usage(s.dir)).temp, 0);
   assert.equal((await storage.usage(s.dir)).backups, 1000);
 });
+
+test('清除資料快取：終末地舊卡池的 UP 官方查不到了，不能清也不算快取', async (t) => {
+  const s = setup(t);
+  const put = (rel, size) => { const f = path.join(s.dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, Buffer.alloc(size)); };
+  put('gacha/EFMI/_meta/pools.json', 70);
+  put('gacha/EFMI/_meta/icons/a.png', 30);
+  const before = await storage.usage(s.dir);
+  assert.equal(before.dataCache, 30);
+  assert.equal((await storage.clearDataCache({ userDataDir: s.dir })).freed, 30);
+  assert.ok(fs.existsSync(path.join(s.dir, 'gacha/EFMI/_meta/pools.json')));
+  assert.equal((await storage.usage(s.dir)).dataCache, 0);
+});

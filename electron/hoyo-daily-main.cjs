@@ -250,6 +250,19 @@ function register(ipcMain, ctx) {
     // reason 'retry' 只讓畫面更新，不跳提示
     ctx.emit('hoyo:signed', settled.length ? { reason: 'schedule', results: Object.fromEntries(settled.map((g) => [g, all[g]])) } : { reason: 'retry', results: all });
   }
+  /** 排好的重試跨過午夜：昨天的已經補不到了，要講一聲，不能一直寫「稍後自動再試」 */
+  function dropStaleRetry(now, s) {
+    const { retry, lastSign } = readState();
+    if (!retry?.games?.length || retry.date === hd.dateKey(now)) return;
+    writeState({ retry: null });
+    if (!s.signScheduleEnabled) return;
+    const results = Object.fromEntries(retry.games.map((g) => {
+      const old = lastSign?.results?.[g] || { gameId: g, loggedIn: true };
+      return [g, { ...old, ok: false, message: `昨天沒有簽到成功：${String(old.message || '連不上伺服器').replace(/，稍後自動再試$/, '')}` }];
+    }));
+    writeState({ lastSign: { at: lastSign?.at || now.getTime(), reason: 'schedule', results: { ...lastSign?.results, ...results } } });
+    ctx.emit('hoyo:signed', { reason: 'schedule', results });
+  }
   ipcMain.handle('hoyo:signStatus', async () => {
     const out = {};
     await Promise.all(SIGN_GAMES.map(async (g) => {
@@ -300,6 +313,7 @@ function register(ipcMain, ctx) {
     const s = ctx.getSettings();
     if (!signing) {
       const due = hd.signDue(now, s);
+      dropStaleRetry(now, s);
       const retry = due || !s.signScheduleEnabled ? null : readState().retry;
       const retrying = retry?.games?.length && retry.date === hd.dateKey(now) && now.getTime() >= retry.nextAt;
       if (due || retrying) {
@@ -315,7 +329,8 @@ function register(ipcMain, ctx) {
     }
     if (s.autoRedeemCodes && !redeeming.busy) {
       const last = readState().lastAutoRedeem;
-      const full = now.getTime() - (last?.at || 0) >= AUTO_REDEEM_MS;
+      const passed = now.getTime() - (last?.at || 0);
+      const full = passed >= AUTO_REDEEM_MS || passed < -60000; // 上次的時間在未來：系統時間曾經調快，不重來會一直停到那一天
       if (full || (last?.retry?.games?.length && now.getTime() >= last.retry.at)) {
         runAutoRedeem({ reason: 'auto', now: now.getTime(), ...(!full && { games: last.retry.games, isRetry: true }) }).catch((e) => console.warn('自動尋找兌換碼失敗：', e));
       }
@@ -381,6 +396,7 @@ function register(ipcMain, ctx) {
     return { uid: role.uid, results };
   });
 
+  const REDEEM_TELL_AFTER = 8; // 15 分鐘重試一次，約 2 小時
   /** 自動搜尋網路上有效兌換碼並替所有已登入的國際服角色自動兌換新碼 */
   async function runAutoRedeem({ games = hd.GAME_IDS, reason = 'auto', force = false, isRetry = false, now = Date.now() } = {}) {
     if (redeeming.busy) return { busy: true, games: {}, succeeded: 0, attempted: 0 };
@@ -395,8 +411,11 @@ function register(ipcMain, ctx) {
         const roles = Array.isArray(allRoles) ? allRoles.filter((r) => !r.cn) : [];
         if (!roles.length) {
           // 連不上和沒登入都是空的：連不上要記下來，等一下再試，不能等 6 小時
-          const off = await offlineMessage(gameId, sidesOf(gameId)[0]).catch((e) => humanize(e));
+          const side = sidesOf(gameId).find((x) => !x.cn) || sidesOf(gameId)[0];
+          const off = await offlineMessage(gameId, side).catch((e) => humanize(e));
           if (off) summary[gameId] = { ok: [], failed: 0, error: off };
+          // 以前登入過、現在讀不到角色：登入過期了，不說的話碼會一直漏掉
+          else if (!Array.isArray(allRoles) && loginState(side.key)) summary[gameId] = { ok: [], failed: 0, expired: LAPSED };
           continue;
         }
         let fetched;
@@ -408,6 +427,7 @@ function register(ipcMain, ctx) {
         }
         const okCodes = [];
         let failed = 0;
+        let expired = '';
         const fj = (url, init) => login().hoyoCookieFetchJson(url, init, hd.GAMES[gameId].biz);
         for (const role of roles) {
           const key = `${gameId}|${role.uid}`;
@@ -425,6 +445,7 @@ function register(ipcMain, ctx) {
             redeeming.lastAt = Date.now();
             totalAttempted++;
             loggedOut = [-100, 10001, -1071].includes(r.retcode);
+            if (loggedOut) expired = '登入過期了，請重新登入';
             if (r.ok) {
               totalOk++;
               if (!okCodes.includes(code)) okCodes.push(code);
@@ -439,13 +460,23 @@ function register(ipcMain, ctx) {
             ctx.emit('hoyo:redeemProgress', { gameId, done: i + 1, total: fresh.length, last: r, auto: true });
           }
         }
-        summary[gameId] = { ok: okCodes, failed, checked: fetched.codes.length };
+        summary[gameId] = { ok: okCodes, failed, checked: fetched.codes.length, ...(expired && { expired }) };
       }
       // 連不上的遊戲（讀不到角色或抓不到碼，都還沒送出任何碼）15 分鐘後只重試那幾款；其他的照常 6 小時
       const prev = readState().lastAutoRedeem;
       const failedGames = [...new Set([...(prev?.retry?.games || []).filter((g) => !games.includes(g)), ...Object.keys(summary).filter((g) => summary[g].error)])];
       const retry = failedGames.length ? { games: failedGames, at: now + REDEEM_RETRY_MS } : null;
-      const record = { at: isRetry ? prev?.at || now : now, retry, reason, succeeded: totalOk, attempted: totalAttempted, games: summary };
+      // 一直兌換不了要說一次，不然碼過期了都不知道：登入過期馬上說；連不上的連續幾次都不行才說。好了就重新算
+      const fails = { ...prev?.fails };
+      const problems = {};
+      for (const [g, s] of Object.entries(summary)) {
+        if (!s.error && !s.expired) { delete fails[g]; continue; }
+        if (reason !== 'auto') continue; // 手動按的當場就看得到，不能用掉自動巡檢「只說一次」的那一次
+        const was = fails[g] || 0;
+        fails[g] = s.expired ? REDEEM_TELL_AFTER : was + 1;
+        if (was < REDEEM_TELL_AFTER && fails[g] >= REDEEM_TELL_AFTER) problems[g] = s.expired || s.error;
+      }
+      const record = { fails, problems, at: isRetry ? prev?.at || now : now, retry, reason, succeeded: totalOk, attempted: totalAttempted, games: summary };
       writeState({ lastAutoRedeem: record });
       ctx.emit('hoyo:autoRedeemed', record);
       return record;

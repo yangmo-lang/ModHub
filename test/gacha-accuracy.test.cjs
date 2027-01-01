@@ -309,3 +309,11 @@ test('平均 UP：角色池有判斷不了的一期時整期不算，墊抽的�
   assert.deepEqual(visual.upAverage([g]), { avg: 45, ups: 2, pulls: 90 });
 });
 
+test('終末地武器：推斷出 UP 之後，「幾抽內保證」也算已經拿到', () => {
+  const v = build(weapon('weaponbox_a', ['甲武器'], 1));
+  const g = v.groups.find((x) => x.key === 'weapon');
+  assert.equal(g.banners[0].entries.some((e) => e.type === 'top' && e.isUp), true);
+  assert.equal(g.bigPity.gotUp, true);
+  const std = build(weapon('weaponbox_a', ['破碎君王'], 1)).groups.find((x) => x.key === 'weapon');
+  assert.equal(std.bigPity.gotUp, false);
+});

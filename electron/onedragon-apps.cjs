@@ -262,4 +262,4 @@ function pickBattle(p) {
 
 const CONFIGURABLE = new Set(['random_play', 'coffee', 'daily_signin', 'charge_plan', 'notorious_hunt']);
 
-module.exports = { PLAN_CHOICES, compendiumFor, planDetail, readSignOptions, CONFIGURABLE, appFile, readTransportPoints, readCompendium, readOptions, readAppConfig, writeAppConfig, readPlanList, writePlanList, validPlan, PLAN_DEFAULTS };
+module.exports = { readYaml, PLAN_CHOICES, compendiumFor, planDetail, readSignOptions, CONFIGURABLE, appFile, readTransportPoints, readCompendium, readOptions, readAppConfig, writeAppConfig, readPlanList, writePlanList, validPlan, PLAN_DEFAULTS };

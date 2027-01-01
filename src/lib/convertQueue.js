@@ -21,7 +21,8 @@ export function createQueue({ api = () => window.modhub, wait = (ms) => new Prom
   const listeners = new Set();
   let stopping = false;
   let wake = null; // 停止時叫醒正在等的那一段
-  const set = (patch) => { state = { ...state, ...patch }; for (const fn of listeners) fn(); };
+  // 主視窗收到系統匣太久會被釋放（main.cjs），轉換還在跑時要先留著
+  const set = (patch) => { state = { ...state, ...patch }; if (typeof window !== 'undefined') window.__modhubBusy = state.running; for (const fn of listeners) fn(); };
   const patchItem = (code, patch) => set({ items: state.items.map((x) => (x.code === code ? { ...x, ...patch } : x)) });
   const item = (code) => state.items.find((x) => x.code === code);
   /** 可以被「停止」打斷的等待；回傳 false = 被打斷了 */
@@ -60,7 +61,14 @@ export function createQueue({ api = () => window.modhub, wait = (ms) => new Prom
       }
       await wait(POLL_MS);
       try {
-        job = await api().bpConvJob(first.id);
+        const next = await api().bpConvJob({ id: first.id, queued: true });
+        if (next?.gone) {
+          // 服務端已經沒有這個任務（重啟、清掉了）：再查也不會有，忘掉編號，下次重新送出
+          patchItem(code, { jobId: '' });
+          fail(code, '轉換服務上已經沒有這個任務；按「繼續轉換」會重新送出', true);
+          return '';
+        }
+        job = next;
         errors = 0;
         patchItem(code, { progress: job.progress || '' });
       } catch (e) {

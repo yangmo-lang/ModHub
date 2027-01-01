@@ -167,9 +167,11 @@ function DiagSettings() {
 
 /** 外觀：主題與字體大小，選了立刻套用並存檔 */
 export function AppearanceSettings({ settings, onChange, onShowWelcome, mayReload = () => true }) {
+  const [err, setErr] = useState('');
   const set = (patch) => {
     onChange({ ...settings, ...patch });
-    api.saveSettings(patch).catch(() => {});
+    setErr('');
+    api.saveSettings(patch).catch((e) => setErr(`沒有存到：${errText(e)}`));
   };
   const theme = settings.theme || 'dark';
   const language = api.lang || 'zh-TW'; // 目前真的在用的語言；存好後整頁重新載入才會變
@@ -177,6 +179,7 @@ export function AppearanceSettings({ settings, onChange, onShowWelcome, mayReloa
   return (
     <div className="update-settings appearance">
       <b>外觀</b>
+      {err && <div className="warn-box" role="alert">{err}</div>}
       <div className="row">
         <span className="card-meta">語言</span>
         <div className="seg small" role="group" aria-label="語言">

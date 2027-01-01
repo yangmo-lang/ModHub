@@ -69,14 +69,14 @@ async function efSync({ chars, entries, modelOf, official = null }) {
       const stage = Math.max(calc.minStageForLevel(model, lv), Number(c.evolvePhase) || 0);
       const skills = skillLevels(model, c.userSkills, c.charData?.skills);
       if (model.skills.length && !Object.keys(skills).length) skillsMissing++;
-      results.push({ key: e.key, status: 'ok', cfg: applyProgress(model, e, { level: lv, stage, skills, nodes: talentNodes(model, c.talent, e.cur?.nodes) || e.cur?.nodes || [] }) });
+      results.push({ key: e.key, status: 'ok', cfg: applyProgress(model, e, { level: lv, stage, skills, nodes: talentNodes(model, c.talent, e.cur?.nodes) || e.cur?.nodes || [] }, { exactStage: c.evolvePhase != null }) });
     } else {
       const w = keys.map((k) => weapIdx.get(k)).find(Boolean);
       if (!w) { results.push({ key: e.key, status: 'unknown' }); continue; }
       const p = weaponProgress(model, w.level);
       const bt = Number(w.breakthroughLevel ?? w.evolvePhase);
       if (Number.isFinite(bt) && bt > p.stage) p.stage = bt;
-      results.push({ key: e.key, status: 'ok', cfg: applyProgress(model, e, p) });
+      results.push({ key: e.key, status: 'ok', cfg: applyProgress(model, e, p, { exactStage: Number.isFinite(bt) }) });
     }
   }
   return {

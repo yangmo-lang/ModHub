@@ -22,6 +22,13 @@ describe('farm', () => {
     expect(guessSource('GIMI', { rarity: 1, uses: ['gold'] })).toBe('mora');
     expect(guessSource('SRMI', { rarity: 3, uses: ['skill', 'node'] })).toBe('calyx');
     expect(guessSource('SRMI', { rarity: 4, uses: ['cstage'] })).toBe('shadow');
+    // 貨幣與首領材料看 id：用途、星級和一般素材一樣
+    expect(guessSource('ZZMI', { id: '10', rarity: 2, uses: ['skill', 'cstage'] })).toBe('none');
+    expect(guessSource('SRMI', { id: '2', rarity: 3, uses: ['skill'] })).toBe('none');
+    expect(guessSource('GIMI', { id: '202', rarity: 3, uses: ['skill'] })).toBe('mora');
+    expect(guessSource('ZZMI', { id: '110501', rarity: 3, uses: ['skill'] })).toBe('expert');
+    expect(guessSource('ZZMI', { id: '110001', rarity: 4, uses: ['skill'] })).toBe('notorious');
+    expect(guessSource('SRMI', { id: '110504', rarity: 4, uses: ['skill'] })).toBe('echo');
     expect(guessSource('EFMI', { rarity: 3, uses: ['skill'] })).toBe('none');
   });
   it('高星材料用合成換算；分開算加起來等於合成後的總次數', () => {

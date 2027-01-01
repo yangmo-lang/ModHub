@@ -119,8 +119,9 @@ test('按了暫停又馬上按移除：以移除為準', async () => {
   let go;
   net.linkWait = new Promise((r) => { go = r; });
   const { id } = await start(1);
-  assert.equal(await call('jobs:pause', id), true);
+  const paused = call('jobs:pause', id); // 不等它停好就按移除（停下來很快，等了就變成移除「已暫停」的）
   await call('jobs:cancel', id);
+  assert.equal(await paused, true);
   assert.equal(await call('jobs:pause', id), false, '已經要移除的不能再變成暫停');
   go();
   await until(id, 'cancelled');

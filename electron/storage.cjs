@@ -37,12 +37,22 @@ async function cacheSize(userDataDir) {
 
 const DATA_CACHE_FILES = ['online-list-cache.json', 'hoyo-notes-cache.json', 'record-signatures.json', 'relic-sets.json'];
 
-/** 各遊戲抽卡目錄下的 _meta 資料夾（卡池歷史與圖示快取，不動帳號抽卡紀錄） */
-async function gachaMetaDirs(userDataDir) {
+/** 終末地舊卡池的 UP 角色官方之後就查不到了，清掉的話「歪 / UP」會算錯：不算快取、不清 */
+const KEEP_META = path.join('EFMI', '_meta', 'pools.json');
+
+/** 各遊戲抽卡目錄下的 _meta 裡可以清的東西（卡池歷史與圖示快取，不動帳號抽卡紀錄） */
+async function gachaMetaItems(userDataDir) {
   const root = path.join(userDataDir, 'gacha');
   let entries;
   try { entries = await fs.promises.readdir(root, { withFileTypes: true }); } catch { return []; }
-  return entries.filter((e) => e.isDirectory()).map((e) => path.join(root, e.name, '_meta'));
+  const out = [];
+  for (const e of entries.filter((x) => x.isDirectory())) {
+    const meta = path.join(root, e.name, '_meta');
+    let items;
+    try { items = await fs.promises.readdir(meta, { withFileTypes: true }); } catch { continue; }
+    for (const x of items) if (path.join(e.name, '_meta', x.name) !== KEEP_META) out.push({ path: path.join(meta, x.name), dir: x.isDirectory() });
+  }
+  return out;
 }
 
 /** 圖鑑、養成資料表、展示櫃對照表、抽卡卡池中繼資料與線上列表等可重建的資料快取 */
@@ -50,7 +60,7 @@ async function dataCacheSize(userDataDir) {
   let n = await folderSize(path.join(userDataDir, 'codex'));
   n += await folderSize(path.join(userDataDir, 'planner', 'model-cache'));
   n += await folderSize(path.join(userDataDir, 'showcase'));
-  for (const d of await gachaMetaDirs(userDataDir)) n += await folderSize(d);
+  for (const x of await gachaMetaItems(userDataDir)) n += await (x.dir ? folderSize(x.path) : fileSize(x.path));
   for (const f of DATA_CACHE_FILES) n += await fileSize(path.join(userDataDir, f));
   for (const f of await plannerCacheFiles(userDataDir)) n += await fileSize(f);
   return n;
@@ -109,7 +119,14 @@ async function usage(userDataDir) {
           await Promise.all(items.map((x) => {
             const xp = path.join(gp, x.name);
             if (x.isFile()) return fileSize(xp).then((n) => { out.other += n; });
-            if (x.isDirectory()) return folderSize(xp).then((n) => { out[x.name === '_meta' ? 'dataCache' : 'other'] += n; });
+            if (x.isDirectory()) {
+              return folderSize(xp).then(async (n) => {
+                const kept = x.name === '_meta' ? await fileSize(path.join(full, KEEP_META)) : 0;
+                const keep = path.join(g.name, '_meta') === path.dirname(KEEP_META) ? kept : 0;
+                out[x.name === '_meta' ? 'dataCache' : 'other'] += n - keep;
+                out.other += keep;
+              });
+            }
             return Promise.resolve();
           }));
         }));
@@ -184,7 +201,7 @@ async function clearDataCache({ userDataDir, isOnline = () => true }) {
   await rm(path.join(userDataDir, 'codex'));
   await rm(path.join(userDataDir, 'planner', 'model-cache'));
   await rm(path.join(userDataDir, 'showcase'));
-  for (const d of await gachaMetaDirs(userDataDir)) await rm(d);
+  for (const x of await gachaMetaItems(userDataDir)) await rm(x.path);
   for (const f of DATA_CACHE_FILES) await rm(path.join(userDataDir, f));
   for (const f of await plannerCacheFiles(userDataDir)) await rm(f);
   return { freed: Math.max(0, before - await dataCacheSize(userDataDir)) };

@@ -9,7 +9,7 @@ const MAX_NOTE = 500;
 function cleanTags(list) {
   const out = [];
   for (const t of Array.isArray(list) ? list : []) {
-    const s = String(t || '').replace(/^#+/, '').replace(/[\s,，]+/g, ' ').trim().slice(0, MAX_TAG_LEN);
+    const s = String(t || '').replace(/^#+/, '').replace(/[\s,，]+/g, ' ').trim().slice(0, MAX_TAG_LEN).trim();
     if (s && !out.some((x) => x.toLowerCase() === s.toLowerCase())) out.push(s);
     if (out.length >= MAX_TAGS) break;
   }
@@ -33,11 +33,12 @@ function createStore(file) {
         const cur = g[key] || { tags: [], note: '' };
         let tags = cur.tags || [];
         if (patch.tags) tags = cleanTags(patch.tags);
-        if (patch.add) tags = cleanTags([...tags, ...patch.add]);
+        // 先移除再加：已經滿的 MOD 換標籤時，新的才放得進去
         if (patch.remove) {
           const rm = new Set(cleanTags(patch.remove).map((t) => t.toLowerCase()));
           tags = tags.filter((t) => !rm.has(t.toLowerCase()));
         }
+        if (patch.add) tags = cleanTags([...tags, ...patch.add]);
         const note = patch.note !== undefined ? String(patch.note || '').trim().slice(0, MAX_NOTE) : (cur.note || '');
         const next = tidy({ tags, note });
         if (next) g[key] = next; else delete g[key];

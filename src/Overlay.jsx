@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import { api, errText, img } from './common.jsx';
 import KeysDialog, { KeyCards } from './KeysDialog.jsx';
 import { useAppearance } from './theme.js';
-import { UNCAT, matchesQuery, soloPlan, skippedNote, presetDiff, tagIndex } from './lib/localMods.js';
+import { UNCAT, inGame, matchesQuery, soloPlan, skippedNote, presetDiff, tagIndex } from './lib/localMods.js';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 
@@ -212,7 +212,7 @@ export default function Overlay() {
       const group = `solo-${Date.now()}`;
       const r = await api.setEnabledMany(scanId, [m.path], !m.enabled, { group, label: `${m.enabled ? '停用' : '啟用'}「${m.name}」` });
       if (r?.errors?.length) { setMsg({ text: r.errors[0], kind: 'error' }); return; }
-      let text = `${m.enabled ? '已停用' : '已啟用'}「${m.name}」，${isEff ? '重新載入遊戲即可生效' : '回遊戲按 F10 重新載入才會生效'}`;
+      let text = `${m.enabled ? '已停用' : '已啟用'}「${m.name}」${m.parentDisabled && !m.enabled ? '。所在的分類停用中，遊戲還是不會載入' : `，${isEff ? '重新載入遊戲即可生效' : '回遊戲按 F10 重新載入才會生效'}`}`;
       // 同角色同時啟用兩個以上通常會衝突：講出來，並給一鍵「只啟用這個」
       const others = !m.enabled && m.category !== UNCAT ? soloPlan(data.mods, m).disable : [];
       if (others.length) {
@@ -288,7 +288,7 @@ export default function Overlay() {
     const known = tagIndex(data.mods);
     const catInfo = new Map((data.categories || []).map((c) => [c.name, c]));
     for (const m of data.mods) {
-      if (onlyOn && !m.enabled) continue;
+      if (onlyOn && !inGame(m)) continue;
       if (q && !matchesQuery(`${m.name} ${m.category} ${m.categoryTw} ${(m.tags || []).map((t) => `#${t}`).join(' ')} ${m.searchText || ''}`, q, { tags: m.tags, known })) continue;
       if (!byCat.has(m.category)) byCat.set(m.category, { key: m.category, name: m.categoryTw || m.category, cover: catInfo.get(m.category)?.cover || null, mods: [] });
       byCat.get(m.category).mods.push(m);
@@ -378,7 +378,7 @@ export default function Overlay() {
 
   const game = games.find((g) => g.id === gameId);
   const total = data?.mods?.length || 0;
-  const enabled = data?.mods?.filter((m) => m.enabled).length || 0;
+  const enabled = data?.mods?.filter(inGame).length || 0;
 
   return (
     <div className="ov" onKeyDown={onListKey}>
@@ -492,7 +492,7 @@ export default function Overlay() {
         ))}
         {!keysView && data && !data.missing && groups.length === 0 && <div className="empty">沒有符合條件的 MOD</div>}
         {!keysView && groups.map((g) => {
-          const onCount = g.mods.filter((m) => m.enabled).length;
+          const onCount = g.mods.filter(inGame).length;
           return (
           <section key={g.name} className="ov-group">
             <h4>
@@ -510,7 +510,7 @@ export default function Overlay() {
                   <button key={m.id} data-nav className={`ov-card ${m.enabled ? 'on' : 'off'} ${m === current ? 'ov-sel' : ''}`} disabled={busy} onClick={(e) => pick(m, e.shiftKey)}
                     title={`${m.folderName}（點一下${m.enabled ? '停用' : '啟用'}${m.category !== UNCAT ? '，Shift+點只啟用這個' : ''}）`}>
                     {m.preview ? <img src={img(m.preview, { w: 320, v: m.mtime })} alt="" loading="lazy" /> : <div className="ov-noimg">無預覽圖</div>}
-                    <span className="ov-state">{m.enabled ? '啟用中' : '停用中'}</span>
+                    <span className="ov-state">{m.enabled && m.parentDisabled ? '分類停用中' : m.enabled ? '啟用中' : '停用中'}</span>
                     {(m.keyCount || 0) + (m.controlCount || 0) > 0 && <KeysBadge m={m} onOpen={setKeysFor} />}
                     {canSolo(m) && <SoloButton m={m} disabled={busy} onSolo={solo} />}
                     <span className="ov-card-name" translate="no">{m.name}</span>

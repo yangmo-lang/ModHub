@@ -14,6 +14,7 @@ const chain = require('./daily-chain.cjs'); // 依序定時接手哪幾套
 const GAME_SETTLE_MS = 20000;
 const GAME_WAIT_MS = 240000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const inFuture = (t) => t > Date.now() + 60000;
 
 /** 每 intervalMs 檢查一次，timeoutMs 內成立就回傳 true */
 async function waitFor(check, timeoutMs, intervalMs) {
@@ -208,7 +209,10 @@ function startSchedule({ ctx, id, options, run, ownActive, createScheduler = que
   const sched = () => scheduleOf(options(ctx.getSettings()), id);
   const pendingAt = () => Number(ctx.getSettings()[`${id}PendingAt`]) || 0;
   /** 排隊期間已經手動執行過：不用再跑一次 */
-  const ranSince = (at) => (Number(ctx.getSettings()[`${id}LastRunAt`]) || 0) > at;
+  const ranSince = (at) => {
+    const t = Number(ctx.getSettings()[`${id}LastRunAt`]) || 0;
+    return t > at && !inFuture(t); // 系統時間曾經調快時留下的紀錄不算，不然定時會每天無聲取消到那一天
+  };
   const fail = (message, reason) => {
     ctx.emit(`${id}:error`, { message, reason }); // 視窗開著時看這個，系統通知只在看不到視窗時跳
     ctx.notify?.({ title: `${SCHEDULE_NAME[id]}：定時沒有執行`, body: message, level: 'error' });
@@ -218,21 +222,24 @@ function startSchedule({ ctx, id, options, run, ownActive, createScheduler = que
     const s = ctx.getSettings();
     const { odScheduleEnabled: on, odScheduleTime: time } = sched();
     const key = `${id}ScheduleSince`;
-    if (!on || taken() || s.dailyCatchUp) { if (s[key]) ctx.saveSettings({ [key]: null }); return; }
-    if (s[key]?.time !== time) { ctx.saveSettings({ [key]: { time, at: Date.now() } }); return; }
+    if (!on || taken()) { if (s[key]) ctx.saveSettings({ [key]: null }); return; }
+    if (s[key]?.time !== time || inFuture(s[key].at)) { ctx.saveSettings({ [key]: { time, at: Date.now() } }); return; }
+    // 開著補跑也要看：只補當天的，昨天深夜錯過的不會補，不說就沒人知道
     const m = od.missedRun(new Date(), sched(), s[key].at);
     if (!m) return;
     ctx.saveSettings({ [key]: { time, at: Date.now() } });
-    if (!ranSince(m.at)) fail(`${m.yesterday ? '昨天' : '今天'} ${time} 的定時錯過了（電腦在睡眠、關機，或 ModHub 沒有開著）；要跑的話請按一次執行，也可以到「設定」打開當天補跑`, 'missed');
+    if (!ranSince(m.at)) fail(`${m.yesterday ? '昨天' : '今天'} ${time} 的定時錯過了（電腦在睡眠、關機，或 ModHub 沒有開著）；要跑的話請按一次執行${s.dailyCatchUp ? '' : '，也可以到「設定」打開當天補跑'}`, 'missed');
   }
   return createScheduler({
+    // 別套是手動按的、還在開遊戲（程序還沒出現）也算在忙，不然兩套會互搶滑鼠
+    extraBusy: () => ctx.preparing?.(id) || [],
     ...queueOpts,
     id,
-    // 換日（凌晨 4 點）前開始的手動不算今天的：等它結束，定時照跑
+    // 換日（凌晨 4 點）前開始的手動不算今天的：先排隊，等它結束定時照跑（不排的話，超過 30 分鐘就會被當成錯過）
     ownActive: ownActive && (() => {
       const own = ownActive();
       const at = Number(ctx.getSettings()[`${id}LastRunAt`]) || 0;
-      return own === 'watching' && at && chain.gameDay(at) !== chain.gameDay(Date.now()) ? 'preparing' : own;
+      return own === 'watching' && at && chain.gameDay(at) !== chain.gameDay(Date.now()) ? 'other' : own;
     }),
     missed,
     due: () => !taken() && od.dueNow(new Date(), sched(), od.windowFor(ctx.getSettings())),

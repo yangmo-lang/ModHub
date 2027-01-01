@@ -124,3 +124,40 @@ test('Nexus 的掃毒結果：帶出狀態與報告；被隔離、還在掃的�
   assert.equal((await jobs()).length, before);
   scan = {};
 });
+
+test('問下載連結時伺服器不回應：按暫停、取消馬上停；晚回來的舊結果不會蓋掉後來的', async () => {
+  const before = global.fetch;
+  const links = []; // 每次問連結的回應，由測試決定何時回
+  global.fetch = async (url, init) => (String(url).includes('download_link.json') ? new Promise((ok) => { links.push((name) => ok(new Response(JSON.stringify([{ URI: `https://files.invalid/${name}` }])))); }) : before(url, init));
+  const asked = async (n) => { for (let i = 0; links.length < n && i < 200; i++) await new Promise((r) => setTimeout(r, 10)); assert.equal(links.length, n); };
+  const tick = () => new Promise((r) => setTimeout(r, 50));
+  try {
+    await api.handleNxm('nxm://honkaistarrail/mods/5/files/9?key=good&expires=1');
+    await asked(1);
+    const { id } = await until((x) => x.status === 'downloading');
+    const now = async () => (await jobs()).find((x) => x.id === id);
+    await call('jobs:pause', id);
+    await tick();
+    assert.equal((await now()).status, 'paused');
+
+    await call('jobs:resume', id);
+    await asked(2);
+    const { fileName } = await now();
+    links[0]('old.zip');
+    await tick();
+    assert.deepEqual([(await now()).status, (await now()).fileName], ['downloading', fileName]);
+    links[1]('new.zip');
+    assert.equal((await until((x) => x.id === id && x.status === 'ready')).fileName, 'new.zip');
+    await call('jobs:cancel', id);
+
+    await api.handleNxm('nxm://honkaistarrail/mods/5/files/9?key=good&expires=1');
+    await asked(3);
+    const j = await until((x) => x.status === 'downloading');
+    await call('jobs:cancel', j.id);
+    await tick();
+    links[2]('late.zip');
+    await tick();
+    const end = (await jobs()).find((x) => x.id === j.id);
+    assert.deepEqual([end.status, end.fileName], ['cancelled', j.fileName]);
+  } finally { global.fetch = before; }
+});

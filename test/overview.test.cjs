@@ -70,6 +70,13 @@ test('currentPools：進行中的依結束時間排，接著是即將開始的�
   assert.deepEqual(currentPools(null, now), []);
 });
 
+test('currentPools：最後一天給小時數', () => {
+  const now = Date.now();
+  const one = (left) => currentPools({ pools: [{ type: 'x', name: 'y', start: now - 1, end: now + left, items: [] }] }, now)[0];
+  assert.equal(one(3600000).hoursLeft, 1);
+  assert.equal(one(86400000).hoursLeft, undefined);
+});
+
 test('gachaBrief：只列有保底上限、抽過的卡池', () => {
   const b = gachaBrief({
     account: { uid: '800', name: '開拓者' }, updatedAt: 1,

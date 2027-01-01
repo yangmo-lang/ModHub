@@ -93,3 +93,20 @@ test('停用紀錄：一批只讀寫一次；被占用時只試一次就放棄�
   assert.equal(reads, 1);
   assert.deepEqual(JSON.parse(real(file, 'utf8')), saved);
 });
+
+test('封存途中 MOD 被啟用或換成新版：不刪、不留封存；壓到一半的檔案不列出', async () => {
+  for (const change of ['toggle', 'replace']) {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-arc-'));
+    const mods = path.join(base, 'Mods'); const root = path.join(base, 'archive');
+    mk(mods, 'DISABLED_A/a.ini', 'old');
+    const dir = path.join(mods, 'DISABLED_A');
+    const fake = async (args) => {
+      if (args[0] === 'a') { fs.writeFileSync(args.find((x) => /\.7z/.test(x)), 'zip'); assert.deepEqual(archive.list(root), []); return; }
+      fs.renameSync(dir, path.join(mods, change === 'toggle' ? 'A' : '../old'));
+      if (change === 'replace') mk(mods, 'DISABLED_A/a.ini', 'new');
+    };
+    await assert.rejects(archive.archiveMod({ gameId: 'SRMI', modsRoot: mods, modPath: dir, archiveRoot: root, run7z: fake }), /改動過/);
+    assert.equal(fs.readFileSync(path.join(mods, change === 'toggle' ? 'A' : 'DISABLED_A', 'a.ini'), 'utf8'), change === 'toggle' ? 'old' : 'new');
+    assert.deepEqual(fs.readdirSync(path.join(root, 'SRMI')), []);
+  }
+});

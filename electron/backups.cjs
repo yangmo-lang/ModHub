@@ -6,6 +6,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { moveDir, moveDirAsync, uniqueTarget, isInside } = require('./installer.cjs');
+const fileOps = require('./file-ops.cjs');
 const { fsError, isLoose, demoteCover } = require('./scanner.cjs');
 const { writeJsonQuiet } = require('./json-store.cjs');
 
@@ -157,23 +158,41 @@ async function autoPrune(root, keep, trash) {
   return prune(root, k, trash);
 }
 
-/** MOD 在 ModHub 裡改名或搬移後，它的舊版備份也記成新位置：之後還原、清理才認得是同一個 */
-function followMove(root, gameId, modsRoot, from, to) {
-  const [a, b] = [path.relative(modsRoot, from), path.relative(modsRoot, to)];
-  if (placeKey(a) === placeKey(b)) return;
+/**
+ * MOD 在 ModHub 裡改名或搬移後，它的舊版備份也記成新位置：之後還原、清理才認得是同一個
+ * 一次搬很多個時備份說明只讀一遍，不然幾百份備份 × 幾百個 MOD 會卡住整個畫面
+ * @param moves [{ from, to }]（照順序）
+ */
+function followMoves(root, gameId, modsRoot, moves) {
+  const real = moves.map(({ from, to }) => ({ to, a: path.relative(modsRoot, from), b: path.relative(modsRoot, to) })).filter((m) => placeKey(m.a) !== placeKey(m.b));
+  if (!real.length) return;
   const dir = path.join(root, gameId);
   let names;
   try { names = fs.readdirSync(dir).filter((n) => /-\d{13}\.json$/.test(n)); } catch { return; }
-  const now = readJson(path.join(to, '.modhub.json'));
+  const byPlace = new Map(); // 位置 → [{ file, note }]
   for (const n of names) {
     const file = path.join(dir, n);
     const note = readJson(file);
-    if (!note?.originalRel || placeKey(note.originalRel) !== placeKey(a)) continue;
-    const old = readJson(path.join(file.slice(0, -5), '.modhub.json'));
-    if (old?.modId && now?.modId && (old.source !== now.source || String(old.modId) !== String(now.modId))) continue; // 同一個位置以前放的是別的 MOD
-    writeJsonQuiet(file, { ...note, originalRel: b }, { space: 2 });
+    if (!note?.originalRel) continue;
+    const key = placeKey(note.originalRel);
+    byPlace.set(key, [...(byPlace.get(key) || []), { file, note }]);
+  }
+  for (const { to, a, b } of real) {
+    const list = byPlace.get(placeKey(a));
+    if (!list) continue;
+    const now = readJson(path.join(to, '.modhub.json'));
+    const stay = [];
+    for (const x of list) {
+      const old = readJson(path.join(x.file.slice(0, -5), '.modhub.json'));
+      if (old?.modId && now?.modId && (old.source !== now.source || String(old.modId) !== String(now.modId))) { stay.push(x); continue; } // 同一個位置以前放的是別的 MOD
+      x.note = { ...x.note, originalRel: b };
+      writeJsonQuiet(x.file, x.note, { space: 2 });
+      byPlace.set(placeKey(b), [...(byPlace.get(placeKey(b)) || []), x]);
+    }
+    byPlace.set(placeKey(a), stay);
   }
 }
+const followMove = (root, gameId, modsRoot, from, to) => followMoves(root, gameId, modsRoot, [{ from, to }]);
 
 /**
  * 這份備份對應目前 Mods 裡的哪一個：同一個網頁可能裝了好幾個造型，先找原本位置的那個；
@@ -241,7 +260,9 @@ function restore(root, id, o) {
 }
 
 /** restore 的非同步版本：跨磁碟搬移不阻塞主執行緒 */
-async function restoreAsync(root, id, o) {
+const restoreAsync = (root, id, o) => fileOps.track('正在還原備份', o.modsRoot, () => restoreNow(root, id, o));
+
+async function restoreNow(root, id, o) {
   const full = resolveId(root, id);
   const entry = list(root, { withSize: false }).find((e) => e.path === full);
   if (!entry?.restorable) throw new Error('這份備份不能自動還原，請開啟資料夾手動處理');
@@ -284,4 +305,4 @@ async function restoreAsync(root, id, o) {
   return dest;
 }
 
-module.exports = { followMove, currentOf, list, listAsync, remove, planPrune, prune, autoPrune, restore, restoreAsync, dirSize, dirSizeAsync };
+module.exports = { followMove, followMoves, currentOf, list, listAsync, remove, planPrune, prune, autoPrune, restore, restoreAsync, dirSize, dirSizeAsync };

@@ -133,7 +133,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
     setError('');
     setProgress({ stage: mode === 'account' ? '登入帳號' : '讀取連結' });
     try {
-      const job = api.gachaUpdate(gameId, mode ? { mode } : url ? { url } : {});
+      const job = api.gachaUpdate(gameId, { ...(mode ? { mode } : url ? { url } : {}), ...(accountId && { accountId }) });
       updating.set(gameId, job);
       const r = await job.finally(() => updating.delete(gameId));
       showToast(`${r.accounts > 1 ? `已更新 ${r.accounts} 個角色，` : ''}${r.added ? `新增 ${r.added} 筆紀錄` : '已是最新，沒有新紀錄'}${r.warning ? `。${r.warning}` : ''}`, r.warning ? 'error' : 'info');
@@ -189,7 +189,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
         {progress && <span className="codex-src">{progress.stage}{progress.count != null ? ` · 已讀 ${progress.count} 筆` : ''}</span>}
         <button className="btn" title={gameId === 'GIMI' ? '支援 ModHub JSON 與 UIGF v2～v4' : UIGF_GAMES.has(gameId) ? '支援 ModHub JSON、UIGF v4 與 SRGF' : 'ModHub JSON'} onClick={async () => {
           try {
-            const v = await api.gachaImport(gameId);
+            const v = await api.gachaImport(gameId, accountId);
             if (!v) return;
             setError(''); // 上一次更新失敗的訊息不要留在匯入好的資料上面
             const im = v.imported;
@@ -213,7 +213,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
           <button className="btn small primary" disabled={lcx === 'reading'} onClick={async () => {
             setLcx('reading');
             try {
-              const v = await api.gachaLcxRead();
+              const v = await api.gachaLcxRead(accountId);
               showToast(`已從離愁軒補上 ${v.cards} 個卡池的摘要${v.uid && !v.uidMatched ? `（離愁軒 UID ${v.uid} 沒有對應的帳號，已補到目前帳號）` : ''}`);
               setLcx(null);
               loadAccounts(v.account.id);
@@ -262,7 +262,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
                 <h1>{vis.account.name || '我'} 的抽卡數據統計</h1>
                 <button type="button" className="btn small" title="複製抽卡統計與各池保底摘要" onClick={() => {
                   const lines = [`${gameName} · ${vis.account.name || '我'} 抽卡統計`];
-                  lines.push(`總抽數：${vis.totals.pulls}${vis.totals.free ? ` (+${vis.totals.free})` : ''} ｜ ${T.top} 出率：${pct(vis.totals.topRate)} ｜ UP 不歪率：${pct(vis.totals.upWin)}`);
+                  lines.push(`總抽數：${vis.totals.pulls}${vis.totals.free ? ` (+${vis.totals.free})` : ''} ｜ ${T.top} 出率：${pct(vis.totals.topRate)} ｜ UP 佔比：${pct(vis.totals.upWin)}`);
                   if (vis.totals.avgUpChar) lines.push(`平均限定${T.top}角色：${vis.totals.avgUpChar.avg.toFixed(1)} 抽`);
                   if (vis.totals.avgUpWeapon) lines.push(`平均限定${WEAPON_WORD[gameId] || '武器'}：${vis.totals.avgUpWeapon.avg.toFixed(1)} 抽`);
                   for (const g of vis.groups) {
@@ -291,7 +291,7 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
             <div className="g-stats">
               <div className="g-stat"><b>{vis.totals.pulls.toLocaleString()}{vis.totals.free ? <em>+{vis.totals.free}</em> : null}</b><span>總累計抽數</span></div>
               <div className="g-stat"><b>{pct(vis.totals.topRate)}</b><span>{T.top} 出率（含保底）</span></div>
-              <div className="g-stat"><b>{pct(vis.totals.upWin)}</b><span>UP 不歪率</span></div>
+              <div className="g-stat" title={`限定卡池抽到的 ${T.top} 裡，當期 UP 佔多少（大保底拿到的也算）`}><b>{pct(vis.totals.upWin)}</b><span>UP 佔比</span></div>
               {vis.totals.avgUpChar && (
                 <div className="g-stat" title={`限定角色卡池：${vis.totals.avgUpChar.pulls} 抽（不含目前已墊）÷ ${vis.totals.avgUpChar.ups} 個 UP`}>
                   <b>{vis.totals.avgUpChar.avg.toFixed(1)}</b><span>平均限定{T.top}角色抽數</span>
@@ -351,8 +351,9 @@ export function PlanView({ gameId, vis, T, onClose }) {
   const pools = PLAN_POOLS[gameId] || [];
   const [poolKey, setPoolKey] = useState(pools[0]?.key || '');
   const pool = pools.find((p) => p.key === poolKey) || pools[0];
+  // 每次都給新物件的話，外層一重畫（跳通知、更新進度）自己填的已墊就變回 0
+  const group = useMemo(() => pool && groupForPool(gameId, pool, vis?.groups), [gameId, pool, vis?.groups]);
   if (!pool) return null;
-  const group = groupForPool(gameId, pool, vis?.groups);
   return (
     <div className="gplan-view">
       <div className="g-title">
@@ -635,7 +636,7 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack, onSele
       <div className="g-stats">
         <div className="g-stat"><b>{banner.pulls != null ? <>{banner.pulls - (banner.free || 0)}{banner.free ? <em>+{banner.free}</em> : null}</> : '—'}</b><span>當期總抽數</span></div>
         <div className="g-stat"><b>{tops.length}</b><span>{T.top} 數量</span></div>
-        <div className="g-stat"><b>{tops.filter((t) => t.isUp !== null).length ? pct(tops.filter((t) => t.isUp).length / tops.filter((t) => t.isUp !== null).length) : '—'}</b><span>本期 UP 不歪率</span></div>
+        <div className="g-stat"><b>{tops.filter((t) => t.isUp !== null).length ? pct(tops.filter((t) => t.isUp).length / tops.filter((t) => t.isUp !== null).length) : '—'}</b><span>本期 UP 佔比</span></div>
       </div>
 
       {banner.upList?.length > 0 && (

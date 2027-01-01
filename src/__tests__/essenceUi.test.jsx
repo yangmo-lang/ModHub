@@ -35,7 +35,7 @@ beforeEach(() => {
     codexDetail: vi.fn(async () => ({})),
     essenceGet: vi.fn(async () => DATA),
     meEssence: vi.fn(async () => me),
-    meChangeEssence: vi.fn(async ({ add = [], remove = [] }) => { me = { ...me, selected: [...me.selected.filter((x) => !remove.includes(x)), ...add], mode: 'Selected' }; return me; }),
+    meChangeEssence: vi.fn(async ({ add = [], remove = [] }) => { me = { ...me, enabled: me.enabled || (!me.selected.length && add.length > 0), selected: [...me.selected.filter((x) => !remove.includes(x)), ...add], mode: 'Selected' }; return me; }),
     meEssenceEnabled: vi.fn(async (on) => { me = { ...me, enabled: on }; return me; }),
     recordsGet: vi.fn(async () => ({ characters: [{ weapon: { name: '丙剑' } }] })),
   });
@@ -106,6 +106,14 @@ describe('圖鑑的基質詞條', () => {
     expect(screen.queryByText(/標成棄置/)).toBeNull();
     fireEvent.click(screen.getByText('全部移除'));
     await waitFor(() => expect(api.meChangeEssence).toHaveBeenCalledWith({ remove: ['wpn_a', 'wpn_b', 'wpn_c', 'wpn_x'] }));
+  });
+
+  it('每日刷取本來關著：全部移除再復原後還是關著', async () => {
+    me = state({ selected: ['wpn_a', 'wpn_b', 'wpn_c'], mode: 'Target', enabled: false });
+    openWeapons();
+    fireEvent.click(await screen.findByText('全部移除'));
+    fireEvent.click(await screen.findByText(/復原已移除/));
+    await waitFor(() => expect(api.meEssenceEnabled).toHaveBeenLastCalledWith(false));
   });
 
   it('加入我角色的武器；沒有新的就說一聲', async () => {

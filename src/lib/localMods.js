@@ -72,6 +72,9 @@ export function toggleTagToken(query, tag) {
   return parts.join(' ');
 }
 
+/** 遊戲真的會載入：自己啟用，而且所在的分類資料夾沒有整個停用（DISABLED_ 開頭） */
+export const inGame = (m) => Boolean(m.enabled && !m.parentDisabled);
+
 const toMs = (v) => (typeof v === 'number' ? v : Date.parse(v) || 0);
 /** 「最近」的時間：資料夾修改時間和安裝時間取新的（MOD 檢查挑最新版本也用這個） */
 export const recentAt = (m) => Math.max(Number(m.mtime) || 0, toMs(m.origin?.installedAt));
@@ -80,7 +83,7 @@ export function sortMods(mods = [], modSort = 'name') {
   if (!modSort || modSort === 'name') return mods;
   const arr = [...mods];
   if (modSort === 'recent') arr.sort((a, b) => recentAt(b) - recentAt(a) || a.name.localeCompare(b.name, 'zh-Hant'));
-  else if (modSort === 'enabled') arr.sort((a, b) => Number(Boolean(b.enabled)) - Number(Boolean(a.enabled)) || a.name.localeCompare(b.name, 'zh-Hant'));
+  else if (modSort === 'enabled') arr.sort((a, b) => Number(inGame(b)) - Number(inGame(a)) || a.name.localeCompare(b.name, 'zh-Hant'));
   return arr;
 }
 
@@ -163,8 +166,8 @@ export function filterMods(mods = [], { category = ALL, filter = 'all', q = '', 
   return mods.filter((m) => {
     if (category !== ALL && m.category !== category) return false;
     if (category === ALL && narrowed && visibleCatNames && !visibleCatNames.has(m.category)) return false;
-    if (filter === 'on' && !m.enabled) return false;
-    if (filter === 'off' && m.enabled) return false;
+    if (filter === 'on' && !inGame(m)) return false;
+    if (filter === 'off' && inGame(m)) return false;
     if (filter === 'update' && !updates?.get(m.path)?.hasUpdate) return false;
     if (filter === 'conflict' && !conflicts?.get(m.path)?.length) return false;
     if (q && !matchesQuery(modText(m), q, { tags: m.tags, known })) return false;

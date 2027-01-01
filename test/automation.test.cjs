@@ -247,7 +247,33 @@ test('換日前開始的手動還在跑：不算今天的，定時等它結束',
   let p;
   const ctx = fakeCtx({ getSettings: () => settings });
   auto.startSchedule({ ctx, id: 'od', options: (s) => s, run: async () => {}, ownActive: () => 'watching', createScheduler: (x) => { p = x; return { stop() {} }; } });
-  assert.equal(p.ownActive(), 'preparing');
+  assert.equal(p.ownActive(), 'other');
   settings = { ...settings, odLastRunAt: new Date(2026, 11, 25, 4, 10).getTime() };
   assert.equal(p.ownActive(), 'watching');
+});
+
+test('錯過的定時：開著補跑也不會補昨天的，要說一聲；不再叫人去打開補跑', (t) => {
+  const h = clocked(t, { odScheduleTime: '22:00', dailyCatchUp: true });
+  h.go(24, 21, 0);
+  h.go(25, 9, 0);
+  h.go(25, 9, 1);
+  assert.deepEqual([h.runs, h.notices.length], [0, 1]);
+  assert.match(h.notices[0], /^昨天 22:00 的定時錯過了.*請按一次執行$/);
+  h.go(25, 23, 0);
+  h.go(26, 9, 0);
+  assert.deepEqual([h.runs, h.notices.length], [1, 1], '當天補跑了就不說');
+});
+
+test('系統時間曾經調快：留下的未來紀錄不會讓定時每天無聲取消；錯過的照樣會說', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2027, 0, 1, 4, 30) });
+  let s = { odScheduleEnabled: true, odScheduleTime: '04:30', odLastRunAt: new Date(2027, 1, 1).getTime(), odPendingAt: Date.now() - 1000 };
+  let p;
+  const ctx = fakeCtx({ getSettings: () => s, saveSettings: (x) => { s = { ...s, ...x }; } });
+  auto.startSchedule({ ctx, id: 'od', options: (x) => x, run: async () => {}, createScheduler: (x) => { p = x; return { stop() {} }; } });
+  assert.equal(p.cancelled(), false);
+  s.odLastRunAt = Date.now();
+  assert.equal(p.cancelled(), true, '排隊期間真的跑過的照樣取消');
+  s = { ...s, odLastScheduleKey: '2027-01-01 04:30', odScheduleSince: { time: '04:30', at: new Date(2027, 1, 1).getTime() } };
+  p.missed();
+  assert.equal(s.odScheduleSince.at, Date.now());
 });

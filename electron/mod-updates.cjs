@@ -72,7 +72,7 @@ async function checkAll(installed, remote, { concurrency = 4, onProgress, filesO
         out[m.path] = res;
       } catch (e) {
         out[m.path] = { ...base, hasUpdate: false, error: String(e?.message || e) };
-        if (isTransient(e)) {
+        if (isTransient(e) || e?.temporary) { // temporary：來源自己知道是整站擋下連線（sources/nexus.cjs）
           offline++;
           out[m.path].offline = true;
           const status = Number(e.status || /^HTTP (\d{3})/.exec(out[m.path].error)?.[1]) || 0;

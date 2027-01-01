@@ -168,21 +168,6 @@ export default function Showcase({ gameId, ownUid, own, showToast, focus, onOwnF
   const characters = useMemo(() => result?.characters || [], [result]);
   const want = picked && String(result?.uid) === picked.uid ? picked : null;
   const selected = (want && (characters.find((c) => String(c.id) === want.id) || characters.find((c) => sameChar(gameId, c, want)))) || characters[0];
-  useEffect(() => {
-    if (characters.length < 2 || shot || artFor) return undefined;
-    const onKey = (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-      if (e.target.closest?.('input, textarea, select, .modal')) return;
-      const idx = characters.indexOf(selected);
-      if (idx < 0) return;
-      e.preventDefault();
-      const next = characters[(idx + (e.key === 'ArrowRight' ? 1 : -1) + characters.length) % characters.length];
-      setPicked({ uid: String(result.uid), id: String(next.id) });
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [characters, selected, result?.uid, shot, artFor]);
   const relics = useMemo(() => selected?.relics || [], [selected]);
   const summary = useMemo(() => summarizeRelics(relics, gameId), [relics, gameId]);
   const [sortByCv, setSortByCv] = useState(false);
@@ -199,6 +184,22 @@ export default function Showcase({ gameId, ownUid, own, showToast, focus, onOwnF
   const shownChars = useMemo(() => (sortByCv && cvById.size > 1
     ? [...characters].sort((a, b) => (cvById.get(b.id) || 0) - (cvById.get(a.id) || 0))
     : characters), [characters, sortByCv, cvById]);
+  // 左右鍵照畫面上的順序走（可能依雙暴分排過）
+  useEffect(() => {
+    if (shownChars.length < 2 || shot || artFor) return undefined;
+    const onKey = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (e.target.closest?.('input, textarea, select, .modal')) return;
+      const idx = shownChars.indexOf(selected);
+      if (idx < 0) return;
+      e.preventDefault();
+      const next = shownChars[(idx + (e.key === 'ArrowRight' ? 1 : -1) + shownChars.length) % shownChars.length];
+      setPicked({ uid: String(result.uid), id: String(next.id) });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [shownChars, selected, result?.uid, shot, artFor]);
   const copyBuild = () => {
     const text = formatBuildSummary(selected, gameId, summary);
     if (!text) return;

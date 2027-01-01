@@ -118,3 +118,24 @@ test('排隊轉換被限流（429）回傳 tooFast；單一轉換照舊丟錯', 
     assert.strictEqual(handlers['bpconv:history']().length, 0);
   } finally { global.fetch = realFetch; }
 });
+
+test('查進度時服務端已經沒有這個任務（404）：刪掉紀錄；排隊轉換回傳 gone，單一轉換照舊丟錯', async () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { register } = require('../electron/bp-convert.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bpc-'));
+  const handlers = {};
+  const realFetch = global.fetch;
+  let status = 200;
+  global.fetch = async () => new Response(JSON.stringify({ id: 'j1', status: 'running' }), { status });
+  try {
+    register({ handle: (ch, fn) => { handlers[ch] = fn; } }, { userData: () => dir });
+    assert.strictEqual((await handlers['bpconv:job']({}, { id: 'j1', queued: true })).status, 'running');
+    assert.strictEqual(handlers['bpconv:history']().length, 1);
+    status = 404;
+    assert.deepStrictEqual(await handlers['bpconv:job']({}, { id: 'j1', queued: true }), { gone: true });
+    assert.strictEqual(handlers['bpconv:history']().length, 0);
+    await assert.rejects(handlers['bpconv:job']({}, 'j1'), /HTTP 404/);
+    status = 503; // 服務忙不是任務不見
+    await assert.rejects(handlers['bpconv:job']({}, { id: 'j1', queued: true }), /HTTP 503/);
+  } finally { global.fetch = realFetch; }
+});

@@ -8,6 +8,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const dirCache = require('./dir-cache.cjs');
+const { isCopying } = require('./file-ops.cjs');
 
 const DISABLED_RE = /^disabled_?/i;
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
@@ -30,6 +31,9 @@ function previewImages(entries, assets) {
 function isDisabledName(name) {
   return DISABLED_RE.test(name);
 }
+
+/** 遊戲真的會載入：自己啟用，而且所在的分類沒有整個停用 */
+const inGame = (m) => Boolean(m.enabled && !m.parentDisabled);
 
 function cleanName(name) {
   return name.replace(DISABLED_RE, '');
@@ -305,13 +309,16 @@ function scanAll(modsDir, { knownCategories, matchCharacter, guessCharacter, cha
   for (const e of top) {
     if (!e.isDirectory()) continue;
     const full = path.join(modsDir, e.name);
+    if (isCopying(full)) continue;
     const entries = safeReaddir(full);
     const character = matchCharacter ? matchCharacter(e.name) : null;
     if (isCategoryFolder(full, entries, knownCategories, character)) {
+      // 整個分類資料夾叫 DISABLED_…：3DMigoto 連裡面一起略過。enabled 仍照 MOD 自己的名稱（切換、預設組合靠它），另外標出來
+      const off = isDisabledName(e.name);
       const catMods = entries
-        .filter((c) => c.isDirectory())
+        .filter((c) => c.isDirectory() && !isCopying(path.join(full, c.name)))
         .sort(byModName)
-        .map((c) => makeMod(path.join(full, c.name), e.name, light));
+        .map((c) => ({ ...makeMod(path.join(full, c.name), e.name, light), ...(off && { parentDisabled: true }) }));
       addLinks(entries, full, e.name);
       if (character) matchedIds.add(character.id);
       const cover = findCover(full, entries);
@@ -322,7 +329,8 @@ function scanAll(modsDir, { knownCategories, matchCharacter, guessCharacter, cha
         hasOwnCover: Boolean(cover),
         character: charInfo(character),
         total: catMods.length,
-        enabled: catMods.filter((m) => m.enabled).length,
+        enabled: catMods.filter(inGame).length,
+        ...(off && { disabled: true }),
       });
       mods.push(...catMods);
     } else {
@@ -588,6 +596,7 @@ module.exports = {
   moveModToCategory,
   writeCover,
   isDisabledName,
+  inGame,
   cleanName,
   findCover,
   findPreviewDeep,

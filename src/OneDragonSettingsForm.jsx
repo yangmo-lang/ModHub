@@ -61,7 +61,8 @@ function Field({ f, value, cfg, busy, onChange }) {
   }
   if (f.type === 'int') {
     const shown = draft ?? String(value ?? '');
-    const commit = () => { if (draft != null && draft !== String(value)) onChange(Number(draft)); setDraft(null); };
+    // 清空後離開：維持原本的數字，不能存成 0
+    const commit = () => { if (draft?.trim() && draft !== String(value)) onChange(Number(draft)); setDraft(null); };
     return (
       <label className="inline" title={title}>{f.label}
         <input type="number" className="od-times" min={f.min} max={f.max} value={shown} disabled={busy}
@@ -153,7 +154,8 @@ function RedemptionCodes({ root, cfg, save, busy, err }) {
   const [code, setCode] = useState('');
   const [date, setDate] = useState('');
   const fmt = (d) => (String(d).length === 8 ? `${String(d).slice(0, 4)}-${String(d).slice(4, 6)}-${String(d).slice(6)}` : String(d));
-  const today = Number(new Date().toISOString().slice(0, 10).replace(/-/g, ''));
+  const d0 = new Date(); // 用電腦的日期：toISOString 是 UTC，台灣早上 8 點前會算成昨天
+  const today = d0.getFullYear() * 10000 + (d0.getMonth() + 1) * 100 + d0.getDate();
   const sample = Object.entries(cfg.sample).filter(([c]) => !(c in cfg.user));
   const add = () => {
     const d = date ? Number(date.replace(/-/g, '')) : 20991231;

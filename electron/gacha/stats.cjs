@@ -32,6 +32,41 @@ function compareId(a, b) {
   return x < y ? -1 : x > y ? 1 : 0;
 }
 
+const GAP_MIN = 30 * 86400000;
+/**
+ * 已墊計數器。抽數超過保底上限是不可能的：代表中間有紀錄沒抓到（太久沒更新，官方已經查不到），
+ * 這時從相隔最久的地方斷開，只算之後的。沒超過上限時分不出有沒有漏，照實累計
+ */
+function pityCounter(max) {
+  let times = [];
+  let raw = 0;
+  return {
+    get n() { return times.length; },
+    /** 斷開時沒算進已墊的抽數：真的有抽，算平均花費時要一起扣掉 */
+    get lost() { return raw - times.length; },
+    add(time) {
+      raw++;
+      times.push(time);
+      while (max && times.length > max) {
+        let at = 0;
+        let widest = 0;
+        for (let i = 1; i < times.length; i++) if (times[i] - times[i - 1] > widest) { widest = times[i] - times[i - 1]; at = i; }
+        if (widest < GAP_MIN) break; // 沒有明顯的空白：不知道從哪裡斷，照實顯示
+        times = times.slice(at);
+      }
+      return times.length;
+    },
+    reset() { times = []; raw = 0; },
+  };
+}
+
+/** 一串紀錄跑完之後的計數器（n：已墊） */
+function pityOf(list, max) {
+  const c = pityCounter(max);
+  for (const r of list) { if (r.tier === 'top') c.reset(); else c.add(r.time); }
+  return c;
+}
+
 /**
  * 每個保底分組的統計
  * @param rules { [pool]: { label, pityMax, order, pityCountsFree?: boolean } }
@@ -46,18 +81,18 @@ function poolStats(records, rules = {}) {
   for (const [pool, list] of groups) {
     const rule = rules[pool] || {};
     const pulls = list.filter((r) => !r.gift);
-    let pity = 0;
+    const pity = pityCounter(rule.pityMax);
     let midPity = 0;
     const tops = [];
     const counts = { top: 0, mid: 0, low: 0 };
     for (const r of pulls) {
       // 免費抽（例如終末地的加急招募）預設不累計保底，抽到最高稀有度也不重置保底
       const counts4Pity = !r.free || rule.pityCountsFree === true;
-      if (counts4Pity) { pity++; midPity++; }
+      if (counts4Pity) { pity.add(r.time); midPity++; }
       counts[r.tier] = (counts[r.tier] || 0) + 1;
       if (r.tier === 'top') {
-        tops.push({ name: r.name, itemId: r.itemId, pity: counts4Pity ? pity : 0, time: r.time, bannerName: r.bannerName || r.poolName, free: Boolean(r.free), id: r.id });
-        if (counts4Pity) { pity = 0; midPity = 0; }
+        tops.push({ name: r.name, itemId: r.itemId, pity: counts4Pity ? pity.n : 0, time: r.time, bannerName: r.bannerName || r.poolName, free: Boolean(r.free), id: r.id });
+        if (counts4Pity) { pity.reset(); midPity = 0; }
       } else if (r.tier === 'mid' && counts4Pity) {
         midPity = 0;
       }
@@ -81,7 +116,7 @@ function poolStats(records, rules = {}) {
       total: pulls.length,
       free: pulls.filter((r) => r.free).length,
       gifts: list.length - pulls.length,
-      pity,
+      pity: pity.n,
       midPity,
       counts,
       tops: tops.reverse(), // 新的在前
@@ -105,4 +140,4 @@ function summary(records, rules) {
   };
 }
 
-module.exports = { mergeRecords, compareRecord, compareId, poolStats, summary };
+module.exports = { pityCounter, pityOf, mergeRecords, compareRecord, compareId, poolStats, summary };

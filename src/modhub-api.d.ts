@@ -437,13 +437,13 @@ interface ModhubApi {
   /** gacha:export */
   gachaExport(gameId?: any, accountId?: any, format?: any): Promise<any>;
   /** gacha:import */
-  gachaImport(gameId?: any): Promise<any>;
+  gachaImport(gameId?: any, accountId?: any): Promise<any>;
   /** gacha:official */
   gachaOfficial(gameId?: any): Promise<any>;
   /** gacha:lcxOpen */
   gachaLcxOpen(): Promise<any>;
   /** gacha:lcxRead */
-  gachaLcxRead(): Promise<any>;
+  gachaLcxRead(accountId?: any): Promise<any>;
   /** gacha:lcxClose */
   gachaLcxClose(): Promise<any>;
   /** 事件 gacha:progress；回傳取消訂閱的函式 */

@@ -152,3 +152,26 @@ $hat = 1
 `);
   assert.deepStrictEqual(o.modOptions(mod, null).map((x) => [x.name, x.values]), [['$coat', ['0', '1']], ['$mixed', ['0', '1']], ['$hat', ['0', '1']]]);
 });
+
+test('還原選項只改回選項的值：之後用修正工具換過的 hash 留著', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-opt-'));
+  const ini = path.join(dir, 'mod.ini');
+  fs.writeFileSync(ini, `${INI}\r\n[TextureOverrideA]\r\nhash = aaaaaaaa\r\n`);
+  o.setOption(dir, null, 'mod.ini', '$swapvar', 2);
+  fs.writeFileSync(ini, fs.readFileSync(ini, 'utf8').replace('aaaaaaaa', 'bbbbbbbb'));
+  assert.equal(o.resetOptions(dir, null), 1);
+  const text = fs.readFileSync(ini, 'utf8');
+  assert.match(text, /\$swapvar = 0/);
+  assert.match(text, /hash = bbbbbbbb/);
+  assert.equal(o.hasEdits(dir), false);
+});
+
+test('還原選項：原本的值不是一般數字（.5、別的變數）也改得回來', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-opt-'));
+  const ini = path.join(dir, 'mod.ini');
+  const text = '[Constants]\r\nglobal $d = 1\r\nglobal $s = $d\r\n';
+  fs.writeFileSync(ini, text);
+  o.setOption(dir, null, 'mod.ini', '$s', 2);
+  o.resetOptions(dir, null);
+  assert.equal(fs.readFileSync(ini, 'utf8'), text);
+});

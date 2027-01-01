@@ -249,9 +249,14 @@ export default function Overview({ onOpen, showToast, memo, onLaunch = null, xxm
   useEffect(() => {
     const onFocus = () => { if (!document.hidden && Date.now() - loadedAt.current > 5 * 60000) reloadRef.current(); };
     window.addEventListener('focus', onFocus);
+    // 一直開著沒離開過就不會有 focus：過了凌晨 4 點（遊戲的今天）或午夜（簽到的今天）也要重讀
+    const daily = setInterval(() => {
+      const at = loadedAt.current;
+      if (!document.hidden && (!sameGameDay(at) || new Date(at).toDateString() !== new Date().toDateString())) reloadRef.current();
+    }, 60000);
     // 從面板或定時啟動、跑完都要更新，不然按鈕的「執行中」是舊的
     const offs = ['onDailyResult', 'onDailyChanged', 'onM7aStarted', 'onOdStarted', 'onMeStarted'].map((on) => api[on]?.(() => reloadRef.current()));
-    return () => { window.removeEventListener('focus', onFocus); offs.forEach((off) => off?.()); };
+    return () => { window.removeEventListener('focus', onFocus); clearInterval(daily); offs.forEach((off) => off?.()); };
   }, []);
 
   if (err && !games) return <div className="empty">讀取總覽失敗：{err}<br /><button className="btn" onClick={load}>重試</button></div>;
@@ -263,6 +268,9 @@ export default function Overview({ onOpen, showToast, memo, onLaunch = null, xxm
     if (checkingAll || !trackedGames.length) return;
     let found = 0;
     let checked = 0;
+    let offline = 0; // 被限流或斷線，沒查到的 MOD
+    let gone = 0; // 查得到網站但沒有這個 MOD
+    let reason = '';
     const failed = [];
     try {
       for (let i = 0; i < trackedGames.length; i++) {
@@ -270,17 +278,24 @@ export default function Overview({ onOpen, showToast, memo, onLaunch = null, xxm
         if (!mounted.current) return;
         setCheckingAll(`${i + 1}/${trackedGames.length} · ${g.short || g.name}`);
         let r = null;
-        try { r = await api.updatesCheck?.(g.id); } catch { r = null; }
+        try { r = await api.updatesCheck?.(g.id); } catch (e) { reason ||= errText(e); }
         if (r?.results) {
           checked++;
-          found += Object.values(r.results).filter((x) => x?.hasUpdate).length;
+          const list = Object.values(r.results);
+          found += list.filter((x) => x?.hasUpdate).length;
+          offline += list.filter((x) => x?.offline).length;
+          gone += list.filter((x) => x?.error && !x.offline).length;
           if (mounted.current) load();
         } else {
           failed.push(g.short || g.name);
         }
       }
       if (mounted.current) {
-        if (checked === 0) showToast?.('檢查更新失敗，請檢查網路連線', 'error');
+        // 有沒查到的就不能說「都是最新版」
+        const missed = [found ? `${found} 個有更新` : '', gone ? `${gone} 個查不到（可能已下架）` : '', offline ? `${offline} 個連不上，請稍後再查` : ''].filter(Boolean).join('，');
+        if (checked === 0) showToast?.(reason ? `檢查更新失敗：${reason}` : '檢查更新失敗，請檢查網路連線', 'error');
+        else if (offline + gone && failed.length) showToast?.(`已檢查 ${checked}/${trackedGames.length} 款遊戲：${missed}（${failed.join('、')}檢查失敗）`, 'error');
+        else if (offline + gone) showToast?.(`已檢查 ${trackedGames.length} 款遊戲：${missed}`, offline ? 'error' : 'info');
         else if (failed.length) showToast?.(`已檢查 ${checked}/${trackedGames.length} 款遊戲${found ? `，發現 ${found} 個可更新 MOD` : ''}（${failed.join('、')}檢查失敗）`, 'error');
         else showToast?.(found ? `已檢查 ${trackedGames.length} 款遊戲，共發現 ${found} 個可更新 MOD` : `已檢查 ${trackedGames.length} 款遊戲，目前都是最新版`);
         reload();
@@ -360,7 +375,7 @@ export default function Overview({ onOpen, showToast, memo, onLaunch = null, xxm
                       <div key={i} className={`ov-pool ${p.upcoming ? 'upcoming' : ''}`}>
                         <span className="ov-pool-name" title={`${p.type} · ${p.name}`}>{p.items.length ? p.items.map((x) => x.name).join('、') : p.name || p.type}</span>
                         <span className={`ov-pool-time ${!p.upcoming && p.daysLeft <= 3 ? 'soon' : ''}`}>
-                          {p.upcoming ? `${new Date(p.start).toLocaleDateString(locale(), { month: 'numeric', day: 'numeric' })} 開始` : p.daysLeft <= 0 ? '今天結束' : `剩 ${p.daysLeft} 天`}
+                          {p.upcoming ? `${new Date(p.start).toLocaleDateString(locale(), { month: 'numeric', day: 'numeric' })} 開始` : p.hoursLeft ? `剩 ${p.hoursLeft} 小時` : `剩 ${p.daysLeft} 天`}
                         </span>
                       </div>
                     )) : <span className="card-meta">{noPoolsText(g.poolsFetchedAt)}</span>}

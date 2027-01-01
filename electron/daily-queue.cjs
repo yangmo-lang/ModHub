@@ -86,7 +86,7 @@ function othersBusy(selfId, names) {
  *   restore(): 上次結束 ModHub 時還在排隊的話，回傳開始排隊的時間（ms），否則 0
  *   cancelled(): 排隊中使用者把定時關掉了；settle(): 這次定時處理完了（執行、放棄或取消）
  *   extraBusy?(): 另外算在忙的工具名稱
- *   ownActive?(): 這個工具正由 ModHub 執行（手動、重跑）：'preparing' 還沒交棒、'watching' 監看中、'' 沒有
+ *   ownActive?(): 這個工具正由 ModHub 執行（手動、重跑）：'preparing' 還沒交棒、'watching' 監看中、'other' 在跑的不是今天的每日（先佔住排隊，等它結束再跑）、'' 沒有
  *   missed?(): 沒到定時的時候呼叫，看有沒有錯過的
  *   run 會收到 { late }：排隊期間電腦睡過或 ModHub 關過，不能當成準時（跑完不關機）
  */
@@ -110,7 +110,7 @@ function createScheduler({ id, due, claim, run, onError, onWaiting, onResume, on
       if (!pending) {
         if (!due()) { missed?.(); return; }
         const own = ownActive?.();
-        if (own) {
+        if (own && own !== 'other') {
           // 手動的那次真的還在跑：今天就算那一次。還在準備、或還沒看到程序就下一輪再看，沒開成的話定時照跑
           if (own === 'watching' && [...(await list() || [])].some(TOOLS.find((t) => t.id === id).match)) { claim(); settle?.(); }
           return;

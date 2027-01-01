@@ -481,7 +481,7 @@ function checkLibraries(list, core) {
       if (on.has(n) || m.namespaces.has(n) || /\.ini$/.test(n) || /^(mods|core|shaderfixes)\\/.test(n)) continue;
       const provider = off.get(n);
       if (m.enabled) {
-        if (!libs.has(n)) libs.set(n, { name: label, provider: provider ? { path: provider.path, name: provider.name } : null, users: [] });
+        if (!libs.has(n)) libs.set(n, { name: label, provider: provider ? { path: provider.path, name: provider.name, ...(provider.parentDisabled && { parentDisabled: true }) } : null, users: [] });
         libs.get(n).users.push(m.path);
       }
       m.issues.unshift({
@@ -500,7 +500,7 @@ const worst = (issues) => LEVELS.find((l) => issues.some((i) => i.level === l)) 
 
 /**
  * 整理整個遊戲的結果
- * @param mods 掃描結果的 mods（path, name, category, enabled, origin）
+ * @param mods 掃描結果的 mods（path, name, category, enabled, origin；parentDisabled = 分類整個停用，當成沒啟用）
  * @param o { onProgress?, importerDir?（XXMI 的遊戲資料夾；EFF 沒有）, ownFixes?(MOD 路徑) → ModHub 替它放進 ShaderFixes 的檔案 }
  */
 async function checkAll(mods, { onProgress, importerDir = '', modsRoot = '', ownFixes = () => [] } = {}) {
@@ -525,7 +525,7 @@ async function checkAll(mods, { onProgress, importerDir = '', modsRoot = '', own
       const root = path.resolve(m.path).toLowerCase().length;
       for (const [f, n] of [...st.index].filter(([f]) => !f.endsWith('.modhub.json')).sort((a, b) => (a[0] < b[0] ? -1 : 1))) files.update(`${f.slice(root)}:${n}\n`);
       out[idx] = {
-        path: m.path, name: m.name, category: m.category, enabled: m.enabled, size: st.size, files: st.files, issues, origin: m.origin || null, mtime: m.mtime || 0,
+        path: m.path, name: m.name, category: m.category, enabled: m.enabled && !m.parentDisabled, ...(m.parentDisabled && { parentDisabled: true }), size: st.size, files: st.files, issues, origin: m.origin || null, mtime: m.mtime || 0,
         fingerprint: c.fingerprint, content: st.files ? files.digest('hex') : null, namespaces: c.namespaces, needs: c.needs, keys: c.keys,
       };
       done++;

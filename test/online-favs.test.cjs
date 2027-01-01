@@ -86,3 +86,23 @@ test('收藏檔被占用：顯示用的馬上回空清單不等待；要改動�
   assert.equal(reads, 1);
   assert.throws(() => s.toggleMod('SRMI', { source: 'gamebanana', id: 1 }), /暫時讀不到/);
 });
+
+test('收藏檢查更新：全部都查不到要說失敗；只有幾個查不到照常', async () => {
+  const s = favs.createStore(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'favs-')), 'f.json'));
+  for (const id of ['1', '2']) s.toggleMod('SRMI', { source: 'gamebanana', id, name: id, updatedAt: 1 });
+  await assert.rejects(favs.refreshMods(s, 'SRMI', async () => { throw new Error('boom'); }), /boom/);
+  const list = await favs.refreshMods(s, 'SRMI', async (id) => { if (id === '1') throw new Error('boom'); return { updatedAt: 9 }; });
+  assert.equal(list.length, 2);
+});
+
+test('追蹤作者：這次沒讀到的作者不算看過，下次讀到新作照樣標「新」', async () => {
+  const s = store();
+  s.toggleAuthor({ id: 1, name: '甲' }, 100);
+  s.toggleAuthor({ id: 2, name: '乙' }, 100);
+  const fetch = (down) => async (id) => { if (id === down) throw new Error('HTTP 429'); return [{ id: `m${id}`, addedAt: 300 }]; };
+  let r = await favs.authorFeed(s, 'SRMI', fetch('2'));
+  assert.deepStrictEqual(r.failed, ['2']);
+  s.markSeen('SRMI', 'authors', 1000, r.failed);
+  r = await favs.authorFeed(s, 'SRMI', fetch());
+  assert.deepStrictEqual(Object.fromEntries(r.items.map((i) => [i.id, i.isNew])), { m1: false, m2: true });
+});

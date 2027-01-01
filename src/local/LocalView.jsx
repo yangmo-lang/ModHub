@@ -9,7 +9,7 @@ import { ALL, UNCAT, MOD_SORTS, toggleTagToken, nextSelection, pruneSelection, f
 import { MOD_MIME, dragPaths } from '../lib/dragMods.js';
 import { moveFocus, columnsOf } from '../lib/kbNav.js';
 import { useDialog } from '../lib/useDialog.js';
-import { t } from '../i18n/index.js';
+import { searchable, t } from '../i18n/index.js';
 
 // 對話框按需載入，減少啟動主包體積
 const HealthDialog = lazyRetry(() => import('./HealthDialog.jsx'));
@@ -64,8 +64,7 @@ function ConflictsDialog({ pairs, pending, busy, modByPath, catLabel = (x) => x,
   const needle = cfQ.trim().toLowerCase();
   const filtered = useMemo(() => {
     if (!needle) return pairs;
-    return pairs.filter((p) => [p.a.name, p.b.name, catLabel(p.a.category), catLabel(p.b.category)]
-      .some((s) => s && String(s).toLowerCase().includes(needle)));
+    return pairs.filter((p) => searchable(p.a.name, p.b.name, catLabel(p.a.category), catLabel(p.b.category)).includes(needle)); // 照畫面上翻譯過的角色名打也要找得到
   }, [pairs, needle, catLabel]);
   const major = filtered.filter((p) => p.major !== false);
   const minor = filtered.filter((p) => p.major === false);
@@ -327,7 +326,9 @@ export default function LocalView({
   // Esc 取消選取、Ctrl+A 全選目前清單（輸入框裡不攔）
   useEffect(() => {
     const onKey = (e) => {
-      if (e.target.closest?.('input, textarea, select, .modal')) return;
+      // 對話框收到 Esc 後可能已經從頁面上拿掉了，所以也要看按鍵是從哪裡來的、有沒有處理過
+      if (e.defaultPrevented || e.target.closest?.('input, textarea, select, .modal') || document.querySelector('.modal')) return;
+      if (e.key === 'Escape' && ctxMenu) return; // 先關右鍵選單，選取留著
       if (e.key === 'Escape' && selected.size) { setSelected(new Set()); e.preventDefault(); }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && visibleMods.length) {
         setSelected(new Set(visibleMods.map((m) => m.id)));
@@ -336,7 +337,7 @@ export default function LocalView({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selected, visibleMods]);
+  }, [selected, visibleMods, ctxMenu]);
 
   // 鍵盤操作：方向鍵移動焦點（Shift + 方向鍵一路選取）、空白鍵切換啟用（Shift+空白只啟用這個）、Enter 開資料夾、Delete 刪除、F2 改名
   const [renameReq, setRenameReq] = useState({ id: null, n: 0 });
@@ -351,7 +352,8 @@ export default function LocalView({
       }
       if (e.key === 'F5' && !e.ctrlKey && !document.querySelector('.modal')) { e.preventDefault(); if (!kbRef.current.busy) kbRef.current.rescan(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.target.closest?.('input, textarea, select, button, .modal, [contenteditable]')) return;
+      // 對話框、大圖開著時焦點可能掉回頁面上：不能操作到背後的卡片
+      if (e.target.closest?.('input, textarea, select, button, .modal, [contenteditable]') || document.querySelector('.modal')) return;
       const { focusId: fid, visibleMods: list, busy: isBusy, toggle: doToggle, solo: doSolo, trash: doTrash, selected: sel, trashSelected: doTrashSelected, enabledInCat: catOn } = kbRef.current;
       const idx = list.findIndex((m) => m.id === fid);
       const NAV = ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End'];
@@ -515,7 +517,7 @@ export default function LocalView({
   pasteRef.current = { selectedMods, focusId, visibleMods, setPreview, showToast };
   useEffect(() => {
     const onPaste = (e) => {
-      if (e.target.closest?.('input, textarea')) return;
+      if (e.target.closest?.('input, textarea') || document.querySelector('.modal')) return;
       const { selectedMods: sm, focusId: fid, visibleMods: vm, setPreview: sp, showToast: toast } = pasteRef.current;
       const target = sm.length === 1 ? sm[0] : (!sm.length && fid ? vm.find((m) => m.id === fid) : null);
       if (!target) return;

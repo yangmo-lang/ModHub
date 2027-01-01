@@ -83,7 +83,8 @@ async function list(gameId, { sort = 'new', page = 1, search = '' } = {}) {
   } else {
     url = `${API}/Mod/Index?_nPerpage=15&_nPage=${page}&_sSort=${SORTS[sort] || 'Generic_Newest'}&_aFilters[Generic_Game]=${gid}`;
   }
-  const r = await get(url);
+  // 列表的 403 是網站擋下連線，不是某個 MOD 有問題：可以先顯示上次的列表。單一 MOD 的 403 可能是作者設為私人，不算暫時性
+  const r = await get(url).catch((e) => { throw e.status === 403 ? Object.assign(e, { temporary: true }) : e; });
   const items = records(r).filter((x) => !x._sModelName || x._sModelName === 'Mod').map(normalize);
   return { items, hasMore: r._aMetadata ? !r._aMetadata._bIsComplete : items.length > 0, total: r._aMetadata?._nRecordCount ?? null };
 }

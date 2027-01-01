@@ -51,6 +51,15 @@ function register(ipcMain, ctx) {
     });
   }
   const endTurn = () => { downloads--; line.shift()?.(); };
+  /** 等 promise，但按了暫停、取消就馬上停：問下載連結時伺服器不回應，不能讓按鈕一分多鐘沒反應、還擋著一個下載名額 */
+  function orAbort(promise, signal) {
+    return new Promise((resolve, reject) => {
+      const stop = () => reject(signal.reason);
+      if (signal.aborted) stop();
+      else signal.addEventListener('abort', stop, { once: true });
+      promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+    });
+  }
   const storeFile = () => path.join(ud(), 'download-jobs.json');
   let saved = ''; // 上次寫進檔案的內容：進度回報很頻繁，內容沒變就不寫
   // 啟動時清單被占用、讀不到：上次的工作還在檔案裡，讀到之前不能寫，讀到後和這次的合在一起存，下次開啟再接回來
@@ -143,7 +152,7 @@ function register(ipcMain, ctx) {
 
   // ---- nxm:// 連結處理（使用者在設定裡按了才註冊） ----
   function protocolArgs() {
-    return app.isPackaged ? [process.execPath] : [process.execPath, [path.resolve(app.getAppPath())]];
+    return app.isPackaged ? [require('./startup.cjs').exePath()] : [process.execPath, [path.resolve(app.getAppPath())]];
   }
   ipcMain.handle('nxm:register', () => app.setAsDefaultProtocolClient('nxm', ...protocolArgs()));
   ipcMain.handle('nxm:unregister', () => app.removeAsDefaultProtocolClient('nxm', ...protocolArgs()));
@@ -257,7 +266,11 @@ function register(ipcMain, ctx) {
     const r = await favs.authorFeed(favStore(), gameId, async (id) => (await gb.byAuthor(gameId, id)).items);
     return { ...r, items: annotate(gameId, r.items) };
   });
-  ipcMain.handle('favs:markSeen', (_e, gameId, kind) => favStore().markSeen(gameId, kind === 'mods' || kind === 'authors' ? kind : undefined));
+  // kind 也可以是 { kind, except }：except = 這次沒讀到的作者，不算看過
+  ipcMain.handle('favs:markSeen', (_e, gameId, arg) => {
+    const { kind, except } = arg && typeof arg === 'object' ? arg : { kind: arg };
+    return favStore().markSeen(gameId, kind === 'mods' || kind === 'authors' ? kind : undefined, Date.now(), Array.isArray(except) ? except.map(String) : []);
+  });
 
   // 作者頁：第一頁順便抓作者資料（抓不到不影響 MOD 列表）
   ipcMain.handle('online:author', async (_e, gameId, authorId, page) => {
@@ -305,7 +318,7 @@ function register(ipcMain, ctx) {
         turn = true;
         update(j, { status: 'downloading', ...clean });
         linking = true;
-        const url = await j._getUrl(); // 等的時候可能換成新的連結（handleNxm）
+        const url = await orAbort(j._getUrl(ac.signal), ac.signal); // 等的時候可能換成新的連結（handleNxm）
         linking = false;
         archive = path.join(dirs().downloads, j.id, net.safeFileName(j.fileName));
         downloading = true;
@@ -491,15 +504,20 @@ function register(ipcMain, ctx) {
     return publicJob(j);
   }
 
-  /** 依工作記的來源重新取得下載連結（連結不存檔：重開後、續傳時都重新要） */
+  /**
+   * 依工作記的來源重新取得下載連結（連結不存檔：重開後、續傳時都重新要）
+   * signal 已經中止時不能再改工作的資料：使用者可能又按了「繼續」，晚到的舊結果會蓋掉新的
+   */
   function linkFor(j, nxm) {
-    return async () => {
+    return async (signal) => {
       if (j.source === 'nexus') {
         const url = await nx.downloadLink(nx.DOMAINS[j.gameId], j.modId, j.fileId, getNexusKey(), nxm);
+        signal?.throwIfAborted();
         j.fileName = net.safeFileName(decodeURIComponent(new URL(url).pathname.split('/').pop() || j.fileName));
         return url;
       }
       const f = (await gb.details(j.modId)).files.find((x) => x.id === j.fileId);
+      signal?.throwIfAborted();
       if (!f) throw new Error('網站上已經沒有這個檔案了（作者可能換了新版）。移除這一項，再到 MOD 頁面下載新的檔案');
       j._opts = { ...j._opts, md5: f.md5 };
       if (j.meta && f.md5) j.meta = { ...j.meta, md5: f.md5 };

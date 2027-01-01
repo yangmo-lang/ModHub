@@ -20,6 +20,7 @@ function currentPools(preview, now = Date.now(), limit = 4) {
     end: p.end,
     upcoming,
     daysLeft: upcoming ? null : Math.max(0, Math.ceil((p.end - now) / DAY)),
+    ...(!upcoming && p.end - now < DAY && { hoursLeft: Math.ceil((p.end - now) / 3600000) }),
     items: (p.items || []).filter((x) => x.up !== false).slice(0, 4).map((x) => ({ name: x.name, icon: x.icon || null })),
   });
   return [...live.map((p) => brief(p, false)), ...next.map((p) => brief(p, true))].slice(0, limit);

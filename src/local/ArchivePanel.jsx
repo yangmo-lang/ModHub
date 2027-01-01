@@ -1,4 +1,4 @@
-import { locale } from '../i18n/index.js';
+import { locale, searchable } from '../i18n/index.js';
 import React, { useEffect, useState } from 'react';
 import { api, errText } from '../common.jsx';
 import { formatSize } from '../hooks.js';
@@ -43,7 +43,7 @@ export default function ArchivePanel({ scanId, busy, onChanged, showToast }) {
   });
   const toggle = (p) => setPicked((s) => { const n = new Set(s); if (n.has(p)) n.delete(p); else n.add(p); return n; });
   const needle = q.trim().toLowerCase();
-  const match = (x) => !needle || [x.name, x.categoryTw, x.category].some((s) => s && String(s).toLowerCase().includes(needle));
+  const match = (x) => !needle || searchable(x.name, x.categoryTw, x.category).includes(needle); // 照畫面上翻譯過的角色名打也要找得到
   const visCands = cands ? cands.filter(match) : null;
   const visArchived = archived ? archived.filter(match) : null;
   const pickedSize = (cands || []).filter((m) => picked.has(m.path)).reduce((s, m) => s + (m.size || 0), 0);
@@ -94,7 +94,7 @@ export default function ArchivePanel({ scanId, busy, onChanged, showToast }) {
       )}
       <b>
         已封存{archived?.length ? `（${needle ? `${visArchived?.length || 0}/${archived.length}` : archived.length}）` : ''}
-        {archived?.length > 0 && <small className="muted" style={{ fontWeight: 'normal', marginLeft: 8 }}>占 {formatSize(archivedTotal)}{archivedSaved > 0 ? ` · 已省約 ${formatSize(archivedSaved)}` : ''}</small>}
+        {archived?.length > 0 && <small className="muted" style={{ fontWeight: 'normal', marginLeft: 8 }}>佔 {formatSize(archivedTotal)}{archivedSaved > 0 ? ` · 已省約 ${formatSize(archivedSaved)}` : ''}</small>}
       </b>
       {visArchived && visArchived.length === 0 && <div className="empty small">{needle ? '沒有符合搜尋的已封存 MOD' : '還沒有封存的 MOD'}</div>}
       {(visArchived || []).map((a) => (
@@ -104,7 +104,7 @@ export default function ArchivePanel({ scanId, busy, onChanged, showToast }) {
           <span className="spacer" />
           <button className="btn small" disabled={disabled} onClick={() => run('還原中…', async () => {
             const r = await api.archiveRestore(scanId, a.id);
-            showToast?.(`已還原「${r.name}」（停用中）`);
+            showToast?.(r.movedFrom ? `已還原「${r.name}」（停用中）。原本的分類已經不在，改放在「未分類」` : `已還原「${r.name}」（停用中）`);
           })}>還原</button>
           <button className="btn small danger" disabled={disabled} title="把封存檔移到資源回收筒" onClick={() => run('刪除中…', () => api.archiveRemove(a.id))}>刪除</button>
         </div>

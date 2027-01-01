@@ -66,7 +66,7 @@ const LOCAL_VALUE_MAX = 200 * 1024;
 const LOCAL_TOTAL_MAX = 512 * 1024;
 // userData 裡的 JSON 檔：要嘛會被匯出（TRANSFERRED），要嘛刻意不帶走（NOT_TRANSFERRED）。
 // 新增存檔時兩邊都要想一下（test/data-transfer.test.cjs 會掃描 electron/ 裡的檔名，沒歸類就失敗）
-const TRANSFERRED = ['settings.json', 'presets.json', 'mod-tags.json', 'plans.json', 'records-history.json', 'showcase-saved.json', 'online-favs.json', 'hoyo-daily.json', 'mod-usage.json', 'conversions.json'];
+const TRANSFERRED = ['settings.json', 'presets.json', 'mod-tags.json', 'plans.json', 'records-history.json', 'showcase-saved.json', 'online-favs.json', 'hoyo-daily.json', 'mod-usage.json', 'conversions.json', 'pools.json'];
 const NOT_TRANSFERRED = {
   'records.json': '最近一次查到的戰績，重新查詢就有',
   'showcase.json': '展示櫃查詢的快取',
@@ -81,15 +81,14 @@ const NOT_TRANSFERRED = {
   'characters.json': '角色資料快取',
   'en-names.json': '終末地英文名快取',
   'endfield.json': '藍圖庫快取',
-  'pools.json': '卡池資料快取',
   'bannerhistory.json': '卡池時間表快取',
   'online-list-cache.json': '線上列表快取',
   'endfield-icons.json': '終末地圖示快取',
   'preview-endfield.json': '終末地預覽幹員快取',
   'essence.json': '武器基質詞條快取',
 };
-// 名字像 userData 存檔，但其實是讀別的程式的檔案
-const IGNORED_NAMES = ['character-config.json', 'installs.json', 'weapons_output.json', 'skill_pools.json', 'locations.json', 'matcher_config.json'];
+// 名字像 userData 存檔，但其實是讀別的程式的檔案，或放在匯入前備份裡的
+const IGNORED_NAMES = ['local-data.json', 'character-config.json', 'installs.json', 'weapons_output.json', 'skill_pools.json', 'locations.json', 'matcher_config.json'];
 const GAME_ID = /^[A-Z]{4}$/;
 // 存資料夾路徑的設定鍵：xxmiRoot、qaqRoot、effGameDir、odRoot、meRoot、m7aRoot、screenshotDir
 const PATH_KEY = /(Root|Dir)$/;
@@ -116,6 +115,7 @@ const files = (ud) => ({
   tags: path.join(ud, 'mod-tags.json'),
   plans: path.join(ud, 'planner', 'plans.json'),
   gacha: path.join(ud, 'gacha'),
+  efPools: path.join(ud, 'gacha', 'EFMI', '_meta', 'pools.json'), // 終末地舊卡池的 UP：官方之後查不到，換電腦要一起帶走
   recordsHistory: path.join(ud, 'records-history.json'),
   showcaseSaved: path.join(ud, 'showcase-saved.json'),
   showcaseRecent: path.join(ud, 'showcase.json'),
@@ -247,6 +247,7 @@ function cleanData(data) {
     ...flat(a, 'history'), ...(isObj(a.official) && { official: a.official }),
     updatedAt: Number(a.updatedAt) || 0, account: flat(a.account), records: objects(a.records).filter((r) => r.id && leaf(r.id)).map((r) => flat(r)),
   }))));
+  fix('efPools', isObj, knownPools);
   fix('planner', isObj, (v) => byGame(v, (p) => (isObj(p) ? {
     ...flat(p), ...(isObj(p.farm) && { farm: p.farm }),
     entries: objects(p.entries).filter((e) => ['key', 'id', 'kind', 'name'].every((k) => e[k] === undefined || plain(e[k]))),
@@ -265,6 +266,12 @@ function cleanData(data) {
 // localStorage 只有介面讀得到：匯出前介面先交過來放著（IPC 由 main.cjs 註冊，避免冷啟動延遲載入時還沒註冊）
 let stashedLocal = {};
 function stashLocal(raw) { stashedLocal = cleanLocal(raw); }
+
+/** 終末地卡池內容：只留查得到的，查不到的那些換電腦再查一次就好 */
+const knownPools = (raw) => eachValue(raw, (p) => {
+  if (!isObj(p) || !(typeof p.up6 === 'string' && p.up6) && !asArr(p.all6).length) return null;
+  return { ...flat(p), all6: asArr(p.all6).filter((n) => typeof n === 'string') };
+});
 
 function readGacha(dir) {
   const out = {};
@@ -296,6 +303,7 @@ function buildExport(userDataDir, settings, { settingKeys, version = '', now = D
     presets: readJson(f.presets, {}),
     tags: readJson(f.tags, {}),
     gacha: readGacha(f.gacha),
+    efPools: knownPools(readJson(f.efPools, {})),
     planner: readJson(f.plans, {}),
     recordsHistory: asObj(readJson(f.recordsHistory, {})),
     showcaseSaved: asObj(readJson(f.showcaseSaved, {})),
@@ -328,8 +336,10 @@ function cleanRandom(v) {
 /** 匯入檔裡可以用的設定：只收 settingKeys 的鍵，值要是單純的文字、數字或開關，型別也要和預設值一樣 */
 function usableSettings(raw, settingKeys, defaults = {}) {
   const keys = new Set(settingKeys || []);
+  const texts = (v) => Array.isArray(v) && v.length <= 100 && v.every((x) => typeof x === 'string' && x.length <= 100);
   return Object.entries(asObj(raw)).map(([k, v]) => [k, k === 'randomOnLaunch' && isObj(v) ? cleanRandom(v) : v]).filter(([k, v]) => {
     if (k === 'randomOnLaunch') return keys.has(k) && isObj(v);
+    if (k === 'meEssencePlaces') return keys.has(k) && texts(v);
     if (!keys.has(k) || !['string', 'number', 'boolean'].includes(typeof v)) return false;
     if (PATH_KEY.test(k)) return typeof v === 'string';
     return defaults[k] === undefined || defaults[k] === null || typeof defaults[k] === typeof v;
@@ -502,6 +512,11 @@ function applyImport(userDataDir, settings, raw, sections, { settingKeys, defaul
         });
       }
     }
+    // 這台電腦查到的優先，缺的才補
+    if (isObj(data.efPools) && Object.keys(data.efPools).length) {
+      const mine = asObj(read(f.efPools, {}));
+      stage(f.efPools, { ...mine, ...data.efPools, ...knownPools(mine) });
+    }
     done.push('gacha');
   }
   if (want.has('planner') && isObj(data.planner)) {
@@ -587,8 +602,12 @@ function applyImport(userDataDir, settings, raw, sections, { settingKeys, defaul
     stage(f.bpHistory, merged.slice(0, 50));
     done.push('bpHistory');
   }
-  if (want.has('localData') && isObj(data.localData)) done.push('localData');
   const backupDir = backupBeforeImport(userDataDir, now);
+  if (want.has('localData') && isObj(data.localData)) {
+    done.push('localData');
+    // 介面那邊的資料（收藏藍圖、抽卡規劃、配隊）：存成匯出檔的樣子，後悔時可以直接再匯入這個檔
+    if (Object.keys(stashedLocal).length) writeJson(path.join(backupDir, 'local-data.json'), { app: 'ModHub', format: FORMAT, exportedAt: new Date(now).toISOString(), localData: stashedLocal }, 1);
+  }
   for (const [file, [content, space]] of staged) writeJson(file, content, space);
   return { settings: next, backupDir, done, skipped };
 }

@@ -14,7 +14,7 @@ const artUrl = (u) => (/^https:\/\/act-webstatic\.hoyoverse\.com\/game_record\/h
 export const hideBroken = (e) => { e.currentTarget.style.display = 'none'; };
 
 /** 圖鑑裡的邦布（只有絕區零有） */
-const bangboosOf = (d) => (d?.sections || []).flatMap((s) => s.items || []).filter((x) => x.kind === 'bangboo').map((x) => ({ id: String(x.id), name: x.name, icon: x.icon || x.portrait || '' }));
+const bangboosOf = (d) => (d?.sections || []).flatMap((s) => s.items || []).filter((x) => x.kind === 'bangboo').map((x) => ({ id: String(x.id), name: x.name, icon: x.icon || x.portrait || '', en: x.en || '' }));
 export const loadBangboos = (gameId) => Promise.resolve().then(() => api.codexGet(gameId, false)).then(bangboosOf).catch(() => []);
 
 /** 原神（沒有立繪）的立繪、絕區零的邦布清單、「找 MOD」要用的英文名；讀不到就用頭像和原名 */

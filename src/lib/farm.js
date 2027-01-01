@@ -33,11 +33,20 @@ export const SOURCES = {
   },
 };
 
+const BY_ID = {
+  GIMI: [[/^202$/, 'mora'], [/^104319$/, 'none']], // 摩拉、智識之冕
+  SRMI: [[/^2$/, 'none'], [/^1105\d\d$/, 'echo'], [/^241$/, 'none']], // 信用點、歷戰餘響材料、命運的足跡
+  ZZMI: [[/^10$/, 'none'], [/^1105\d\d$/, 'expert'], [/^1100\d\d$/, 'notorious']], // 丁尼、專業挑戰室、惡名狩獵
+};
+
 /** 猜材料從哪裡來（用在哪裡 + 星級）；猜不到或不用體力的回 'none' */
 export function guessSource(gameId, m) {
   const u = new Set(m.uses || []);
   const r = m.rarity || 1;
   const only = (...ks) => u.size > 0 && [...u].every((x) => ks.includes(x));
+  const id = String(m.id ?? '');
+  // 先看 id：貨幣和首領材料的用途、星級都和一般素材一樣，只看那些會猜到別的副本（丁尼會算成要刷三萬天）
+  for (const [re, source] of BY_ID[gameId] || []) if (re.test(id)) return source;
   if (gameId === 'GIMI') {
     if (u.has('gold')) return 'mora';
     if (only('skill')) return r >= 5 ? 'weekly' : r >= 2 ? 'book' : 'none';

@@ -13,12 +13,18 @@ const PAGE = 20;
 
 const gameIdCache = {};
 
-/** 保留 status / cause：離線快取與更新檢查才認得出是暫時性的錯誤，不會說成「可能已下架」 */
+/**
+ * 保留 status / cause：離線快取與更新檢查才認得出是暫時性的錯誤，不會說成「可能已下架」
+ * 只給 gql 用。這裡的 403 是整個網站擋下連線（防護、限制），不是某個 MOD 有問題，所以標 temporary；
+ * 下載連結（downloadLink）的 401 / 403 是金鑰或連結的問題，不經過這裡
+ */
 function friendly(e) {
   const make = (message) => Object.assign(new Error(message), { status: e.status, cause: e });
   if (e?.status === 429) return make('Nexus 查詢太頻繁，請稍等一下再試');
-  if (e?.status === 401 || e?.status === 403) return make(`Nexus 拒絕連線（HTTP ${e.status}），請稍後再試`);
+  if (e?.status === 401 || e?.status === 403) return Object.assign(make(`Nexus 拒絕連線（HTTP ${e.status}），請稍後再試`), e.status === 403 && { temporary: true });
   if (e?.status >= 500) return make(`Nexus 伺服器暫時異常（HTTP ${e.status}），請稍後再試`);
+  // 回來的是網頁不是資料（維護頁、人機驗證）：和 GameBanana 一樣當成暫時性錯誤
+  if (e?.name === 'SyntaxError') return Object.assign(make(e.message), { status: 503 });
   return e;
 }
 

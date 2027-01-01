@@ -331,3 +331,53 @@ test('自動尋碼：連不上的遊戲 15 分鐘後只重試那幾款；沒登�
   assert.deepEqual(await tick(359), []);
   assert.equal((await tick(360)).length, 3);
 });
+
+test('簽到重試跨過午夜：回報昨天沒簽到、不再寫稍後再試', async (t) => {
+  fakeLogin.roles = [];
+  const h = setup({ signScheduleEnabled: true, signScheduleTime: '23:50', signLastDate: '2026-12-15' });
+  t.after(() => h.api.stop());
+  const file = path.join(h.ud, 'hoyo-daily.json');
+  fs.writeFileSync(file, JSON.stringify({ retry: { date: '2026-12-15', games: ['SRMI'], attempt: 1, nextAt: 0 }, lastSign: { at: 1, reason: 'schedule', results: { SRMI: { gameId: 'SRMI', loggedIn: true, ok: false, network: true, message: '連不上 HoYoLAB，稍後自動再試' }, ZZMI: { ok: true } } } }));
+  await h.api.tick(new Date(2026, 11, 16, 0, 12));
+  const [ch, p] = h.events.at(-1);
+  assert.deepEqual([ch, p.reason, p.results.SRMI.message], ['hoyo:signed', 'schedule', '昨天沒有簽到成功：連不上 HoYoLAB']);
+  const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(st.retry, null);
+  assert.equal(st.lastSign.results.ZZMI.ok, true);
+});
+
+test('自動兌換：登入過期說一次，不會每 6 小時重複；好了之後再過期會再說', async (t) => {
+  const keep = fakeLogin.hoyoRoles;
+  t.after(() => { fakeLogin.hoyoRoles = keep; delete fakeLogin.status; });
+  const h = setup({ autoRedeemCodes: true });
+  t.after(() => h.api.stop());
+  const file = path.join(h.ud, 'hoyo-daily.json');
+  fakeLogin.status = async () => ({ loggedIn: false });
+  fakeLogin.hoyoRoles = async () => null;
+  const run = async () => (await h.api.runAutoRedeem({ games: ['SRMI'] })).problems;
+  assert.deepEqual(await run(), {}); // 從沒登入過：不打擾
+  const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify({ ...st, login: { SRMI: 'ok' } }));
+  // 手動按的不能用掉自動那一次提醒
+  assert.ok((await h.api.runAutoRedeem({ games: ['SRMI'], reason: 'manual', force: true })).games.SRMI.expired);
+  assert.match((await run()).SRMI, /過期/);
+  assert.deepEqual(await run(), {});
+});
+
+test('自動兌換：上次的時間在未來（系統時間曾經調快）也照常巡檢，不會停到那一天', async (t) => {
+  const keep = fakeLogin.hoyoRoles;
+  t.after(() => { fakeLogin.hoyoRoles = keep; delete fakeLogin.status; });
+  fakeLogin.status = async () => ({ loggedIn: false });
+  fakeLogin.hoyoRoles = async () => null;
+  const h = setup({ autoRedeemCodes: true });
+  t.after(() => h.api.stop());
+  const now = new Date(2027, 0, 1, 12, 0);
+  fs.writeFileSync(path.join(h.ud, 'hoyo-daily.json'), JSON.stringify({ lastAutoRedeem: { at: new Date(2027, 1, 1).getTime() } }));
+  const count = () => h.events.filter(([ch]) => ch === 'hoyo:autoRedeemed').length;
+  await h.api.tick(now);
+  for (let i = 0; i < 50 && !count(); i++) await new Promise((r) => setImmediate(r));
+  assert.equal(count(), 1);
+  await h.api.tick(new Date(now.getTime() + 60000));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(count(), 1, '之後照常 6 小時一次');
+});

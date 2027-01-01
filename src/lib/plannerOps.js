@@ -112,3 +112,26 @@ export function restoreEntry(plan, { entry, index, restore, refund }) {
   for (const [id, n] of Object.entries(refund || {})) inventory[id] = (Number(inventory[id]) || 0) + n;
   return { ...plan, entries, inventory };
 }
+
+/** 這次同步的背包是另一個帳號的（沒抓到背包就不算：舊的先留著） */
+export const otherAccount = (plan, r) => Boolean(r.role?.uid && plan.syncUid && String(plan.syncUid) !== String(r.role.uid) && Object.keys(r.inventory).length);
+
+/** 舊版沒記背包是哪個帳號的：手上的數量可能是手填的，不能自己清掉，交給使用者決定 */
+export const unsureAccount = (plan, r) => Boolean(r.role?.uid && !plan.syncUid && Object.keys(r.inventory).length && Object.entries(plan.inventory || {}).some(([id, n]) => Number(n) > 0 && (!(id in r.inventory) || ((r.atLeast || []).includes(id) && Number(n) > r.inventory[id]))));
+
+/**
+ * 套用官方同步結果。只換「目前進度」：目標是使用者自己設的，同步要很久，途中改的目標不能被舊值蓋回去（比目前低的目標重算時會拉高）
+ * r.atLeast：官方只回「至少有這麼多」的材料，不要蓋掉手動填的較大數字
+ */
+export function applySync(plan, r) {
+  const byKey = new Map(r.results.filter((x) => x.status === 'ok').map((x) => [x.key, x.cfg]));
+  const atLeast = new Set(r.atLeast || []);
+  const base = otherAccount(plan, r) ? {} : plan.inventory || {}; // 上一個帳號的背包不能混在一起算
+  const got = Object.entries(r.inventory);
+  return {
+    ...plan,
+    ...(got.length > 0 && r.role?.uid && { syncUid: String(r.role.uid) }),
+    entries: plan.entries.map((e) => (byKey.has(e.key) ? { ...e, cur: byKey.get(e.key).cur } : e)),
+    inventory: { ...base, ...Object.fromEntries(got.map(([id, n]) => [id, atLeast.has(id) ? Math.max(n, Number(base[id]) || 0) : n])) },
+  };
+}

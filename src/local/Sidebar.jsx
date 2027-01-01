@@ -1,4 +1,4 @@
-import { locale } from '../i18n/index.js';
+import { locale, searchable } from '../i18n/index.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { hasMods as dragsMods, readPaths } from '../lib/dragMods.js';
 import { api } from '../common.jsx';
@@ -56,6 +56,7 @@ function CatRow({ c, active, showEdit, onSelect, onEdit, conflictCount, onDropMo
           {c.displayName}
           {c.character?.meta?.preview && <span className="badge preview">前瞻</span>}
           {c.manual && <span className="badge manual" title="手動對應">手動</span>}
+          {c.disabled && <span className="badge manual" title="這個分類的資料夾名稱以 DISABLED 開頭，遊戲不會載入裡面的 MOD。要使用的話，在檔案總管把開頭的 DISABLED_ 刪掉">分類停用中</span>}
         </b>
         <small title={c.character ? metaLine(c.character.meta) || c.character.en : undefined}>{c.enabled}/{c.total}{c.character ? ` · ${metaLine(c.character.meta) || c.character.en}` : ''}</small>
       </div>
@@ -80,10 +81,10 @@ const Sidebar = React.memo(function Sidebar({
   const listRef = useRef(null);
   const roleLabel = data.charDb?.roleLabel || '類型';
   const needle = catQ.trim().toLowerCase();
-  const matchCat = (c) => `${c.displayName || ''} ${c.name || ''} ${c.character?.en || ''}`.toLowerCase().includes(needle);
+  const matchCat = (c) => searchable(c.displayName, c.name, c.character?.en).includes(needle); // 照畫面上翻譯過的名字打也要找得到
   const visCharCats = useMemo(() => (needle ? charCats.filter(matchCat) : charCats), [charCats, needle]); // eslint-disable-line react-hooks/exhaustive-deps
   const visOtherCats = useMemo(() => (needle ? otherCats.filter(matchCat) : otherCats), [otherCats, needle]); // eslint-disable-line react-hooks/exhaustive-deps
-  const visMissing = useMemo(() => (needle ? missingChars.filter((c) => `${c.nameTw || ''} ${c.name || ''} ${c.en || ''}`.toLowerCase().includes(needle)) : missingChars), [missingChars, needle]);
+  const visMissing = useMemo(() => (needle ? missingChars.filter((c) => searchable(c.nameTw, c.name, c.en).includes(needle)) : missingChars), [missingChars, needle]);
   // 切換或從衝突／檢查／線上跳轉分類時，自動將選中項目捲入可視區
   useEffect(() => {
     listRef.current?.querySelector('.cat.active')?.scrollIntoView?.({ block: 'nearest' });

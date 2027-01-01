@@ -410,22 +410,27 @@ function createKeySender({ spawnImpl = spawn, idleMs = IDLE_MS } = {}) {
     if (!combo) return { ok: false, reason: 'unsupported', message: '這個按鍵不支援點擊觸發，請直接按鍵盤或手把' };
 
     clearIdle();
-    const c = await ensureHelper();
-    const id = nextId++;
-    const payload = `${JSON.stringify({ id, procs, mods: combo.mods, keys: combo.keys })}\n`;
-    const res = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        pending.delete(id);
-        reject(new Error('送出按鍵逾時'));
-      }, REQUEST_TIMEOUT_MS);
-      pending.set(id, { id, resolve, reject, timer });
-      try { c.stdin.write(payload); } catch (e) {
-        pending.delete(id);
-        clearTimeout(timer);
-        reject(e);
-      }
-    });
-    armIdle();
+    let res;
+    try {
+      const c = await ensureHelper();
+      const id = nextId++;
+      const payload = `${JSON.stringify({ id, procs, mods: combo.mods, keys: combo.keys })}\n`;
+      res = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          reject(new Error('送出按鍵逾時'));
+        }, REQUEST_TIMEOUT_MS);
+        pending.set(id, { id, resolve, reject, timer });
+        try { c.stdin.write(payload); } catch (e) {
+          pending.delete(id);
+          clearTimeout(timer);
+          reject(e);
+        }
+      });
+    } finally {
+      // 逾時、失敗也要計時，不然背景的 PowerShell 會一直留著；沒開起來就不用
+      if (child) armIdle();
+    }
     if (res.code === 'OK') return { ok: true };
     if (CODE_ERROR[res.code]) return { ok: false, ...CODE_ERROR[res.code] };
     return { ok: false, reason: 'error', message: res.msg || '送出按鍵失敗' };

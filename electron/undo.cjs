@@ -73,6 +73,7 @@ function createUndo({ max = MAX, now = () => Date.now() } = {}) {
     if (!top) return null;
     stack.splice(stack.indexOf(top), 1);
     const errors = [];
+    const locked = []; // 被別的程式占用、關掉就能再試的步驟
     let done = 0;
     for (const s of [...top.steps].reverse()) {
       const name = path.basename(s.from).replace(/^DISABLED_/i, '');
@@ -105,8 +106,11 @@ function createUndo({ max = MAX, now = () => Date.now() } = {}) {
         done++;
       } catch (e) {
         errors.push(`${name}：${fsError(e, s.to).message}`);
+        if (/^(EPERM|EBUSY|EACCES)$/.test(e.code)) locked.unshift(s);
       }
     }
+    // 放回去，再按一次還是復原這一筆；丟掉的話，下一次會復原到更早、不相干的操作
+    if (locked.length) stack.push({ ...top, steps: locked });
     return { label: top.label, done, errors };
   }
 

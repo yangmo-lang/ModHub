@@ -43,6 +43,10 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
   const [progress, setProgress] = useState(null);
   const [manualRev, setManualRev] = useState(0);
   const [rechecking, setRechecking] = useState(false);
+  // 按過停用、刪除的列：資料夾已經改名，重查完之前清單上還是舊路徑，再按只會跳找不到或同名的錯誤
+  const [acted, setActed] = useState(() => new Set());
+  const stale = (paths) => setActed((s) => new Set([...s, ...paths]));
+  const once = (fn) => (m) => { stale([m.path]); return fn(m); };
 
   useEffect(() => {
     let alive = true;
@@ -50,7 +54,7 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
     setRechecking(true);
     const off = api.onModHealthProgress?.((p) => alive && setProgress(p));
     api.modHealth(scanId).then((r) => alive && setData(r)).catch((e) => alive && setErr(errText(e))).finally(() => {
-      if (alive) { setProgress(null); setRechecking(false); }
+      if (alive) { setProgress(null); setRechecking(false); setActed(new Set()); }
     });
     return () => { alive = false; off?.(); };
   }, [scanId, refreshKey, manualRev]);
@@ -84,6 +88,7 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
   const disableAllBad = (list) => work(async () => {
     const paths = list.filter((m) => m.enabled).map((m) => m.path);
     if (!paths.length) return '沒有啟用中的問題 MOD';
+    stale(paths);
     const r = await api.setEnabledMany(scanId, paths, false, { label: `停用 ${paths.length} 個問題 MOD` });
     onArchived?.();
     if (r.errors.length) throw new Error(`已停用 ${r.done} 個，${r.errors.length} 個失敗：${r.errors[0]}`);
@@ -99,6 +104,7 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
     }
     const uniq = [...new Set(toOff)];
     if (!uniq.length) return '沒有需要停用的重複啟用 MOD';
+    stale(uniq);
     const r = await api.setEnabledMany(scanId, uniq, false, { label: label || `停用 ${uniq.length} 個重複 MOD` });
     onArchived?.();
     if (r.errors.length) throw new Error(`已停用 ${r.done} 個，${r.errors.length} 個失敗：${r.errors[0]}`);
@@ -130,12 +136,12 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
   const ModLine = ({ m, extra }) => (
     <div className="hc-mod">
       <button className="link" translate="no" onClick={() => onShow(m)} title={m.path}>{m.name}</button>
-      <small title={`${m.categoryTw || m.category}${extra ? ` · ${extra}` : ''}`}>{m.categoryTw || m.category}{m.enabled ? '' : '・停用中'}{extra ? ` · ${extra}` : ''}</small>
+      <small title={`${m.categoryTw || m.category}${extra ? ` · ${extra}` : ''}`}>{m.categoryTw || m.category}{m.parentDisabled ? '・分類停用中' : m.enabled ? '' : '・停用中'}{extra ? ` · ${extra}` : ''}</small>
       <span className="spacer" />
       {m.origin?.url && <button className="link" title={m.origin.url} onClick={() => api.openExternal(m.origin.url)}>線上頁面</button>}
       <button className="btn small ghost" title="開啟資料夾" aria-label={`開啟 ${m.name} 資料夾`} onClick={() => onOpen(m)}>📂</button>
-      {m.enabled && <button className="btn small" disabled={busy} onClick={() => onDisable(m)}>停用</button>}
-      <button className="btn small danger" disabled={busy} onClick={() => onTrash(m)}>刪除</button>
+      {m.enabled && <button className="btn small" disabled={busy || acted.has(m.path)} onClick={() => once(onDisable)(m)}>停用</button>}
+      <button className="btn small danger" disabled={busy || acted.has(m.path)} onClick={() => once(onTrash)(m)}>刪除</button>
     </div>
   );
 
@@ -160,7 +166,8 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
         {!data && !err && tab !== 'archive' && <div className="empty small">檢查中…{progress ? ` ${progress.done}/${progress.total}` : ''}</div>}
         {data && tab === 'issues' && (
           <div className="hc-list">
-            {withIssues.length > 0 && withIssues.some((m) => !m.enabled) && withIssues.some((m) => m.enabled) && (
+            {/* 勾著的時候一定要畫出來，不然啟用中的都停用後就沒有地方取消 */}
+            {(onlyEnabled || (withIssues.some((m) => !m.enabled) && withIssues.some((m) => m.enabled))) && (
               <div className="row">
                 <label className="check"><input type="checkbox" checked={onlyEnabled} onChange={(e) => setOnlyEnabled(e.target.checked)} />只看啟用中</label>
               </div>
@@ -171,7 +178,8 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
                 <b>{l.users.length} 個啟用中的 MOD 需要「{l.name}」才能套用貼圖，{l.provider ? `它在「${l.provider.name}」裡，但停用中` : '但沒有安裝'}</b>
                 <small>{l.users.map((p) => byPath.get(p)?.name).filter(Boolean).join('、')}</small>
                 {l.provider
-                  ? onEnable && <div><button className="btn small primary" disabled={busy} onClick={() => onEnable(byPath.get(l.provider.path) || l.provider)}>啟用「{l.provider.name}」</button></div>
+                  ? l.provider.parentDisabled ? <small>它所在的分類資料夾停用中：在檔案總管把資料夾名稱開頭的 DISABLED_ 刪掉才會載入。</small>
+                    : onEnable && <div><button className="btn small primary" disabled={busy || acted.has(l.provider.path)} onClick={() => once(onEnable)(byPath.get(l.provider.path) || l.provider)}>啟用「{l.provider.name}」</button></div>
                   : <small>到這些 MOD 的網頁看「前置需求」（Requirements），下載後裝進同一個遊戲。</small>}
               </div>
             ))}
@@ -187,11 +195,11 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
                     <b className={`hc-level l-${level}`}>{title}（{list.length}）</b>
                     <span className="spacer" />
                     {badEnabled.length >= 2 && (
-                      <button className="btn small" disabled={busy || working} onClick={() => disableAllBad(badEnabled)}>一鍵停用全部（{badEnabled.length}）</button>
+                      <button className="btn small" disabled={busy || working || rechecking} onClick={() => disableAllBad(badEnabled)}>一鍵停用全部（{badEnabled.length}）</button>
                     )}
                   </div>
                   <span className="card-meta">{effect}</span>
-                  {list.map((m) => <IssueItem key={m.path} m={m} line={<ModLine m={m} />} issues={rest(m)} busy={busy || working} onApplyFix={() => applyFix(m)} />)}
+                  {list.map((m) => <IssueItem key={m.path} m={m} line={<ModLine m={m} />} issues={rest(m)} busy={busy || working || acted.has(m.path)} onApplyFix={() => applyFix(m)} />)}
                 </React.Fragment>
               );
             })}
@@ -221,7 +229,7 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
               <>
                 <button className="link" onClick={() => setShowMinor((v) => !v)}>{showMinor ? '▾' : '▸'} 不影響使用的小問題（{minor.length} 個 MOD）</button>
                 {showMinor && <span className="card-meta">例如作者留下、但沒有任何地方用到的檔案設定。不用處理。</span>}
-                {showMinor && minor.map((m) => <IssueItem key={m.path} m={m} line={<ModLine m={m} />} issues={m.issues} busy={busy || working} onApplyFix={() => applyFix(m)} />)}
+                {showMinor && minor.map((m) => <IssueItem key={m.path} m={m} line={<ModLine m={m} />} issues={m.issues} busy={busy || working || acted.has(m.path)} onApplyFix={() => applyFix(m)} />)}
               </>
             )}
           </div>
@@ -245,7 +253,7 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
                   )}
                   <span className="spacer" />
                   {extraEnabledCount >= 2 && (
-                    <button className="btn small" disabled={busy || working} onClick={() => disableExtraDups(visibleDups)}>
+                    <button className="btn small" disabled={busy || working || rechecking} onClick={() => disableExtraDups(visibleDups)}>
                       一鍵停用重複啟用項（{extraEnabledCount}）
                     </button>
                   )}
@@ -260,7 +268,7 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
                         <b className="hc-reason">{g.reason}</b>
                         <span className="spacer" />
                         {onCount > 1 && (
-                          <button className="btn small ghost" disabled={busy || working} onClick={() => disableExtraDups([g], '重複 MOD 只留最新')}>
+                          <button className="btn small ghost" disabled={busy || working || rechecking} onClick={() => disableExtraDups([g], '重複 MOD 只留最新')}>
                             只留最新（停用其餘 {onCount - 1}）
                           </button>
                         )}
@@ -300,7 +308,7 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
             })}
             {offSize > 0 && canArchive && (
               <div className="info-box archive-hint">
-                停用中的 MOD 占了 {formatSize(offSize)}。<button className="link" onClick={() => setTab('archive')}>封存久沒用的 →</button>
+                停用中的 MOD 佔了 {formatSize(offSize)}。<button className="link" onClick={() => setTab('archive')}>封存久沒用的 →</button>
               </div>
             )}
             <div className="row" style={{ alignItems: 'center', gap: 10 }}>

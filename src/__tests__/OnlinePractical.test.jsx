@@ -74,4 +74,22 @@ describe('線上下載的實際狀況', () => {
     fireEvent.click(await screen.findByRole('button', { name: '重試' }));
     expect(await screen.findByText('沒有可下載的檔案')).toBeTruthy();
   });
+
+  it('勾「隱藏已安裝」時自動補抓失敗就停，不會一直重抓；按「載入更多」可以再試', async () => {
+    localStorage.setItem('modhub.hideInstalled', '1');
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false; // 包在 act 裡 effect 會等到最後才跑，看不出一直重抓
+    try {
+      api.onlineList.mockImplementation(async (_g, _s, o) => { if (o.page > 1) throw new Error('伺服器忙'); return one(); });
+      renderIt();
+      await screen.findByText('載入更多失敗：伺服器忙');
+      await new Promise((r) => setTimeout(r, 200));
+      expect(api.onlineList).toHaveBeenCalledTimes(2);
+      fireEvent.click(screen.getByRole('button', { name: '載入更多' }));
+      await new Promise((r) => setTimeout(r, 200));
+      expect(api.onlineList).toHaveBeenCalledTimes(3);
+    } finally {
+      globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+      localStorage.removeItem('modhub.hideInstalled');
+    }
+  });
 });

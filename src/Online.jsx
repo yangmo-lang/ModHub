@@ -137,10 +137,12 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
   const [favOnlyNew, setFavOnlyNew] = useState(false);
   const [favOnlyUninstalled, setFavOnlyUninstalled] = useState(false);
   const favRun = useRef(0); // 換遊戲、離開收藏頁或按重新整理之後，較慢回來的舊回應丟掉
+  const feedRun = useRef(0); // 追蹤作者也一樣：舊回應蓋上來的話，會把別款遊戲的 MOD 裝進目前這一款
   const [feed, setFeed] = useState(null);
   const [author, setAuthor] = useState(null); // 正在看的作者 { id, name, avatar }
   const openAuthor = (a) => { if (a?.id) { setDetail(null); setAuthor({ id: String(a.id), name: a.name || '', avatar: a.avatar || '' }); } };
-  useEffect(() => { setAuthor(null); setFavQ(''); setFavOnlyNew(false); setFavOnlyUninstalled(false); }, [gameId]);
+  // 詳細資料也要關：還開著的話，下載會裝到切過去的那一款
+  useEffect(() => { setDetail(null); setAuthor(null); setFavQ(''); setFavOnlyNew(false); setFavOnlyUninstalled(false); }, [gameId]);
   useInstalledJobs(gameId, (mark) => {
     setItems((l) => l.map(mark));
     setFeed((f) => (f ? { ...f, items: f.items.map(mark) } : f));
@@ -187,13 +189,21 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
     return () => { favRun.current += 1; };
   }, [view, gameId]); // eslint-disable-line react-hooks/exhaustive-deps
   const loadAuthorsFeed = useCallback(() => {
+    const run = ++feedRun.current;
     setFeed(null);
     api.favFeed(gameId)
-      .then((r) => { setFeed(r); api.favMarkSeen(gameId, 'authors'); })
-      .catch((e) => setFeed({ error: errText(e), items: [], authors: [] }));
+      .then((r) => {
+        if (run !== feedRun.current) return;
+        setFeed(r);
+        // 沒讀到的作者不能記成看過，不然下次讀到他的新作就不會標「新」
+        api.favMarkSeen(gameId, r.failed?.length ? { kind: 'authors', except: r.failed } : 'authors');
+      })
+      .catch((e) => { if (run === feedRun.current) setFeed({ error: errText(e), items: [], authors: [] }); });
   }, [gameId]);
   useEffect(() => {
-    if (view === 'authors') loadAuthorsFeed();
+    if (view !== 'authors') return undefined;
+    loadAuthorsFeed();
+    return () => { feedRun.current += 1; };
   }, [view, loadAuthorsFeed]);
   const favModSet = useMemo(() => new Set(favKeys.mods), [favKeys.mods]);
   const isFav = (it) => favModSet.has(`${it.source}:${it.id}`);
@@ -352,11 +362,12 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
   const visible = hideInstalled ? allowed.filter((x) => !x.installed || x.hasUpdate) : allowed;
   const hiddenInstalled = allowed.length - visible.length;
   // 勾選「隱藏已安裝」後如果目前頁只剩幾張甚至一片空白，自動補抓下一頁
+  // 上一次補抓失敗就停下來（按「載入更多」再試）：不停的話會一直重抓，被限流時更難恢復
   useEffect(() => {
-    if (view === 'browse' && hideInstalled && !loading && hasMore && !stale && items.length > 0 && visible.length < MIN_VISIBLE) {
+    if (view === 'browse' && hideInstalled && !loading && !moreError && hasMore && !stale && items.length > 0 && visible.length < MIN_VISIBLE) {
       load(page + 1, true);
     }
-  }, [hideInstalled, view, loading, hasMore, stale, items.length, visible.length, page, load]);
+  }, [hideInstalled, view, loading, moreError, hasMore, stale, items.length, visible.length, page, load]);
   const favs = favState?.gameId === gameId ? favState : null; // 剛換遊戲時不能閃出上一款的收藏
   const favAllowed = favs?.list?.filter((x) => showAdult || !x.adult) || [];
   const favNeedle = favQ.trim().toLowerCase();

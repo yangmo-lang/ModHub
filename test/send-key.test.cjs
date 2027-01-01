@@ -120,3 +120,20 @@ test('切不回遊戲視窗時不送按鍵：先確認最前面的視窗是遊�
   const send = sk.HELPER_SCRIPT.slice(sk.HELPER_SCRIPT.indexOf('string SendToGame'));
   assert.ok(send.indexOf('return "NOT_FOREGROUND"') > 0 && send.indexOf('return "NOT_FOREGROUND"') < send.indexOf('SendMany('));
 });
+
+test('createKeySender：送出失敗後閒置也會關掉幫手程序', { skip: process.platform !== 'win32' }, async () => {
+  let killed = 0;
+  const fakeSpawn = () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.stdin = { write() { throw new Error('寫不進去'); }, end() {} };
+    child.kill = () => { killed++; };
+    setImmediate(() => child.stdout.write('READY\n'));
+    return child;
+  };
+  const sender = sk.createKeySender({ spawnImpl: fakeSpawn, idleMs: 20 });
+  await assert.rejects(sender.send('SRMI', 'F10'), /寫不進去/);
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(killed, 1);
+});

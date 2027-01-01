@@ -22,7 +22,14 @@ export function groupForPool(gameId, pool, groups = []) {
   const list = groups || [];
   // 星鐵聯動池（21 / 22）、絕區零復刻頻段的機率模型相同，但保底和一般限定池分開算，不能互相代替
   const apart = (key) => /^hsr:2[12]$|_RETURN$/.test(key);
-  return list.find((g) => g.key === pool.key) || (!apart(pool.key) && list.find((g) => modelKeyFor(gameId, g.key) === mk && !apart(g.key))) || { key: pool.key };
+  const own = list.find((g) => g.key === pool.key);
+  // 終末地武器每池各自保底：最近抽的是常駐申領時，要用最近一個限定池的狀態來算
+  if (own?.key === 'weapon' && own.banners?.[0]?.special === false) {
+    const banners = own.banners.filter((b) => b.special !== false);
+    const b = banners[0];
+    return b ? { ...own, banners, pityNow: b.pad || 0, bigPity: b.paid == null ? null : { paid: b.paid, gotUp: b.gotUp } } : { key: pool.key };
+  }
+  return own || (!apart(pool.key) && list.find((g) => modelKeyFor(gameId, g.key) === mk && !apart(g.key))) || { key: pool.key };
 }
 
 /** 終末地：紀錄裡最後抽的那期限定卡池多半已經結束時，回傳距今天數；否則 0（判斷見 gachaStale.js） */

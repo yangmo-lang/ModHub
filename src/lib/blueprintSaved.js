@@ -135,7 +135,7 @@ export function removeSaved(code) {
   return next.length === list.length ? list : saveSaved(next);
 }
 
-/** 匯入備份時合併兩份個人收藏，保留較新的時間並補齊空白欄位 */
+/** 匯入備份時合併兩份個人收藏，保留較新的時間並補齊空白欄位；超過上限時先留這台電腦的 */
 export function mergeSaved(mine = [], incoming = []) {
   const byCode = new Map();
   for (const item of [...mine, ...incoming]) {
@@ -154,5 +154,7 @@ export function mergeSaved(mine = [], incoming = []) {
       ...serverOf(newer.server, older.server),
     });
   }
-  return [...byCode.values()].sort((a, b) => b.savedAt - a.savedAt).slice(0, SAVED_MAX);
+  const own = new Set(mine.map((x) => String(x?.code || '').trim()));
+  const newest = (a, b) => b.savedAt - a.savedAt;
+  return [...byCode.values()].sort((a, b) => own.has(b.code) - own.has(a.code) || newest(a, b)).slice(0, SAVED_MAX).sort(newest);
 }

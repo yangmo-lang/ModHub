@@ -7,6 +7,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
+const fileOps = require('./file-ops.cjs');
+const { zipCodepage } = require('./zip-names.cjs');
+const { sanitizeEntryPath } = require('./entry-path.cjs');
 
 const EXEC_EXT = new Set(['.exe', '.dll', '.bat', '.cmd', '.ps1', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.scr', '.msi', '.com', '.lnk', '.reg', '.hta', '.cpl', '.jar', '.sys',
   '.pif', '.msc', '.chm', '.settingcontent-ms', '.appref-ms', '.application', '.appinstaller', '.appx', '.msix', '.msp', '.jnlp', '.diagcab',
@@ -21,19 +24,6 @@ const ARCHIVE_EXT = new Set(['.zip', '.7z', '.rar', '.tar', '.gz', '.tgz', '.bz2
 function sevenZipPath() {
   // 打包成 asar 時要改用 app.asar.unpacked 裡的路徑
   return path.join(__dirname, '..', 'vendor', '7zip', '7za.exe').replace('app.asar', 'app.asar.unpacked');
-}
-
-/**
- * 把壓縮檔內的路徑整理成安全的相對路徑（去掉磁碟代號、開頭斜線、.. 與非法字元）
- * 結尾的句點與空白也去掉：Node 建得出「Skin.」這種資料夾，但檔案總管和遊戲都打不開、也刪不掉；
- * Windows 讀路徑時本來就會略過它們，所以 ini 裡寫「Skin.\a.dds」的照樣找得到
- */
-function sanitizeEntryPath(name) {
-  const parts = String(name).replace(/\\/g, '/').split('/')
-    .map((p) => p.trim())
-    .filter((p) => p && p !== '.' && p !== '..' && !/^[a-z]:$/i.test(p))
-    .map((p) => p.replace(/[<>:"|?*\x00-\x1f]/g, '_').replace(/[. ]+$/, '') || '_');
-  return parts.join(path.sep) || '_';
 }
 
 function isInside(root, target) {
@@ -83,24 +73,51 @@ function passwordError(password) {
   return e;
 }
 
-async function extractRar(archive, dest, password) {
-  const { createExtractorFromFile } = require('node-unrar-js');
-  const extractor = await createExtractorFromFile({ filepath: archive, targetPath: dest, filenameTransform: sanitizeEntryPath, password: password || undefined });
-  // extract() 是惰性的，要把 files 迭代完才會真的寫檔
-  const { files } = extractor.extract();
-  for (const _f of files) { /* consume */ }
+function extractRar(archive, dest, password, { signal } = {}) {
+  const { Worker } = require('node:worker_threads');
+  const cancelled = () => signal?.reason || Object.assign(new Error('已取消'), { name: 'AbortError' });
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(cancelled()); return; }
+    const job = { archive, dest, password };
+    const worker = new Worker(path.join(__dirname, 'unrar-worker.cjs'), { workerData: job });
+    let settled = false;
+    const finish = (fn, v) => { if (settled) return; settled = true; signal?.removeEventListener?.('abort', onAbort); fn(v); };
+    const onAbort = () => { Promise.resolve(worker.terminate()).finally(() => finish(reject, cancelled())); };
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+    worker.once('message', (r) => (r.ok ? finish(resolve) : finish(reject, Object.assign(new Error(r.error.message), r.error))));
+    worker.once('error', (e) => finish(reject, e));
+    worker.once('exit', (code) => { if (!signal?.aborted) finish(reject, new Error(`解壓程式中途結束（${code}）`)); });
+  });
+}
+
+/**
+ * 壓縮檔實際的格式。先看檔頭：作者常直接改副檔名（zip 改成 .rar），WinRAR 看內容所以打得開，
+ * 照副檔名選解壓程式就會說檔案壞掉。認不出來才看副檔名
+ */
+function archiveKind(file) {
+  const head = Buffer.alloc(6);
+  try {
+    const fd = fs.openSync(file, 'r');
+    try { fs.readSync(fd, head, 0, 6, 0); } finally { fs.closeSync(fd); }
+  } catch { /* 讀不到：交給解壓程式報錯 */ }
+  const hex = head.toString('hex');
+  if (hex === '526172211a07') return 'rar';
+  if (/^504b(0304|0506)/.test(hex)) return 'zip';
+  if (hex === '377abcaf271c') return '7z';
+  return path.extname(file).toLowerCase().slice(1);
 }
 
 /** 解壓到 dest（必須是空資料夾）；有密碼或密碼不對時丟出 code = 'ARCHIVE_PASSWORD' */
 async function extractArchive(archive, dest, password = '', opts = {}) {
   fs.mkdirSync(dest, { recursive: true });
-  const ext = path.extname(archive).toLowerCase();
+  const kind = archiveKind(archive);
   try {
-    if (ext === '.rar') {
-      await extractRar(archive, dest, password);
+    if (kind === 'rar') {
+      await extractRar(archive, dest, password, opts);
     } else {
       // -snl- 不建立符號連結；7z 本身也會拒絕危險路徑。一定要帶 -p（空的也要），否則遇到加密檔會停下來問密碼
-      await run7z(['x', archive, `-o${dest}`, '-y', '-bd', '-bso0', '-bsp0', '-snl-', `-p${password}`], opts);
+      const cp = kind === 'zip' ? zipCodepage(archive) : '';
+      await run7z(['x', archive, ...(cp ? [`-mcp=${cp}`] : []), `-o${dest}`, '-y', '-bd', '-bso0', '-bsp0', '-snl-', `-p${password}`], opts);
     }
   } catch (e) {
     if (e?.name === 'AbortError' || opts.signal?.aborted) throw e;
@@ -468,7 +485,9 @@ async function copyTreeAsync(src, dest, { overwrite = true } = {}) {
   }
 }
 
-async function moveAcrossDrivesAsync(src, dest) {
+const moveAcrossDrivesAsync = (src, dest) => fileOps.whileCopying([`${src}.modhub-move`, partialPath(dest)], () => copyAcrossDrives(src, dest));
+
+async function copyAcrossDrives(src, dest) {
   const probe = `${src}.modhub-move`;
   await fs.promises.rename(src, probe);
   for (let i = 0; ; i++) {
@@ -504,7 +523,9 @@ async function moveDirAsync(src, dest) {
   }
 }
 
-async function installAsync(o) {
+const installAsync = (o) => fileOps.track('正在安裝 MOD', o.modsRoot, () => installNow(o));
+
+async function installNow(o) {
   const { analysis, categoryDir, modsRoot } = o;
   if (!isInside(modsRoot, categoryDir)) throw new Error('目標分類不在 Mods 目錄內');
   if (o.excludeExecutables && analysis.executables.length && analysis.executables.length >= analysis.fileCount) {

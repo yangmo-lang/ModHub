@@ -152,3 +152,18 @@ test('currentOf：沒有來源紀錄的舊版看原本位置，還原時才會�
   assert.equal(backups.currentOf({ ...entry, originalRel: path.join('流萤', '不在了') }, [other, now], root), null);
   assert.equal(backups.currentOf({ ...entry, originalRel: '' }, [other], root), null);
 });
+
+test('一次搬很多個：備份說明只讀一遍，位置照順序跟著改', (t) => {
+  const root = tmp(); const mods = tmp();
+  fs.mkdirSync(path.join(root, 'SRMI'), { recursive: true });
+  const note = (n) => path.join(root, 'SRMI', `${n}-170000000000${n.slice(1)}.json`);
+  for (let i = 0; i < 9; i++) fs.writeFileSync(note(`M${i}`), JSON.stringify({ originalRel: `a\\M${i}` }));
+  let reads = 0;
+  const real = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (f, ...x) => { if (/-\d{13}\.json$/.test(String(f))) reads++; return real(f, ...x); });
+  const mv = (n, x, y) => ({ from: path.join(mods, x, n), to: path.join(mods, y, n) });
+  backups.followMoves(root, 'SRMI', mods, [...Array.from({ length: 8 }, (_, i) => mv(`M${i}`, 'a', 'b')), mv('M0', 'b', 'c')]);
+  assert.equal(reads, 9);
+  const rel = (n) => JSON.parse(real(note(n), 'utf8')).originalRel;
+  assert.deepEqual([rel('M0'), rel('M7'), rel('M8')], ['c\\M0', 'b\\M7', 'a\\M8']);
+});

@@ -27,6 +27,7 @@ const modTags = require('./mod-tags.cjs');
 const presetShare = require('./preset-share.cjs');
 const prelaunch = require('./prelaunch.cjs');
 const randomOutfit = require('./random-outfit.cjs');
+const fileOps = require('./file-ops.cjs');
 const screenshots = require('./screenshots.cjs');
 const archive = require('./archive.cjs');
 const installer = require('./installer.cjs');
@@ -134,7 +135,8 @@ function register(rawIpc, ctx) {
     const { c, matchCharacter, guessCharacter } = matcherFor(gameId);
     return {
       light,
-      knownCategories: config.loadKnownCategories(S(), game),
+      // 手動對應過的資料夾一定是分類：標成「不是角色」後認不出角色，不記著的話整個分類會變成一個 MOD，也沒有地方改回來
+      knownCategories: new Set([...config.loadKnownCategories(S(), game), ...Object.keys(S().manualMap?.[gameId] || {}).map((n) => scanner.cleanName(n).toLowerCase())]),
       characters: c?.data.characters,
       matchCharacter: c ? matchCharacter : null,
       guessCharacter: c ? guessCharacter : null,
@@ -300,7 +302,7 @@ function register(rawIpc, ctx) {
     try { tagStore().renameKeys(gameId, pairs); } catch (e) { console.warn('改名後搬移標籤失敗：', e); }
     try { usageStore().renameKeys(gameId, pairs); } catch (e) { console.warn('改名後搬移停用紀錄失敗：', e); }
     try { shaderFixes.renameKeys(app.getPath('userData'), gameId, pairs); } catch (e) { console.warn('改名後更新著色器修正的紀錄失敗：', e); }
-    for (const p of pairs) backups.followMove(backupRoot(), gameId, root, p.oldPath, p.newPath);
+    backups.followMoves(backupRoot(), gameId, root, pairs.map((p) => ({ from: p.oldPath, to: p.newPath })));
     try { return presetStore().renameKeys(gameId, pairs); } catch { return 0; }
   }
   function followPresets(gameId, root, oldPath, newPath) {
@@ -522,6 +524,7 @@ function register(rawIpc, ctx) {
     const store = presetStore();
     const p = store.get(gameId, id);
     if (!p) throw new Error('找不到這個組合');
+    fileOps.assertIdle(root);
     const opts = scanOptions(gameId);
     const plan = presets.planApply(root, p.enabled, opts);
     if (!plan.toEnable.length && !plan.toDisable.length) return { enabled: 0, disabled: 0, missing: plan.missing, errors: [] };
@@ -744,15 +747,27 @@ ${modPath}`,
       return core && new Set([...core, ...health.looseNamespaces(modsRoot, mods.map((m) => m.path))]);
     };
     const recent = afterScan ? recentScan(gameId, root) : null;
+    // 第一次要讀完每個 MOD 的 ini：分段讀進快取、中間讓出主程序，下面那一整段就只剩比對
+    const queue = [...(recent || dirCache.batch(() => scanner.scanMods(root, scanOptions(gameId, LIGHT)).mods))];
+    while (queue.length) {
+      const since = Date.now();
+      dirCache.batch(() => {
+        while (queue.length && Date.now() - since < 30) {
+          const m = queue.shift();
+          try { health.modLibraries(m.path, libCache); conflicts.modHashes(m.path, hashCache); } catch { /* 下面會再讀一次並回報 */ }
+        }
+      }, { reuse: true });
+      if (queue.length) await new Promise((r) => setImmediate(r));
+    }
     return dirCache.batch(() => {
       const mods = recent || scanner.scanMods(root, scanOptions(gameId, LIGHT)).mods;
       // 缺少前置 MOD 也在這裡算：停用了 RabbitFX 這類函式庫時，不用等人按「檢查」才知道
-      const libs = mods.map((m) => ({ path: m.path, name: m.name, enabled: m.enabled, issues: [], ...health.modLibraries(m.path, libCache) }));
+      const libs = mods.map((m) => ({ path: m.path, name: m.name, enabled: scanner.inGame(m), parentDisabled: m.parentDisabled, issues: [], ...health.modLibraries(m.path, libCache) }));
       return {
         ...conflicts.findConflicts(mods, (p) => conflicts.modHashes(p, hashCache)),
         libraries: health.checkLibraries(libs, coreAnd(root, mods)),
       };
-    }, { reuse: Boolean(recent) }); // 剛掃描過的檔案不用再問一次硬碟
+    }, { reuse: true }); // 剛看過的檔案不用再問一次硬碟
   });
 
   // ---------- MOD 選項的預設值（ini [Constants]，persist 的話連 d3dx_user.ini 一起改） ----------
@@ -781,6 +796,7 @@ ${modPath}`,
     const id = gameById(gameId).id;
     const root = config.modsDirFor(S(), id);
     if (!fs.existsSync(root)) throw new Error(`找不到 Mods 資料夾：${root}`);
+    fileOps.assertIdle(root);
     const tagMap = tagStore().get(id);
     const scan = scanner.scanMods(root, scanOptions(id, LIGHT));
     const mods = scan.mods.map((m) => ({ ...m, tags: tagMap[presets.modKey(root, m.path)]?.tags || [] }));
@@ -813,7 +829,7 @@ ${modPath}`,
     const id = gameById(gameId).id;
     const root = config.modsDirFor(S(), id);
     if (!fs.existsSync(root)) return { conflicts: [], issues: [], updates: [], total: 0 };
-    const mods = scanner.scanMods(root, scanOptions(id, LIGHT)).mods;
+    const mods = scanner.scanMods(root, scanOptions(id, LIGHT)).mods.map((m) => ({ ...m, enabled: scanner.inGame(m) }));
     const updates = modUpdates.currentResult(app.getPath('userData'), id, mods).results;
     const importerDir = path.join(S().xxmiRoot, id);
     if (!healthCaches.has(id)) healthCaches.set(id, new Map());
@@ -842,7 +858,7 @@ ${modPath}`,
       const byKey = new Map(mods.map((m) => [presets.modKey(root, m.path), m]));
       r.shaderFixes = shaderFixes.placed(app.getPath('userData'), id, importerDir).map((f) => {
         const m = byKey.get(f.modKey);
-        return { name: f.name, modName: m?.name || f.modName, changed: f.changed, mod: m ? (m.enabled ? 'on' : 'off') : 'gone' };
+        return { name: f.name, modName: m?.name || f.modName, changed: f.changed, mod: m ? (scanner.inGame(m) ? 'on' : 'off') : 'gone' };
       });
     }
     return r;
@@ -867,7 +883,7 @@ ${modPath}`,
     if (!Array.isArray(known)) return list;
     const fresh = list.filter((f) => !known.some((k) => k?.name === f.name && k.mod === f.mod));
     if (!fresh.length) return [];
-    const on = scanner.scanMods(root, scanOptions(id, LIGHT)).mods.filter((m) => m.enabled).map((m) => m.path);
+    const on = scanner.scanMods(root, scanOptions(id, LIGHT)).mods.filter(scanner.inGame).map((m) => m.path);
     return shaderFixes.sharedWith(fresh.map((f) => f.name), importerDir, on).then((used) => fresh.filter((f) => !used.has(f.name)));
   });
   ipcMain.handle('shaderfix:remove', (_e, gameId, names) => {
@@ -913,17 +929,19 @@ ${modPath}`,
   ipcMain.handle('archive:archive', async (_e, gameId, paths) => {
     const { id, root } = archiveGame(gameId);
     let saved = 0;
-    const r = await eachMod(paths, async (p) => {
+    const r = await fileOps.track('正在封存 MOD', '', () => eachMod(paths, async (p) => {
       scanner.assertInside(root, p);
       const size = (await health.dirStats(p)).size;
       const a = await archive.archiveMod({ gameId: id, modsRoot: root, modPath: p, archiveRoot: archiveRoot(), run7z: installer.run7z, size });
       saved += Math.max(0, size - a.archiveSize);
-    });
+    }));
     return { ...r, saved };
   });
   ipcMain.handle('archive:restore', async (_e, gameId, archiveId) => {
-    const { root } = archiveGame(gameId);
-    return archive.restore({ archiveRoot: archiveRoot(), id: archiveId, modsRoot: root, run7z: installer.run7z, moveDir: installer.moveDir, uniqueTarget: installer.uniqueTarget });
+    const { id, root } = archiveGame(gameId);
+    const r = await fileOps.track('正在還原封存的 MOD', root, () => archive.restore({ archiveRoot: archiveRoot(), id: archiveId, modsRoot: root, run7z: installer.run7z, moveDir: installer.moveDirAsync, uniqueTarget: installer.uniqueTarget, scanOpts: scanOptions(id, LIGHT) }));
+    if (r.movedFrom) followPresets(id, root, r.movedFrom, r.path); // 換了位置：標籤、備註、預設組合跟過去
+    return r;
   });
   ipcMain.handle('archive:remove', (_e, archiveId) => archive.remove(archiveRoot(), archiveId, (p) => shell.trashItem(p)));
 
@@ -979,7 +997,7 @@ ${modPath}`,
         features: g.features || null,
         available,
         mods: mods.length,
-        enabled: mods.filter((m) => m.enabled).length,
+        enabled: mods.filter(scanner.inGame).length,
         uncategorized: mods.filter((m) => m.category === '未分類').length,
         tracked: installed.length,
         updates: Object.values(upd.results).filter((r) => r.hasUpdate).length,

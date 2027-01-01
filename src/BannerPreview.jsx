@@ -26,7 +26,8 @@ export default function BannerPreview({ gameId, ids = NONE, chars = NONE, teams,
   const hero = opts.hero?.[gameId] || '';
   // 角色圖和多隊的圖可以自己取標題（一隊的就用隊名）；配裝圖也依角色記住上次標題；按「套用」才重新產圖
   const titleKey = full ? 'charTitle' : teams?.length > 1 ? 'teamTitle' : '';
-  const buildKey = buildId != null ? String(buildId) : '';
+  // 連 UID 一起記：別的玩家的同一個角色不能沿用這個標題（裡面常有人名）
+  const buildKey = buildId != null ? `${buildUid || ''}:${buildId}` : '';
   const ownTitle = build ? (opts.buildTitles?.[gameId]?.[buildKey] || '') : titleKey ? opts[titleKey]?.[gameId] || '' : '';
   const [titleDraft, setTitleDraft] = useState(ownTitle);
   useEffect(() => { setTitleDraft(ownTitle); }, [ownTitle]);

@@ -111,3 +111,22 @@ test('復原筆數上限各遊戲分開算', () => {
   assert.strictEqual(u.peek('SRMI').label, 'A');
   assert.strictEqual(u._stack.filter((x) => x.gameId === 'GIMI').length, 3);
 });
+
+test('復原時資料夾被占用：這一筆留著可以再試，不會跳去復原更早的操作', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-undo-'));
+  const p = (n) => path.join(root, n);
+  for (const n of ['DISABLED_A', 'DISABLED_B']) fs.mkdirSync(p(n));
+  const u = createUndo();
+  u.record('SRMI', '停用 A', [{ from: p('A'), to: p('DISABLED_A') }]);
+  u.record('SRMI', '停用 B', [{ from: p('B'), to: p('DISABLED_B') }]);
+  const real = fs.renameSync;
+  t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('locked'), { code: 'EBUSY' }); });
+  assert.equal(u.undo('SRMI').errors.length, 1);
+  fs.renameSync = real;
+  assert.equal(u.peek('SRMI').label, '停用 B');
+  assert.equal(u.undo('SRMI').done, 1);
+  assert.ok(fs.existsSync(p('B')) && fs.existsSync(p('DISABLED_A')));
+  fs.rmSync(p('DISABLED_A'), { recursive: true });
+  u.undo('SRMI'); // 資料夾不在了：再試也沒用，不留
+  assert.equal(u.peek('SRMI'), null);
+});

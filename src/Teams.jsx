@@ -95,7 +95,7 @@ function Editor({ gameId, data, codex, teams, team, onSave, onClose }) {
             <span className="card-meta">帶入挑戰用過的隊伍</span>
             <div>
               {used.map((u) => (
-                <button key={u.label + u.members.join()} type="button" onClick={() => { setMembers(u.members); setBuddy(codex.bangboos.find((b) => b.name === u.buddy) || null); }}>
+                <button key={u.label + u.members.join()} type="button" onClick={() => { setMembers(u.members); setBuddy(codex.bangboos.find((b) => u.buddy && (b.name === u.buddy || b.en === u.buddy)) || null); }}>
                   <small>{u.label.split(' · ').map(t).join(' · ')}</small>
                   <span>{u.members.map((id) => <Face key={id} m={charMap.get(id)} size={32} level={false} />)}</span>
                 </button>

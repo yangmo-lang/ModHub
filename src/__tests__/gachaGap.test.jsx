@@ -47,7 +47,7 @@ describe('抽卡紀錄比卡池舊', () => {
     fireEvent.click(screen.getByText('🎯 抽卡規劃', { selector: '.toolbar button' }));
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     await act(async () => { fireEvent.click(screen.getByText('現在更新')); });
-    expect(api.gachaUpdate).toHaveBeenCalledWith('ZZMI', { mode: 'account' });
+    expect(api.gachaUpdate).toHaveBeenCalledWith('ZZMI', { mode: 'account', accountId: '1' });
   });
 
   it('太久沒更新的提醒已經在講了：不重複說可能不準，確定漏的照講', async () => {

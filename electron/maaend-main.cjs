@@ -164,7 +164,8 @@ function register(ipcMain, ctx) {
   async function runUnfinished(summary, reason, opts, { holdBusy = false } = {}) {
     if (!(await meClosed())) throw new Error('MaaEnd 還開著，或查不到它是不是開著；請先關閉 MaaEnd 再重跑');
     restoreTasks();
-    if (summary.cause?.id !== 'covered') pauseDone(summary); // 整輪都失敗：沒有做完的可以略過，照原本的勾選全部再跑
+    // 整輪都失敗、或任務開始前就失敗：沒有做完的可以略過，照原本的勾選全部再跑
+    if (summary.cause?.id !== 'covered' && summary.tasks?.[0]?.id !== 'start') pauseDone(summary);
     // 等遊戲的這幾分鐘裡，使用者可能自己打開了 MaaEnd
     try { return await run(reason, opts, true, { holdBusy }); } catch (e) { await restoreSafely(); throw e; }
   }
@@ -316,7 +317,6 @@ function register(ipcMain, ctx) {
     if (importing) throw new Error(IMPORTING);
     if (busy || retry.active() || watcher.active()) throw new Error('MaaEnd 還在執行或準備中');
     importing = true; // 之後都是非同步的：先佔住，連按兩次或定時剛好到了才擋得住
-    leftoverSince = 0;
     let started = false;
     try {
       const { o, found, cfg, instance } = info();
@@ -332,6 +332,7 @@ function register(ipcMain, ctx) {
       await ready();
       if (!(await askUpdate(e))) return { cancelled: true };
       await ready(); // 詢問視窗可能放了很久
+      leftoverSince = 0; // 確定要匯入了才算：被擋下來時，跑完留著的視窗還是「跑完了」
       await restorePaused();
       prepareTool(found, o);
       bpImport.addInstance(found, cfg.instances.find((i) => i.name === instance).id, codes);
@@ -675,7 +676,7 @@ function register(ipcMain, ctx) {
   }));
 
   // 定時（排隊、先記下不重試）見 automation.cjs startSchedule
-  const scheduler = auto.startSchedule({ ctx, id: 'me', options: me.options, run: () => run('schedule'), ownActive: () => (busy || retry.active() ? 'preparing' : watcher.active() ? 'watching' : '') });
+  const scheduler = auto.startSchedule({ ctx, id: 'me', options: me.options, run: () => run('schedule'), ownActive: () => (importing ? 'other' : busy || retry.active() ? 'preparing' : watcher.active() ? 'watching' : '') });
 
   watchRestore(); // 上次重跑途中 ModHub 被關掉
   keeper.start();

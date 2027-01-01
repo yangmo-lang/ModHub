@@ -154,9 +154,14 @@ function register(ipcMain, ctx) {
       throw e;
     }
   });
-  ipcMain.handle('bpconv:job', async (_e, id) => {
+  // 排隊轉換傳 { id, queued: true }：要分得出「服務端已經沒有這個任務」好重新送出，狀態碼過不了 IPC，改用回傳值
+  ipcMain.handle('bpconv:job', async (_e, arg) => {
+    const { id, queued } = arg && typeof arg === 'object' ? arg : { id: arg };
     try { return remember(await client.job(id)); } catch (e) {
-      if (e.status === 404) save(load().filter((x) => x.id !== id)); // 服務端已經沒有這筆
+      if (e.status === 404) {
+        save(load().filter((x) => x.id !== id)); // 服務端已經沒有這筆
+        if (queued) return { gone: true };
+      }
       throw e;
     }
   });

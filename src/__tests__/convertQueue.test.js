@@ -26,7 +26,8 @@ function setup({ submit, job, hold } = {}) {
       codes[id] = req.code;
       return { id, status: 'running' };
     },
-    bpConvJob: async (id) => {
+    bpConvJob: async ({ id, queued }) => {
+      expect(queued).toBe(true);
       const r = await job?.(id);
       if (r) return r;
       flying -= 1;
@@ -148,5 +149,16 @@ describe('convertQueue', () => {
     expect(h.log.length).toBe(1);
     expect(h.q.get().items.map((x) => x.status)).toEqual(['failed', 'waiting']);
     expect(h.q.get().message).toMatch('還在審查');
+  });
+
+  it('服務端已經沒有這個任務：不再一直查舊的，下次重新送出', async () => {
+    const h = setup({ job: async (id) => (id === 'j1' ? { gone: true } : null) });
+    h.q.load(items(1), ROUTE);
+    await h.q.run();
+    expect(h.q.get().items[0]).toMatchObject({ status: 'failed', retry: true, jobId: '' });
+    expect(h.waits.length).toBe(1);
+    await h.q.run();
+    expect(h.log).toEqual([code(0), code(0)]);
+    expect(h.q.get().items[0].status).toBe('succeeded');
   });
 });

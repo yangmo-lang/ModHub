@@ -126,3 +126,17 @@ test('計畫細項：卡片數、Buff、等級、預備編隊、自動戰鬥、�
   assert.equal(r.plan_list[0].notorious_hunt_buff_num, 2);
   assert.throws(() => a.writeAppConfig(root, 1, 'notorious_hunt', { plan_list: [{ category_name: '实战模拟室', mission_type_name: '基础材料', mission_name: '调查专项', plan_times: 1 }] }), /不認得這個副本/);
 });
+
+test('設定檔讀不懂時停下來說明，不會當成空的整份蓋掉', () => {
+  const root = fixture();
+  const file = a.appFile(root, 1, 'suibian_temple');
+  const broken = 'a: 1\na: 2\nplan_list:\n  - x\n';
+  fs.writeFileSync(file, broken);
+  assert.throws(() => s.readSettings(root, 1, 'suibian_temple'));
+  assert.throws(() => s.writeSettings(root, 1, 'suibian_temple', { yum_cha_sin: 0 }));
+  assert.equal(fs.readFileSync(file, 'utf8'), broken);
+  const codes = path.join(root, 'config', 'redemption_codes.yml');
+  fs.writeFileSync(codes, 'codes:\n  AAAA: 1\n  AAAA: 2\n');
+  assert.throws(() => s.writeSettings(root, 1, 'redemption_code', { user: { BBBB: 20261231 } }));
+  assert.match(fs.readFileSync(codes, 'utf8'), /AAAA/);
+});

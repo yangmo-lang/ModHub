@@ -34,7 +34,7 @@ export default function GiToday({ onOpenPlanner }) {
   return (
     <div className="ov-section gi-today">
       <div className="ov-label">今天能刷（週{DAY_NAMES[wd]}）<button className="link" onClick={onOpenPlanner}>養成計算</button></div>
-      <span className="card-meta">天賦書：{wd === 0 ? '週日全部開放' : books.map((b) => `「${b}」`).join('')}</span>
+      <span className="card-meta">天賦書：{wd === 0 ? '週日全部開放' : books.map((b) => `「${b}」`).join('、')}</span>
       {canToday.length > 0 && (
         <span className="gi-need">你缺的今天能刷：{canToday.slice(0, 4).map((m) => `${m.name} ×${m.short}`).join('、')}{canToday.length > 4 ? ` 等 ${canToday.length} 種` : ''}</span>
       )}

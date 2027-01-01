@@ -215,6 +215,8 @@ function activityWarning(order) {
   return `今天的活躍度不滿 100，獎勵可能沒領完${after ? `；把「${after}」排到「${order[reward]}」前面可能有幫助` : ''}`;
 }
 
+const ME_STATUS = { succeeded: 'ok', success: 'ok', failed: 'fail' };
+
 /** 一筆執行紀錄 → { startedAt, endedAt, tasks, warnings }；逐項結果只看 type 與 taskId */
 function parseMeRun(run) {
   const byId = new Map();
@@ -243,9 +245,18 @@ function parseMeRun(run) {
   // 排定了但還沒輪到的任務（MaaEnd 中途停掉時 logs 裡沒有它們）
   for (const p of Array.isArray(run?.tasks) ? run.tasks : []) {
     const id = String(p?.maaTaskId ?? '');
-    if (id && !byId.has(id)) byId.set(id, { id, name: cleanName(p.name) || id, status: 'notrun', at: 0 });
+    // 紀錄只留最後 3000 行：跑很久時前面的任務沒有紀錄，要看它自己存的結果，不能當成沒執行
+    if (id && !byId.has(id)) byId.set(id, { id, name: cleanName(p.name) || id, status: ME_STATUS[p.status] || 'notrun', at: 0 });
   }
+  // 任務開始前就失敗（例如元件開不起來）：一項都沒有，不說的話會變成「跑完了，成功 0 項」
+  if (!byId.size && run?.endedAt && run.result && run.result !== 'succeeded') {
+    const why = [...(Array.isArray(run.logs) ? run.logs : [])].reverse().find((l) => l?.type === 'error' && l.message);
+    byId.set('start', { id: 'start', name: '啟動任務', status: run.result === 'failed' ? 'fail' : 'notrun', at: 0, ...(why && { lines: [plainMsg(why.message)] }) });
+  }
+  // 照 MaaEnd 排的順序：「重跑沒完成的」是依順序對回任務清單的
+  const order = new Map((Array.isArray(run?.tasks) ? run.tasks : []).map((p, i) => [String(p?.maaTaskId ?? ''), i]));
   const tasks = [...byId.values()];
+  if (tasks.every((t) => order.has(t.id))) tasks.sort((a, b) => order.get(a.id) - order.get(b.id));
   for (const t of tasks) if (t.status === 'fail' && lags.some((at) => Math.abs(at - t.at) < LAG_NEAR_MS)) t.lag = true;
   return { startedAt: Date.parse(run?.startedAt) || 0, endedAt: Date.parse(run?.endedAt) || 0, tasks, low, warnings: warningsOf(tasks, low) };
 }
@@ -345,6 +356,7 @@ function summarizeMe(root, { since = 0, until = Infinity, startVersion = '', imp
 /** 只重跑沒完成的之後，和第一次的結果合在一起：第一次成功的照留，其他換成重跑的結果 */
 function mergeMe(first, second) {
   if (!first || first.none || !second || second.none) return second;
+  if (first.tasks[0]?.id === 'start') return second; // 第一次一項都沒開始：只看重跑的
   const left = [...second.tasks];
   const tasks = first.tasks.map((t) => {
     if (t.status === 'ok') return t;
@@ -438,6 +450,20 @@ const processCheck = (match, runningSet) => async () => {
   return set ? [...set].some(match) : null;
 };
 
+// 兩次檢查隔這麼久：電腦睡著過（和 daily-queue.cjs 一樣）
+const SLEPT_MS = 10 * 60000;
+/** 醒著的時間（ms）：睡眠那一段不算，其他照算，真的卡住的還是會逾時。要固定呼叫（間隔比 SLEPT_MS 短很多） */
+function awakeClock(now = Date.now) {
+  let at = now();
+  let total = 0;
+  return () => {
+    const gap = now() - at;
+    at = now();
+    if (gap > 0 && gap < SLEPT_MS) total += gap;
+    return total;
+  };
+}
+
 /**
  * 執行後監看結果。結束條件：紀錄完整、工具程序出現過後（或從沒出現、也沒紀錄超過 neverSeenMs）連續兩次查不到、或超過 maxMs
  * @param opts { read(since) → summary, check() → true|false|null, isComplete(summary), onEnd(summary, reason: 'complete'|'exited'|'timeout', { seen：有沒有看過它的程序 }),
@@ -454,6 +480,7 @@ function createWatcher({ read, check, isComplete, onEnd, onTick, intervalMs = PO
   async function tick(job) {
     if (job !== current || job.polling) return;
     job.polling = true;
+    const ran = job.awake(); // 一開始就看：這次檢查本身花的時間不會被當成睡眠
     try {
       const safeRead = () => { try { return read(job.since); } catch (e) { console.warn('讀取執行結果失敗：', e); return null; } };
       const finish = (summary, reason) => { stop(); onEnd(summary, reason, { seen: job.seen }); };
@@ -464,10 +491,10 @@ function createWatcher({ read, check, isComplete, onEnd, onTick, intervalMs = PO
       try { running = await check(); } catch { /* 查不到 */ }
       if (job !== current) return undefined;
       if (running === true) { job.seen = true; job.gone = 0; }
-      else if (running === false && (job.seen || ((!summary || summary.none) && now() - job.startedAt >= neverSeenMs))) job.gone += 1;
+      else if (running === false && (job.seen || ((!summary || summary.none) && ran >= neverSeenMs))) job.gone += 1;
       else job.gone = 0;
       if (job.gone >= 2) return finish(safeRead(), 'exited');
-      if (now() - job.startedAt >= maxMs) return finish(safeRead(), 'timeout');
+      if (ran >= maxMs) return finish(safeRead(), 'timeout');
       return undefined;
     } finally {
       job.polling = false;
@@ -477,7 +504,7 @@ function createWatcher({ read, check, isComplete, onEnd, onTick, intervalMs = PO
   /** 開始監看一次新的執行（取代上一次） */
   function start(since) {
     stop();
-    const job = { since, startedAt: now(), seen: false, gone: 0, polling: false };
+    const job = { since, awake: awakeClock(now), seen: false, gone: 0, polling: false };
     current = job;
     job.timer = setIntervalImpl(() => tick(job).catch((e) => console.warn('監看執行結果失敗：', e)), intervalMs);
     job.timer?.unref?.();
@@ -500,5 +527,5 @@ function reporter(ctx, tool, since) {
 
 module.exports = { REWARD_TASK, rewardAfterStamina,
   POLL_MS, MAX_MS, readOdRecord, summarizeOd, odComplete, odStuck, parseMeRun, summarizeMe, mergeMe, meComplete, summarizeM7a,
-  cleanName, detailOf, noticeOf, processCheck, createWatcher, reporter,
+  cleanName, detailOf, noticeOf, processCheck, awakeClock, createWatcher, reporter,
 };

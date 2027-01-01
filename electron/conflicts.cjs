@@ -95,7 +95,7 @@ const overlaps = ([fa, ca], [fb, cb]) => (!fa || !fb || fa === fb) && (!ca || !c
  *   major：其中一個 MOD 有相當一部分被蓋掉（同一個角色的兩套衣服）；否則只是少數部位重疊（例如兩個角色共用的小零件）
  */
 function findConflicts(mods, hashesOf) {
-  const enabled = mods.filter((m) => m.enabled);
+  const enabled = mods.filter((m) => m.enabled && !m.parentDisabled); // 分類整個停用的，遊戲不會載入
   // 絕大多數 hash 只有一個 MOD 用到：先只記 { key, i }，出現第二個才展開成 Map(key → [mod index])
   const owners = new Map(); // hash → { key, i } | Map
   const sizes = [];

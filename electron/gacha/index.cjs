@@ -72,7 +72,8 @@ function register(ipcMain, ctx) {
         if (!d) return null;
         return { ...d.account, updatedAt: d.updatedAt, count: d.records.length };
       } catch { return null; }
-    }).filter(Boolean).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    // 同一次更新的角色時間相同：抽得多的在前，預設才不會看到沒在玩的小號
+    }).filter(Boolean).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0) || b.count - a.count);
   }
 
   /** 逐抽統計；絕區零有官方統計或終末地有離愁軒摘要時一併反映，讓總覽與抽卡頁的已墊和卡池一致 */
@@ -163,51 +164,70 @@ function register(ipcMain, ctx) {
     }
   }
 
-  /** 用一組臨時憑證下載某個帳號的新紀錄並合併存檔（保留官方統計等其他欄位） */
-  async function pullEndfield(auth, account, progress) {
+  /** 上次更新已經超過官方保留期限：中間抽的可能查不到了，更新完要講，不然看起來像是完整的 */
+  const lostNote = (gameId, old) => (old?.records?.length && old.updatedAt && Date.now() - old.updatedAt > (gameId === 'EFMI' ? 90 : 180) * 86400000
+    ? '距離上次更新超過官方保留的期限，中間可能有紀錄查不到，已墊可能不準' : '');
+
+  /**
+   * 用一組臨時憑證下載某個帳號的新紀錄並合併存檔（保留官方統計等其他欄位）
+   * @param at 同一次更新的所有角色共用的時間；官方和本機都沒有紀錄時不存檔，只回 empty
+   */
+  async function pullEndfield(auth, account, progress, at = Date.now()) {
     const old = load('EFMI', account.id);
     const known = new Set((old?.records || []).map((r) => r.id));
     const { records, warning } = await ef.fetchRecords(auth, known, progress);
     // 下載要很久，期間可能匯入了別的紀錄：合併前重讀，不要用開始時的舊內容蓋回去
     const now = load('EFMI', account.id);
-    const data = { ...now, account: { ...now?.account, ...account, serverId: auth.serverId }, updatedAt: Date.now(), records: stats.mergeRecords(now?.records, records) };
+    const data = { ...now, account: { ...now?.account, ...account, serverId: auth.serverId }, updatedAt: at, records: stats.mergeRecords(now?.records, records) };
+    if (!data.records.length && !data.history) return { data, added: 0, warning, empty: true };
     save('EFMI', data);
     progress({ stage: '讀取卡池資訊' });
     await refreshPoolInfo(auth.provider, auth.serverId, data.records).catch(() => {});
-    return { data, added: records.length, warning };
+    return { data, added: records.length, warning: joinWarn(warning, lostNote('EFMI', old)) };
   }
 
-  async function pullHoyo(gameId, auth, account, progress) {
+  async function pullHoyo(gameId, auth, account, progress, at = Date.now()) {
     const old = load(gameId, account.id);
     const known = new Set((old?.records || []).map((r) => r.id));
     // 哪些池本機已經有紀錄：沒有的池（例如後來才支援的復刻頻段）要抓到底，不能碰到別池已有的紀錄就停
     const knownPools = new Set((old?.records || []).map((r) => r.pool));
     const { records, warning } = await HOYO[gameId].mod.fetchRecords(auth, known, progress, { knownPools });
     const now = load(gameId, account.id); // 同上：重讀才不會蓋掉下載期間匯入的紀錄
-    const data = { ...now, account: { ...now?.account, ...account }, updatedAt: Date.now(), records: stats.mergeRecords(now?.records, records) };
+    const data = { ...now, account: { ...now?.account, ...account }, updatedAt: at, records: stats.mergeRecords(now?.records, records) };
+    if (!data.records.length && !data.official) return { data, added: 0, warning, empty: true };
     save(gameId, data);
-    return { data, added: records.length, warning };
+    return { data, added: records.length, warning: joinWarn(warning, lostNote(gameId, old)) };
   }
 
-  /** 用已登入的官方帳號更新：帳號底下每個角色都更新 */
-  async function updateByAccount(gameId, progress) {
+  /** 用已登入的官方帳號更新：帳號底下每個角色都更新；accountId = 畫面上正在看的，更新完留在那一個 */
+  async function updateByAccount(gameId, progress, accountId) {
     const results = [];
+    const failed = [];
+    const at = Date.now();
     let warning = '';
+    // 一個角色失敗不要拖累其他角色：前面的已經存好了，後面的也該照樣更新
+    const each = async (name, run) => {
+      try {
+        const res = await run();
+        if (res.warning) warning = joinWarn(warning, res.warning);
+        results.push(res);
+      } catch (e) { failed.push({ name, e }); }
+    };
     if (gameId === 'EFMI') {
       for (const provider of ['gryphline', 'hypergryph']) {
         const s = await login.hgRoles(provider).catch(() => null);
         if (!s) continue;
         for (const role of s.roles) {
+          await each(role.name || role.roleId, async () => {
           progress({ stage: `${role.name || role.roleId}：換取憑證` });
           const token = await login.hgU8Token(provider, role.uid, s.oauth);
           const auth = { provider, token, serverId: role.serverId, lang: 'zh-tw' };
           const account = { id: `${provider}-${role.roleId}`, name: role.name, server: role.server || (provider === 'gryphline' ? '國際服' : '官服'), provider, via: 'account' };
-          const res = await pullEndfield(auth, account, (p) => progress({ ...p, stage: `${role.name}｜${p.stage}` }));
-          warning = res.warning || warning;
-          results.push(res);
+          return pullEndfield(auth, account, (p) => progress({ ...p, stage: `${role.name}｜${p.stage}` }), at);
+          });
         }
       }
-      if (!results.length) throw new Error('沒有已登入的鷹角帳號，或帳號底下沒有終末地角色');
+      if (!results.length && !failed.length) throw new Error('沒有已登入的鷹角帳號，或帳號底下沒有終末地角色');
     } else if (HOYO[gameId]) {
       const H = HOYO[gameId];
       // 星鐵：HoYoLAB 產生的 authkey 會被 getGachaLog 拒絕（-100 authkey error），官方工具也只能從遊戲內開啟
@@ -219,29 +239,40 @@ function register(ipcMain, ctx) {
       const usable = roles.filter((r) => !r.cn);
       if (!usable.length) throw new Error(`國服的${H.label}要從遊戲讀取：米游社不提供網頁登入的抽卡憑證。請在${H.open}後按「從遊戲更新」，或「貼上網址」`);
       for (const role of usable) {
+        await each(role.name || role.uid, async () => {
         progress({ stage: `${role.name || role.uid}：產生${H.label}憑證` });
         const key = await login.hoyoAuthKey(role);
         const auth = { ...key, game_biz: H.biz, region: role.region, lang: 'zh-tw', host: H.host, via: 'account' };
         const account = { id: role.uid, uid: role.uid, name: role.name, server: role.server, region: role.region, via: 'account' };
-        const res = await pullHoyo(gameId, auth, account, (p) => progress({ ...p, stage: `${role.name}｜${p.stage}` }));
+        const res = await pullHoyo(gameId, auth, account, (p) => progress({ ...p, stage: `${role.name}｜${p.stage}` }), at);
         // HoYoLAB 官方統計：全部版本的出貨紀錄、UP 判定、目前卡池
-        if (res.warning) warning = joinWarn(warning, res.warning);
-        if (!H.official) { results.push(res); continue; } // 原神沒有官方統計
+        if (!H.official) return res; // 原神沒有官方統計
         progress({ stage: `${role.name}｜讀取官方統計` });
         try {
           const official = await H.official(role);
-          res.data = { ...load(gameId, account.id), official };
-          save(gameId, res.data);
+          if (!res.empty || visual.buildZzz([], official)?.totals.pulls) {
+            res.data = { ...(load(gameId, account.id) || res.data), official };
+            save(gameId, res.data);
+            res.empty = false;
+          }
         } catch (e) {
-          warning = joinWarn(warning, `官方統計讀取失敗（逐抽紀錄已存好）：${humanize(e)}`);
+          res.warning = joinWarn(res.warning, `官方統計讀取失敗（逐抽紀錄已存好）：${humanize(e)}`);
         }
-        results.push(res);
+        return res;
+        });
       }
     } else {
       throw new Error('這個遊戲還不支援抽卡紀錄');
     }
-    const first = results[0];
-    return { ...view(gameId, first.data), added: results.reduce((s, r) => s + r.added, 0), accounts: results.length, ...(warning ? { warning } : {}) };
+    for (const f of failed) warning = joinWarn(warning, `${f.name}更新失敗：${humanize(f.e)}`);
+    const kept = results.filter((r) => !r.empty);
+    if (!kept.length) {
+      if (failed.length) throw failed[0].e;
+      if (warning) throw new Error(`沒有讀到任何紀錄：${warning}`); // 讀取失敗不能說成沒有紀錄
+      throw new Error(`官方目前沒有任何${HOYO[gameId]?.label || '尋訪紀錄'}可下載`);
+    }
+    const shown = kept.find((r) => r.data.account.id === accountId) || kept.reduce((a, b) => (b.data.records.length > a.data.records.length ? b : a));
+    return { ...view(gameId, shown.data), added: kept.reduce((s, r) => s + r.added, 0), accounts: kept.length, ...(warning ? { warning } : {}) };
   }
 
   /** 更新：mode = 'account'（官方帳號）、或從遊戲讀取連結 / 使用者貼上的網址 */
@@ -253,7 +284,7 @@ function register(ipcMain, ctx) {
   });
   async function update(gameId, opts) {
     const progress = (p) => ctx.emit('gacha:progress', { gameId, ...p });
-    if (opts.mode === 'account') return updateByAccount(gameId, progress);
+    if (opts.mode === 'account') return updateByAccount(gameId, progress, opts.accountId);
     if (gameId === 'EFMI') {
       const auth = opts.url ? ef.parseGachaUrl(opts.url) : ef.findFromLog();
       if (!auth && opts.url) throw new Error('這不是終末地的尋訪紀錄網址');
@@ -263,7 +294,7 @@ function register(ipcMain, ctx) {
         const logged = await Promise.all(['gryphline', 'hypergryph'].map((p) => login.hgRoles(p).catch(() => null)));
         if (logged.some((x) => x?.roles?.length)) {
           progress({ stage: `${why}，改用已登入的鷹角帳號` });
-          return updateByAccount(gameId, progress);
+          return updateByAccount(gameId, progress, opts.accountId);
         }
         throw new Error(`${why}。新版終末地不再把抽卡連結寫進遊戲日誌，請在上方「官方帳號」登入鷹角通行證後按「用帳號更新」（或貼上網址）`);
       };
@@ -276,7 +307,8 @@ function register(ipcMain, ctx) {
           : { id: `${auth.provider}-server${auth.serverId}`, name: '', server: auth.provider === 'gryphline' ? '國際服' : '官服', provider: auth.provider };
         // 查不到角色 = 連結多半已過期；不要另外建一個「server2」帳號，先試帳號登入
         if (!role && !opts.url) return viaAccount('遊戲日誌裡的抽卡連結已過期');
-        const { data, added, warning } = await pullEndfield(auth, account, progress);
+        const { data, added, warning, empty } = await pullEndfield(auth, account, progress);
+        if (empty) throw new Error(warning ? `沒有讀到任何紀錄：${warning}` : '官方目前沒有任何尋訪紀錄可下載');
         return { ...view(gameId, data), added, ...(warning ? { warning } : {}) };
       } catch (e) {
         if (e.expired && !opts.url) return viaAccount('遊戲日誌裡的抽卡連結已過期');
@@ -469,18 +501,18 @@ function register(ipcMain, ctx) {
   };
   ipcMain.handle('gacha:lcxOpen', (e) => { lcxParent = require('electron').BrowserWindow.fromWebContents(e.sender); lcxWindow().open(); return true; });
   ipcMain.handle('gacha:lcxClose', () => { lcxWindow().close(); return true; });
-  ipcMain.handle('gacha:lcxRead', async () => {
+  ipcMain.handle('gacha:lcxRead', async (_e, accountId) => {
     const data = await lcxWindow().read();
-    const r = applyLcx(data.kinds, data.uid);
+    const r = applyLcx(data.kinds, data.uid, accountId);
     lcxWindow().close();
     return { ...r, uid: data.uid, cards: data.cards };
   });
 
-  /** 離愁軒摘要補到終末地帳號：頁面上有 UID 就找同 UID 的帳號，否則用最近更新的帳號；同名卡池以新讀到的為準 */
-  function applyLcx(kinds, uid) {
+  /** 離愁軒摘要補到終末地帳號：頁面上有 UID 就找同 UID 的帳號，否則用畫面上選的帳號；同名卡池以新讀到的為準 */
+  function applyLcx(kinds, uid, accountId) {
     const list = accounts('EFMI');
     const same = uid ? list.find((a) => String(a.uid || '') === uid || String(a.id).endsWith(`-${uid}`) || String(a.id) === uid) : null;
-    const acc = same || list[0];
+    const acc = same || list.find((a) => a.id === accountId) || list[0];
     if (!acc) throw new Error('請先用帳號更新一次終末地紀錄，再匯入離愁軒摘要');
     const d = load('EFMI', acc.id);
     d.history = lcx.mergeInto(d.history, lcx.parse(kinds));
@@ -509,7 +541,7 @@ function register(ipcMain, ctx) {
   // 匯入不是向官方更新：「上次更新」只能推進到匯入紀錄裡最新的時間，否則 6 個月保留期限的提醒會被洗掉
   const importedAt = (old, records) => (records || []).reduce((t, r) => Math.max(t, Number(r.time) || 0), old?.updatedAt || 0);
 
-  ipcMain.handle('gacha:import', async (_e, gameId) => {
+  ipcMain.handle('gacha:import', async (_e, gameId, accountId) => {
     const r = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: uigf.GAMES[gameId] ? 'ModHub / UIGF / SRGF 抽卡紀錄 JSON' : 'ModHub 抽卡紀錄 JSON', extensions: ['json'] }] });
     if (r.canceled || !r.filePaths[0]) return null;
     let j;
@@ -537,9 +569,9 @@ function register(ipcMain, ctx) {
       if (!last) throw new Error(`沒有匯入任何紀錄：${skipped} 筆缺少稀有度（rank_type）等必要欄位。請改用會輸出完整欄位的工具匯出`);
       return { ...view(gameId, last), imported: { format: 'UIGF', accounts: accountsDone, added, skipped } };
     }
-    // 離愁軒摘要（各池卡片：{ limited, weapon, standard, newbie, joint }）→ 補到最近的終末地帳號
+    // 離愁軒摘要（各池卡片：{ limited, weapon, standard, newbie, joint }）→ 補到畫面上選的終末地帳號
     if (gameId === 'EFMI' && !j.app && (Array.isArray(j.limited) || Array.isArray(j.weapon))) {
-      return applyLcx(j, '');
+      return applyLcx(j, '', accountId);
     }
     if (j.app !== 'ModHub' || j.game !== gameId || !Array.isArray(j.records) || !j.account?.id) throw new Error('不是這個遊戲的 ModHub 抽卡紀錄檔');
     const old = load(gameId, j.account.id);

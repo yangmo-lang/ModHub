@@ -7,7 +7,7 @@ import { BookDay } from './GiToday.jsx';
 import { bookDays, gameWeekday } from './lib/giDomains.js';
 import { useDialog } from './lib/useDialog.js';
 import { readPlan, savePlan } from './lib/plannerSave.js';
-import { completeEntry, restoreEntry, sameSide, singleView, targetCosts } from './lib/plannerOps.js';
+import { applySync, completeEntry, otherAccount, restoreEntry, unsureAccount, sameSide, singleView, targetCosts } from './lib/plannerOps.js';
 import { pressable } from './lib/a11y.js';
 import { matchCharacter, ownedIds, withProgress } from './lib/plannerAdd.js';
 import { errText } from './lib/errText.js';
@@ -340,8 +340,8 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
     });
   };
   // 背包的復原：按下時可能已經換遊戲，只能改原本那一款
-  const undoInventory = async (g, change) => {
-    const apply = (p) => ({ ...p, inventory: change(p.inventory || {}) });
+  const undoInventory = async (g, change, extra) => {
+    const apply = (p) => ({ ...p, ...extra, inventory: change(p.inventory || {}) });
     try {
       if (live.current?.gameId === g) live.current.apply(apply);
       else await savePlan(api, g, apply(await readPlan(api, g)));
@@ -391,35 +391,32 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
     setSyncingGame(g);
     try {
       const r = await api.plannerHoyoSync(g, plan);
-      const byKey = new Map(r.results.filter((x) => x.status === 'ok').map((x) => [x.key, x.cfg]));
-      const atLeast = new Set(r.atLeast || []); // 官方只回「至少有這麼多」的材料：不要蓋掉手動填的較大數字
-      // 只套用「目前進度」：目標是使用者自己設的，同步要很久，途中改的目標不能被舊值蓋回去（比目前低的目標重算時會拉高）
-      const apply = (p) => ({
-        ...p,
-        entries: p.entries.map((e) => (byKey.has(e.key) ? { ...e, cur: byKey.get(e.key).cur } : e)),
-        inventory: {
-          ...p.inventory,
-          ...Object.fromEntries(Object.entries(r.inventory).map(([id, n]) => [id, atLeast.has(id) ? Math.max(n, Number(p.inventory[id]) || 0) : n])),
-        },
-      });
+      const apply = (p) => applySync(p, r);
+      let old = planRef.current; // 同步前的計畫：換了帳號時，背包可以復原
       // 同步很久，期間可能已經切到別的遊戲或分頁（或正切回還在讀檔）：只能寫回已載入完成的那個遊戲
       if (live.current?.gameId === g) live.current.apply(apply);
       else {
         const stored = await readPlan(api, g);
-        if (live.current?.gameId === g) live.current.apply(apply);
-        else await savePlan(api, g, apply(stored));
+        if (live.current?.gameId === g) { old = planRef.current; live.current.apply(apply); }
+        else { old = stored; await savePlan(api, g, apply(stored)); }
       }
+      const switched = otherAccount(old, r);
+      const unsure = unsureAccount(old, r);
+      const synced = r.results.filter((x) => x.status === 'ok').length;
       const notOwned = r.results.filter((x) => x.status === 'not-owned').length;
       const unknown = r.results.filter((x) => x.status === 'unknown').length;
       const inv = Object.keys(r.inventory).length;
       showToast([
-        `已同步 ${byKey.size} 個目標的目前進度`,
+        `已同步 ${synced} 個目標的目前進度`,
+        switched ? '這次是另一個帳號，背包已換成它的數量' : '',
+        unsure ? '背包裡其他材料沿用原本的數量；如果是別的帳號的，請按「只用這次的」' : '',
         inv ? `背包 ${inv} 種材料` : g === 'EFMI' ? r.inventoryError : r.inventoryError ? `背包抓取失敗：${r.inventoryError}` : '（未抓到背包材料，可能目標未實裝或已滿級）',
         inv && r.inventoryError ? `部分背包抓取失敗：${r.inventoryError}` : '',
         notOwned ? `${notOwned} 個尚未擁有` : '',
         unknown ? `${unknown} 個查不到（未裝備的武器）` : '',
         r.note || '',
-      ].filter(Boolean).join('，'));
+      ].filter(Boolean).join('，'), 'info', switched ? { label: '復原背包', plain: true, run: () => undoInventory(g, () => ({ ...old.inventory }), { syncUid: old.syncUid }) }
+        : unsure ? { label: '只用這次的', plain: true, run: () => undoInventory(g, () => ({ ...r.inventory })) } : undefined);
     } catch (e) {
       showToast(`同步失敗：${errText(e)}`, 'error');
     } finally {
@@ -840,14 +837,14 @@ function Editor({ gameId, model, cfg, onChange, perEntry, onBigChange, onFinish 
             <tr>
               <td>{STAGE_LABEL[gameId]}</td>
               <td>
-                <select className="sel" value={c.cur.stage} onChange={(e) => setStage('cur', Number(e.target.value))}>
-                  {Array.from({ length: maxStage + 1 }, (_, s) => <option key={s} value={s}>{s} 階（上限 {capOf(s)}）</option>)}
+                <select className="sel" title={`${c.cur.stage} 階（上限 ${capOf(c.cur.stage)}）`} value={c.cur.stage} onChange={(e) => setStage('cur', Number(e.target.value))}>
+                  {Array.from({ length: maxStage + 1 }, (_, s) => <option key={s} value={s}>{`${s} 階 ≤${capOf(s)}`}</option>)}
                 </select>
               </td>
               <td>→</td>
               <td>
-                <select className="sel" value={c.tgt.stage} onChange={(e) => setStage('tgt', Number(e.target.value))}>
-                  {Array.from({ length: maxStage + 1 }, (_, s) => <option key={s} value={s}>{s} 階（上限 {capOf(s)}）</option>)}
+                <select className="sel" title={`${c.tgt.stage} 階（上限 ${capOf(c.tgt.stage)}）`} value={c.tgt.stage} onChange={(e) => setStage('tgt', Number(e.target.value))}>
+                  {Array.from({ length: maxStage + 1 }, (_, s) => <option key={s} value={s}>{`${s} 階 ≤${capOf(s)}`}</option>)}
                 </select>
               </td>
             </tr>

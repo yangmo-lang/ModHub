@@ -174,3 +174,20 @@ test('原神同步：-502002 提示開啟養成計算器同步', async () => {
     /開啟養成計算器的同步/,
   );
 });
+
+test('旅行者：官方只回目前元素的天賦，不會照順序寫到別的元素', () => {
+  const m = nk.giCharacter('10000005-2', CHAR, {});
+  const detail = { skill_list: [1, 2, 3].map((id) => ({ id, level_current: 9, max_level: 10 })) };
+  assert.deepEqual(hs.giCharacterProgress(m, 80, detail, { idOnly: true }).skills, {});
+  const cfg = { cur: { level: 80, stage: 5, skills: { 10024: 4 }, nodes: [] } };
+  assert.equal(hs.applyProgress(m, cfg, hs.giCharacterProgress(m, 80, detail, { idOnly: true })).cur.skills[10024], 4);
+});
+
+test('同步：等級沒變就保留自己調過的突破；官方有給突破時以官方為準', () => {
+  const m = nk.giCharacter('10000002', CHAR, {});
+  const lv = m.stages[3].level;
+  const cur = { level: lv, stage: 3, skills: {}, nodes: [] };
+  const mine = { cur: { level: lv, stage: 4, skills: {}, nodes: [] } };
+  assert.equal(hs.applyProgress(m, mine, cur).cur.stage, 4);
+  assert.equal(hs.applyProgress(m, mine, cur, { exactStage: true }).cur.stage, 3);
+});

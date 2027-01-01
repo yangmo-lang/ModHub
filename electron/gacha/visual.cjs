@@ -10,6 +10,7 @@
 //           tops: [{ name, icon, count, isUp }] }     // 速覽用（同名合併）
 const { normalizeName, toTw } = require('../characters.cjs');
 const { weaponPoolType } = require('./endfield.cjs');
+const { pityCounter, pityOf } = require('./stats.cjs');
 
 const iconOf = (icons, name) => (icons && name ? icons[normalizeName(name)] || null : null);
 
@@ -61,11 +62,12 @@ function buildEndfield(records, poolInfo = {}, icons = {}) {
     // 角色池：同類型共用保底；武器：每個池各自保底
     const pityKey = (r) => (isWeapon ? r.bannerId : 'all');
     const pity = new Map();
+    const pityFor = (k) => { if (!pity.has(k)) pity.set(k, pityCounter(meta.pityMax)); return pity.get(k); };
     const banners = new Map();
     for (const r of list) {
       if (r.gift) continue;
       const bid = r.bannerId || gkey;
-      if (!banners.has(bid)) banners.set(bid, { id: bid, name: r.bannerName || r.poolName, start: r.time, end: r.time, pulls: 0, free: 0, paid: 0, entries: [], gotUp: false });
+      if (!banners.has(bid)) banners.set(bid, { id: bid, name: r.bannerName || r.poolName, start: r.time, end: r.time, pulls: 0, free: 0, paid: 0, entries: [], gotUp: false, ...(isWeapon && { special: weaponPoolType(bid) === 'special' }) });
       const b = banners.get(bid);
       b.end = r.time;
       b.pulls++;
@@ -76,7 +78,7 @@ function buildEndfield(records, poolInfo = {}, icons = {}) {
         if (last && last.type === 'free' && r.time - last.time < 10 * 60 * 1000) { last.count++; last.time = r.time; } else b.entries.push({ type: 'free', count: 1, time: r.time });
       } else {
         b.paid++;
-        pity.set(pk, (pity.get(pk) || 0) + 1);
+        pityFor(pk).add(r.time);
       }
       if (r.tier === 'top') {
         const info = poolInfo[bid];
@@ -88,10 +90,11 @@ function buildEndfield(records, poolInfo = {}, icons = {}) {
         if (isUp !== null && !r.free) { upKnown++; if (isUp) upWins++; }
         if (isUp) b.gotUp = true;
         // 頭像一律用方形角色圖（官方 up6_avatar 是橫長的名牌圖，不能當頭像）
-        b.entries.push({ type: 'top', name: r.name, icon: iconOf(icons, r.name), pity: r.free ? 0 : pity.get(pk) || 0, isUp, free: Boolean(r.free), time: r.time, nth: b.pulls, rarity: r.rarity });
-        if (!r.free) pity.set(pk, 0);
+        b.entries.push({ type: 'top', name: r.name, icon: iconOf(icons, r.name), pity: r.free ? 0 : pityFor(pk).n, isUp, free: Boolean(r.free), time: r.time, nth: b.pulls, rarity: r.rarity });
+        if (!r.free) pityFor(pk).reset();
       }
-      b.pityAfter = pity.get(pk) || 0;
+      b.pityAfter = pityFor(pk).n;
+      b.padLost = pityFor(pk).lost;
     }
     const ordered = [...banners.values()].sort((a, b) => b.end - a.end);
     // 每期最後還沒出貨的抽數 =「已墊」（帶到下一期）
@@ -106,14 +109,17 @@ function buildEndfield(records, poolInfo = {}, icons = {}) {
     }
     const latest = ordered[0];
     if (latest) latest.current = true;
-    const pityNow = isWeapon ? (latest?.pityAfter || 0) : (pity.get('all') || 0);
+    const pityNow = isWeapon ? (latest?.pityAfter || 0) : pityFor('all').n;
+    // 80 抽保證只有限定武器池有（同 endfield.cjs 的 rulesFor）：常駐、重構申領不能照著寫
+    const bigMax = isWeapon && latest && !latest.special ? 0 : meta.bigMax;
     groups.push({
+      pityLost: isWeapon ? latest?.padLost || 0 : pityFor('all').lost,
       key: gkey,
       label: meta.label,
       order: meta.order,
       pityNow,
       pityMax: meta.pityMax,
-      bigPity: meta.bigMax && latest ? { paid: latest.paid, max: meta.bigMax, remaining: Math.max(0, meta.bigMax - latest.paid), gotUp: latest.gotUp, name: latest.name } : null,
+      bigPity: bigMax && latest ? { paid: latest.paid, max: bigMax, remaining: Math.max(0, bigMax - latest.paid), gotUp: latest.gotUp, name: latest.name } : null,
       pulls: list.filter((r) => !r.gift).length,
       free: list.filter((r) => r.free && !r.gift).length,
       banners: ordered,
@@ -354,7 +360,13 @@ function refineWeaponUps(g, poolInfo) {
  */
 function refineEndfieldUps(vis, { standard = [], order = new Map(), poolInfo = {} } = {}) {
   const weapons = vis.groups.find((x) => x.key === 'weapon');
-  if (weapons) refineWeaponUps(weapons, poolInfo);
+  if (weapons) {
+    refineWeaponUps(weapons, poolInfo);
+    // 推斷出 UP 之後，「還差幾抽保證」也要跟著算已經拿到了（抽卡規劃會用到之前的限定池，每一池都要標）
+    for (const b of weapons.banners) if (b.entries.some((e) => e.type === 'top' && e.isUp)) b.gotUp = true;
+    const latest = weapons.banners.find((b) => b.current && b.name === weapons.bigPity?.name);
+    if (latest?.gotUp) weapons.bigPity.gotUp = true;
+  }
   const std = new Set(standard);
   for (const g of vis.groups) {
     if (/Standard|Beginner/.test(g.key)) for (const b of g.banners) for (const e of b.entries) if (e.type === 'top') std.add(e.name);
@@ -413,6 +425,7 @@ const WEAPON_LIMITED = new Set(['weapon', 'GACHA_TYPE_WEAPON_UP', 'GACHA_TYPE_WE
 function upAverage(groups) {
   let paid = 0;
   let ups = 0;
+  const padOf = (b) => (b?.pad || 0) + (b?.padLost || 0); // 中間缺紀錄時，沒算進已墊的也還沒出貨
   for (const g of groups) {
     let gPaid = 0;
     let latestKnown = false;
@@ -423,7 +436,7 @@ function upAverage(groups) {
       if (b.noUp || tops.some((e) => e.isUp == null)) {
         // 共用保底的池：這期開頭用掉的是上一期墊的、期末墊的留給下一期，扣的抽數要跟著換
         if (g.key !== 'weapon' && b.pulls != null) {
-          gPaid += (b.pad || 0) - (byTime[byTime.indexOf(b) - 1]?.pad || 0);
+          gPaid += padOf(b) - padOf(byTime[byTime.indexOf(b) - 1]);
           if (b === newest) latestKnown = true;
         }
         continue;
@@ -438,7 +451,7 @@ function upAverage(groups) {
       }
       ups += tops.filter((e) => e.isUp === true).length;
     }
-    paid += Math.max(0, gPaid - (latestKnown ? g.pityNow || 0 : 0));
+    paid += Math.max(0, gPaid - (latestKnown ? (g.pityNow || 0) + (g.pityLost || 0) : 0));
   }
   return ups ? { avg: paid / ups, ups, pulls: paid } : null;
 }
@@ -640,19 +653,19 @@ function zzzBannersFromRecords(pool, list, roster, icons, bhPools, now) {
     if (limited && ph && (r.time - ph.last > PHASE_IDLE || r.time - ph.first > PHASE_SPAN)) phases.push({ first: r.time, last: r.time, recs: [r] });
     else if (ph) { ph.recs.push(r); ph.last = r.time; } else phases.push({ first: r.time, last: r.time, recs: [r] });
   }
-  let pity = 0;
+  const pity = pityCounter(PITY_MAX[pool]);
   const banners = phases.map((ph) => {
     const entries = [];
     ph.recs.forEach((r, i) => {
-      pity++;
+      pity.add(r.time);
       if (r.tier === 'top') {
         // 角色池：有 bannerhistory 資料就看當時開放中的 UP（自選調頻的候選也算歪）；音擎沿用常駐名單
         const ups = (pool === 'zzz:2' || pool === 'zzz:102') && bhPools?.length ? activeUps(bhPools, r.time) : null;
         let isUp = !limited ? null : ups && ups.size ? matchesUp(r.name, ups) : !roster.has(r.name);
         // 卡池資料沒有單獨標出重映的 UP：對不到、又不是常駐的，分不出是 UP 還是歪
         if (pool === 'zzz:102' && ups?.size && !isUp && !roster.has(r.name)) isUp = null;
-        entries.push({ type: 'top', name: r.name, icon: iconOf(icons, r.name), pity, isUp, ...(limited && !ups?.size && { upGuess: true }), free: false, time: r.time, nth: i + 1, rarity: r.rarity });
-        pity = 0;
+        entries.push({ type: 'top', name: r.name, icon: iconOf(icons, r.name), pity: pity.n, isUp, ...(limited && !ups?.size && { upGuess: true }), free: false, time: r.time, nth: i + 1, rarity: r.rarity });
+        pity.reset();
       }
     });
     const ups = [...new Set(entries.filter((e) => e.isUp).map((e) => e.name))];
@@ -670,7 +683,8 @@ function zzzBannersFromRecords(pool, list, roster, icons, bhPools, now) {
       upList: ups.map((n) => ({ name: n, icon: iconOf(icons, n) })),
       entries: rev,
       tops: summarizeTops(rev),
-      pad: pity,
+      pad: pity.n,
+      padLost: pity.lost,
     };
   });
   // 最後一期：近 3 週內還有抽才算「進行中」
@@ -687,10 +701,9 @@ function buildZzzFromRecords(records, icons, { bhPools, now = Date.now() } = {})
   for (const pool of ['zzz:2', 'zzz:102', 'zzz:3', 'zzz:103', 'zzz:1', 'zzz:5']) {
     const list = records.filter((r) => r.pool === pool);
     if (!list.length) continue;
-    let pity = 0;
-    for (const r of list) pity = r.tier === 'top' ? 0 : pity + 1;
+    const pity = pityOf(list, PITY_MAX[pool]);
     groups.push({
-      key: ZZZ_GROUP_KEY[pool] || pool, label: ZZZ_FALLBACK[pool], pool, pityNow: pity, pityMax: PITY_MAX[pool], pulls: list.length, free: 0,
+      key: ZZZ_GROUP_KEY[pool] || pool, label: ZZZ_FALLBACK[pool], pool, pityNow: pity.n, pityLost: pity.lost, pityMax: PITY_MAX[pool], pulls: list.length, free: 0,
       banners: zzzBannersFromRecords(pool, list, roster, icons, bhPools, now),
     });
   }
@@ -754,14 +767,14 @@ function hsrBanners(pool, list, isStd, icons, bhPools) {
   // 同一保底池的多期同期卡池（例如同期 UP 與復刻）共用保底：必須先照完整時間順序逐抽算保底，再分期顯示
   const pityAt = new Map();
   const pityAfter = new Map();
-  let sharedPity = 0;
+  const shared = pityCounter(pool.pityMax);
   for (const r of list) {
-    sharedPity++;
+    shared.add(r.time);
     if (r.tier === 'top') {
-      pityAt.set(r, sharedPity);
-      sharedPity = 0;
+      pityAt.set(r, shared.n);
+      shared.reset();
     }
-    pityAfter.set(r, sharedPity);
+    pityAfter.set(r, { n: shared.n, lost: shared.lost });
   }
   const byId = new Map();
   for (const r of list) {
@@ -798,7 +811,8 @@ function hsrBanners(pool, list, isStd, icons, bhPools) {
         upList: ups.map((n) => ({ name: n, icon: iconOf(icons, n) })),
         entries: rev,
         tops: summarizeTops(rev),
-        pad: pityAfter.get(recs[recs.length - 1]) || 0,
+        pad: pityAfter.get(recs[recs.length - 1])?.n || 0,
+        padLost: pityAfter.get(recs[recs.length - 1])?.lost || 0,
       };
     });
   const lastB = banners.reduce((a, b) => (!a || b.end > a.end ? b : a), null);
@@ -820,9 +834,8 @@ function buildHsr(records, icons = {}, { bhPools } = {}) {
   HSR_POOLS.forEach((pool, order) => {
     const list = records.filter((r) => r.pool === pool.key);
     if (!list.length) return;
-    let pity = 0;
-    for (const r of list) pity = r.tier === 'top' ? 0 : pity + 1;
-    groups.push({ key: pool.key, label: pool.label, order, pool: pool.key, pityNow: pity, pityMax: pool.pityMax, pulls: list.length, free: 0, banners: hsrBanners(pool, list, isStd, icons, bhPools) });
+    const pity = pityOf(list, pool.pityMax);
+    groups.push({ key: pool.key, label: pool.label, order, pool: pool.key, pityNow: pity.n, pityLost: pity.lost, pityMax: pool.pityMax, pulls: list.length, free: 0, banners: hsrBanners(pool, list, isStd, icons, bhPools) });
   });
   const tops = records.filter((r) => r.tier === 'top');
   return {
@@ -866,9 +879,8 @@ function buildGi(records, icons = {}, { bhPools } = {}) {
     const isStd = pool.chars
       ? (name, time) => { const ups = activeUps(bhPools, time); return ups.size ? !matchesUp(name, ups) : rosterStd(name); }
       : (name) => rosterStd(name);
-    let pity = 0;
-    for (const r of list) pity = r.tier === 'top' ? 0 : pity + 1;
-    groups.push({ key: pool.key, label: pool.label, order, pool: pool.key, pityNow: pity, pityMax: pool.pityMax, pulls: list.length, free: 0, banners: hsrBanners({ ...pool, chars: false, upByTime: pool.chars }, list, isStd, icons, bhPools) });
+    const pity = pityOf(list, pool.pityMax);
+    groups.push({ key: pool.key, label: pool.label, order, pool: pool.key, pityNow: pity.n, pityLost: pity.lost, pityMax: pool.pityMax, pulls: list.length, free: 0, banners: hsrBanners({ ...pool, chars: false, upByTime: pool.chars }, list, isStd, icons, bhPools) });
   });
   const tops = records.filter((r) => r.tier === 'top');
   return {
@@ -877,17 +889,21 @@ function buildGi(records, icons = {}, { bhPools } = {}) {
   };
 }
 
+/** 這個保底分組的上限（逐抽格子要和卡池頁算出一樣的抽數） */
+const gridMax = (pool) => (pool.startsWith('weapon:') ? 40 : EF_CHAR[pool.slice(5)]?.pityMax || PITY_MAX[pool] || [...HSR_POOLS, ...GI_POOLS].find((p) => p.key === pool)?.pityMax || 0);
+
 /** 逐抽格子：T 編號、名稱、圖示、稀有度、計數（最高稀有度=保底抽數，其他=距上次同稀有度） */
 function pullGrid(records, icons = {}, { pool, bannerId, isWeaponGroup, carry = 0 } = {}) {
   const list = records.filter((r) => !r.gift && (isWeaponGroup ? r.pool.startsWith('weapon:') && (!bannerId || r.bannerId === bannerId) : r.pool === pool));
   const since = {};
-  let pity = carry || 0; // 逐抽紀錄開始之前就墊著的（離愁軒摘要）
+  const count = pityCounter(list.length ? gridMax(list[0].pool) : 0);
+  let extra = carry || 0; // 逐抽紀錄開始之前就墊著的（離愁軒摘要）
   const out = list.map((r, i) => {
-    if (!r.free) pity++;
+    if (!r.free) count.add(r.time);
     for (const k of ['top', 'mid', 'low']) since[k] = (since[k] || 0) + 1;
-    const n = r.tier === 'top' ? (r.free ? 0 : pity) : since[r.tier];
+    const n = r.tier === 'top' ? (r.free ? 0 : count.n + extra) : since[r.tier];
     since[r.tier] = 0;
-    if (r.tier === 'top' && !r.free) pity = 0;
+    if (r.tier === 'top' && !r.free) { count.reset(); extra = 0; }
     return { t: i + 1, id: r.id, name: r.name, icon: iconOf(icons, r.name), tier: r.tier, rarity: r.rarity, rarityLabel: r.rarityLabel, n, time: r.time, free: Boolean(r.free), banner: r.bannerName || r.poolName, bannerId: r.bannerId };
   });
   const filtered = bannerId && !isWeaponGroup ? out.filter((x) => x.bannerId === bannerId) : out;

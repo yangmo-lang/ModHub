@@ -2,7 +2,7 @@ import { locale } from './i18n/index.js';
 import React, { useState } from 'react';
 import { api, errText } from './common.jsx';
 import { loadTeams, mergeTeams, teamsGame } from './lib/teams.js';
-import { loadSaved, mergeSaved, SAVED_KEY } from './lib/blueprintSaved.js';
+import { loadSaved, mergeSaved, SAVED_KEY, SAVED_MAX } from './lib/blueprintSaved.js';
 
 export const SECTIONS = [
   ['settings', '設定'],
@@ -26,8 +26,9 @@ const BP_FAVS = 'modhub.blueprint.favs';
 const localSnapshot = () => Object.fromEntries(Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))
   .filter((k) => k.startsWith('modhub.')).map((k) => [k, localStorage.getItem(k)]));
 
-/** 匯入的 localStorage 內容寫回：藍圖收藏和配隊跟現有的合併，其他以匯入的為準 */
+/** 匯入的 localStorage 內容寫回：藍圖收藏和配隊跟現有的合併，其他以匯入的為準；回傳放不下的收藏藍圖數 */
 function restoreLocal(values = {}) {
+  let left = 0;
   for (const [k, v] of Object.entries(values)) {
     let next = v;
     if (k === BP_FAVS) {
@@ -43,7 +44,10 @@ function restoreLocal(values = {}) {
       try {
         const incoming = JSON.parse(v);
         if (!Array.isArray(incoming)) continue;
-        next = JSON.stringify(mergeSaved(loadSaved(), incoming));
+        const merged = mergeSaved(loadSaved(), incoming);
+        const have = new Set(merged.map((x) => x.code));
+        left = new Set(incoming.map((x) => String(x?.code || '').trim()).filter((c) => c && !have.has(c))).size;
+        next = JSON.stringify(merged);
       } catch { continue; }
     }
     if (teamsGame(k)) {
@@ -55,6 +59,7 @@ function restoreLocal(values = {}) {
     }
     try { localStorage.setItem(k, next); } catch {}
   }
+  return left;
 }
 
 /** 設定 → 匯出 / 匯入設定與資料（換電腦、重灌用） */
@@ -85,12 +90,15 @@ export default function DataTransfer({ onImported = () => window.location.reload
   });
   const apply = () => run(async () => {
     const sections = SECTIONS.map(([k]) => k).filter((k) => pick[k]);
+    if (pick.localData) await api.dataStashLocal(localSnapshot()); // 匯入前的備份要連介面這邊的資料一起留
     const r = await api.dataImportApply(sections);
-    if (r.done.includes('localData')) restoreLocal(pending.summary.localData?.values);
+    const left = r.done.includes('localData') ? restoreLocal(pending.summary.localData?.values) : 0;
+    const full = left ? `；收藏藍圖最多 ${SAVED_MAX} 個，有 ${left} 個放不下沒有匯入` : '';
     setPending(null);
     const skipped = r.skipped?.length ? `；${r.skipped.length} 個資料夾路徑在這台電腦上不存在，沿用目前的設定` : '';
-    setMsg({ kind: 'info', text: `匯入完成（${r.done.map((k) => SECTIONS.find(([x]) => x === k)?.[1] || k).join('、')}）${skipped}，原本的資料備份在 ${r.backupDir}。即將重新載入介面…` });
-    setTimeout(onImported, skipped ? 3500 : 1500);
+    const warn = (r.warnings || []).map((w) => `；${w}`).join('');
+    setMsg({ kind: 'info', text: `匯入完成（${r.done.map((k) => SECTIONS.find(([x]) => x === k)?.[1] || k).join('、')}）${skipped}${full}${warn}，原本的資料備份在 ${r.backupDir}。即將重新載入介面…` });
+    setTimeout(onImported, skipped || full || warn ? 3500 : 1500);
   });
 
   return (

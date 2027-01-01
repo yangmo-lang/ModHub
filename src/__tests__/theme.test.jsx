@@ -31,6 +31,14 @@ describe('theme', () => {
     expect(document.documentElement.dataset.theme).toBe('dark');
     expect(setZoom).toHaveBeenLastCalledWith(0.9);
   });
+  it('存不進去要說出來', async () => {
+    const real = api.saveSettings;
+    api.saveSettings = vi.fn(async () => { throw new Error('磁碟滿了'); });
+    render(<AppearanceSettings settings={{ theme: 'dark' }} onChange={() => {}} />);
+    fireEvent.click(screen.getByText('淺色'));
+    expect((await screen.findByRole('alert')).textContent).toContain('磁碟滿了');
+    api.saveSettings = real;
+  });
   it('設定裡選了立刻套用並存檔', () => {
     const { saveSettings } = api;
     const onChange = vi.fn();

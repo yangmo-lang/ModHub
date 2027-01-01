@@ -19,7 +19,7 @@ function createCache(file, { max = 40 } = {}) {
 }
 
 /**
- * 先試網路；成功就存起來。網路類錯誤（斷線、逾時、5xx）且有存過 → 回傳舊資料並加上
+ * 先試網路；成功就存起來。網路類錯誤（斷線、逾時、5xx，或來源標了 temporary）且有存過 → 回傳舊資料並加上
  * stale: { at, error }，畫面可以註明「這是 X 時候的資料」。其他錯誤照樣丟出。
  */
 async function withFallback(cache, key, fn, { canStore = true } = {}) {
@@ -28,7 +28,7 @@ async function withFallback(cache, key, fn, { canStore = true } = {}) {
     if (canStore) cache.put(key, value);
     return value;
   } catch (e) {
-    const hit = isTransient(e) ? cache.get(key) : null;
+    const hit = isTransient(e) || e?.temporary ? cache.get(key) : null;
     if (!hit) throw e;
     return { ...hit.value, stale: { at: hit.at, error: humanize(e) } };
   }

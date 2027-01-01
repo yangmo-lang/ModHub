@@ -13,6 +13,7 @@ const apps = require('./onedragon-apps.cjs');
 // ---------- 選項來源（從安裝目錄讀） ----------
 
 const readText = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
+// 唯讀的參考資料用這個；要改寫的設定檔用 apps.readYaml：讀不到時要停下來，不能當成空的再整份蓋掉
 const readYaml = (f) => { try { return yaml.load(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const listYmlNames = (dir) => {
   let names = [];
@@ -220,7 +221,7 @@ function readSettings(root, idx, appId) {
   const schema = SCHEMA[appId];
   if (!schema) throw new Error(`這個任務沒有可以在 ModHub 調整的設定：${appId}`);
   const src = readSources(root, idx);
-  const doc = readYaml(settingsFile(root, idx, appId)) || {};
+  const doc = apps.readYaml(settingsFile(root, idx, appId)) || {};
   const fields = schema.map((f) => ({ ...f, options: optionsFor(f, src), default: defaultOf(f, src) }));
   const values = Object.fromEntries(fields.map((f) => [f.key, doc[f.key] !== undefined ? doc[f.key] : f.default]));
   const out = { appId, fields, values };
@@ -295,7 +296,7 @@ function writeSettings(root, idx, appId, patch) {
   const cur = readSettings(root, idx, appId);
   const file = settingsFile(root, idx, appId);
   if (!fs.existsSync(path.dirname(path.dirname(file)))) throw new Error(`找不到帳號實例 ${String(idx).padStart(2, '0')} 的設定資料夾`);
-  const doc = readYaml(file) || {};
+  const doc = apps.readYaml(file) || {};
   for (const [key, v] of Object.entries(patch || {})) {
     const f = cur.fields.find((x) => x.key === key);
     if (!f) throw new Error(`這個任務沒有這個設定：${key}`);
@@ -307,13 +308,13 @@ function writeSettings(root, idx, appId, patch) {
 
 // ---------- 兌換碼（全域：config\redemption_codes.yml 的 codes: { 兌換碼: 到期日 YYYYMMDD }） ----------
 
-function codesOf(file) {
-  const c = readYaml(file)?.codes;
+function codesOf(file, read = readYaml) {
+  const c = read(file)?.codes;
   return c && typeof c === 'object' && !Array.isArray(c) ? Object.fromEntries(Object.entries(c).map(([k, v]) => [String(k), Number(v) || 0])) : {};
 }
 
 function readRedemption(root) {
-  return { appId: REDEMPTION, sample: codesOf(redemptionFile(root, true)), user: codesOf(redemptionFile(root)) };
+  return { appId: REDEMPTION, sample: codesOf(redemptionFile(root, true)), user: codesOf(redemptionFile(root), apps.readYaml) };
 }
 
 /** patch = { user: { 兌換碼: YYYYMMDD } }：整份取代使用者自己的兌換碼 */
@@ -327,7 +328,7 @@ function writeRedemption(root, patch) {
     user[c] = d;
   }
   const file = redemptionFile(root);
-  const doc = readYaml(file) || {};
+  const doc = apps.readYaml(file) || {};
   doc.codes = user;
   saveYaml(file, doc);
   return readRedemption(root);

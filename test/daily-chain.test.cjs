@@ -599,3 +599,39 @@ test('三月七沒有開起來：算有問題，不能說都跑完了', async ()
   assert.match(h.chain.status().summary, /沒有看到它啟動/);
   assert.equal(h.notices.at(-1).level, 'error');
 });
+
+test('結果存起來：跑完關機、重開後還看得到哪一套沒啟動；開始新的一輪就清掉；舊設定沒有這欄也能開', async () => {
+  const saved = [];
+  const tool = (id, run) => ({ id, label: id, preparing: () => false, powerAfter: () => '', run });
+  const make = (last) => createChain({
+    tools: { m7a: tool('m7a', async () => { throw new Error('權限詢問按了「否」'); }), od: tool('od', async () => {}) },
+    emit: () => {}, list: async () => new Set(), sleep: async () => {}, last, saveLast: (v) => saved.push(v),
+  });
+  const a = make(undefined);
+  assert.equal(a.status().summary, '');
+  await a.start(['m7a', 'od']);
+  await until(() => a.status().current === 'od');
+  await tick();
+  a.onRunEnd({ tool: 'od', summary: summaryOf(5), reason: 'complete' });
+  await until(() => !a.status().running);
+  assert.equal(saved[0], null);
+  const last = JSON.parse(JSON.stringify(saved.at(-1)));
+  assert.match(last.summary, /星鐵沒有啟動（權限詢問按了「否」）；絕區零成功 5 項/);
+  const s = make(last).status();
+  assert.deepEqual([s.running, s.attention, s.bad, s.at, s.summary], [false, true, true, last.at, last.summary]);
+});
+
+test('保底的逾時：睡眠不算，監看真的壞掉還是會停下來', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 0 });
+  const chain = createChain({ tools: { od: { id: 'od', label: 'OneDragon', preparing: () => false, powerAfter: () => '', run: async () => {} } }, emit: () => {}, list: async () => new Set(), sleep: async () => {} });
+  await chain.start(['od']);
+  await until(() => chain.status().current === 'od');
+  await tick();
+  t.mock.timers.setTime(20 * 3600000);
+  for (let i = 0; i < 60; i++) t.mock.timers.tick(60000);
+  await tick();
+  assert.equal(chain.status().running, true, '睡了 20 小時');
+  for (let i = 0; i < 9 * 60; i++) t.mock.timers.tick(60000);
+  await until(() => !chain.status().running);
+  assert.match(chain.status().summary, /超過時間上限/);
+});

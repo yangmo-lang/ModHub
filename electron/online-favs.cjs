@@ -60,11 +60,12 @@ function createStore(file) {
      * 看過了：不再標「新」
      * kind：'mods'（★ 收藏頁）| 'authors'（追蹤作者頁）| 不給 = 兩種都算看過
      * 分開記，不然打開其中一頁就會把另一頁的「新」一起清掉
+     * except：這次沒讀到的作者 id，使用者還沒看到他的新作，不能算看過
      */
-    markSeen(gameId, kind, now = Date.now()) {
+    markSeen(gameId, kind, now = Date.now(), except = []) {
       const d = load();
       if (kind !== 'authors') for (const m of d.mods) if (m.gameId === gameId) m.seenUpdatedAt = m.updatedAt;
-      if (kind !== 'mods') for (const a of d.authors) a.seenAt = { ...(a.seenAt || {}), [gameId]: now };
+      if (kind !== 'mods') for (const a of d.authors) if (!except.includes(a.id)) a.seenAt = { ...(a.seenAt || {}), [gameId]: now };
       write(d);
     },
   };
@@ -78,6 +79,7 @@ async function authorFeed(store, gameId, fetchAuthor, { limit = 60 } = {}) {
   const { authors } = store.read();
   const items = [];
   const errors = [];
+  const failed = []; // 沒讀到的作者 id（markSeen 的 except）
   for (const a of authors.filter((x) => x.source === 'gamebanana')) {
     try {
       const list = await fetchAuthor(a.id);
@@ -85,10 +87,11 @@ async function authorFeed(store, gameId, fetchAuthor, { limit = 60 } = {}) {
       for (const it of list) items.push({ ...it, isNew: (it.addedAt || 0) > seen });
     } catch (e) {
       errors.push(`${a.name}：${humanize(e)}`);
+      failed.push(a.id);
     }
   }
   items.sort((x, y) => (y.addedAt || y.updatedAt || 0) - (x.addedAt || x.updatedAt || 0));
-  return { items: items.slice(0, limit), errors, authors };
+  return { items: items.slice(0, limit), errors, failed, authors };
 }
 
 /** 存好的收藏清單（不連網）：畫面先拿這份來畫 */
@@ -102,13 +105,18 @@ function storedMods(store, gameId) {
  */
 async function refreshMods(store, gameId, fetchInfo, { concurrency = 3 } = {}) {
   const queue = storedMods(store, gameId).filter((m) => m.source === 'gamebanana' || m.source === 'nexus');
+  const total = queue.length;
+  let failed = 0;
+  let last = null;
   const worker = async () => {
     for (let m = queue.shift(); m; m = queue.shift()) {
       // setModInfo 寫入前會重新讀檔：查詢期間取消的收藏不會被寫回來
-      try { store.setModInfo(gameId, m.source, m.id, await fetchInfo(m.id, m)); } catch {}
+      try { store.setModInfo(gameId, m.source, m.id, await fetchInfo(m.id, m)); } catch (e) { failed++; last = e; }
     }
   };
   await Promise.all(Array.from({ length: concurrency }, worker));
+  // 全部都查不到（斷線、網站掛了）：要說檢查失敗，不能當成「都沒有更新」
+  if (total && failed === total) throw new Error(humanize(last));
   return storedMods(store, gameId);
 }
 

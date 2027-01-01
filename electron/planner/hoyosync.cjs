@@ -153,7 +153,9 @@ async function zzzInventory({ role, cultFetchJson, charIds, weaponIds, fallbackA
 /**
  * 套用同步結果：目前進度換成官方資料；目標若比目前低就跟著拉高（normalizeConfig 會處理）
  */
-function applyProgress(model, cfg, cur) {
+function applyProgress(model, cfg, cur, { exactStage = false } = {}) {
+  // HoYoLAB 只給等級，剛好在突破前上限（例如 70 級）時分不出突破了沒：等級沒變就留著使用者自己調過的
+  if (!exactStage && Number(cfg.cur?.level) === cur.level) cur = { ...cur, stage: Math.max(cur.stage, Number(cfg.cur.stage) || 0) };
   return calc.normalizeConfig(model, { ...cfg, cur: { ...cfg.cur, ...cur, skills: { ...cfg.cur.skills, ...cur.skills } }, tgt: cfg.tgt });
 }
 
@@ -324,13 +326,14 @@ const isGiTraveler = (id) => /^1000000[57](-|$)/.test(String(id));
 const giLevelable = (list) => (list || []).filter((s) => Number(s.max_level) > 1);
 
 /** 原神角色：sync/avatar/detail → { level, skills } */
-function giCharacterProgress(model, level, detail) {
+function giCharacterProgress(model, level, detail, { idOnly = false } = {}) {
   const lv = Number(level) || 1;
   const talents = giLevelable(detail?.skill_list);
   const skills = {};
   model.skills.forEach((sk, i) => {
     // 先用技能 id 對，對不到就依順序（普攻、元素戰技、元素爆發）
-    const t = talents.find((x) => String(x.id) === sk.id) || talents[i];
+    // 旅行者每個元素各有一套天賦，官方只回目前元素的：不能依順序套到別的元素
+    const t = talents.find((x) => String(x.id) === sk.id) || (idOnly ? null : talents[i]);
     if (t) skills[sk.id] = Math.min(sk.maxLevel, Math.max(sk.minLevel, Number(t.level_current) || sk.minLevel));
   });
   return { level: lv, stage: calc.minStageForLevel(model, lv), skills, nodes: [] };
@@ -404,7 +407,7 @@ async function giSync({ roles, fetchJson, entries, modelOf, onProgress }) {
     let d = detailCache.get(aid);
     if (!d) { d = await get('/v1/sync/avatar/detail', { avatar_id: aid }, '角色詳情'); detailCache.set(aid, d); }
     const model = await modelOf(e);
-    out.push({ key: e.key, status: 'ok', cfg: applyProgress(model, e, giCharacterProgress(model, a.level_current, d)) });
+    out.push({ key: e.key, status: 'ok', cfg: applyProgress(model, e, giCharacterProgress(model, a.level_current, d, { idOnly: isGiTraveler(aid) })) });
     if (d?.weapon?.id) weapons.set(String(d.weapon.id), Math.max(weapons.get(String(d.weapon.id)) || 0, Number(d.weapon.level_current) || 1));
   }
   const weaponEntries = entries.filter((x) => x.kind === 'weapon');

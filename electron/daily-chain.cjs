@@ -103,6 +103,9 @@ function timersAfter(settings, id, from, { live = false, now = new Date() } = {}
 const stayText = (next, late) => (next.length ? `後面還有${next.join('、')}的定時，這次只關閉遊戲` : late ? '這次是補跑，你可能正在用電腦，所以只關閉遊戲' : '');
 
 // 遊戲在凌晨 4 點換日，規則和介面的 src/lib/gameDay.js 一樣
+const { MAX_MS, awakeClock } = require('./daily-result.cjs');
+const GUARD_MS = 2 * MAX_MS + 3600000;
+const GUARD_POLL_MS = 60000;
 const gameDay = (t) => new Date(Number(t) - 4 * 3600000).toDateString();
 /** 這一套今天已經全部成功：定時不用再跑 */
 function succeededToday(r, now = Date.now()) {
@@ -133,11 +136,12 @@ function itemText(d) {
 
 /**
  * @param p { tools: { m7a, od, me }（各自的 { id, label, gameId, ready(), preparing(), run(reason, opts), powerAfter(), result() }）,
- *            emit(channel, payload), notify({ title, body, level }), remember?(還沒跑的 id[]), getSettings?(), onStart?(開始時間), queue?, list?, sleep?, now? }
+ *            emit(channel, payload), notify({ title, body, level }), remember?(還沒跑的 id[]), getSettings?(), onStart?(開始時間), last?（上次存的結果）, saveLast?({ at, attention, bad, summary } | null), queue?, list?, sleep?, now? }
  */
-function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.listProcesses, sleep = sleepFor, now = Date.now, waitBusyMs = WAIT_BUSY_MS, settleMs = SETTLE_MS, pollMs = POLL_MS, remember = () => {}, getSettings = () => ({}), onStart = () => {} }) {
+function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.listProcesses, sleep = sleepFor, now = Date.now, waitBusyMs = WAIT_BUSY_MS, settleMs = SETTLE_MS, pollMs = POLL_MS, remember = () => {}, getSettings = () => ({}), onStart = () => {}, last = null, saveLast = () => {} }) {
   const idle = () => ({ running: false, stopping: false, current: null, queue: [], done: [], summary: '' });
-  let state = idle();
+  // 跑完常常接著關機：上次的結果要存起來，不然重開後看不出哪一套沒啟動、為什麼
+  let state = { ...idle(), ...(last?.summary && { at: Number(last.at) || 0, attention: Boolean(last.attention), bad: Boolean(last.bad), summary: String(last.summary) }) };
   let starting = false;
   let handing = ''; // 正在開遊戲、還沒交棒給工具的那一套：這時關掉 ModHub，它也不會跑
   let waiter = null; // { id, resolve }：正在等哪一套的監看結束
@@ -242,6 +246,7 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
     state = { ...state, at: now(), attention, running: false, bad: Boolean(bad), stopping: false, current: null, queue: [], summary: `${title}：${parts.join('；') || '沒有執行任何項目'}` };
     push();
     notify?.({ title, body: parts.join('；') || '沒有執行任何項目', level: bad ? 'error' : 'info' });
+    saveLast({ at: state.at, attention, bad: Boolean(bad), summary: state.summary });
   }
 
   async function loop(p) {
@@ -277,11 +282,12 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
           await tools[id].run('chain', close ? { after: 'close' } : {});
           handing = '';
           remember(left());
-          // 監看的結束一定在之後的計時器裡，run 一回來就掛上不會漏掉；加上 3 小時保底逾時避免異常時永久卡鎖
+          // 監看的結束一定在之後的計時器裡，run 一回來就掛上不會漏掉；監看自己最多 4 小時、還可能自動重跑一次，這裡的保底要比那更久，只防監看壞掉時永久卡住
           const end = await new Promise((resolve) => {
-            const guard = setTimeout(() => { waiter = null; resolve({ summary: null, reason: 'timeout' }); }, 3 * 3600000);
+            const awake = awakeClock();
+            const guard = setInterval(() => { if (awake() >= GUARD_MS) { clearInterval(guard); waiter = null; resolve({ summary: null, reason: 'timeout' }); } }, GUARD_POLL_MS);
             guard.unref?.();
-            waiter = { id, resolve: (v) => { clearTimeout(guard); resolve(v); } };
+            waiter = { id, resolve: (v) => { clearInterval(guard); resolve(v); } };
           });
           waiter = null;
           result = outcome(end.summary, end.reason);
@@ -326,6 +332,7 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
     onStart(now());
     state = { ...idle(), running: true, queue: [...p.order], done: [...p.skipped, ...missing].map((s) => skipDone(s.message, s.id)) };
     remember([...p.order]);
+    saveLast(null);
     stopped = new Promise((r) => { wake = r; });
     loop(p).catch((e) => console.warn('依序執行自動每日失敗：', e));
     return status();

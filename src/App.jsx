@@ -17,7 +17,7 @@ import { CHAIN_SETTINGS_EVENT } from './lib/gotoChain.js';
 import { SETTINGS_SECTIONS } from './lib/settingsSections.js';
 import { setRecordsTab } from './lib/recordsTab.js';
 import { openCodexSection } from './lib/codexSection.js';
-import { ALL, UNCAT, EMPTY_FACET, loadSidebarPrefs, saveSidebarPrefs, loadModSort, saveModSort, sortMods, facetIsActive, facetOptionsOf, splitCategories, missingCharsOf, filterMods, skippedNote, nameQuery } from './lib/localMods.js';
+import { ALL, UNCAT, EMPTY_FACET, loadSidebarPrefs, saveSidebarPrefs, loadModSort, saveModSort, sortMods, facetIsActive, facetOptionsOf, splitCategories, missingCharsOf, filterMods, inGame, skippedNote, nameQuery } from './lib/localMods.js';
 
 // 分頁：切到才載入
 const Overview = lazyRetry(() => import('./Overview.jsx'));
@@ -314,6 +314,7 @@ export default function App() {
     setFilter((f) => (f === 'update' || f === 'conflict' ? 'all' : f)); // 那是上一款的檢查結果
     setData({ categories: [], mods: [] });
     setShowPresets(false);
+    setPicker(null); setKeysFor(null); // 是上一款的 MOD 或分類
     rescan();
     if (gameId) api.saveSettings({ lastGame: gameId });
     if (gameId && gameId !== 'EFMI') setView((v) => (v === 'blueprint' || v === 'map' ? 'local' : v));
@@ -456,7 +457,7 @@ export default function App() {
     // 同一個角色同時開兩個造型通常會打架：啟用時直接講。UI、NPC 這類分類本來就會開很多個，不提
     const others = !m.enabled && data.categories.find((c) => c.name === m.category)?.character
       ? data.mods.filter((x) => x.enabled && x.category === m.category && x.path !== m.path) : [];
-    const also = others.length ? `。同角色另有啟用中：${others.slice(0, 2).map((x) => x.name).join('、')}${others.length > 2 ? ` 等 ${others.length} 個` : ''}` : '';
+    const also = m.parentDisabled && !m.enabled ? '。所在的分類停用中，遊戲還是不會載入' : others.length ? `。同角色另有啟用中：${others.slice(0, 2).map((x) => x.name).join('、')}${others.length > 2 ? ` 等 ${others.length} 個` : ''}` : '';
     setFlip(m.path);
     return act(() => api.setEnabled(scanId, m.path, !m.enabled), `${m.enabled ? '已停用' : '已啟用'}：${m.name}（遊戲內按 F10 重新載入）${also}`).finally(() => setFlip(''));
   };
@@ -611,7 +612,7 @@ export default function App() {
       // 設定成「每次啟動前自動換」的遊戲：先換好再檢查，檢查的才是這次真的會載入的 MOD（換過就不在啟動時再換）
       const auto = state?.settings?.randomOnLaunch?.[target];
       if (auto?.on && !rnd) {
-        outfit = await markRandom(api, target, await api.randomOutfit(target, { tag: auto.tag || '', excludeTag: auto.excludeTag || '', onlyActive: Boolean(auto.onlyActive) }).catch(() => null));
+        outfit = await markRandom(api, target, await api.randomOutfit(target, { tag: auto.tag || '', excludeTag: auto.excludeTag || '', onlyActive: Boolean(auto.onlyActive) }).catch((e) => { showToast(`這次沒有隨機換裝：${errText(e)}`, 'error'); return null; }));
         if (await cancelled()) return;
         rnd = true;
         rescan({ silent: true }); // 自己改的，監看不會通知這個視窗
@@ -650,6 +651,8 @@ export default function App() {
     const onKey = (e) => {
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'k') return;
       e.preventDefault();
+      // 對話框裡正在填東西：從面板跳走會直接丟掉，先不開
+      if (document.querySelector('.modal-bg:not(.palette-bg) :is(input:not([type=checkbox], [type=radio]), textarea)')) return;
       setShowPalette((v) => !v);
     };
     window.addEventListener('keydown', onKey);
@@ -700,6 +703,7 @@ export default function App() {
           keywords: `preset 組合 套用 ${p.name}`,
           run: () => act(async () => {
             const r = await api.presetApply(gameId, p.id);
+            if (r.errors?.length) { showToast(`已套用「${p.name}」，但有 ${r.errors.length} 個 MOD 失敗：${r.errors[0]}`, 'error'); return; }
             showToast(`已套用組合「${p.name}」：啟用 ${r.enabled}、停用 ${r.disabled}${r.missing?.length ? `，${r.missing.length} 個找不到` : ''}（遊戲內按 F10 重新載入）`);
           }),
         });
@@ -742,7 +746,7 @@ export default function App() {
     }
     for (const m of data.mods || []) {
       out.push({
-        id: `m:${m.path}`, group: 'MOD', label: m.name, hint: `${m.categoryTw || m.category}${m.enabled ? ' · 啟用中' : ''}`, hideWhenEmpty: true,
+        id: `m:${m.path}`, group: 'MOD', label: m.name, hint: `${m.categoryTw || m.category}${inGame(m) ? ' · 啟用中' : ''}`, hideWhenEmpty: true,
         keywords: `${m.category} ${(m.tags || []).map((t) => `#${t}`).join(' ')} ${m.note || ''} ${m.searchText || ''}`,
         run: () => showLocal({ category: m.category, query: nameQuery(m.name) }),
         altRun: () => toggle(m),
@@ -763,7 +767,7 @@ export default function App() {
   const gameNames = Object.fromEntries((state?.games || []).map((g) => [g.id, g.short]));
 
   if (!state) return <div className="loading">載入中…</div>;
-  const totalOn = data.mods.filter((m) => m.enabled).length;
+  const totalOn = data.mods.filter(inGame).length;
   // 自訂背景：遮罩 0–95% 對應面板不透明度；模糊時把圖放大一點，避免邊緣透出底色
   const bgImage = state.settings.bgImage;
   // 開著哪些對話框：變了就清掉對話框區的錯誤（關掉壞掉的那個後其他對話框照常能開）
@@ -893,7 +897,7 @@ export default function App() {
             gameName={game?.name || ''}
             showToast={showToast}
             categories={data.categories}
-            onShowLocal={(name) => { setView('local'); setCategory(name); }}
+            onShowLocal={(name) => openFromOverview(gameId, 'local', { category: name })}
             onFindMods={(term) => { setOnlineSeed({ term, n: Date.now() }); setView('online'); }}
             onOpenPlanner={(key) => { plannerFocus.current = key; setView('planner'); }}
           />
@@ -906,7 +910,7 @@ export default function App() {
             gameId={gameId}
             gameName={game?.name || ''}
             categories={data.categories}
-            onShowLocal={(name) => { setView('local'); setCategory(name); }}
+            onShowLocal={(name) => openFromOverview(gameId, 'local', { category: name })}
             onFindMods={(term) => { setOnlineSeed({ term, n: Date.now() }); setView('online'); }}
             onOpenPlanner={(key) => { plannerFocus.current = key; setView('planner'); }}
             onOpenDaily={() => setView('daily')}
@@ -989,7 +993,7 @@ export default function App() {
         <Presets
           gameId={gameId}
           gameName={game?.name || ''}
-          enabledCount={totalOn}
+          enabledCount={data.mods.filter((m) => m.enabled).length} // 組合記的是 MOD 自己的開關，和分類有沒有停用無關
           mods={data.gameId === gameId ? data.mods : []}
           showToast={showToast}
           onClose={() => setShowPresets(false)}

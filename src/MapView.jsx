@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api, errText } from './common.jsx';
+import { t } from './i18n/index.js';
 
 const CRASHED = 'crashed';
 const REST_MS = 10 * 60 * 1000;
@@ -132,7 +133,7 @@ export function SiteFrame({ site: map, partition, compact = false, credit, child
         <button className="btn small ghost" disabled={zoom <= 0.5} onClick={() => applyZoom(zoom - 0.1)} title="縮小網頁">−</button>
         <button className="link" onClick={() => applyZoom(1)} title="重設縮放為 100%">{Math.round(zoom * 100)}%</button>
         <button className="btn small ghost" disabled={zoom >= 2} onClick={() => applyZoom(zoom + 0.1)} title="放大網頁">＋</button>
-        {!compact && <span className="map-title" translate="no">{map.name}</span>}
+        {!compact && <span className="map-title" translate="no">{t(map.name)}</span>}
         {loading && <span className="map-status">載入中…</span>}
         <div className="spacer" />
         {children}

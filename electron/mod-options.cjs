@@ -210,6 +210,31 @@ function syncUserIni(importerDir, ini, text, values) {
 }
 
 /**
+ * 只把選項的值改回備份裡的，其他內容留著：改過選項之後，可能又用修正工具換過 hash，整份蓋回去 MOD 會壞掉
+ * 備份和現在除了選項值都一樣時，結果就是原本那一份
+ */
+function restoredIni(ini, orig) {
+  let cur;
+  try { cur = fs.readFileSync(ini); } catch { return orig; }
+  const was = new Map();
+  for (const c of parseConstants(decodeIni(orig))) if (!was.has(c.name.toLowerCase())) was.set(c.name.toLowerCase(), c.value);
+  const seen = new Set();
+  let latin = cur.toString('latin1');
+  for (const c of parseConstants(decodeIni(cur))) {
+    const key = c.name.toLowerCase();
+    const v = was.get(key);
+    if (seen.has(key)) continue; // 同名的只有第一個會被改過
+    seen.add(key);
+    if (v === undefined || v === c.value) continue;
+    latin = replaceLine(latin, c.line, (line) => {
+      const m = DECL_RE.exec(line);
+      return m ? `${m[1]}${m[2]}${m[3]}${m[4]}${v}${m[6]}` : null;
+    }) ?? latin;
+  }
+  return Buffer.from(latin, 'latin1');
+}
+
+/**
  * 有改過的 ini（有 .modhub-orig 備份）→ 還原；回傳還原的檔數
  * 給 importerDir 時，d3dx_user.ini 裡這些 ini 的 persist 變數也改回原本 ini 的值（不然遊戲照樣用改過的值）
  */
@@ -223,7 +248,7 @@ function resetOptions(modDir, importerDir) {
       if (e.isDirectory() && depth < 6) walk(full, depth + 1);
       else if (e.isFile() && e.name.endsWith(ORIG_EXT)) {
         const ini = full.slice(0, -ORIG_EXT.length);
-        replaceIni(ini, fs.readFileSync(full));
+        replaceIni(ini, restoredIni(ini, fs.readFileSync(full)));
         unlock(full);
         fs.rmSync(full, { force: true });
         n++;

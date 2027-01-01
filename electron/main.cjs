@@ -73,7 +73,7 @@ const elevated = require('./elevated.cjs');
 const elevatedMain = require('./elevated-main.cjs');
 const background = require('./background.cjs');
 const releaseMod = require('./window-release.cjs');
-const { createNotices } = require('./notices.cjs');
+const { createNotices, someoneWatching } = require('./notices.cjs');
 const windowState = require('./window-state.cjs');
 const { trimCaches } = require('./cache-trim.cjs');
 const { restrictAllSessions } = require('./permissions.cjs');
@@ -185,7 +185,8 @@ function guardWindow(win, name, hash) {
 
 /** 事件廣播給所有視窗 */
 function emitAll(channel, payload) {
-  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload);
+  const data = notices.mark(channel, payload);
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, data);
 }
 
 // ---------- 主視窗：需要時建立，在系統匣放久了釋放（electron/window-release.cjs） ----------
@@ -194,6 +195,7 @@ let windowless = false; // 刻意只留系統匣（開機自動啟動、已釋�
 let restoreView = false; // 釋放過：重新建立時回到原本的遊戲與分頁
 const releasedWins = new WeakSet();
 const loadedWins = new WeakSet();
+let focusedAt = 0; // 主視窗最近一次得到焦點的時間
 
 /** 圖片快取太大就清掉（啟動後一會兒、釋放主視窗時各看一次，並同步修剪縮圖快取） */
 const sessionBusy = (ses) => require('electron').webContents.getAllWebContents().some((wc) => wc.session === ses); // 那個分區還有視窗開著
@@ -216,7 +218,7 @@ const releaser = releaseMod.createReleaser({
   },
   release: async (win) => {
     // 設定、標籤備註等對話框開到一半：釋放會把打的字丟掉，先留著。安裝確認不算，重建時會再跳一次
-    const editing = await win.webContents.executeJavaScript("Boolean(document.querySelector('.modal:not(.install), .card-title-input'))").catch(() => false);
+    const editing = await win.webContents.executeJavaScript("Boolean(document.querySelector('.modal:not(.install), .card-title-input') || window.__modhubBusy)").catch(() => false);
     if (win.isDestroyed() || win.isVisible() || quitting) return;
     if (editing) { releaser.schedule(win); return; }
     logger.write('INFO', '主視窗在系統匣閒置，釋放畫面以節省記憶體');
@@ -296,6 +298,7 @@ function createWindow() {
   windowState.track(win, stateFile, { maximized });
   const hash = restore ? 'restore' : undefined;
   win.webContents.once('did-finish-load', () => loadedWins.add(win));
+  win.on('focus', () => { focusedAt = Date.now(); });
   loadRenderer(win, hash);
   guardWindow(win, '主視窗', hash);
   mainWin = win;
@@ -322,15 +325,23 @@ function confirmQuit() {
 let quitting = false; // 真的要結束時（系統匣「結束」、更新安裝）主視窗才會關閉，否則縮到系統匣
 
 // 主視窗看不到時的通知（系統匣氣球 + 下次打開時補看）；tray 比較晚建立，用到才讀
+const mainShown = () => Boolean(mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && !mainWin.isMinimized());
 const notices = createNotices({
-  isVisible: () => Boolean(mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && !mainWin.isMinimized()),
+  isVisible: mainShown,
+  // 視窗開著但被遊戲蓋住、或人不在電腦前，畫面上的提示十幾秒就消失，等於沒講：焦點在 ModHub 而且有人在用才算看得到
+  isSeen: () => {
+    if (!mainShown() || !mainWin.isFocused() || !loadedWins.has(mainWin)) return false;
+    const { systemState, PLAYING_IDLE_S } = require('./daily-queue.cjs');
+    return someoneWatching(systemState(), { focusedAt, idleLimit: PLAYING_IDLE_S });
+  },
+  poke: () => { if (mainShown()) mainWin.webContents.send('daily:changed'); },
   balloon: (title, body, level) => tray?.balloon(title, body, level === 'error' ? 'error' : level === 'warn' || level === 'warning' ? 'warning' : 'info'),
 });
 const notify = (n) => notices.notify(n);
 /** 看得到主視窗就跳提示，看不到就走系統匣通知（打開後補看） */
 function warnUser(title, body) {
-  notify({ title, body, level: 'error' });
-  if (mainWin && !mainWin.isDestroyed() && mainWin.isVisible()) emitAll('app:warn', { message: `${title}：${body}` });
+  if (notices.isSeen()) emitAll('app:warn', { message: `${title}：${body}` });
+  else notify({ title, body, level: 'error' });
 }
 
 /**
@@ -415,7 +426,12 @@ app.whenReady().then(() => {
     return true;
   });
   ipcMain.handle('diag:openLogs', () => shell.openPath(path.join(app.getPath('userData'), 'logs')));
-  ipcMain.handle('notices:take', () => notices.take());
+  ipcMain.handle('notices:take', () => {
+    if (!notices.isSeen()) return []; // 人還沒回來就先留著，不然提示又在遊戲後面消失
+    const list = notices.take();
+    if (list.length && settings.chainLast && !settings.chainLast.told) saveQuiet({ chainLast: { ...settings.chainLast, told: true } });
+    return list;
+  });
 
   // modimg://img/?p=<絕對路徑>  只允許讀取 Mods 目錄內的圖片
   // &w=<寬>：卡片用的縮圖（electron/thumbs.cjs），做不了就給原圖
@@ -516,7 +532,7 @@ app.whenReady().then(() => {
   const getDataTransfer = () => {
     if (!dtCache) {
       const dataTransfer = require('./data-transfer.cjs');
-      const TRANSFER_KEYS = [...RENDERER_KEYS, 'bgDim', 'bgBlur', 'overlayHotkey', ...Object.keys(require('./m7a.cjs').DEFAULTS)]
+      const TRANSFER_KEYS = [...RENDERER_KEYS, 'bgDim', 'bgBlur', 'overlayHotkey', 'meZhtw', 'meEssencePlaces', ...Object.keys(require('./m7a.cjs').DEFAULTS)]
         .filter((k) => !/Last(RunDate|RunAt|ScheduleKey)$/.test(k));
       const transferDefaults = Object.assign({}, ...['./config.cjs', './m7a.cjs', './onedragon.cjs', './maaend.cjs', './daily-chain.cjs'].map((f) => { const m = require(f); return m.DEFAULT_SETTINGS || m.DEFAULTS; }));
       dtCache = { dataTransfer, TRANSFER_KEYS, transferDefaults };
@@ -569,11 +585,17 @@ app.whenReady().then(() => {
       try { startup.applyLoginItem(app, settings.openAtLogin); } catch (e) { logger.write('WARN', '開機啟動設定失敗', e); }
     }
     if (before.overlayHotkey !== settings.overlayHotkey && settings.overlayHotkey !== undefined) {
-      try { setPanelHotkey(settings.overlayHotkey); } catch (e) { logger.write('WARN', '匯入的面板快捷鍵無法使用', e); }
+      try { setPanelHotkey(settings.overlayHotkey); } catch (e) {
+        // 換不過去：現在用的那一組還在，設定要跟著留著，不然重開之後兩組都不能用
+        logger.write('WARN', '匯入的面板快捷鍵無法使用', e);
+        settings = { ...settings, overlayHotkey: before.overlayHotkey };
+        config.saveSettings(app.getPath('userData'), settings);
+        r.warnings = [`面板快捷鍵沒有換：${e.message}`];
+      }
     }
     tray?.refreshMenu();
     trimMainMemory();
-    return { done: r.done, backupDir: r.backupDir, skipped: r.skipped };
+    return { done: r.done, backupDir: r.backupDir, skipped: r.skipped, warnings: r.warnings || [] };
   });
 
   ipcMain.handle('dialog:pickFolder', async () => {
@@ -675,7 +697,9 @@ app.whenReady().then(() => {
       if (channel === 'hoyo:signed' && payload?.reason === 'schedule') {
         const bad = Object.values(payload.results || {}).filter((r) => r.loggedIn && !r.ok);
         if (bad.length) notify({ title: '自動簽到失敗', body: bad.map((r) => `${names[r.gameId]}失敗（${r.message}）`).join('，'), level: 'error' });
-      } else if (channel === 'hoyo:autoRedeemed' && payload?.reason === 'auto' && payload.succeeded > 0) {
+      } else if (channel === 'hoyo:autoRedeemed' && payload?.reason === 'auto') {
+        const bad = Object.entries(payload.problems || {});
+        if (bad.length) notify({ title: '自動兌換沒有成功', body: bad.map(([g, why]) => `${names[g] || g}：${why}`).join('；'), level: 'error' });
         const parts = Object.entries(payload.games || {})
           .filter(([, g]) => g?.ok?.length)
           .map(([gid, g]) => `${names[gid] || gid} +${g.ok.length} 組（${g.ok.slice(0, 3).join('、')}${g.ok.length > 3 ? '…' : ''}）`);
@@ -690,8 +714,8 @@ app.whenReady().then(() => {
     disableMods: (gameId, paths, label) => modsApi.disableMods(gameId, paths, label),
     // 下載完（等使用者確認安裝）或失敗時，主視窗看不到就用系統匣通知
     onJobSettled: (j) => notify(j.status === 'ready'
-      ? { title: 'MOD 可以安裝了', body: `${j.title}：打開 ModHub 確認安裝`, level: 'info', replay: false }
-      : { title: j.source === 'local' ? 'MOD 解壓失敗' : 'MOD 下載失敗', body: `${j.title}：${j.error}`, level: 'error' }),
+      ? { title: 'MOD 可以安裝了', body: `${j.title}：打開 ModHub 確認安裝`, level: 'info', replay: false, hiddenOnly: true }
+      : { title: j.source === 'local' ? 'MOD 解壓失敗' : 'MOD 下載失敗', body: `${j.title}：${j.error}`, level: 'error', hiddenOnly: true }),
     getSettings: () => settings,
     saveSettings: saveQuiet,
     modsDirFor: (gameId) => config.modsDirFor(settings, gameById(gameId).id),
@@ -712,7 +736,7 @@ app.whenReady().then(() => {
     const q = require('./daily-queue.cjs');
     return [...new Set([...q.othersBusy(id, await q.listProcesses()), ...(dailyChain?.preparing(id) || [])])];
   }
-  const chainHooks = { chainBusy: () => Boolean(dailyChain?.active()), chainStopping: () => Boolean(dailyChain?.status().stopping), onRunEnd: (e) => dailyChain?.onRunEnd(e), takeover: (id) => dailyChain?.takeover(id) || null, powerNote: (id) => { try { return dailyChain?.powerNote(id) || null; } catch { return null; } }, dailyOthers };
+  const chainHooks = { preparing: (id) => dailyChain?.preparing(id) || [], chainBusy: () => Boolean(dailyChain?.active()), chainStopping: () => Boolean(dailyChain?.status().stopping), onRunEnd: (e) => dailyChain?.onRunEnd(e), takeover: (id) => dailyChain?.takeover(id) || null, powerNote: (id) => { try { return dailyChain?.powerNote(id) || null; } catch { return null; } }, dailyOthers };
   const elevApi = elevatedMain.register(ipcMain, {
     entries: () => {
       const list = [];
@@ -737,7 +761,7 @@ app.whenReady().then(() => {
     //（介面的「▶ 啟動」會先換好再做開遊戲前檢查，這時帶 randomDone，不再換第二次）
     const rnd = settings.randomOnLaunch?.[id];
     if (rnd?.on && !opts.randomDone) {
-      try { await modsApi.randomize(id, { tag: rnd.tag || '', excludeTag: rnd.excludeTag || '', onlyActive: Boolean(rnd.onlyActive) }); } catch (e) { logger.write('WARN', `隨機換裝失敗（${id}）`, e); }
+      try { await modsApi.randomize(id, { tag: rnd.tag || '', excludeTag: rnd.excludeTag || '', onlyActive: Boolean(rnd.onlyActive) }); } catch (e) { logger.write('WARN', `隨機換裝失敗（${id}）`, e); warnUser('這次沒有隨機換裝', e?.message || String(e)); }
     }
     // Epic 版：遊戲還沒開、Epic 啟動器也沒在執行時，先在背景開啟啟動器（遊戲要向它取得登入，否則會自己關掉）
     try {
@@ -819,7 +843,14 @@ app.whenReady().then(() => {
   });
 
   // ---- 一鍵依序執行三套自動每日 ----
-  dailyChain = dailyChainMod.createChain({ tools: { m7a: m7aApi.chain, od: odApi.chain, me: meApi.chain }, emit: emitAll, notify, remember: (ids) => { if (ids.join() !== (settings.chainLeft || []).join()) saveQuiet({ chainLeft: ids }); }, getSettings: () => settings, onStart: (at) => saveQuiet({ chainLastRunAt: at }) });
+  dailyChain = dailyChainMod.createChain({ tools: { m7a: m7aApi.chain, od: odApi.chain, me: meApi.chain }, emit: emitAll, notify, remember: (ids) => { if (ids.join() !== (settings.chainLeft || []).join()) saveQuiet({ chainLeft: ids }); }, getSettings: () => settings, onStart: (at) => saveQuiet({ chainLastRunAt: at }),
+    last: settings.chainLast, saveLast: (v) => saveQuiet({ chainLast: v && { ...v, told: notices.isSeen() } }) });
+  // 跑完就關機的那次沒有人看到結果：下次開啟補說一次（看過會記下來）
+  const unseen = settings.chainLast;
+  if (unseen?.summary && !unseen.told && (unseen.bad || unseen.attention)) {
+    const [title, ...rest] = String(unseen.summary).split('：');
+    setTimeout(() => notify({ title, body: rest.join('：'), level: 'error', at: unseen.at }), 6000);
+  }
   dailyChainMod.register(ipcMain, dailyChain);
   // 依序定時：和各工具的定時同一套規則；等太久放棄、不硬開
   require('./automation.cjs').startSchedule({
@@ -835,6 +866,8 @@ app.whenReady().then(() => {
     if (left) setTimeout(() => warnUser('上次依序執行自動每日沒跑完', `ModHub 途中關掉了，${left}沒有執行；需要的話請再按一次`), 6000);
   }
   quitGuard = () => {
+    const files = require('./file-ops.cjs').labels().join('、');
+    if (files && dialog.showMessageBoxSync({ type: 'warning', title: 'ModHub', message: files, detail: '現在結束會停在一半，MOD 可能暫時不在遊戲裡（檔案還在備份或原位）。建議等它做完再結束。', buttons: ['仍然結束', '取消'], defaultId: 1, cancelId: 1, noLink: true }) !== 0) return false;
     const left = dailyChain.active() ? dailyChain.left().map((id) => dailyChainMod.SHORT[id]).join('、') : '';
     if (!left) return true;
     return dialog.showMessageBoxSync({ type: 'question', title: 'ModHub', message: '還在依序執行自動每日', detail: `${left}還沒跑。現在結束的話，已經在跑的那一套會繼續，還沒跑的不會執行。`, buttons: ['仍然結束', '取消'], defaultId: 1, cancelId: 1, noLink: true }) === 0;
@@ -959,8 +992,8 @@ app.whenReady().then(() => {
   if (hotkeyError) tray.balloon('遊戲內面板的快捷鍵無法使用', `${hotkeyError}。請到「設定 → 遊戲內面板」換一組。`, 'warning');
 
   // 開機啟動：以設定為準（重灌、換路徑後重新登記）；開機時帶 --hidden 只在系統匣
-  try { if (settings.openAtLogin) startup.applyLoginItem(app, true); } catch (e) { logger.write('WARN', '開機啟動設定失敗', e); }
-  const hidden = startup.startHidden(process.argv, app.isPackaged ? app.getLoginItemSettings({ args: [startup.HIDDEN_ARG] }) : null);
+  try { if (settings.openAtLogin) startup.refreshLoginItem(app); } catch (e) { logger.write('WARN', '開機啟動設定失敗', e); }
+  const hidden = startup.startHidden(process.argv, app.isPackaged ? app.getLoginItemSettings(startup.loginItem()) : null);
   appReady = true;
   if (hidden) {
     // 開機自動啟動：第一次需要時才建立主視窗

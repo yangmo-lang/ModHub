@@ -59,12 +59,13 @@ export default function ShotPicker({ scanId, mod, onPick, onClose }) {
   };
 
   return (
-    <div className="modal-bg" onClick={onClose}>
+    // 拖曳掛在整個背景上：只掛在視窗上的話，經過背景時後面的頁面會以為要放到卡片上，提示收不掉
+    <div className="modal-bg" onClick={onClose}
+      onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDrag(true); }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDrag(false); }}
+      onDrop={onDrop}>
       <div className={`modal shot-picker${drag ? ' drop-hover' : ''}`}
         onClick={(e) => e.stopPropagation()}
-        onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setDrag(true); }}
-        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDrag(false); }}
-        onDrop={onDrop}
         {...dlg}>
         <h3>「{mod.name}」的預覽圖</h3>
         <span className="card-meta">最近的遊戲截圖，點一下就換成這張（原本的 _cover 會移到資源回收筒）。也可以直接把圖片拖進這個視窗，或按 Ctrl+V 貼上。</span>

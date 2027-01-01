@@ -96,6 +96,7 @@
 .ps-now { color: var(--on); font-weight: 600; }
 :root[data-theme='light'] .ps-now { color: #15803d; }
 .search-wrap { position: relative; display: flex; min-width: 110px; flex: 1 1 110px; }
+.modal > .search-wrap { flex: none; } /* 直排的對話框裡，110px 會變成高度 */
 .search-wrap .search, .row .search-wrap .search { min-width: 0; width: 100%; padding-right: 32px; }
 .bp-bar { align-items: center; }
 .search-clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); background: none; border: 0; border-radius: 6px; padding: 2px 7px; color: var(--muted); cursor: pointer; }

@@ -1,6 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { useDialog } from '../lib/useDialog.js';
 
+// 和 electron/mod-tags.cjs 的上限一樣：超過的會被截掉，要在存之前講
+const MAX_TAGS = 12;
+const MAX_TAG_LEN = 20;
+
 /**
  * 標籤與備註
  * - 一個 MOD：直接編輯標籤與備註
@@ -19,11 +23,22 @@ export default function TagDialog({ mods, allTags = [], onSave, onClose }) {
   const [note, setNote] = useState(first.note);
   const [input, setInput] = useState('');
   const [hi, setHi] = useState(-1); // 鍵盤選中的建議標籤索引
+  const [warn, setWarn] = useState('');
   const isDirty = Boolean(input.trim() || removed.length || note !== first.note || tags.join('\n') !== first.tags.join('\n'));
   const dlg = useDialog({ onClose, label: '編輯標籤', dirty: () => isDirty });
 
 
   const splitRaw = (raw) => String(raw || '').split(/[,，、]+/).map((s) => s.replace(/^#+/, '').trim()).filter(Boolean);
+  /** 存下去會被截掉的話，說明原因 */
+  const overLimit = (next, gone = removed) => {
+    const long = next.find((x) => x.length > MAX_TAG_LEN);
+    if (long) return `標籤最多 ${MAX_TAG_LEN} 個字，「${long}」太長了`;
+    if (next.length > MAX_TAGS) return `一個 MOD 最多 ${MAX_TAGS} 個標籤`;
+    if (single) return '';
+    const low = (x) => x.toLowerCase();
+    const full = mods.filter((m) => new Set([...(m.tags || []).filter((x) => !gone.some((g) => low(g) === low(x))), ...next].map(low)).size > MAX_TAGS).length;
+    return full ? `有 ${full} 個 MOD 加上後會超過 ${MAX_TAGS} 個標籤，先移除一些再加` : '';
+  };
   const add = (raw) => {
     const parts = splitRaw(raw);
     if (!parts.length) { setInput(''); return; }
@@ -31,9 +46,13 @@ export default function TagDialog({ mods, allTags = [], onSave, onClose }) {
     for (const t of parts) {
       if (!next.some((x) => x.toLowerCase() === t.toLowerCase())) next.push(t);
     }
-    setTags(next);
     const addedLow = new Set(parts.map((t) => t.toLowerCase()));
-    setRemoved(removed.filter((x) => !addedLow.has(x.toLowerCase())));
+    const stillRemoved = removed.filter((x) => !addedLow.has(x.toLowerCase()));
+    const problem = overLimit(next, stillRemoved);
+    setWarn(problem);
+    if (problem) return; // 打的字留著讓人改
+    setTags(next);
+    setRemoved(stillRemoved);
     setInput('');
     setHi(-1);
   };
@@ -43,6 +62,9 @@ export default function TagDialog({ mods, allTags = [], onSave, onClose }) {
     for (const t of splitRaw(input)) {
       if (!pending.some((x) => x.toLowerCase() === t.toLowerCase())) pending.push(t);
     }
+    const problem = overLimit(pending);
+    setWarn(problem);
+    if (problem) return;
     onSave(single ? { tags: pending, note } : { add: pending, remove: removed });
   };
   const onModalKey = (e) => {
@@ -58,7 +80,7 @@ export default function TagDialog({ mods, allTags = [], onSave, onClose }) {
             <span key={t} className="tag-chip">#{t}<button className="link" aria-label={`移除 ${t}`} onClick={() => setTags(tags.filter((x) => x !== t))}>×</button></span>
           ))}
           <input autoFocus value={input} placeholder="輸入標籤後按 Enter（Tab 補全常用標籤）" aria-label="新增標籤" maxLength={60}
-            onChange={(e) => { setInput(e.target.value); setHi(-1); }}
+            onChange={(e) => { setInput(e.target.value); setHi(-1); setWarn(''); }}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               if (e.key === 'ArrowDown' && suggestions.length) { e.preventDefault(); setHi((n) => (n + 1) % suggestions.length); return; }
@@ -71,6 +93,7 @@ export default function TagDialog({ mods, allTags = [], onSave, onClose }) {
               if (e.key === 'Backspace' && !input && tags.length) setTags(tags.slice(0, -1));
             }} />
         </div>
+        {warn && <div className="error-text" role="alert">{warn}</div>}
         {suggestions.length > 0 && (
           <div className="tag-suggest">
             <small className="muted">常用：</small>

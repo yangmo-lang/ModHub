@@ -99,7 +99,11 @@ export function useEssence(gameId, active) {
     index,
     names,
     add: (id) => write(() => api.meChangeEssence({ add: [id] }), switched),
-    addMany: (ids) => write(() => api.meChangeEssence({ add: ids }), (next) => [ts('已加入 {0} 把', ids.length), switched(next)].filter(Boolean).join('；')),
+    // keepOff：清單從空的加回來時會順便勾選每日刷取；原本就關著的要再關回去，不然會開始花理智
+    addMany: (ids, { keepOff = false } = {}) => write(async () => {
+      const next = await api.meChangeEssence({ add: ids });
+      return keepOff && next.enabled ? api.meEssenceEnabled(false) : next;
+    }, (next) => [ts('已加入 {0} 把', ids.length), switched(next)].filter(Boolean).join('；')),
     remove: (...ids) => write(() => api.meChangeEssence({ remove: ids })),
     setPlaces: (ids) => write(() => api.meEssencePlaces(ids)),
     setEnabled: (on) => write(() => api.meEssenceEnabled(on)),
@@ -162,6 +166,7 @@ export function EssenceBar({ ess, items, onOpenDaily }) {
   const [all, setAll] = useState(false);
   const [picking, setPicking] = useState(false);
   const [clearedIds, setClearedIds] = useState(null);
+  const [clearedOff, setClearedOff] = useState(false); // 移除前每日刷取就是關的
   const cands = useMemo(() => candidateWeapons(data, me, records, planEntries, items), [data, me, records, planEntries, items]);
   const weaponNameMap = useMemo(() => {
     const map = new Map();
@@ -197,13 +202,14 @@ export function EssenceBar({ ess, items, onOpenDaily }) {
   };
   const clearAll = () => {
     setClearedIds([...selected]);
+    setClearedOff(!me.enabled);
     ess.remove(...selected);
   };
   const restoreAll = () => {
     if (!clearedIds?.length) return;
     const ids = clearedIds;
     setClearedIds(null);
-    ess.addMany(ids);
+    ess.addMany(ids, { keepOff: clearedOff });
   };
 
   return (

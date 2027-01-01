@@ -249,4 +249,26 @@ describe('詳細資料看圖', () => {
     expect(await screen.findByText('1 / 16')).toBeTruthy();
     api.onlineDetails.mockImplementation(async () => ({ ...item, files: [], images: [] }));
   });
+
+  it('追蹤作者：切遊戲後才回來的舊結果丟掉，也不算看過', async () => {
+    let slow;
+    api.favFeed.mockImplementationOnce(() => new Promise((ok) => { slow = ok; }))
+      .mockImplementationOnce(async () => ({ items: [{ ...item, id: '8', name: '原神的' }], authors: [], errors: [] }));
+    const page = (g) => <Online gameId={g} characters={[]} showAdult setShowAdult={() => {}} showToast={vi.fn()} seed={null} />;
+    const { rerender } = render(page('SRMI'));
+    fireEvent.click(screen.getByRole('tab', { name: '追蹤作者' }));
+    rerender(page('GIMI'));
+    expect(await screen.findByText('原神的')).toBeTruthy();
+    await act(async () => { slow({ items: [{ ...item, id: '9', name: '星鐵的' }], authors: [], errors: [] }); });
+    expect(screen.queryByText('星鐵的')).toBeNull();
+    expect(screen.getByText('原神的')).toBeTruthy();
+    expect(api.favMarkSeen.mock.calls).toEqual([['GIMI', 'authors']]);
+  });
+
+  it('追蹤作者：沒讀到的作者不算看過', async () => {
+    api.favFeed.mockImplementationOnce(async () => ({ items: [], authors: [{ id: '55', name: 'Karma' }], errors: ['Karma：逾時'], failed: ['55'] }));
+    renderIt();
+    fireEvent.click(screen.getByRole('tab', { name: '追蹤作者' }));
+    await waitFor(() => expect(api.favMarkSeen).toHaveBeenCalledWith('SRMI', { kind: 'authors', except: ['55'] }));
+  });
 });

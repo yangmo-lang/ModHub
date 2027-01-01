@@ -38,3 +38,13 @@ test('429 與斷線：中文訊息，仍算暫時性錯誤', async (t) => {
   assert.match(off.message, /連不上 GameBanana/);
   assert.equal(isTransient(off), true);
 });
+
+test('403：列表可以用離線快取；單一 MOD 可能是作者設為私人，不算暫時性', async (t) => {
+  assert.equal((await failing(t, reply({}, 403))).temporary, true);
+  t.mock.restoreAll();
+  for (const call of [() => gb.details('1'), () => gb.info('1')]) {
+    const e = await failing(t, reply({}, 403), call);
+    assert.equal(Boolean(e.temporary || isTransient(e)), false);
+    t.mock.restoreAll();
+  }
+});

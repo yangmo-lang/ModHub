@@ -193,6 +193,7 @@ const ModCard = memo(function ModCard({
           </div>
         )}
         <div className="card-meta">
+          {m.parentDisabled && <span className="badge manual" title="這個分類的資料夾名稱以 DISABLED 開頭，遊戲不會載入裡面的 MOD。要使用的話，在檔案總管把開頭的 DISABLED_ 刪掉">分類停用中</span>}
           {m.loader === 'eff' ? `EFF${m.effFormat ? ` 格式 ${m.effFormat}` : ''}${m.effId ? ` · id ${m.effId}` : ''}` : `${m.iniCount} 個 ini`} · {fmtDate(m.mtime)}
           {m.origin?.version ? ` · v${String(m.origin.version).replace(/^v/i, '')}` : ''}
           {m.origin?.unsure && ' · 不確定版本'}

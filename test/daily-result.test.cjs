@@ -176,7 +176,7 @@ test('監看：超過 4 小時結束；重新開始取代舊的；stop 停止', 
   h.w.start(0);
   h.w.start(1);
   assert.equal(h.timers.size, 1);
-  await h.step(4 * 3600000);
+  for (let i = 0; i < 4 * 3600000 / d.POLL_MS; i++) await h.step(); // 一次跳 4 小時會當成電腦睡著
   assert.deepEqual(h.ended, ['timeout']);
   h.w.start(2);
   h.w.stop();
@@ -321,4 +321,36 @@ test('MaaEnd：「匯入藍圖」的紀錄不算每日的結果和連續失敗�
   assert.equal(d.summarizeMe(root, { imports: true }).finished, false);
   write('i2.json', [run(90000, '', '', false)]);
   assert.equal(d.summarizeMe(root).startedAt, at + 90000);
+});
+
+test('MaaEnd：任務開始前就失敗要算失敗並帶出原因；紀錄被截掉的任務看它自己存的結果', () => {
+  const bad = d.parseMeRun(run(at(5), { result: 'failed', tasks: [], logs: [{ type: 'error', message: 'agent 啟動失敗', timestamp: new Date(at(5)).toISOString() }] }));
+  assert.deepEqual(bad.tasks.map((t) => [t.name, t.status, t.lines]), [['啟動任務', 'fail', ['agent 啟動失敗']]]);
+  const again = { tasks: [{ name: '甲', status: 'ok' }] };
+  assert.equal(d.mergeMe(bad, again), again); // 重跑成功後不能還掛著失敗
+  assert.deepEqual(d.parseMeRun(run(at(5), { result: 'succeeded', tasks: [], logs: [] })).tasks, []);
+  const cut = d.parseMeRun(run(at(5), { result: 'succeeded', tasks: [{ maaTaskId: 1, name: '甲', status: 'succeeded' }, { maaTaskId: 2, name: '乙', status: 'pending' }], logs: [] }));
+  assert.deepEqual(cut.tasks.map((t) => t.status), ['ok', 'notrun']);
+  const part = d.parseMeRun(run(at(5), { tasks: [{ maaTaskId: 1, name: '甲', status: 'succeeded' }, { maaTaskId: 2, name: '乙', status: 'failed' }], logs: [log('error', 2, '乙')] }));
+  assert.deepEqual(part.tasks.map((t) => [t.name, t.status]), [['甲', 'ok'], ['乙', 'fail']]); // 順序照 MaaEnd 排的
+});
+
+test('監看：電腦睡著的時間不算進逾時；醒著一直沒結束還是會逾時', async () => {
+  const h = harness({ summaries: [{ finished: false }], checks: [true] });
+  h.w.start(0);
+  await h.step();
+  await h.step(5 * 3600000); // 睡了 5 小時
+  await h.step();
+  assert.deepEqual(h.ended, []);
+  for (let i = 0; i < d.MAX_MS / d.POLL_MS; i++) await h.step();
+  assert.deepEqual(h.ended, ['timeout']);
+});
+
+test('awakeClock：睡眠與時間往回調都不算，其他照加', () => {
+  let t = 0;
+  const awake = d.awakeClock(() => t);
+  t = 60000; assert.equal(awake(), 60000);
+  t += 9 * 3600000; assert.equal(awake(), 60000);
+  t -= 3600000; assert.equal(awake(), 60000);
+  t += 30000; assert.equal(awake(), 90000);
 });

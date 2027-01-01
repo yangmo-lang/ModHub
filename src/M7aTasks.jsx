@@ -190,7 +190,7 @@ function Field({ f, value, data, busy, onChange }) {
   if (f.type === 'int') {
     const shown = draft ?? String(value ?? '');
     const commit = () => {
-      if (draft != null && draft !== String(value ?? '')) onChange(Number(draft));
+      if (draft?.trim() && draft !== String(value ?? '')) onChange(Number(draft)); // 清空後離開：維持原本的數字，不能存成 0
       setDraft(null);
     };
     return (

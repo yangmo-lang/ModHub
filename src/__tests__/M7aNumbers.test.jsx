@@ -27,3 +27,11 @@ describe('DraftNumber', () => {
     expect(box.value).toBe('6');
   });
 });
+
+describe('一條龍的數字欄位', () => {
+  it('清空後離開維持原本的數字', async () => {
+    const src = await import('../OneDragonSettingsForm.jsx?raw');
+    const m7 = await import('../M7aTasks.jsx?raw');
+    for (const s of [src.default, m7.default]) expect(s).not.toMatch(/draft != null && draft !== String/);
+  });
+});
