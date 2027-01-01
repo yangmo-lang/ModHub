@@ -594,3 +594,19 @@ test('絕區零：300 是流明；式輿防衛戰概況回 0 但有挑戰資料�
   assert.strictEqual(count(0, null), '0 防線', '真的沒打');
   assert.strictEqual(count(3, null), '3 防線');
 });
+
+test('匯出圖：圖載好了還要等解碼完才截，不然立繪會是空白的', async () => {
+  const { renderBanner } = require('../electron/records-banner.cjs');
+  let script = '';
+  class Win {
+    constructor() { this.webContents = { setZoomFactor() {}, executeJavaScript: async (s) => { if (s.includes('offsetHeight')) script = s; return { height: 100, missing: 0 }; }, capturePage: async () => ({ getSize: () => ({ width: 2, height: 2 }), toBitmap: () => Buffer.alloc(16) }) }; }
+    async loadURL() {}
+    setContentSize() {}
+    isDestroyed() { return true; }
+  }
+  await renderBanner('<p>x</p>', { BrowserWindow: Win });
+  let ready = false;
+  const im = { complete: true, naturalWidth: 9, style: {}, decode: () => new Promise((r) => { setTimeout(() => { ready = true; r(); }, 30); }) };
+  const r = await new Function('document', `return ${script}`)({ images: [im], body: { offsetHeight: 10 } });
+  assert.deepEqual([ready, im.decoding, r.missing], [true, 'sync', 0]);
+});

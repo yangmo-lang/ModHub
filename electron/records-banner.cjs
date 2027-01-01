@@ -548,7 +548,7 @@ const BUILD_CSS = `
   .rm b { display: block; font-size: 2.1em; font-weight: 700; line-height: 1.1; color: var(--ac); }
   .rp { flex: none; align-self: flex-start; text-align: right; color: #aeb4c4; font-size: .86em; line-height: 1.35; }
   .rh em {
-    display: inline-block; margin-top: 3px; padding: 2px 9px; border-radius: 4px; font-style: normal; font-weight: 700; font-size: 1.12em;
+    display: inline-block; margin: 3px 0 0 8px; padding: 2px 9px; border-radius: 4px; font-style: normal; font-weight: 700; font-size: 1.12em;
     background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.16); color: #f8f9fd;
   }
   .ru { flex: 1; display: flex; flex-direction: column; justify-content: space-evenly; margin-top: .5em; padding-top: .35em; border-top: 1px solid rgba(255,255,255,.1); }
@@ -627,11 +627,17 @@ function buildHtml(gameId, c, opts = {}) {
 const SLICE = 1000;
 
 /** 頁面裡執行：開始載圖並等它們載完。立繪載不到或太慢就換成頭像，頭像也載不到就藏起來。回傳 { height, missing: 幾張圖沒載到 } */
+// 在頁面裡執行的腳本（中文註解寫在外面，不然整段會被抽去翻譯）：
+// - 高度不用 scrollHeight：內容比視窗短時會量到視窗高度
+// - decoded：載好不等於解碼好，大立繪還沒解碼就截圖會是空白的，又不算「沒載到」；decoding = 'sync' 讓捲到下一段重畫時也等解碼
+// - 逾時就改用頭像，再等 4 秒（通常已經快取）；載頭像的那次 onload 之後才算數
+// - 掛事件前就已經載入失敗的圖也要處理，不然匯出圖上是破圖圖示
 const WAIT_IMAGES = (timeoutMs) => `new Promise((resolve) => {
   const imgs = [...document.images];
   let left = imgs.length;
   const lost = (im) => im.lost || !im.naturalWidth;
-  const done = () => { clearTimeout(timer); resolve({ height: Math.ceil(document.body.offsetHeight), missing: imgs.filter((im) => !im.classList?.contains?.('bk') && lost(im)).length }); }; // 不用 scrollHeight：內容比視窗短時會量到視窗高度
+  const decoded = () => Promise.race([Promise.all(imgs.map((im) => (im.naturalWidth && im.decode ? im.decode().catch(() => {}) : null))), new Promise((r) => setTimeout(r, 8000))]);
+  const done = async () => { clearTimeout(timer); await decoded(); resolve({ height: Math.ceil(document.body.offsetHeight), missing: imgs.filter((im) => !im.classList?.contains?.('bk') && lost(im)).length }); };
   const useIcon = (im) => {
     const [fb, ...more] = (im.dataset?.fb || '').split('\\n');
     if (!fb) return false;
@@ -643,14 +649,14 @@ const WAIT_IMAGES = (timeoutMs) => `new Promise((resolve) => {
   };
   let timer = setTimeout(() => {
     for (const im of imgs) if (!im.complete) useIcon(im);
-    timer = setTimeout(done, 4000); // 頭像通常已經快取，等一下就好
+    timer = setTimeout(done, 4000);
   }, ${timeoutMs});
   if (!left) return done();
   for (const im of imgs) {
+    im.decoding = 'sync';
     if (im.dataset?.src) im.src = im.dataset.src;
-    // 掛事件前就已經載入失敗的圖也要處理，不然匯出圖上是破圖圖示
     const fin = () => {
-      if (!im.naturalWidth && useIcon(im)) return; // 等頭像載完再算
+      if (!im.naturalWidth && useIcon(im)) return;
       im.onload = im.onerror = null;
       if (!im.naturalWidth) im.style.visibility = 'hidden';
       if (--left === 0) done();
@@ -659,6 +665,10 @@ const WAIT_IMAGES = (timeoutMs) => `new Promise((resolve) => {
     if (im.complete) fin();
   }
 })`;
+
+const STALE_TRIES = 24; // 最多再等 6 秒；真的一樣（整段素色）就照收
+/** 兩段的開頭四分之一完全相同 */
+const sameTop = (a, b) => { const n = b ? Math.floor(Math.min(a.length, b.length) / 4) : 0; return n > 0 && a.subarray(0, n).equals(b.subarray(0, n)); };
 
 /**
  * 在離屏視窗載入橫幅並截圖，回傳 { png: Buffer, missing: 幾張圖沒載到 }
@@ -687,15 +697,30 @@ async function renderBanner(html, { BrowserWindow, timeoutMs = 25000, onWindow }
     const { height: tall, missing } = await wc.executeJavaScript(WAIT_IMAGES(timeoutMs), true);
     const total = Math.max(100, tall);
     let png = null;
+    let last = null; // 上一段的畫面
     for (let y = 0; y < total;) {
       const h = Math.min(SLICE, total - y);
       win.setContentSize(BANNER_WIDTH * SCALE, h * SCALE);
       await wc.executeJavaScript(`new Promise((r) => { window.scrollTo(0, ${y}); requestAnimationFrame(() => requestAnimationFrame(() => r())); })`, true);
       await new Promise((r) => setTimeout(r, 250)); // 等改尺寸、捲動後重新繪製
-      const img = await wc.capturePage();
+      let img;
+      let bits;
+      // 畫得慢時截到的還是上一段，長圖會重複一段、少一段：開頭一模一樣就再等。還沒有畫面可截時會丟 UnknownVizError，一樣再等
+      for (let i = 0; ; i++) {
+        try {
+          img = await wc.capturePage();
+          bits = img.toBitmap();
+          if (!sameTop(bits, last) || i >= STALE_TRIES) break;
+        } catch (e) {
+          if (i >= STALE_TRIES || win.isDestroyed()) throw e; // 視窗關了是取消，不用等
+        }
+        wc.invalidate?.();
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      last = bits;
       const { width, height } = img.getSize();
       png ||= createPng(width);
-      await png.add(img.toBitmap(), height);
+      await png.add(bits, height);
       y += h;
     }
     return { png: await png.end(), missing };

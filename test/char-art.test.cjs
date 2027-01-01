@@ -129,3 +129,37 @@ test('產圖：嵌的圖片不放進網址，載入後放回去', async () => {
   new Function('document', scripts[0])({ images });
   assert.deepStrictEqual(images.map((i) => i.dataset.src), [png, png, jpg, 'https://x']);
 });
+
+test('長圖分段截：還沒畫好、截到上一段時再等，不會重複一段', async () => {
+  const page = { height: 2500, y: 0 };
+  let shown = 0; // 畫面真正畫到的位置，慢兩次才跟上
+  let lag = 0;
+  let broke = false;
+  const shots = [];
+  class Win {
+    constructor() {
+      this.webContents = {
+        setZoomFactor() {},
+        invalidate() {},
+        executeJavaScript: async (s) => {
+          if (s.includes('offsetHeight')) return { height: page.height, missing: 0 };
+          const m = /scrollTo\(0, (\d+)\)/.exec(s);
+          if (m) { page.y = Number(m[1]); lag = page.y ? 2 : 0; }
+          return null;
+        },
+        capturePage: async () => {
+          if (!broke) { broke = true; throw new Error('UnknownVizError'); } // 還沒有畫面
+          if (lag) lag--; else shown = page.y;
+          shots.push(shown);
+          return { getSize: () => ({ width: 2, height: 2 }), toBitmap: () => Buffer.alloc(16, shown / 1000 + 1) };
+        },
+      };
+    }
+    async loadURL() {}
+    setContentSize() {}
+    isDestroyed() { return false; }
+    destroy() {}
+  }
+  await banner.renderBanner('<p>x</p>', { BrowserWindow: Win });
+  assert.deepStrictEqual(shots, [0, 0, 0, 1000, 1000, 1000, 2000]);
+});
