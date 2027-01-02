@@ -714,6 +714,7 @@ app.whenReady().then(() => {
     userData: () => app.getPath('userData'),
     getSettings: () => settings,
     readNotes: hoyoDaily.readNotes,
+    refreshPools: (gameId) => codex.getCodex(app.getPath('userData'), gameId, { loadWiki: () => skland.loadWiki(), DETAIL: skland.DETAIL }),
     notify,
     // 定時自動每日（含依序執行）的時間：滿之前就會跑的不用提醒
     dailyTime: (gameId) => {

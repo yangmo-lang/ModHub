@@ -53,7 +53,7 @@ function register(ipcMain, ctx) {
       ? `前 ${summary.fail} 項都失敗，${why}；這一輪跑完會自動重開遊戲再跑一次`
       : `前 ${summary.fail} 項都失敗（${summary.failed.slice(0, 3).join('、')}），${why}；請看一下遊戲，要重來的話，先處理好畫面、關掉 OneDragon，再按「重跑沒完成的項目」`;
     ctx.emit('od:error', { message, reason: 'early' });
-    ctx.notify?.({ title: '絕區零一條龍：可能整輪都會失敗', body: message, level: 'error' });
+    ctx.notify?.({ title: '絕區零一條龍：可能整輪都會失敗', body: message, level: 'error', gameId: 'ZZMI' });
   }
   const report = daily.reporter(ctx, 'od', () => watched.since);
   const gameDir = () => { const exe = odGame.findGameExe(ctx.xxmiRoot?.() || ''); return exe && require('node:path').dirname(exe); };

@@ -77,6 +77,16 @@ test('卡池剩不到一天：同時結束的一起講，只講一次', async (t
   assert.deepEqual(h.said, ['原神卡池快結束了：胡桃、夜蘭：剩 20 小時']);
 });
 
+test('一直縮在系統匣：看過圖鑑的遊戲每天更新一次卡池，失敗隔 6 小時再試', async (t) => {
+  const h = setup(t);
+  fs.mkdirSync(path.join(h.ud, 'codex'));
+  fs.writeFileSync(path.join(h.ud, 'codex', 'GIMI.json'), JSON.stringify({ fetchedAt: NOW - 25 * 60 * MIN, preview: { pools: [] } }));
+  const asked = [];
+  const r = createReminders({ userData: () => h.ud, getSettings: () => ({ remindEnabled: true }), readNotes: async () => ({}), notify() {}, t: (s) => s, refreshPools: async (g) => { asked.push(g); throw new Error('offline'); } });
+  for (let m = 0; m < 8 * 60; m += 5) await r.tick(NOW + m * MIN);
+  assert.deepEqual(asked, ['GIMI', 'GIMI']);
+});
+
 test('終末地名片 → 理智便籤', () => {
   const d = { dungeon: { curStamina: '120', maxStamina: '240', maxTs: String(NOW / 1000 + 3600) }, dailyMission: { dailyActivation: 60, maxDailyActivation: 100 } };
   assert.deepEqual(endfieldNote(d, NOW), { gameId: 'EFMI', at: NOW, stamina: { label: '理智', cur: 120, max: 240, fullAt: NOW + 3600000 }, items: [{ label: '每日活躍', value: '60/100', done: false }], expeditions: null });

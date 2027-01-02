@@ -2,11 +2,13 @@
 //
 // 格式是看 MOD 自己的 ini 與檔案大小得出的：
 //   原神、星鐵、絕區零：位置 stride 40（座標 float3、法線 float3、切線 float4）；貼圖座標另一個檔；索引 R32_UINT
+//     臉的貼圖、模型常沒附，拿不到遊戲原版的就不畫
 //   終末地：每個部位各有自己的 vb0（前 12 位元組是座標）、vb1（貼圖座標）與索引，寫在同一個繪製清單裡
 // ini 裡有很多套衣服和開關：照 [Constants] 的預設值走一遍，只留遊戲一開始會畫出來的部分
 const fs = require('node:fs');
 const path = require('node:path');
 const { listInis, decodeIni } = require('./keybinds.cjs');
+const { look, notColor } = require('./texture-look.cjs');
 
 const MAX_FILE = 160 * 1024 * 1024;
 const MAX_INDEX = 6e6; // 一個 MOD 最多畫這麼多個索引
@@ -41,11 +43,27 @@ function constants(sections, saved = null) {
   // 終末地的 MOD 要等遊戲認出角色才畫：當作已經認出、離鏡頭最近的那一級
   for (const k of ['$mod_enabled', '$object_detected']) if (vars.has(k)) vars.set(k, 1);
   vars.set('draw_type', 4);
+  settle(sections, vars);
   return vars;
 }
 
+const PASSES = [201, 202]; // 終末地畫顏色的兩個階段（另外還有陰影、描邊…）
+const usesPass = (sections) => { for (const s of sections.values()) for (const l of s.lines) if (l.cmd && /\b20[0-5]\b/.test(l.cmd)) return true; return false; };
+const RUNTIME = /active|enabled|detected|lod|^\$mod_id$/; // 遊戲執行中才知道的：照上面設好的
+/** 有些 MOD 每一格都用運算式決定要畫哪些（$draw_legs = ($swapvar_legs == 0)）：照現在的選項先算一遍 */
+function settle(sections, vars) {
+  for (const l of active(sections, 'present', vars, undefined, 0, true)) {
+    const name = l.k?.replace(/^(?:local|global|persist)\s+/, '');
+    if (!/^\$[\w.]+$/.test(name || '') || RUNTIME.test(name) || !(l.inside || /\$/.test(l.v))) continue;
+    const v = calc(l.v, vars);
+    if (v !== null && vars.has(name)) vars.set(name, v);
+  }
+}
+
 /** 條件式：$a == 1 && ($b != 0 || !$c)；看不懂的當成不成立（active 之類的變數當 1） */
-function evaluate(expr, vars) {
+const evaluate = (expr, vars) => Boolean(calc(expr, vars, true));
+/** 算出數值；loose = 沒見過的名稱當 0，不然回 null */
+function calc(expr, vars, loose = false) {
   const tokens = String(expr).match(/\$[\w.\\]+|\d+(?:\.\d+)?|&&|\|\||===?|!==?|<=|>=|[<>!()+\-*/%]|[A-Za-z_][\w.\\]*/g) || [];
   let i = 0;
   const peek = () => tokens[i];
@@ -56,7 +74,8 @@ function evaluate(expr, vars) {
     if (t === '!') return prim() ? 0 : 1;
     if (t === '-') return -prim();
     if (/^\d/.test(t)) return Number(t);
-    if (t[0] === '$') { const n = t.toLowerCase(); return vars.has(n) ? vars.get(n) : /active/.test(n) ? 1 : 0; }
+    if (t[0] === '$') { const n = t.toLowerCase(); if (vars.has(n)) return vars.get(n); if (n.includes('\\') && vars.has('vs')) return vars.get('vs'); if (!loose) throw new Error('unknown'); return /active/.test(n) ? 1 : 0; }
+    if (!loose && !vars.has(t.toLowerCase())) throw new Error('unknown');
     return vars.get(t.toLowerCase()) ?? 0; // 遊戲裡才有的值（time、cursor…）當 0
   };
   const bin = (next, ops) => () => { let a = next(); while (ops[peek()]) { const f = ops[tokens[i++]]; a = f(a, next()); } return a; };
@@ -65,11 +84,11 @@ function evaluate(expr, vars) {
   const cmp = bin(add, { '==': (a, b) => +(a === b), '===': (a, b) => +(a === b), '!=': (a, b) => +(a !== b), '!==': (a, b) => +(a !== b), '<': (a, b) => +(a < b), '>': (a, b) => +(a > b), '<=': (a, b) => +(a <= b), '>=': (a, b) => +(a >= b) });
   const and = bin(cmp, { '&&': (a, b) => +(Boolean(a) && Boolean(b)) });
   const or = bin(and, { '||': (a, b) => +(Boolean(a) || Boolean(b)) });
-  try { const v = or(); return i === tokens.length && Boolean(v); } catch { return false; }
+  try { const v = or(); return i === tokens.length && Number.isFinite(Number(v)) ? Number(v) : null; } catch { return null; }
 }
 
 /** 依條件把一個區段會執行到的行列出來；run = CommandList… 展開 */
-function* active(sections, name, vars, budget = { left: 20000 }, depth = 0) {
+function* active(sections, name, vars, budget = { left: 20000 }, depth = 0, assigns = false) {
   const sec = sections.get(String(name).toLowerCase());
   if (!sec || depth > 6) return;
   const stack = []; // { on: 這一段要不要執行, done: 已經有一段成立 }
@@ -83,8 +102,14 @@ function* active(sections, name, vars, budget = { left: 20000 }, depth = 0) {
       continue;
     }
     if (!live()) continue;
-    if (/^\$[\w.]+$/.test(l.k)) continue; // 執行中才會改的變數，照初始值
-    if (l.k === 'run' && /^commandlist/i.test(l.v)) { yield* active(sections, l.v, vars, budget, depth + 1); continue; }
+    const set = /^(?:local\s+)?(\$[\w.]+)$/.exec(l.k)?.[1];
+    if (set) {
+      if (assigns) yield { ...l, inside: stack.length > 0 };
+      // 執行中才會改的變數照初始值；只有「現在是哪個階段」要跟著算
+      else if (vars.has('vs') && /\bvs\b|\\/i.test(l.v)) { const v = calc(l.v, vars); if (v !== null) vars.set(set, v); }
+      continue;
+    }
+    if (l.k === 'run' && /^commandlist/i.test(l.v)) { yield* active(sections, l.v, vars, budget, depth + 1, assigns); continue; }
     // EFMI：把要畫的清單交給它的框架去呼叫
     if (/^commandlist\\.*draw/i.test(l.k)) { const to = /(commandlist\S+)$/i.exec(l.v)?.[1]; if (to) yield* active(sections, to, vars, budget, depth + 1); continue; }
     yield l;
@@ -106,6 +131,7 @@ function readDraws(sections, dir, vars, root = dir) {
     if (file && inside(root, file)) res.set(key, { file, stride: Number(o.stride) || 0, format: String(o.format || '').toUpperCase(), key });
   }
   const draws = [];
+  const passes = usesPass(sections) ? PASSES : [0];
   const swapped = []; // 用雜湊換掉的貼圖（[TextureOverrideXDiffuse] this = ResourceXDiffuse）：靠名稱對回索引檔
   for (const key of sections.keys()) {
     if (!key.startsWith('textureoverride')) continue;
@@ -115,7 +141,7 @@ function readDraws(sections, dir, vars, root = dir) {
     const vb = {};
     const slots = new Map();
     const push = (start, count, base = 0) => { if (ib && draws.length < MAX_PARTS) { draws.push({ ib, start, count, base, image, ...(vb.vb0 && { vb: { ...vb }, slots: [...slots.values()] }) }); any = true; } };
-    for (const { k, v } of active(sections, key, vars)) {
+    for (const pass of passes) { if (pass) vars.set('vs', pass); ib = null; any = false; image = null; slots.clear(); for (const k of Object.keys(vb)) delete vb[k]; for (const { k, v } of active(sections, key, vars)) {
       const r = res.get(resName(v));
       if (/^vb\d$/.test(k)) { if (r) vb[k] = r; else delete vb[k]; continue; }
       if (/^ps-t\d+$/.test(k) || /^resource/.test(k)) { if (r) slots.set(k, r); else slots.delete(k); }
@@ -131,12 +157,14 @@ function readDraws(sections, dir, vars, root = dir) {
         if (m) push(Number(m[2]), Number(m[1])); else if (/^auto/i.test(v)) push(0, 0);
       }
     }
-    if (ib && !any) push(0, 0); // 只換掉索引檔、沒寫要畫幾個的：整個畫
+    if (ib && !any && !(pass && vb.vb0)) push(0, 0); // 只換掉索引檔、沒寫要畫幾個的：整個畫
+    }
   }
   const images = [...res.values()].filter((r) => /\.(dds|png|jpe?g)$/i.test(r.file));
   const sizes = new Map(); // 同一張圖很多部位都會問
+  const looks = new Map();
   const sizeOf = (f) => { if (!sizes.has(f)) sizes.set(f, srgbSize(f)); return sizes.get(f); };
-  for (const d of draws) if (d.vb) d.image = colorImage(d, images, sizeOf);
+  for (const d of draws) if (d.vb) d.image = colorImage(d, images, sizeOf, looks);
   for (const d of draws) if (!d.vb) d.image = d.image || imageFor(d.ib, swapped.length ? swapped : [...res.values()].filter((r) => /diffuse/.test(r.key) && /\.(dds|png|jpe?g)$/i.test(r.file)));
   const list = [...res.values()];
   const pos = list.filter((r) => r.stride === POS_STRIDE && /position/i.test(r.key + plain(r.file)));
@@ -157,10 +185,12 @@ function srgbSize(file) {
   } catch { return 0; } finally { if (fd !== null) fs.closeSync(fd); }
 }
 /** 終末地：這個部位的顏色貼圖。先看名稱，再看放進去的貼圖裡哪一張是 sRGB（同一張常放好幾格），最後看檔名寫的部位編號 */
-function colorImage(d, images, sizeOf) {
-  const named = d.slots.filter((r) => /diffuse|albedo|basecolor/i.test(r.key + plain(r.file)) && /\.(dds|png|jpe?g)$/i.test(r.file));
+function colorImage(d, images, sizeOf, looks) {
+  const fine = (r) => { if (!looks.has(r.file)) looks.set(r.file, look(r.file)); return !notColor(looks.get(r.file)); };
+  const gloom = (r) => (fine(r) && looks.get(r.file)?.dark > 0.3 ? 1 : 0); // 一半以上是黑的多半是發光圖，有別的就不用
+  const named = d.slots.filter((r) => fine(r) && /diffuse|albedo|basecolor/i.test(r.key + plain(r.file)) && /\.(dds|png|jpe?g)$/i.test(r.file));
   const count = new Map();
-  for (const r of d.slots) if (sizeOf(r.file) > 64 * 64) count.set(r, (count.get(r) || 0) + 1);
+  for (const r of d.slots) if (sizeOf(r.file) > 64 * 64 && fine(r)) count.set(r, (count.get(r) || 0) + 1);
   const best = [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
   if (named.length) return named.find((r) => count.has(r)) || named[0];
   if (best) return best;
@@ -171,7 +201,7 @@ function colorImage(d, images, sizeOf) {
   if (twin) return twin;
   const n = /component[_ ]?(\d+)/i.exec(d.ib.key + plain(d.ib.file))?.[1];
   if (n === undefined) return null;
-  return images.filter((r) => new RegExp(`components?-(?:\\d+-)*${n}(?:-\\d+)*(?!\\d)`, 'i').test(path.basename(r.file)) && sizeOf(r.file) > 0).sort((a, b) => sizeOf(b.file) - sizeOf(a.file))[0] || null;
+  return images.filter((r) => new RegExp(`components?-(?:\\d+-)*${n}(?:-\\d+)*(?!\\d)`, 'i').test(path.basename(r.file)) && sizeOf(r.file) > 0 && fine(r)).sort((a, b) => gloom(a) - gloom(b) || sizeOf(b.file) - sizeOf(a.file))[0] || null;
 }
 
 /** 索引檔 ResourceXBodyBIB 的顏色貼圖：XBodyBDiffuse → 同一個部位的 XBodyADiffuse（A、B、C 常共用一張） */
@@ -248,6 +278,28 @@ function findUv(buf, stride) {
   return best;
 }
 
+const boxOf = (p) => { const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (let i = 0; i < p.length; i++) { const k = i % 3; if (p[i] < b[k]) b[k] = p[i]; if (p[i] > b[k + 3]) b[k + 3] = p[i]; } return b; };
+/**
+ * 終末地：MOD 沒附貼圖的部位用的是遊戲原版，這裡拿不到。認得出來的臉和手用膚色，眼睛前面的遮罩片不畫
+ * 座標是 x 左右、y 前後（前面是負的）、z 上下，單位公尺
+ */
+function tidy(parts) {
+  const tops = parts.filter((p) => p.box).map((p) => p.box[5]);
+  const top = Math.max(...tops);
+  const out = [];
+  for (const { box: b, ...p } of parts) {
+    if (b && p.image < 0 && top > 1) {
+      const faces = p.index.length / 3;
+      const head = b[2] > top - 0.45;
+      if (head && faces < 60) continue;
+      if (head && b[3] - b[0] < 0.26 && b[4] < 0.045 && b[1] < -0.05) p.tint = faces > 1000 ? 'skin' : 'dark'; // 臉；眉毛、睫毛、眼睛
+      else if (b[3] - b[0] > 0.8 && b[4] - b[1] < 0.2 && faces < 6000) p.tint = 'skin'; // 兩手張開的手和脖子
+    }
+    out.push(p);
+  }
+  return out;
+}
+
 /**
  * 讀一個 MOD 的模型
  * @param saved 遊戲記住的選項 [[小寫變數名, 值]]（可省略）
@@ -322,11 +374,18 @@ function readModel(modDir, { saved = null } = {}) {
         }
         image = imageAt.get(d.image.file);
       }
+      if (own) {
+        if (index.length < 6) continue; // 作者用一個點大的三角形把原本的部位藏起來
+        // 遠、近兩版各寫一次同樣的部位：疊在一起會閃，只留一份（有貼圖的那份）
+        const box = boxOf(position);
+        const twin = parts.findIndex((q) => q.box && q.index.length === index.length && q.position.length === position.length && q.box.every((v, i) => Math.abs(v - box[i]) < 0.005));
+        if (twin >= 0) { if (parts[twin].image < 0 && image >= 0) parts[twin] = { position, normal, uv, index, image, box }; continue; }
+        parts.push({ position, normal, uv, index, image, box });
+      } else parts.push({ position, normal, uv, index, image });
       total += index.length;
-      parts.push({ position, normal, uv, index, image });
     }
   }
-  return { parts, images, truncated };
+  return { parts: tidy(parts), images, truncated };
 }
 
 /**

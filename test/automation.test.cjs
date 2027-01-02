@@ -180,7 +180,7 @@ test('startSchedule：啟動失敗或等太久放棄都會發系統通知（視�
   const ctx = fakeCtx({ getSettings: () => ({}), notify: (n) => notices.push(n) });
   auto.startSchedule({ ctx, id: 'od', options: (s) => s, run: async () => {}, createScheduler: (p) => { params = p; return { stop() {} }; } });
   params.onError(new Error('找不到'));
-  assert.deepEqual(notices, [{ title: '絕區零一條龍：定時沒有執行', body: '找不到', level: 'error' }]);
+  assert.deepEqual(notices, [{ title: '絕區零一條龍：定時沒有執行', body: '找不到', level: 'error', gameId: 'ZZMI' }]);
 });
 
 test('startSchedule：排隊時間寫進設定，重開 ModHub 讀得回來；太久以前的不補', () => {

@@ -7,6 +7,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { parseDds } from './dds.js';
 
 const BG = 0x20242e;
+const TINT = { skin: 0xf0d2c4, dark: 0x4a3f42 }; // MOD 沒附貼圖的臉、手與眉眼（electron/model3d.cjs 的 tidy）
 const bytes = (d) => d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength);
 
 async function textureOf(img) {
@@ -80,7 +81,7 @@ export async function showModel(canvas, model) {
       g.setIndex(new BufferAttribute(p.index, 1));
       if (p.normal) g.setAttribute('normal', new BufferAttribute(turn(p.normal), 3)); else g.computeVertexNormals();
       const map = p.image >= 0 ? textures[p.image] : null;
-      const m = new MeshLambertMaterial({ side: DoubleSide, map, color: map ? 0xffffff : 0xb9bed0 });
+      const m = new MeshLambertMaterial({ side: DoubleSide, map, color: map ? 0xffffff : TINT[p.tint] || 0xb9bed0 });
       meshes.push(new Mesh(g, m));
       trash.push(g, m);
     }

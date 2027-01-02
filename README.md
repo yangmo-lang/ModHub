@@ -1118,6 +1118,7 @@ MaaEnd 的目標清單只有已收錄的五星、六星，程式也只替五星�
 | `offline-cache.cjs` | 網路讀不到時改用上次成功的結果（線上列表、即時便籤） |
 | `hoyo-daily.cjs`、`hoyo-daily-main.cjs` | HoYoLAB 即時便籤、每日簽到（含定時，終末地走 SKPORT）、兌換碼 |
 | `backups.cjs` | 更新時被取代的舊版：列出、還原、清理 |
+| `texture-look.cjs` | 抽樣看貼圖內容，分辨顏色貼圖和發光圖、雜訊圖、遮罩（終末地 3D 預覽用） |
 | `model3d.cjs` | 讀 MOD 的 3D 模型（原神、星鐵、絕區零、終末地）：照 ini 的預設開關決定畫哪些；畫面在 `src/lib/modelView.js`、`src/lib/dds.js` |
 | `translate.cjs` | MOD 說明翻譯、名詞保護 |
 | `local-translate.cjs`、`local-translate-worker.cjs`、`translate-main.cjs` | 離線翻譯：下載模型、背景執行緒、IPC |

@@ -85,7 +85,7 @@ export default function ModelDialog({ scanId, mod, onClose, onUse, showToast }) 
           </div>
         )}
         <div className="row end">
-          <span className="card-meta">{ready && note ? note : '拖曳旋轉、滾輪縮放、右鍵平移。光影和遊戲裡不同'}</span>
+          <span className="card-meta">{ready && note ? note : '拖曳旋轉、滾輪縮放、右鍵平移'}<br />MOD 沒附的部位（多半是臉）這裡看不到或是灰色，進遊戲正常</span>
           <span className="spacer" />
           <button className="btn ghost" disabled={!ready} onClick={() => view.current?.reset()}>回到正面</button>
           <button className="btn" onClick={onClose}>關閉</button>

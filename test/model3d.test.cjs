@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const M = require('../electron/model3d.cjs');
+const L = require('../electron/texture-look.cjs');
 
 const tmp = (t) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-3d-')); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
 const QUAD = [[0, 0, 0], [1, 0, 0], [1, 2, 0], [0, 2, 0]];
@@ -65,6 +66,12 @@ test('3D 預覽能切換的選項：只列會改變樣子的，合併同名，�
   assert.deepEqual(M.modelSwitches(d, all), [{ name: '$Hat', label: 'Hat', keys: [], values: ['0', '1'], current: '1', files: [{ file: 'mod.ini', values: ['0', '1'] }, { file: 'b.ini', values: ['0', '1'] }] }]);
   assert.deepEqual(M.modelSwitches(d, all, [['$hat', 0]]).map((x) => [x.name, x.current]), [['$Hat', '0'], ['$sub', '0']]);
   assert.deepEqual(M.modelSwitches(d, []), []);
+});
+
+test('其他遊戲的條件裡剛好有 200：不會因此漏畫沒寫數量的部位', (t) => {
+  const d = tmp(t);
+  write(d, `[CommandListMenu]\nif $x > 200\nendif\n[TextureOverrideXBodyA]\nib = ResourceXBodyAIB\n${RES}`);
+  assert.deepEqual(M.readModel(d).parts.map((p) => p.index.length), [6]);
 });
 
 test('條件式', () => {
@@ -168,6 +175,58 @@ test('終末地：交給框架呼叫的繪製清單；沒指定貼圖時看檔�
   writeEf(d, EF_DRAW('') + '[TextureOverride_Entry]\nif $mod_enabled\nCommandList\\EFMIv1\\Callback_Component_DrawCustom = ref CommandList_Draw_Component3\nendif\n');
   const m = M.readModel(d);
   assert.deepEqual([m.parts.length, m.images[0].name], [1, 'Components-1-3 t=00000000.dds']);
+});
+
+/** 每個區塊都是同一個顏色的 BC7（模式 6）/ BC3 */
+function dds(file, [r, g, b], { code = 99, noisy = false, side = 64 } = {}) {
+  const h = Buffer.alloc(148);
+  h.write('DDS ', 0, 'latin1'); h.writeUInt32LE(side, 12); h.writeUInt32LE(side, 16); h.writeUInt32LE(1, 28); h.write('DX10', 84, 'latin1'); h.writeUInt32LE(code, 128);
+  const n = (side / 4) ** 2;
+  const out = [h];
+  for (let i = 0; i < n; i++) {
+    const k = Buffer.alloc(16);
+    if (code === 78) { k[0] = 127; k[1] = 127; const c = noisy ? (i % 2 ? 0xffff : 0) : 0; k.writeUInt16LE(c, 8); k.writeUInt16LE(c, 10); } else {
+      let bits = 1n << 6n;
+      let p = 7n;
+      for (const v of [r, r, g, g, b, b, 255, 255]) { bits |= BigInt(v >> 1) << p; p += 7n; }
+      k.writeBigUInt64LE(bits & 0xffffffffffffffffn, 0); k.writeBigUInt64LE(bits >> 64n, 8);
+    }
+    out.push(k);
+  }
+  fs.writeFileSync(file, Buffer.concat(out));
+}
+
+test('貼圖內容：顏色圖、發光圖、雜訊圖、遮罩分得開', (t) => {
+  const d = tmp(t);
+  const f = path.join(d, 'x.dds');
+  const is = (...a) => { dds(f, ...a); return L.notColor(L.look(f)); };
+  assert.equal(is([180, 90, 40]), false);
+  assert.deepEqual(L.look(f).mean.map((v) => Math.round(v / 10)), [18, 9, 4, 26]);
+  assert.equal(is([2, 0, 0]), true);
+  assert.equal(is([255, 255, 255]), true);
+  assert.equal(is([0, 0, 0], { code: 78, noisy: true }), true);
+  fs.writeFileSync(f, 'nope');
+  assert.equal(L.look(f), null);
+});
+
+test('終末地：不拿發光圖、共用的雜訊圖當顏色', (t) => {
+  const d = tmp(t);
+  writeEf(d, EF_DRAW('') + '[TextureOverride_E]\nif $mod_enabled\nrun = CommandList_Draw_Component3\nendif\n[Resource_Glow]\nfilename = Components-3 t=1.dds\n[Resource_Noise]\nfilename = Components-3-4-5 t=2.dds\n');
+  dds(path.join(d, 'Components-3 t=1.dds'), [1, 1, 1], { side: 1024 });
+  dds(path.join(d, 'Components-3-4-5 t=2.dds'), [0, 0, 0], { code: 78, noisy: true, side: 1024 });
+  const name = () => { const m = M.readModel(d); return m.parts[0].image < 0 ? '' : m.images[m.parts[0].image].name; };
+  assert.equal(name(), 'Components-1-3 t=00000000.dds');
+  fs.rmSync(path.join(d, 'Components-1-3 t=00000000.dds'));
+  assert.equal(name(), '');
+});
+
+test('終末地：依繪製階段決定的部位與貼圖、用運算式決定要不要畫', (t) => {
+  const d = tmp(t);
+  const ini = (swap) => `[Present]\nif $swap == 1\n$show = 1\nendif\n$also = ($swap == 2)\n[CommandList_Tex]\nif vs == 201\nps-t0 = Resource_B\nelif vs == 202\nps-t17 = Resource_B\nendif\n[CommandList_Draw_Component3]\nlocal $pass = vs\nif $\\C79\\v >= 200\n$pass = $\\C79\\v\nendif\nrun = CommandList_Tex\nib = ref Resource_Component3_IB\nvb0 = ref Resource_Component3_VB0\nvb1 = ref Resource_Component3_VB1\nif $pass == 200 || $pass == 201\nif $show\ndrawindexedinstanced = 6, INSTANCE_COUNT, 0, 0, FIRST_INSTANCE\nendif\nif $also\ndrawindexedinstanced = 6, INSTANCE_COUNT, 0, 4, FIRST_INSTANCE\nendif\nendif\n[TextureOverride_E]\nif $mod_enabled\nrun = CommandList_Draw_Component3\nendif\n[Constants]\nglobal $mod_enabled = 0\nglobal $lod_level = 0\nglobal $pass = 0\nglobal $show = 0\nglobal $also = 0\nglobal $swap = ${swap}\n`;
+  const see = (swap) => { writeEf(d, ini(swap)); const m = M.readModel(d); return m.parts.map((p) => [p.position[2], m.images[p.image]?.name]); };
+  assert.deepEqual(see(0), []);
+  assert.deepEqual(see(1), [[0, 'b.dds']]);
+  assert.deepEqual(see(2), [[1, 'b.dds']]);
 });
 
 test('網路路徑、MOD 外面的檔案：連打開都不打開', (t) => {

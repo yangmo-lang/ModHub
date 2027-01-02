@@ -42,14 +42,15 @@ function noteEvents(n, now, daily) {
   };
 }
 
-/** @param ctx { userData(), getSettings(), readNotes(), notify({ title, body, level }), dailyTime?(gameId), games?, t? } */
-function createReminders({ userData, getSettings, readNotes, notify, dailyTime = () => '', games = Object.keys(NAMES), t = require('./i18n/main.cjs').t }) {
+/** @param ctx { userData(), getSettings(), readNotes(), notify({ title, body, level }), dailyTime?(gameId), refreshPools?(gameId), games?, t? } */
+function createReminders({ userData, getSettings, readNotes, notify, dailyTime = () => '', refreshPools = null, games = Object.keys(NAMES), t = require('./i18n/main.cjs').t }) {
   const file = () => path.join(userData(), 'reminders.json');
   const read = () => readJson(file(), () => ({}), { validate: isObject, soft: true });
   let notes = {};
   let readAt = 0;
   let nextRead = 0;
   let nextPools = 0;
+  const poolsTried = {}; // 遊戲 → 上次更新卡池資料的時間
   let fails = 0;
   let busy = false;
 
@@ -96,6 +97,7 @@ function createReminders({ userData, getSettings, readNotes, notify, dailyTime =
   function checkPools(now, told) {
     if (now < nextPools) return;
     nextPools = now + 30 * MIN;
+    keepPools(now);
     for (const key of Object.keys(told)) if (key.startsWith('pool:') && told[key] < now) delete told[key];
     for (const g of games) {
       const ending = currentPools(readCodexCache(userData(), g)?.preview, now, 50).filter((p) => !p.upcoming && p.hoursLeft && !told[`pool:${g}:${p.end}`]);
@@ -106,6 +108,18 @@ function createReminders({ userData, getSettings, readNotes, notify, dailyTime =
       notify({ title: `${NAMES[g] || g}卡池快結束了`, body: `${names.slice(0, 4).join('、')}：剩 ${same[0].hoursLeft} 小時`, level: 'info' });
       told[`pool:${g}:${end}`] = end;
     }
+  }
+
+  /** 卡池資料平常是打開圖鑑才更新：一直縮在系統匣的話會過期，之後的卡池就提醒不到。看過圖鑑的遊戲每天更新一次，一次一個 */
+  function keepPools(now) {
+    if (!refreshPools) return;
+    const g = games.find((x) => {
+      const at = readCodexCache(userData(), x)?.fetchedAt;
+      return at && now - at > 24 * 60 * MIN && now - (poolsTried[x] || 0) > 6 * 60 * MIN;
+    });
+    if (!g) return;
+    poolsTried[g] = now;
+    Promise.resolve().then(() => refreshPools(g)).catch((e) => console.warn(`${g} 卡池更新失敗：`, e));
   }
 
   async function tick(now = Date.now()) {

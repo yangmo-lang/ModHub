@@ -223,9 +223,11 @@ function startSchedule({ ctx, id, options, run, ownActive, createScheduler = que
     const t = Number(ctx.getSettings()[`${id}LastRunAt`]) || 0;
     return t > at && !inFuture(t); // 系統時間曾經調快時留下的紀錄不算，不然定時會每天無聲取消到那一天
   };
+  const game = { od: 'ZZMI', me: 'EFMI', m7a: 'SRMI' }[id];
+  const where = game ? { gameId: game } : {}; // 提示上的「看結果」要去哪一個遊戲；依序執行不只一個，沒有
   const fail = (message, reason) => {
     ctx.emit(`${id}:error`, { message, reason }); // 視窗開著時看這個，系統通知只在看不到視窗時跳
-    ctx.notify?.({ title: `${SCHEDULE_NAME[id]}：定時沒有執行`, body: message, level: 'error' });
+    ctx.notify?.({ title: `${SCHEDULE_NAME[id]}：定時沒有執行`, body: message, level: 'error', ...where });
   };
   /** 電腦睡著或 ModHub 沒開而錯過的定時：說一次。從定時打開、改時間之後才開始算（Since），說過就往後移 */
   function missed() {
@@ -276,9 +278,9 @@ function startSchedule({ ctx, id, options, run, ownActive, createScheduler = que
     onError: (err) => fail(String(err?.message || err), 'schedule'),
     onWaiting: (p) => {
       ctx.emit('daily:waiting', p);
-      if (p.playing) ctx.notify?.({ title: `${p.tool}：定時到了，先不打擾你`, body: '偵測到你正在玩遊戲，停止操作 3 分鐘後才開始' });
+      if (p.playing) ctx.notify?.({ title: `${p.tool}：定時到了，先不打擾你`, body: '偵測到你正在玩遊戲，停止操作 3 分鐘後才開始', ...where });
     },
-    onLocked: ({ tool }) => ctx.notify?.({ title: `${tool}：電腦在鎖定畫面`, body: '鎖定時工具通常無法操作遊戲，解鎖後請確認這次的結果', level: 'error' }),
+    onLocked: ({ tool }) => ctx.notify?.({ title: `${tool}：電腦在鎖定畫面`, body: '鎖定時工具通常無法操作遊戲，解鎖後請確認這次的結果', level: 'error', ...where }),
     onResume: (p) => ctx.emit('daily:resume', p),
   });
 }
