@@ -38,6 +38,7 @@ const LOCAL_NOT_CARRIED = {
   'modhub.efmiLoader': '終末地用哪個載入器，看這台電腦裝了什麼',
   'modhub.sidebar': '側欄排序與篩選',
   'modhub.cardDensity': 'MOD 卡片大小',
+  'modhub.model.original': '3D 預覽要不要下載原版部位，看這台電腦的網路與空間',
   'modhub.autoTranslate': '線上頁自動翻譯開關',
   'modhub.hideInstalled': '線上頁隱藏已安裝開關',
   'modhub.redeemGame': '兌換碼視窗上次選的遊戲',

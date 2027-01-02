@@ -111,7 +111,7 @@ async function trashDir(p) {
 }
 
 // 這些只讀不改；其他通道可能動到 MOD 檔案，先丟掉「剛查過的檔案資訊」（dir-cache 的沿用）
-const READ_ONLY = new Set(['mods:scan', 'mods:conflicts', 'mods:keys', 'mods:options', 'mods:undoPeek', 'overview:get', 'presets:list', 'shots:list', 'xxmi:available', 'archive:list', 'backups:list', 'backups:previous', 'mods:model', 'mods:hasModel', 'shaderfix:leftover']);
+const READ_ONLY = new Set(['mods:scan', 'mods:conflicts', 'mods:keys', 'mods:options', 'mods:undoPeek', 'overview:get', 'presets:list', 'shots:list', 'xxmi:available', 'archive:list', 'backups:list', 'backups:previous', 'mods:model', 'mods:modelImage', 'mods:hasModel', 'mods:originals', 'mods:originalsGet', 'shaderfix:leftover']);
 
 /**
  * @param ctx {
@@ -670,24 +670,121 @@ ${modPath}`,
   });
 
   // src：{ path } 圖片檔（拖進來的）、{ dataUrl } 貼上的圖片，或不給 → 跳出選檔視窗
-  // 3D 預覽（model3d.cjs）：原神、星鐵、絕區零、終末地的格式讀得懂
-  const MODEL_GAMES = new Set(['GIMI', 'SRMI', 'ZZMI', 'EFMI']);
+  // 3D 預覽（model3d.cjs）讀得懂的格式
+  const MODEL_GAMES = new Set(['GIMI', 'SRMI', 'ZZMI', 'EFMI', 'WWMI', eff.EFF_ID]);
   const modelDir = (gameId, modPath) => {
     if (!MODEL_GAMES.has(gameId)) return '';
+    if (gameId === eff.EFF_ID) { eff.locate(effGameDir(), modPath); return modPath; } // 不在 EFF 的資料夾裡會丟錯
     scanner.assertInside(config.modsDirFor(S(), gameId), modPath);
     return modPath;
   };
-  ipcMain.handle('mods:hasModel', (_e, gameId, modPath) => { const d = modelDir(gameId, modPath); return Boolean(d) && require('./model3d.cjs').hasModel(d); });
+  /** 'model' 有 3D 模型、'pictures' 只換圖片、'' 都沒有 */
+  ipcMain.handle('mods:hasModel', (_e, gameId, modPath) => {
+    const d = modelDir(gameId, modPath);
+    if (gameId === eff.EFF_ID) return d && require('./model-eff.cjs').hasModel(d) ? 'model' : '';
+    const m3 = require('./model3d.cjs');
+    return !d ? '' : m3.hasModel(d) ? 'model' : m3.hasPictures(d) ? 'pictures' : '';
+  });
   // picked：3D 預覽裡切換的選項 { $變數: 值 }，只影響這次畫的，不改檔案
-  ipcMain.handle('mods:model', (_e, gameId, modPath, picked) => {
+  ipcMain.handle('mods:model', (_e, gameId, modPath, picked, fill) => {
     const d = modelDir(gameId, modPath);
     if (!d) throw new Error('這個遊戲的 MOD 還不能看 3D 預覽');
+    const dressed = (model) => (model.parts.some((p) => p.tint === 'hair') ? { ...model, portrait: portraitOf(gameId, d) } : model); // 頭髮沒有貼圖：畫面用角色頭像的髮色
+    const note = ({ bare = [], faceless, noIris, ...model }) => { if (looks.size > 200) looks.clear(); looks.set(`${gameId}|${d}`, { bare, faceless, noIris: noIris || looks.get(`${gameId}|${d}`)?.noIris }); return dressed(model); };
+    if (gameId === eff.EFF_ID) return note(require('./model-eff.cjs').readModel(d, { picked: picked || {}, lazy: true, original: fill ? originalOf(gameId, d) : null }));
     // 照遊戲裡現在切換到的樣子畫
     const saved = S().xxmiRoot ? modOptions.userValuesReader(path.join(S().xxmiRoot, gameId))(d).map((v) => [`$${v.rest.split('\\').pop()}`, Number(v.value)]).filter(([, v]) => Number.isFinite(v)) : [];
     for (const [k, v] of Object.entries(picked || {})) if (Number.isFinite(Number(v))) saved.push([k.toLowerCase(), Number(v)]);
     const m3 = require('./model3d.cjs');
     const options = S().xxmiRoot ? modOptions.modOptions(d, path.join(S().xxmiRoot, gameId)) : [];
-    return { ...m3.readModel(d, { saved }), switches: m3.modelSwitches(d, options, saved) };
+    return { ...note(m3.readModel(d, { saved, lazy: true, game: gameId, original: fill ? originalOf(gameId, d) : null })), switches: m3.modelSwitches(d, options, saved) };
+  });
+
+  const portraitOf = (gameId, modPath) => {
+    try {
+      const { matchCharacter, guessCharacter } = scanOptions(gameId === eff.EFF_ID ? 'EFMI' : gameId, LIGHT);
+      // 角色資料夾的名稱最準，其次是 MOD 自己的名稱
+      const names = [path.basename(path.dirname(modPath)), path.basename(modPath)].map(scanner.cleanName);
+      const who = matchCharacter?.(names[0]) || matchCharacter?.(names[1]) || guessCharacter?.(names[1]) || guessCharacter?.(names[0]);
+      const file = who?.avatar;
+      return file && fs.statSync(file).size < 8e6 ? fs.readFileSync(file) : null;
+    } catch { return null; }
+  };
+  ipcMain.handle('mods:modelImage', (_e, gameId, modPath, id) => {
+    const d = modelDir(gameId, modPath);
+    if (!d) throw new Error('這個遊戲的 MOD 還不能看 3D 預覽');
+    // * 開頭的是下載的原版部位
+    return String(id).startsWith('*') ? require('./model3d.cjs').readImage(partsDir(), String(id).slice(1)) : require('./model3d.cjs').readImage(d, id);
+  });
+
+  // MOD 沒改的部位遊戲裡就是原版：從社群整理的資料庫下載（game-parts.cjs）
+  const partsDir = () => path.join(app.getPath('userData'), 'game-parts');
+  const looks = new Map(); // 遊戲|MOD → { bare: 換了模型、沒換貼圖的那幾塊, faceless: 沒附臉 }
+  const DONOR = { gameId: 'SRMI', who: 'Firefly', part: 'Head' }; // 沒有原版臉部模型可以補的遊戲：借一張星鐵的臉，換上角色自己的瞳孔
+  const wanted = new Map(); // 遊戲|MOD → { who, want }，預覽視窗開著的時候會問好幾次
+  const wantOf = async (gameId, d) => {
+    const gp = require('./game-parts.cjs');
+    const load = (g) => gp.loadIndex({ gameId: g, dir: partsDir(), fetchJson: require('./net.cjs').fetchJson });
+    const look = looks.get(`${gameId}|${d}`) || (gameId === eff.EFF_ID ? require('./model-eff.cjs') : require('./model3d.cjs')).readModel(d, { lazy: true });
+    const lent = look.faceless ? await load(DONOR.gameId).catch(() => null) : null; // 借不到臉也要補自己的部位
+    const donor = lent ? { face: null, parts: lent[DONOR.who]?.parts.filter((p) => p.name === DONOR.part) || [] } : null;
+    if (wanted.size > 200) wanted.clear();
+    if (!gp.supported(gameId)) { const only = donor && { who: '', want: { face: null, parts: [] }, donor }; wanted.set(`${gameId}|${d}`, only); return only; }
+    const chars = await load(gameId);
+    const traits = require('./model3d.cjs').traits(d);
+    const who = gp.whoIs(chars, traits.hashes) || byName(chars, gameId, d);
+    const found = who || donor ? { who, want: gp.missing(chars, who, { hashes: traits.gone, names: traits.names }), donor } : null;
+    if (who) {
+      if (look.faceless && look.noIris) found.want.face = chars[who].face; // 瞳孔從原版的臉部貼圖拿
+      found.want.parts.push(...chars[who].parts.filter((p) => look.bare.includes(p.ib) && !found.want.parts.includes(p)).map((p) => ({ ...p, textureOnly: true })));
+    }
+    if (found && gameId === DONOR.gameId && found.want.parts.some((p) => p.name === DONOR.part)) found.donor = null; // 有本人的臉就不用借
+    wanted.set(`${gameId}|${d}`, found);
+    return found;
+  };
+  /** 雜湊值對不上（遊戲改版、MOD 太舊）：用角色資料夾或 MOD 的名稱找 */
+  const byName = (chars, gameId, d) => {
+    const flat = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const all = new Map(Object.keys(chars).map((k) => [flat(k), k]));
+    const { matchCharacter, guessCharacter } = scanOptions(gameId, LIGHT);
+    for (const name of [path.basename(path.dirname(d)), path.basename(d)].map(scanner.cleanName)) {
+      const c = matchCharacter?.(name) || guessCharacter?.(name);
+      for (const n of [...(c?.names || []), c?.en, c?.name]) if (n && all.has(flat(n))) return all.get(flat(n));
+    }
+    return '';
+  };
+  const originalOf = (gameId, d) => {
+    const found = wanted.get(`${gameId}|${d}`);
+    if (!found) return null;
+    try {
+      const gp = require('./game-parts.cjs');
+      const have = gp.supported(gameId) ? gp.cached({ gameId, want: found.want, dir: partsDir() }) : { face: null, parts: [], textures: new Map() };
+      const lent = found.donor && gp.cached({ gameId: DONOR.gameId, want: found.donor, dir: partsDir() }).parts.find((p) => p.image);
+      const donor = lent && gp.readPart(lent.file);
+      return { donor: donor ? { ...donor, image: lent.image } : null, face: have.face, textures: have.textures, parts: have.parts.map((p) => ({ name: p.name, image: p.image, light: p.light, normalMap: p.normal, maps: require('./model3d.cjs').MAPS[gameId], face: gameId === 'SRMI', ...gp.readPart(p.file) })).filter((p) => p.index) };
+    } catch (e) { console.warn('原版部位讀不到，只畫 MOD 的：', e); return null; }
+  };
+  /** @returns null 認不出角色；否則 { who, bytes: 還要下載多少, count: 缺幾個部位 } */
+  ipcMain.handle('mods:originals', async (_e, gameId, modPath) => {
+    const d = modelDir(gameId, modPath);
+    const sign = (w) => (w ? JSON.stringify([w.want.parts.map((p) => `${p.vb}${p.name}${p.textureOnly || ''}`), w.want.face?.path, Boolean(w.donor)]) : '');
+    const before = d && sign(wanted.get(`${gameId}|${d}`));
+    const found = d && await wantOf(gameId, d);
+    if (!found) return null;
+    const gp = require('./game-parts.cjs');
+    const left = (g, want) => (!want || !gp.supported(g) || gp.cached({ gameId: g, want, dir: partsDir() }).complete ? 0 : gp.sizeOf(want));
+    return { who: found.who, changed: sign(found) !== before, count: found.want.parts.length + (found.want.face ? 1 : 0) + (found.donor ? 1 : 0), bytes: left(gameId, found.want) + left(DONOR.gameId, found.donor) };
+  });
+  ipcMain.handle('mods:originalsGet', async (_e, gameId, modPath) => {
+    const d = modelDir(gameId, modPath);
+    const found = d && (wanted.get(`${gameId}|${d}`) || await wantOf(gameId, d));
+    if (!found) return false;
+    const gp = require('./game-parts.cjs');
+    const { getText } = require('./net.cjs');
+    const fetchBuffer = async (url) => Buffer.from(await getText(url, { as: 'arrayBuffer', timeoutMs: 120000 }));
+    for (const [g, want] of [[gameId, found.want], [DONOR.gameId, found.donor]]) if (want?.face || want?.parts.length) await gp.ensure({ gameId: g, want, dir: partsDir(), fetchBuffer });
+    gp.trim(partsDir());
+    return true;
   });
 
   ipcMain.handle('mods:setPreview', async (e, gameId, modPath, src) => {

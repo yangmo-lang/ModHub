@@ -95,11 +95,11 @@ test('壞檔、缺檔、指到 MOD 外面的檔案：略過，不出錯', (t) =>
 });
 
 test('DDS 拿掉太大的幾層，剩下的內容不變', () => {
-  const sizes = [2048, 1024, 512].map((s) => (s / 4) ** 2 * 16);
+  const sizes = [4096, 2048, 1024].map((s) => (s / 4) ** 2 * 16);
   const head = Buffer.alloc(148);
-  head.write('DDS ', 0, 'latin1'); head.writeUInt32LE(2048, 12); head.writeUInt32LE(2048, 16); head.writeUInt32LE(3, 28); head.write('DX10', 84, 'latin1'); head.writeUInt32LE(99, 128);
-  const out = M.shrinkDds(Buffer.concat([head, ...sizes.map((n, i) => Buffer.alloc(n, i + 1))]));
-  assert.deepEqual([out.readUInt32LE(12), out.readUInt32LE(16), out.readUInt32LE(28), out[148], out.length], [1024, 1024, 2, 2, 148 + sizes[1] + sizes[2]]);
+  head.write('DDS ', 0, 'latin1'); head.writeUInt32LE(4096, 12); head.writeUInt32LE(4096, 16); head.writeUInt32LE(3, 28); head.write('DX10', 84, 'latin1'); head.writeUInt32LE(99, 128);
+  const out = M.shrinkDds(Buffer.concat([head, ...sizes.map((n, i) => Buffer.alloc(n, i + 1))]), 2048);
+  assert.deepEqual([out.readUInt32LE(12), out.readUInt32LE(16), out.readUInt32LE(28), out[148], out.length], [2048, 2048, 2, 2, 148 + sizes[1] + sizes[2]]);
   const plain = Buffer.from('not a dds');
   assert.equal(M.shrinkDds(plain), plain);
 });
@@ -166,7 +166,7 @@ test('終末地：部位自己的座標、起始頂點、認出遊戲後才畫�
   const m = M.readModel(d);
   assert.equal(m.parts.length, 1);
   const [p] = m.parts;
-  assert.deepEqual([p.normal, p.index.length, p.position[2], Math.round(p.uv[2] * 10)], [null, 6, 1, 9]); // 起始頂點 4：第二組，z = 1
+  assert.deepEqual([[...p.normal.slice(0, 3)], p.index.length, p.position[2], Math.round(p.uv[2] * 10)], [[0, 0, 1], 6, 1, 9]); // 起始頂點 4：第二組，z = 1
   assert.equal(m.images[p.image].name, 'b.dds'); // sRGB 的那一張
 });
 
@@ -180,7 +180,7 @@ test('終末地：交給框架呼叫的繪製清單；沒指定貼圖時看檔�
 /** 每個區塊都是同一個顏色的 BC7（模式 6）/ BC3 */
 function dds(file, [r, g, b], { code = 99, noisy = false, side = 64 } = {}) {
   const h = Buffer.alloc(148);
-  h.write('DDS ', 0, 'latin1'); h.writeUInt32LE(side, 12); h.writeUInt32LE(side, 16); h.writeUInt32LE(1, 28); h.write('DX10', 84, 'latin1'); h.writeUInt32LE(code, 128);
+  h.write('DDS ', 0, 'latin1'); h.writeUInt32LE(side, 12); h.writeUInt32LE(side, 16); h.writeUInt32LE(1, 28); h.writeUInt32LE(4, 80); h.write('DX10', 84, 'latin1'); h.writeUInt32LE(code, 128);
   const n = (side / 4) ** 2;
   const out = [h];
   for (let i = 0; i < n; i++) {
@@ -229,6 +229,171 @@ test('終末地：依繪製階段決定的部位與貼圖、用運算式決定�
   assert.deepEqual(see(2), [[1, 'b.dds']]);
 });
 
+test('終末地：八面體編碼的法線；和三角形方向不合的不用', (t) => {
+  const d = tmp(t);
+  const entry = '[TextureOverride_E]\nif $mod_enabled\nrun = CommandList_Draw_Component3\nendif\n';
+  writeEf(d, EF_DRAW('') + entry);
+  const f = path.join(d, 'Meshes', 'Component3_VB0.buf');
+  const b = fs.readFileSync(f);
+  const put = (x, y) => { for (let i = 0; i < 8; i++) b.writeUInt32LE((((Math.round(x * 511) & 1023) | ((Math.round(y * 511) & 1023) << 10)) >>> 0), i * 16 + 12); fs.writeFileSync(f, b); };
+  put(0.2, -0.1); // 大致朝 z
+  const n = [...M.readModel(d).parts[0].normal.slice(0, 3)].map((v) => Math.round(v * 100) / 100);
+  assert.ok(n[2] > 0.9 && n[0] > 0.2 && n[1] < -0.1 && Math.abs(Math.hypot(...n) - 1) < 0.02, n.join());
+  put(1, 0); // 平躺在面上：不可能是法線
+  assert.equal(M.readModel(d).parts[0].normal, null);
+});
+
+test('終末地：看綁了哪種格式的貼圖決定換哪一格；變數名是亂碼、[Constants] 拆成兩段也認得', (t) => {
+  const d = tmp(t);
+  const ini = '[CommandList9]\n$v5 = 0\nif ps->cb_size(6) == 14 && ps-t14->Format == 99 && ps-t15->Format == 83\n$v5 = 1\nelif ps-t0->Format == DXGI_FORMAT_BC7_UNORM_SRGB\n$v5 = 2\nendif\nif $v5 == 2\nps-t0 = ref Resource_B\nendif\n[CommandList_Draw_Component3]\nib = ref Resource_Component3_IB\nvb0 = ref Resource_Component3_VB0\nvb1 = ref Resource_Component3_VB1\nrun = CommandList9\ndrawindexed = 6, 0, 0\n[TextureOverride1]\nif $v1 && DRAW_TYPE == 4\ncommandlist\\EFMIv1\\callback_component_drawcustom = ref CommandList_Draw_Component3\nendif\n[Constants]\nglobal $v1 = 0\nglobal $v5 = 0\n';
+  writeEf(d, ini);
+  assert.equal(M.hasModel(d), true);
+  const m = M.readModel(d);
+  assert.deepEqual(m.parts.map((p) => m.images[p.image]?.name), ['b.dds']);
+});
+
+test('交給框架的貼圖不管取什麼名字；法線圖看內容，不是法線的不用', (t) => {
+  const d = tmp(t);
+  const ini = '[TextureOverrideXBodyA]\nib = ResourceXBodyAIB\nResource\\ZZMI\\Diffuse = ref ResourceCoat\nResource\\ZZMI\\NormalMap = ref ResourceCoatN\ndrawindexed = auto\n[ResourceCoat]\nfilename = coat.dds\n[ResourceCoatN]\nfilename = coatn.dds\n' + RES.replace(/\[ResourceXBodyADiffuse\][^[]*/, '');
+  write(d, ini);
+  dds(path.join(d, 'coat.dds'), [120, 60, 30]);
+  dds(path.join(d, 'coatn.dds'), [128, 126, 254], { code: 98 });
+  let m = M.readModel(d);
+  assert.deepEqual([m.images[m.parts[0].image].name, m.images[m.parts[0].bump].name], ['coat.dds', 'coatn.dds']);
+  dds(path.join(d, 'coatn.dds'), [230, 200, 200], { code: 98 });
+  m = M.readModel(d);
+  assert.equal(m.parts[0].bump, undefined);
+});
+
+test('光照圖：三款遊戲各自標明、別的遊戲不拿；圖集有大片底色時看用到的地方判斷法線圖', (t) => {
+  const d = tmp(t);
+  write(d, '[TextureOverrideXBodyA]\nib = ResourceXBodyAIB\nps-t3 = ResourceXBodyADiffuse\nps-t4 = ResourceXBodyANormalMap\nps-t5 = ResourceXBodyALightMap\ndrawindexed = auto\n[ResourceXBodyANormalMap]\nfilename = n.dds\n[ResourceXBodyALightMap]\nfilename = l.dds\n' + RES);
+  dds(path.join(d, 'n.dds'), [130, 124, 250], { code: 98 });
+  dds(path.join(d, 'l.dds'), [255, 0, 90], { code: 98 });
+  const name = (m, k) => m.images[m.parts[0][k]]?.name;
+  const zz = M.readModel(d, { game: 'ZZMI' });
+  assert.deepEqual([name(zz, 'bump'), name(zz, 'mat'), zz.parts[0].maps], ['n.dds', 'l.dds', 'ZZ']);
+  assert.equal(M.readModel(d, { game: 'SRMI' }).parts[0].maps, 'SR');
+  assert.deepEqual([M.readModel(d).parts[0].mat, M.readModel(d).parts[0].maps], [undefined, undefined]);
+});
+
+test('貼圖另外拿：只給得到 MOD 裡的圖', (t) => {
+  const d = tmp(t);
+  write(d, `[TextureOverrideXBodyA]\nib = ResourceXBodyAIB\ndrawindexed = auto\n${RES}`);
+  const m = M.readModel(d, { lazy: true });
+  assert.equal(m.images[0].data, undefined);
+  assert.equal(String(M.readImage(d, m.images[0].id)), 'png');
+  for (const bad of ['../up.png|1', 'mod.ini|1', '\\\\127.0.0.1\\x\\a.dds|1', 'C:/Windows/win.ini|1']) assert.throws(() => M.readImage(d, bad), /讀不到/);
+});
+
+/** 鳴潮：所有部位共用一組檔，單位公分，腳尖朝 +y；法線在 VectorBuffer 的後 4 個位元組 */
+function writeWw(d) {
+  const box = (x, y, z, sx, sy, sz) => [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]].map(([a, b, c]) => [x + a * sx, y + b * sy, z + c * sz]);
+  const tri = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 2, 3, 7, 2, 7, 6, 1, 2, 6, 1, 6, 5, 3, 0, 4, 3, 4, 7];
+  const all = [box(0, 0, 90, 20, 10, 80), box(0, 12, 2, 8, 14, 2)];
+  const mids = [[0, 0, 90], [0, 12, 2]];
+  const v = all.flat();
+  const pos = Buffer.alloc(v.length * 12);
+  const vec = Buffer.alloc(v.length * 8);
+  const tex = Buffer.alloc(v.length * 16);
+  v.forEach((p, i) => {
+    p.forEach((c, k) => pos.writeFloatLE(c, i * 12 + k * 4));
+    const m = mids[Math.floor(i / 8)];
+    const half = p.map((c, k) => c - m[k]);
+    const n = half.map((c, k) => Math.sign(c) * Math.abs(half[(k + 1) % 3] * half[(k + 2) % 3])); // 面越大影響越多
+    n.forEach((c, k) => vec.writeInt8(Math.round((c / Math.hypot(...n)) * 127), i * 8 + 4 + k));
+    tex.writeFloatLE((i % 8) / 8, i * 16); tex.writeFloatLE(((i * 3) % 8) / 8, i * 16 + 4);
+  });
+  fs.mkdirSync(path.join(d, 'Meshes'), { recursive: true });
+  const ix = [...tri, ...tri.map((k) => k + 8)];
+  for (let i = 0; i < ix.length; i += 3) { // 每一面都朝外
+    const [a, b, c] = [v[ix[i]], v[ix[i + 1]], v[ix[i + 2]]];
+    const m = mids[i < 36 ? 0 : 1];
+    const [p, q] = [b.map((x, k) => x - a[k]), c.map((x, k) => x - a[k])];
+    const n = [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+    if (n.reduce((s, x, k) => s + x * (a[k] + b[k] + c[k] - 3 * m[k]), 0) < 0) [ix[i + 1], ix[i + 2]] = [ix[i + 2], ix[i + 1]];
+  }
+  for (const [n, b] of [['Index', Buffer.from(new Uint32Array(ix).buffer)], ['Position', pos], ['Vector', vec], ['Texcoord', tex]]) fs.writeFileSync(path.join(d, 'Meshes', `${n}.buf`), b);
+  const r = (n, fmt, stride) => `[Resource${n}Buffer]\ntype = Buffer\nformat = ${fmt}\nstride = ${stride}\nfilename = Meshes/${n}.buf\n`;
+  const c = (n, start) => `[TextureOverrideComponent${n}]\nhash = d53c2cc7\nif $mod_enabled\nif ResourceMergedSkeleton !== null\nhandling = skip\nrun = CommandListOverrideSharedResources\ndrawindexed = 36, ${start}, 0\nendif\nendif\n`;
+  fs.writeFileSync(path.join(d, 'mod.ini'), `[Constants]\nglobal $mod_enabled = 0\n[CommandListOverrideSharedResources]\nib = ResourceIndexBuffer\nvb0 = ResourcePositionBuffer\nvb1 = ResourceVectorBuffer\nvb2 = ResourceTexcoordBuffer\n${c(0, 0)}${c(1, 36)}${r('Index', 'DXGI_FORMAT_R32_UINT', 12)}${r('Position', 'DXGI_FORMAT_R32G32B32_FLOAT', 12)}${r('Vector', 'DXGI_FORMAT_R8G8B8A8_SNORM', 8)}${r('Texcoord', 'DXGI_FORMAT_R16G16_FLOAT', 16)}[ResourceTexture0]\nfilename = Components-0 t=1.dds\n[ResourceTexture1]\nfilename = Components-1 t=2.dds\n`);
+  dds(path.join(d, 'Components-0 t=1.dds'), [200, 100, 50]);
+  dds(path.join(d, 'Components-1 t=2.dds'), [50, 100, 200]);
+}
+
+test('鳴潮：部位編號在段落名稱上、公分換成公尺、腳尖轉到正面、法線另外一個檔', (t) => {
+  const d = tmp(t);
+  writeWw(d);
+  assert.equal(M.hasModel(d), true);
+  const m = M.readModel(d);
+  assert.deepEqual(m.parts.map((p) => m.images[p.image]?.name), ['Components-0 t=1.dds', 'Components-1 t=2.dds']);
+  const foot = m.parts[1].position;
+  const ys = [...foot].filter((_, i) => i % 3 === 1);
+  assert.ok(Math.abs(Math.min(...ys) + 0.26) < 1e-4 && Math.max(...ys) < 0.03, ys.join());
+  assert.ok(m.parts.every((p) => p.normal && p.normal.every(Number.isFinite)));
+});
+
+test('名稱對不上部位的貼圖：座標不碰底色的那張才是', (t) => {
+  const d = tmp(t);
+  const verts = [];
+  for (let i = 0; i < 400; i++) verts.push([(i % 20) / 20 * 0.5, Math.floor(i / 20) / 20, 0]); // 座標落在左半邊（u 最多 0.45）
+  const ib = Array.from({ length: 1197 }, (_, i) => i % 400);
+  write(d, `[TextureOverrideXBodyA]\nib = ResourceXBodyAIB\ndrawindexed = auto\n[TextureOverride1]\nthis = ResourceT1\n[TextureOverride2]\nthis = ResourceT2\n[ResourceT1]\nfilename = left.dds\n[ResourceT2]\nfilename = right.dds\n${RES.replace(/\[ResourceXBodyADiffuse\][^[]*/, '')}`, { ib, verts });
+  const paint = (name, used) => {
+    dds(path.join(d, name), [255, 255, 255], { side: 1024 });
+    const b = fs.readFileSync(path.join(d, name));
+    dds(path.join(d, 'tmp.dds'), [90, 60, 30]);
+    dds(path.join(d, 'tmp2.dds'), [60, 90, 30]);
+    const ink = ['tmp.dds', 'tmp2.dds'].map((n) => fs.readFileSync(path.join(d, n)).subarray(148, 164));
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) if (used(x)) ink[(x + y) % 2].copy(b, 148 + (y * 256 + x) * 16);
+    fs.writeFileSync(path.join(d, name), b);
+  };
+  paint('left.dds', (x) => x < 128);
+  paint('right.dds', (x) => x >= 128);
+  const m = M.readModel(d);
+  assert.equal(m.images[m.parts[0].image]?.name, 'left.dds');
+  fs.rmSync(path.join(d, 'left.dds'));
+  assert.equal(M.readModel(d).parts[0].image, -1, '不像的寧可不配');
+});
+
+test('只換圖片的 MOD：列出可以看的圖，太多就挑一些', (t) => {
+  const d = tmp(t);
+  fs.writeFileSync(path.join(d, 'mod.ini'), Array.from({ length: 60 }, (_, i) => `[ResourceF${i}]\nfilename = ${i}.jpg`).join('\n') + '\n[ResourceUp]\nfilename = ..\\up.jpg\n');
+  for (let i = 0; i < 60; i++) fs.writeFileSync(path.join(d, `${i}.jpg`), Buffer.alloc(30000));
+  assert.deepEqual([M.hasModel(d), M.hasPictures(d)], [false, true]);
+  const { parts, pictures } = M.readModel(d);
+  assert.deepEqual([parts.length, pictures.length, new Set(pictures.map((p) => p.id)).size], [0, 24, 24]);
+});
+
+test('壞掉的座標、高度 0 的貼圖、奇怪的 stride：只略過那一部分，不會整個看不到', (t) => {
+  const d = tmp(t);
+  const f = path.join(d, 'z.dds');
+  dds(f, [0, 0, 0], { code: 78 });
+  const b = fs.readFileSync(f);
+  assert.equal(L.clearPart(b, new Float32Array([NaN, 0.5, Infinity, 0.1])), 0);
+  b.writeUInt32LE(0, 12);
+  assert.equal(L.clearPart(b, new Float32Array([0.5, 0.5])), 0);
+  fs.writeFileSync(f, b);
+  assert.equal(L.look(f), null);
+  const t0 = process.cpuUsage();
+  M.parseIni(`[A]\n${' '.repeat(200000)}x\na${' '.repeat(200000)}b\nk = v ;note`);
+  assert.ok(process.cpuUsage(t0).user / 1000 < 1000);
+  assert.deepEqual(M.parseIni('[A]\nK = v=1 ; note').get('a').lines, [{ k: 'k', v: 'v=1' }]);
+});
+
+test('透明的地方夠分明才鏤空', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-cut-'));
+  const f = path.join(d, 'a.dds');
+  dds(f, [200, 200, 200]);
+  const b = fs.readFileSync(f);
+  const uv = new Float32Array(200).map((_, i) => (i % 2 ? 0.5 : i / 200));
+  assert.equal(L.clearPart(b, uv), 0);
+  for (let i = 0; i < 64; i++) b.fill(0, 148 + (128 + i % 16) * 16 + 1, 148 + (128 + i % 16) * 16 + 16); // 中間那一列全透明
+  for (let x = 8; x < 16; x++) { const k = Buffer.alloc(16); let bits = 1n << 6n; for (let j = 0; j < 8; j++) bits |= 127n << BigInt(7 + j * 7); k.writeBigUInt64LE(bits & 0xffffffffffffffffn, 0); k.writeBigUInt64LE(bits >> 64n, 8); k.copy(b, 148 + (128 + x) * 16); }
+  assert.ok(Math.abs(L.clearPart(b, uv) - 0.5) < 0.05);
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
 test('網路路徑、MOD 外面的檔案：連打開都不打開', (t) => {
   const d = tmp(t);
   writeEf(d, EF_DRAW('ps-t16 = Resource_Net\nps-t17 = Resource_Up\n') + '[TextureOverride_X]\nif $mod_enabled\nrun = CommandList_Draw_Component3\nendif\n[Resource_Net]\nfilename = \\\\127.0.0.1\\x\\a.dds\n[Resource_Up]\nfilename = ..\\up.dds\n');
@@ -239,4 +404,52 @@ test('網路路徑、MOD 外面的檔案：連打開都不打開', (t) => {
   fs.statSync = (f, ...a) => { opened.push(String(f)); return stat(f, ...a); };
   assert.equal(M.readModel(d).parts.length, 1);
   assert.deepEqual(opened.filter((f) => !f.startsWith(d)), []);
+});
+
+test('原版部位：沒改的拼上去，貼圖可以在 MOD 外面；MOD 已經有自己的頭髮就不疊', (t) => {
+  const d = tmp(t);
+  write(d, `${RES}
+[TextureOverrideMiyabiHairIB]
+hash = 4FAABAAC
+run = CommandListHair
+[CommandListHair]
+handling = skip
+[TextureOverrideTagOnly]
+hash = 00000002
+$seen = 1
+[TextureOverrideXBodyA]
+hash = 00000001
+ib = ResourceXBodyAIB
+ps-t0 = ResourceXBodyADiffuse
+drawindexed = 6, 0, 0
+`);
+  const seen = M.traits(d);
+  assert.deepEqual([[...seen.hashes], [...seen.gone], seen.names], [['4faabaac', '00000002', '00000001'], ['4faabaac', '00000001'], ['textureoverridemiyabihairib', 'textureoverridexbodya']]);
+  const out = path.join(tmp(t), 'aaaaaaaa-A.dds');
+  fs.writeFileSync(out, 'DDS ');
+  const piece = (name, dz) => ({ name, image: out, face: true, position: new Float32Array([0, 0, dz, 1, 0, dz, 1, 1, dz]), normal: null, uv: new Float32Array(6), index: new Uint32Array([0, 1, 2]) });
+  const m = M.readModel(d, { lazy: true, original: { face: null, parts: [piece('Hair', 0), piece('Hair', 5), piece('HeadA', 9)] } });
+  const added = m.parts.filter((p) => p.game);
+  assert.deepEqual(added.map((p) => [p.position[2], Boolean(p.hair), Boolean(p.face)]), [[5, true, false], [9, false, true]]);
+  assert.match(m.images[added[0].image].id, /^\*[^/]+\/aaaaaaaa-A\.dds\|\d+$/);
+  assert.equal(M.readModel(d, { lazy: true }).parts.some((p) => p.game), false);
+});
+
+test('換了模型、沒換貼圖：用原版的貼圖；檔名是亂碼時照 ini 的名稱配對', (t) => {
+  const d = tmp(t);
+  write(d, '');
+  const far = Buffer.alloc(4 * 40);
+  for (let i = 0; i < 4; i++) far.writeFloatLE(50 + i, i * 40);
+  fs.writeFileSync(path.join(d, 'x1.buf'), far);
+  fs.renameSync(path.join(d, 'XPosition.buf'), path.join(d, 'q2.buf'));
+  fs.renameSync(path.join(d, 'XBodyA.ib'), path.join(d, 'z3.ib'));
+  fs.writeFileSync(path.join(d, 'z3.ib'), Buffer.from(new Uint32Array(Array.from({ length: 1200 }, (_, i) => [0, 1, 2, 0, 2, 3][i % 6])).buffer));
+  const buf = (name, file, stride) => `[${name}]\ntype = Buffer\nstride = ${stride}\nfilename = ${file}\n`;
+  fs.writeFileSync(path.join(d, 'mod.ini'), `[TextureOverrideFace]\nhash = 83162307\nmatch_first_index = 138\nhandling = skip\nib = ResourceFace_IB\ndrawindexed = auto\n[ResourceFace_IB]\ntype = Buffer\nformat = DXGI_FORMAT_R32_UINT\nfilename = z3.ib\n${buf('ResourceHairPosition', 'x1.buf', 40)}${buf('ResourceFacePosition', 'q2.buf', 40)}${buf('ResourceFaceTexcoord', 'XTexcoord.buf', 12)}`);
+  const plain = M.readModel(d, { lazy: true });
+  assert.deepEqual([plain.parts.length, plain.parts[0].position[3], plain.parts[0].image, plain.bare], [1, 1, -1, ['83162307']]);
+  const face = path.join(tmp(t), 'bbbbbbbb-A.dds');
+  fs.writeFileSync(face, 'DDS ');
+  const m = M.readModel(d, { lazy: true, original: { parts: [], textures: new Map([['83162307', [face, null]]]) } });
+  assert.match(m.images[m.parts[0].image].id, /^\*[^/]+\/bbbbbbbb-A/);
 });

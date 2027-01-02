@@ -18,7 +18,7 @@ const RandomDialog = lazyRetry(() => import('./RandomDialog.jsx'));
 const ShotPicker = lazyRetry(() => import('./ShotPicker.jsx'));
 const ModelDialog = lazyRetry(() => import('./ModelDialog.jsx'));
 const FillPreviews = lazyRetry(() => import('./FillPreviews.jsx'));
-const MODEL_GAMES = new Set(['GIMI', 'SRMI', 'ZZMI', 'EFMI']); // 讀得懂模型格式的遊戲（electron/model3d.cjs）
+const MODEL_GAMES = new Set(['GIMI', 'SRMI', 'ZZMI', 'EFMI', 'WWMI', 'EFF']); // 讀得懂模型格式的遊戲（electron/model3d.cjs）
 const UpdateFileDialog = lazyRetry(() => import('./UpdateFileDialog.jsx'));
 const LinkDialog = lazyRetry(() => import('./LinkDialog.jsx'));
 
@@ -442,8 +442,8 @@ export default function LocalView({
   function trashSelected() { return bulk(() => api.trashMany(scanId, paths()), '刪除', true); }
 
   const findPrevious = (m) => {
+    if (MODEL_GAMES.has(scanId)) api.modHasModel?.(scanId, m.path).then((kind) => { if (kind) setCtxMenu((c) => (c?.mod.path === m.path ? { ...c, model: kind } : c)); }).catch(() => {});
     if (isEff) return;
-    if (MODEL_GAMES.has(scanId)) api.modHasModel?.(scanId, m.path).then((ok) => { if (ok) setCtxMenu((c) => (c?.mod.path === m.path ? { ...c, model: true } : c)); }).catch(() => {});
     api.backupsPrevious?.(gameId, m.path).then((prev) => { if (prev) setCtxMenu((c) => (c?.mod.path === m.path ? { ...c, prev } : c)); }).catch(() => {});
   };
   const goBack = (m, prev) => act(async () => {
@@ -659,7 +659,7 @@ export default function LocalView({
           ...(!data.missing && data.modsDir ? [
             { label: '🩺 檢查 MOD', title: '找出缺檔、缺少前置 MOD、不會載入或重複安裝的 MOD，看每個 MOD 占多少空間', onClick: () => setShowHealth(true) },
             !isEff && { label: '🎲 隨機換裝', title: '每個角色隨機挑一個 MOD 啟用', disabled: busy, onClick: () => setShowRandom(true) },
-            noPreview.length > 0 && { label: `🖼 補上預覽圖（${noPreview.length}）`, title: '用 3D 模型替沒有預覽圖的 MOD 拍一張', disabled: busy, onClick: () => setFilling(noPreview) },
+            noPreview.length > 0 && { label: `🖼 補上預覽圖（${noPreview.length}）`, title: '用 MOD 自己的 3D 模型或圖片，替沒有預覽圖的 MOD 補一張', disabled: busy, onClick: () => setFilling(noPreview) },
             { label: '🕰 備份管理', title: '檢視或還原更新 MOD 時自動建立的舊版備份', onClick: () => onShowSettings?.('MOD 備份') },
             { label: '📂 打開 Mods 資料夾', onClick: () => api.openPath(scanId, data.modsDir) },
           ] : []),
@@ -802,7 +802,7 @@ export default function LocalView({
             {!isEff && <button role="menuitem" disabled={busy} onClick={run(() => setRenameReq((r) => ({ id: m.id, n: r.n + 1 })))}>重新命名</button>}
             {(m.preview || m.previews?.length > 0) && <button role="menuitem" onClick={run(() => setLightboxMod(m))}>檢視大圖…</button>}
             <button role="menuitem" disabled={busy} onClick={run(() => setShotFor(m))}>換預覽圖…</button>
-            {ctxMenu.model && <button role="menuitem" onClick={run(() => setModelFor(m))}>3D 預覽…</button>}
+            {ctxMenu.model && <button role="menuitem" onClick={run(() => setModelFor(m))}>{ctxMenu.model === 'pictures' ? '看 MOD 的圖片…' : '3D 預覽…'}</button>}
             {!isEff && <button role="menuitem" disabled={busy} onClick={run(() => setTagging([m]))}>標籤與備註…</button>}
             {!isEff && <button role="menuitem" disabled={busy} onClick={run(() => setPicker({ mode: 'move', mod: m }))}>移動到分類…</button>}
             {hasKeys && <button role="menuitem" onClick={run(() => setKeysFor(m))}>按鍵說明…</button>}

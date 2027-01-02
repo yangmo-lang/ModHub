@@ -300,8 +300,19 @@ body.video-body { overflow: hidden; }
 
 /* ---- 3D 預覽 ---- */
 .noimg > div { display: grid; gap: 8px; justify-items: center; }
-.model-modal { width: min(760px, 94vw); }
-.model-stage { position: relative; height: min(58vh, 680px); border-radius: 10px; overflow: hidden; background: #20242e; }
+.model-modal { width: min(1100px, 94vw); }
+.model-stage[hidden] { display: none; }
+.model-pictures { display: grid; gap: 10px; }
+.model-picture { width: 100%; height: min(56vh, 720px); object-fit: contain; border-radius: 10px; background: #20242e; }
+.model-strip { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+.model-strip button { flex: none; width: 76px; height: 56px; padding: 0; border: 2px solid transparent; border-radius: 8px; overflow: hidden; background: #20242e; cursor: pointer; }
+.model-strip button[aria-pressed='true'] { border-color: var(--accent); }
+.model-strip img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.model-views { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: rgba(12, 14, 20, .62); }
+.model-views button { border: 0; border-radius: 999px; padding: 5px 13px; background: none; color: #d5d9e6; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.model-views button:hover { background: rgba(255, 255, 255, .1); }
+.model-views button.on { background: var(--accent, #5b6cff); color: #fff; }
+.model-stage { position: relative; height: min(64vh, 860px); border-radius: 10px; overflow: hidden; background: #20242e; }
 
 .fill-stage { height: min(44vh, 420px); pointer-events: none; }
 .fill-stage[hidden] { display: none; }
@@ -309,4 +320,5 @@ body.video-body { overflow: hidden; }
 .model-modal .model-switches label { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; font-size: 13px; }
 .model-stage canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
 .model-stage canvas:active { cursor: grabbing; }
+.model-busy { position: absolute; left: 12px; top: 12px; padding: 5px 12px; border-radius: 999px; background: rgba(12, 14, 20, .62); color: #d5d9e6; font-size: 13px; }
 .model-note { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; color: #c9cede; font-size: 13px; pointer-events: none; }

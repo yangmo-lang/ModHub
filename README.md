@@ -126,8 +126,8 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 
 - 讀取 `%APPDATA%\XXMI Launcher\<SRMI|WWMI|ZZMI|EFMI|GIMI>\Mods`（終末地也可以切到 EFF，見 [EFF](#effendfield-framework)）
 - 目錄慣例與 QAQ Manager 相同：`Mods\<角色>\<MOD>`，角色封面 `_cover.*`；有安裝 QAQ Manager 時讀取它的角色名單來辨識分類（唯讀）
-- **3D 預覽**（卡片右鍵；原神、星鐵、絕區零、終末地）：不開遊戲看模型，會改變外觀的選項可以直接切換，按「進遊戲就用這個造型」才會改 ini 預設值（先備份）；也能把畫面存成預覽圖
-- **補上預覽圖**（「⋯」選單）：替沒有預覽圖的 MOD 各用 3D 模型拍一張，已有圖的不動
+- **3D 預覽**（卡片右鍵；原神、星鐵、絕區零、終末地（XXMI 與 EFF）、鳴潮；只換圖片的 MOD 直接看圖）：勾「用遊戲原版補上」會從社群整理的資料庫下載該角色原版的頭髮、身體、臉與貼圖（原神、星鐵、絕區零；存在 `game-parts`，可在儲存空間清掉）；絕區零、終末地沒有臉的模型可以下載，借一張星鐵的臉換上角色自己的瞳孔；沒勾的話臉和頭髮補一個通用的；金屬、光澤、遮蔽照各遊戲的 LightMap 與法線圖畫，整套塞在一張大圖的近看用原始解析度；不開遊戲看模型，會改變外觀的選項可以直接切換，按「進遊戲就用這個造型」才會改 ini 預設值（先備份）；也能把畫面存成預覽圖
+- **補上預覽圖**（「⋯」選單）：替沒有預覽圖的 MOD 各用 3D 模型拍一張（只換圖片的用最大那張），已有圖的不動
 - 啟用 / 停用 = 資料夾加 / 去 `DISABLED_` 前綴（3DMigoto 會略過），遊戲內按 F10 重新載入
 - 刪除：確認後把 MOD 資料夾移到資源回收筒（可還原）
 - 自動監看 Mods 資料夾：在檔案總管新增 / 刪除 / 改名 MOD 後，清單自動更新（`electron/watcher.cjs`）
@@ -1119,7 +1119,9 @@ MaaEnd 的目標清單只有已收錄的五星、六星，程式也只替五星�
 | `hoyo-daily.cjs`、`hoyo-daily-main.cjs` | HoYoLAB 即時便籤、每日簽到（含定時，終末地走 SKPORT）、兌換碼 |
 | `backups.cjs` | 更新時被取代的舊版：列出、還原、清理 |
 | `texture-look.cjs` | 抽樣看貼圖內容，分辨顏色貼圖和發光圖、雜訊圖、遮罩（終末地 3D 預覽用） |
-| `model3d.cjs` | 讀 MOD 的 3D 模型（原神、星鐵、絕區零、終末地）：照 ini 的預設開關決定畫哪些；畫面在 `src/lib/modelView.js`、`src/lib/dds.js` |
+| `game-parts.cjs` | 3D 預覽的原版部位：從 GitHub 的 GI／SR／ZZ-Model-Importer-Assets 認角色、找出 MOD 沒換的部位、下載並轉成精簡快取（不隨程式附帶） |
+| `model-eff.cjs`、`face-maker.cjs` | EFF 格式的模型；替沒附臉、頭髮的 MOD 補上通用的臉與頭髮（形狀由公式產生，不含遊戲模型） |
+| `model3d.cjs` | 讀 MOD 的 3D 模型（原神、星鐵、絕區零、終末地、鳴潮）：照 ini 的預設開關決定畫哪些；畫面在 `src/lib/modelView.js`、`src/lib/modelShaders.js`、`src/lib/dds.js` |
 | `translate.cjs` | MOD 說明翻譯、名詞保護 |
 | `local-translate.cjs`、`local-translate-worker.cjs`、`translate-main.cjs` | 離線翻譯：下載模型、背景執行緒、IPC |
 | `launcher.cjs`、`epic.cjs` | 透過 XXMI 啟動、Epic 版處理 |

@@ -63,16 +63,17 @@ test('清除資料快取：清掉圖鑑與養成資料表快取，但保留使�
   put('planner/preview-endfield.json', 66); // 要登入才抓得到，養成裡的預覽角色靠它：不是快取
   put('online-list-cache.json', 100);
   put('showcase/hsr.json', 250);
+  put('game-parts/SRMI/aaaaaaaa-A.part', 120);
   put('gacha/SRMI/_meta/bannerhistory.json', 150);
   put('gacha/SRMI/uid1.json', 88);
   put('archive/SRMI/a.7z', 222);
   put('downloads/j1/a.zip', 333);
   const before = await storage.usage(s.dir);
-  assert.equal(before.dataCache, 1700);
+  assert.equal(before.dataCache, 1820);
   assert.equal(before.archives, 222);
   assert.equal(before.temp, 333);
   const r = await storage.clearDataCache({ userDataDir: s.dir });
-  assert.equal(r.freed, 1700);
+  assert.equal(r.freed, 1820);
   assert.equal(fs.existsSync(path.join(s.dir, 'planner/plans.json')), true);
   assert.equal(fs.existsSync(path.join(s.dir, 'planner/preview-endfield.json')), true);
   assert.equal(fs.existsSync(path.join(s.dir, 'gacha/SRMI/uid1.json')), true);

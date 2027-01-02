@@ -1,7 +1,7 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { RGBA_BPTC_Format, RGBAFormat } from 'three';
 import { parseDds } from '../lib/dds.js';
-import { upright } from '../lib/modelView.js';
+import { orient, upright } from '../lib/modelView.js';
 
 const dds = ({ w = 8, h = 8, mips = 1, four = 'DX10', code = 99, body }) => {
   const head = new Uint8Array(four === 'DX10' ? 148 : 128);
@@ -31,4 +31,22 @@ it('方向：Z 朝上的轉成 Y 朝上', () => {
   expect([...upright([p])(p.position)].map((x) => Math.round(x * 10) / 10 + 0)).toEqual([0, 0, 0, -1, 2, -0.2]);
   const y = { position: new Float32Array([0, 0, 0, 1, 2, 0.5]) };
   expect([...upright([y])(y.position)].slice(3)).toEqual([-1, 2, 0.5]);
+});
+
+describe('正反面與描邊用的法線', () => {
+  const tri = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, -1]);
+  const index = new Uint32Array([0, 1, 2, 3, 5, 4]);
+  it('三角形方向和法線相反時整個翻過來，一致時不動', () => {
+    const up = new Float32Array(18).map((_, i) => (i % 3 === 2 ? 1 : 0));
+    const one = new Uint32Array([0, 1, 2]);
+    expect(orient(tri, up, one).index).toBe(one);
+    const down = up.map((v) => -v);
+    expect([...orient(tri, down, one).index]).toEqual([0, 2, 1]);
+  });
+  it('同一個位置的點共用平均法線，接縫不會裂開', () => {
+    const n = new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 1, 0, 0]);
+    const { smooth } = orient(tri, n, index);
+    expect([...smooth.slice(3, 6)]).toEqual([...smooth.slice(9, 12)]);
+    expect(smooth[3]).toBeCloseTo(Math.SQRT1_2);
+  });
 });

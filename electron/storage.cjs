@@ -55,11 +55,12 @@ async function gachaMetaItems(userDataDir) {
   return out;
 }
 
-/** 圖鑑、養成資料表、展示櫃對照表、抽卡卡池中繼資料與線上列表等可重建的資料快取 */
+/** 圖鑑、養成資料表、展示櫃對照表、原版模型零件、抽卡卡池中繼資料與線上列表等可重建的資料快取 */
 async function dataCacheSize(userDataDir) {
   let n = await folderSize(path.join(userDataDir, 'codex'));
   n += await folderSize(path.join(userDataDir, 'planner', 'model-cache'));
   n += await folderSize(path.join(userDataDir, 'showcase'));
+  n += await folderSize(path.join(userDataDir, 'game-parts'));
   for (const x of await gachaMetaItems(userDataDir)) n += await (x.dir ? folderSize(x.path) : fileSize(x.path));
   for (const f of DATA_CACHE_FILES) n += await fileSize(path.join(userDataDir, f));
   for (const f of await plannerCacheFiles(userDataDir)) n += await fileSize(f);
@@ -94,7 +95,7 @@ async function usage(userDataDir) {
     else if (e.name === 'archive') addDir('archives', full);
     else if (e.name === 'downloads' || e.name === 'staging') addDir('temp', full);
     else if (ROOT_CACHE_DIRS.has(e.name)) addDir('cache', full);
-    else if (e.name === 'codex' || e.name === 'showcase') addDir('dataCache', full);
+    else if (e.name === 'codex' || e.name === 'showcase' || e.name === 'game-parts') addDir('dataCache', full);
     else if (e.name === 'planner') {
       jobs.push((async () => {
         let sub;
@@ -193,7 +194,7 @@ async function clearCache({ session, userDataDir, isOnline = () => true, isBusy 
   return { freed: Math.max(0, before - await cacheSize(userDataDir)), skipped };
 }
 
-/** 清除圖鑑、養成資料表、展示櫃對照表與線上列表快取（不動使用者的養成計畫、抽卡紀錄與登入） */
+/** 清除圖鑑、養成資料表、展示櫃對照表、原版模型零件與線上列表快取（不動使用者的養成計畫、抽卡紀錄與登入） */
 async function clearDataCache({ userDataDir, isOnline = () => true }) {
   if (!isOnline()) throw new Error('目前沒有網路，清掉資料快取後圖鑑與養成會讀不到，連上網路後再清');
   const before = await dataCacheSize(userDataDir);
@@ -201,6 +202,7 @@ async function clearDataCache({ userDataDir, isOnline = () => true }) {
   await rm(path.join(userDataDir, 'codex'));
   await rm(path.join(userDataDir, 'planner', 'model-cache'));
   await rm(path.join(userDataDir, 'showcase'));
+  await rm(path.join(userDataDir, 'game-parts'));
   for (const x of await gachaMetaItems(userDataDir)) await rm(x.path);
   for (const f of DATA_CACHE_FILES) await rm(path.join(userDataDir, f));
   for (const f of await plannerCacheFiles(userDataDir)) await rm(f);
