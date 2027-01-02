@@ -79,8 +79,9 @@
 .elev-list { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
 .elev-list li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 6px; border-radius: 6px; }
 .elev-list li:hover { background: var(--panel-2); }
-.elev-ok { color: var(--ok, #3fb950); }
-.elev-outdated { color: var(--warn, #d29922); }
+.elev-ok { color: var(--on); }
+.elev-outdated { color: #d29922; }
+[data-theme='light'] .elev-outdated { color: #a34700; }
 
 
 /* MaaEnd 任務選項 */

@@ -142,3 +142,17 @@ test('免安裝版：查 GitHub 版號，下載只開發布頁，不能自己安
   assert.match(e.error, /HTTP 404/);
   assert.ok(e.checkedAt, '失敗也記時間，不會一直重查');
 });
+
+test('已經知道有新版：之後一次檢查沒連上不讓提示消失；安裝不起來的錯誤照樣要講', async (t) => {
+  const h = setup(t);
+  h.updater.next = ['update-available', { version: '1.1.0' }];
+  await h.call('check');
+  h.updater.next = ['error', new Error('net::ERR_INTERNET_DISCONNECTED')];
+  h.updater.checkForUpdates = async function check() { this.emit('checking-for-update'); this.emit(...this.next); throw this.next[1]; };
+  const s = await h.call('check');
+  assert.deepEqual([s.status, s.latest], ['available', '1.1.0']);
+  h.updater.emit('update-downloaded', { version: '1.1.0' });
+  h.updater.emit('error', new Error('No update filepath provided'));
+  const bad = await h.call('state');
+  assert.deepEqual([bad.status, bad.error], ['error', 'No update filepath provided']);
+});

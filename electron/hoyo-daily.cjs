@@ -97,7 +97,7 @@ function parseNote(gameId, d, now = Date.now()) {
       { label: '每日委託', value: `${n(d.finished_task_num ?? tasks.finished_num)}/${n(d.total_task_num ?? tasks.total_num)}${(d.is_extra_task_reward_received ?? tasks.is_extra_task_reward_received) ? '（已領獎）' : ''}`, done: !!(d.is_extra_task_reward_received ?? tasks.is_extra_task_reward_received) },
       d.max_home_coin > 0 && { label: '洞天寶錢', value: `${n(d.current_home_coin)}/${n(d.max_home_coin)}`, done: n(d.current_home_coin) < n(d.max_home_coin) },
       d.resin_discount_num_limit != null && { label: '本週首領減半', value: `剩 ${n(d.remain_resin_discount_num)}/${n(d.resin_discount_num_limit)}`, done: n(d.remain_resin_discount_num) === 0 },
-      t?.reached != null && { label: '參量質變儀', value: t.reached ? '可以使用' : `${n(t.Day) ? `${n(t.Day)} 天` : ''}${n(t.Hour) ? `${n(t.Hour)} 小時` : ''}${!n(t.Day) && !n(t.Hour) ? `${n(t.Minute)} 分` : ''}後`, done: !t.reached },
+      t?.reached != null && { label: '參量質變儀', value: t.reached ? '可以使用' : `${[n(t.Day) && `${n(t.Day)} 天`, n(t.Hour) && `${n(t.Hour)} 小時`].filter(Boolean).join(' ') || `${n(t.Minute)} 分`}後`, done: !t.reached },
     ].filter(Boolean),
     expeditions: { done: ex.filter((e) => e.status === 'Finished' || n(e.remained_time) <= 0).length, total: n(d.max_expedition_num) || ex.length, nextAt: left.length ? now + Math.max(...left) * 1000 : null },
   };

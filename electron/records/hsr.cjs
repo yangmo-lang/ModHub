@@ -55,7 +55,7 @@ function hsrChallenge(key, title, d, period) {
       ]).join(' · '),
       time,
       teams: nodes.map((n, i) => ({
-        label: `${i ? '下半' : '上半'}${key !== 'moc' && n.score != null ? ` · ${n.score} 分` : ''}${n.boss_defeated ? ' · 擊破' : ''}`,
+        label: `${i ? '下半' : '上半'}${key !== 'moc' && n.score != null ? ` · ${n.score} 分` : ''}${n.boss_defeated ? ' · 已擊破' : ''}`,
         members: (n.avatars || []).map(hsrMember),
       })).filter((t) => t.members.length),
     };

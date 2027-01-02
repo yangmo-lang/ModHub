@@ -10,7 +10,10 @@ const { fsError } = require('./scanner.cjs');
 const { listInis, parseKeyBinds, distinctLabels, decodeIni } = require('./keybinds.cjs');
 
 const ORIG_EXT = '.modhub-orig';
-const DECL_RE = /^(\s*)((?:global\s+)?(?:persist\s+)?)(\$[\w.]+)(\s*=\s*)([^\s;]+)(.*)$/i;
+// 「global persist $變數」不寫初始值也可以，就是 0
+const DECL_RE = /^(\s*)((?:(?:global|persist)\s+)*)(\$[\w.]+)(?:(\s*=\s*)([^\s;]+))?(.*)$/i;
+/** 把宣告那一行的值換掉；v 是 null 就還原成沒寫值 */
+const withValue = (m, v) => `${m[1]}${m[2]}${m[3]}${v === null ? '' : `${m[4] ?? ' = '}${v}`}${m[6]}`;
 const NUM_RE = /^-?\d+(\.\d+)?$/;
 
 /** [Constants] 裡的變數宣告 → [{ name, value, persist, line }]（line 從 0 起算） */
@@ -19,12 +22,15 @@ function parseConstants(text) {
   let inConst = false;
   String(text || '').split(/\r?\n/).forEach((raw, i) => {
     const t = raw.trim();
-    const sec = /^\[([^\]]+)\]/.exec(t);
+    const sec = /^\[([^\]]+)/.exec(t);
     if (sec) { inConst = /^constants$/i.test(sec[1].trim()); return; }
     if (!inConst || !t || t.startsWith(';')) return;
     const m = DECL_RE.exec(raw);
-    if (!m) return;
-    out.push({ name: m[3], value: m[5], persist: /persist/i.test(m[2]), line: i });
+    if (!m || (m[5] === undefined && (!m[2] || !/^\s*(?:;|$)/.test(m[6])))) return;
+    const c = { name: m[3], value: m[5] ?? '0', persist: /persist/i.test(m[2]), line: i, ...(m[5] === undefined && { bare: true }) };
+    // 先宣告、下一行才給值：以給值的那一行為準
+    const at = m[2] ? -1 : out.findIndex((x) => x.bare && x.name.toLowerCase() === c.name.toLowerCase());
+    if (at >= 0) out.splice(at, 1, { ...c, persist: out[at].persist }); else out.push(c);
   });
   return out;
 }
@@ -164,7 +170,7 @@ function setOption(modDir, importerDir, file, name, value) {
   const next = replaceLine(latin, decl.line, (line) => {
     const m = DECL_RE.exec(line);
     if (!m || m[3].toLowerCase() !== decl.name.toLowerCase()) return null;
-    return `${m[1]}${m[2]}${m[3]}${m[4]}${v}${m[6]}`;
+    return withValue(m, v);
   });
   if (next === null) throw new Error('ini 內容跟讀取時不一樣，請重新開啟');
   const orig = ini + ORIG_EXT;
@@ -217,18 +223,19 @@ function restoredIni(ini, orig) {
   let cur;
   try { cur = fs.readFileSync(ini); } catch { return orig; }
   const was = new Map();
-  for (const c of parseConstants(decodeIni(orig))) if (!was.has(c.name.toLowerCase())) was.set(c.name.toLowerCase(), c.value);
+  for (const c of parseConstants(decodeIni(orig))) if (!was.has(c.name.toLowerCase())) was.set(c.name.toLowerCase(), c);
   const seen = new Set();
   let latin = cur.toString('latin1');
   for (const c of parseConstants(decodeIni(cur))) {
     const key = c.name.toLowerCase();
-    const v = was.get(key);
+    const old = was.get(key);
     if (seen.has(key)) continue; // 同名的只有第一個會被改過
     seen.add(key);
-    if (v === undefined || v === c.value) continue;
+    if (!old || (old.value === c.value && Boolean(old.bare) === Boolean(c.bare))) continue;
+    const v = old.bare ? null : old.value;
     latin = replaceLine(latin, c.line, (line) => {
       const m = DECL_RE.exec(line);
-      return m ? `${m[1]}${m[2]}${m[3]}${m[4]}${v}${m[6]}` : null;
+      return m ? withValue(m, v) : null;
     }) ?? latin;
   }
   return Buffer.from(latin, 'latin1');

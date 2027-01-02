@@ -27,7 +27,7 @@ const { Converter } = require('opencc-js');
 const toTw = Converter({ from: 'cn', to: 'tw' });
 const toCn = Converter({ from: 'tw', to: 'cn' });
 /** 只有簡體專用字、沒有繁體專用字的，是要拿來比對官方資料的，不是介面文字 */
-const isData = (s) => [...s].some((c) => toTw(c) !== c && !/[里后面干台制只周系面游群]/.test(c)) && ![...s].some((c) => toCn(c) !== c);
+const isData = (s) => [...s].some((c) => toTw(c) !== c && !/[里后面干台制只周系面游群岩]/.test(c)) && ![...s].some((c) => toCn(c) !== c);
 
 function isLog(p) {
   // console.warn('…')、logger.write('…')：只寫進紀錄檔
@@ -95,7 +95,7 @@ function buildT2s(keys) {
   }
   // 介面文字裡寫在引號中的字（按「設定」）：簡中要轉；其他引號裡的是使用者取的名字，不轉
   const quoted = [...new Set(keys.flatMap((k) => [...k.matchAll(/「([^「」{}]*)」/g)].map((m) => m[1])).filter((s) => CJK.test(s)))].sort();
-  return { quoted, phrases: Object.fromEntries(Object.entries({ ...phrases, ...own }).filter(([a, b]) => a !== b || plain(a) !== a).sort(([a], [b]) => (a < b ? -1 : 1))), chars };
+  return { quoted, phrases: Object.fromEntries(Object.entries({ ...phrases, ...own }).filter(([a, b]) => a !== b || plain(a) !== a || Object.keys(phrases).some((p) => p !== a && a.includes(p))).sort(([a], [b]) => (a < b ? -1 : 1))), chars };
 }
 
 if (require.main === module) {

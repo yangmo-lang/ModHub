@@ -53,10 +53,10 @@ export function todayBooks(now = new Date()) {
   return SERIES.map((row) => row[slot]);
 }
 
-/** 「今天可刷」或「週二、五」 */
+/** 「今天可刷」或「週二、週五」 */
 export function dayText(info, now = new Date()) {
   if (!info) return '';
   const d = gameWeekday(now);
   if (info.days.includes(d)) return '今天可刷';
-  return `週${info.days.filter((x) => x !== 0).map((x) => DAY_NAMES[x]).join('、')}`;
+  return info.days.filter((x) => x !== 0).map((x) => `週${DAY_NAMES[x]}`).join('、');
 }

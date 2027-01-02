@@ -65,6 +65,7 @@ function namespaced(raw) {
   if (r) add('resource', r[1], 'right');
   return out;
 }
+const ODD_NAME = /[\s(),;]/; // 名稱含這些字時 TOKEN 切不完整，要用全文比對
 const TOKEN = /resource[^\s=;,()\\]*/gi;
 
 /**
@@ -128,7 +129,7 @@ function checkIniText(text) {
     for (const m of right.matchAll(TOKEN)) uses.add(m[0].split('->')[0]);
   });
   close(lines.length);
-  return { issues, refs, uses, spaced: refs.some((r) => /\s/.test(r.section)) ? String(text).toLowerCase() : '', namespace, needs };
+  return { issues, refs, uses, spaced: refs.some((r) => ODD_NAME.test(r.section)) ? String(text).toLowerCase() : '', namespace, needs };
 }
 
 /**
@@ -308,7 +309,7 @@ function checkMod(modDir, { index = null, importerDir = '', cache = null, checkF
       if (/^[a-z]+:\\|^\\\\|\$|%/i.test(ref.file)) continue; // 絕對路徑、變數：不檢查
       const local = ref.file.replace(/\\/g, path.sep);
       const target = ref.target ??= path.resolve(path.dirname(ini), local); // 記在快取的解析結果上：ini 沒變就不用每次重算
-      const firstPos = /\s/.test(ref.section) ? spaced.indexOf(ref.section) : -1;
+      const firstPos = ODD_NAME.test(ref.section) ? spaced.indexOf(ref.section) : -1;
       const used = uses.has(ref.section) || (firstPos >= 0 && spaced.indexOf(ref.section, firstPos + ref.section.length) >= 0);
       const t = targets.get(target);
       if (!t) targets.set(target, { ref, local, used });
@@ -363,7 +364,7 @@ function bundledFixes(modDir, index, importerDir, own = [], iniTexts = null) {
 
 /** 沒有 .ini 的資料夾：盡量說清楚是哪一種情況、該怎麼做 */
 function explainNoIni(modDir, index, importerDir, own = []) {
-  const files = [...index.keys()].map((f) => path.relative(path.resolve(modDir).toLowerCase(), f));
+  const files = [...index.keys()].map((f) => path.relative(path.resolve(modDir).toLowerCase(), f)).filter((f) => path.basename(f) !== 'desktop.ini');
   const fixes = files.filter((f) => /(^|[\\/])shaderfixes[\\/][^\\/]+\.(txt|ini)$/i.test(f) || /-(vs|ps|cs|gs|hs|ds)(_replace)?\.txt$/i.test(f));
   if (fixes.length) {
     const placed = (f) => path.join(importerDir, 'ShaderFixes', path.basename(f));

@@ -42,7 +42,16 @@ function validateShare(data, gameId) {
  * @returns [{ ...shared, status: 'have' | 'download' | 'missing', localKey, localName }]
  *   have：本機有（先比線上來源，再比位置，最後比名稱）；download：沒有但知道來源；missing：沒有也不知道來源
  */
-function matchShare(share, mods) {
+function matchShare(share, mods, charOf = () => null) {
+  // 不同角色常有同名的造型（Swimsuit）：兩邊都認得出角色、或都有線上來源而且不同，就不是同一個
+  const folder = (x) => x.category || String(x.key || '').split('/').slice(0, -1).join('/');
+  const sameMod = (s, m) => {
+    const [a, b] = [charOf(folder(s)), charOf(folder(m))];
+    if (a && b && String(a) !== String(b)) return false;
+    return !(s.origin?.modId && m.origin?.modId) || (s.origin.source === m.origin.source && String(s.origin.modId) === String(m.origin.modId));
+  };
+  const fileOf = (x) => `${x.origin?.source}:${x.origin?.modId}:${x.origin?.fileId || ''}`;
+  const wanted = new Set(share.mods.filter((s) => s.origin?.fileId).map(fileOf));
   const byOrigin = new Map();
   const byKey = new Map();
   const byName = new Map();
@@ -53,15 +62,15 @@ function matchShare(share, mods) {
     }
     byKey.set(m.key.toLowerCase(), m);
     const n = cleanName(m.name).toLowerCase();
-    if (!byName.has(n)) byName.set(n, m);
+    byName.set(n, [...(byName.get(n) || []), m]);
   }
   return share.mods.map((s) => {
     // 同一個網頁可能裝了好幾個造型：先比檔案；只裝了一個時，檔案不同（版本不一樣）也算有
     const page = (s.origin && byOrigin.get(`${s.origin.source}:${s.origin.modId}`)) || [];
     const hit = page.find((m) => s.origin.fileId && String(m.origin.fileId || '') === String(s.origin.fileId))
-      || (page.length === 1 && page[0])
+      || (page.length === 1 && !(page[0].origin.fileId && wanted.has(fileOf(page[0]))) && page[0]) // 裝的那個是組合裡的另一項：這一項還是沒有
       || byKey.get(String(s.key).toLowerCase())
-      || byName.get(cleanName(s.name).toLowerCase());
+      || (byName.get(cleanName(s.name).toLowerCase()) || []).find((m) => sameMod(s, m));
     if (hit) return { ...s, status: 'have', localKey: hit.key, localName: hit.name };
     return { ...s, status: s.origin ? 'download' : 'missing', localKey: null, localName: null };
   });

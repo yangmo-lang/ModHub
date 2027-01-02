@@ -14,7 +14,7 @@ describe('PrelaunchDialog', () => {
       updates: [{ path: 'd', name: 'D', remoteVersion: '2.0' }],
     }} />);
     expect(screen.getByText('A ⇄ B')).toBeTruthy();
-    expect(screen.getByText('C：缺少檔案：x.dds')).toBeTruthy();
+    expect(screen.getByText((_t, el) => el.tagName === 'LI' && el.textContent === 'C：缺少檔案：x.dds')).toBeTruthy();
     expect(screen.getByText('D → 2.0')).toBeTruthy();
     fireEvent.click(screen.getByText('仍然啟動'));
     fireEvent.click(screen.getByText('先處理'));

@@ -224,6 +224,8 @@ function isCategoryFolder(dir, entries, knownCategories, character) {
   // 直接含 .ini 通常是 MOD；但「角色名 + _cover + 有子資料夾」是 QAQ 的角色資料夾，
   // 只是裡面多放了零散的 ini（例如版本修正檔）
   if (hasIniDirect(entries) && !(character && hasCover && hasSubdirs)) return false;
+  // 從 ModHub 裝好的 MOD 剛好叫角色的簡稱（Topaz）：有來源紀錄就還是 MOD
+  if (!hasCover && entries.some((e) => e.isFile() && e.name.toLowerCase() === '.modhub.json')) return false;
   if (character) return true;
   const name = cleanName(path.basename(dir));
   if (knownCategories && knownCategories.has(name.toLowerCase())) return true;

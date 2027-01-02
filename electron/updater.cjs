@@ -101,8 +101,9 @@ function register(ipcMain, { emit, beforeInstall }) {
 
   // 已經查到有新版，之後只是一次沒連上：保留「有新版本」，不要讓提示消失
   let known = null;
+  let checking = false; // 正在檢查：這時候的錯誤才是「沒查成」，安裝不起來的要照實講
   const found = (patch) => { known = patch; return done(patch); };
-  const failed = (error, downloadFailed = false) => done(known && !downloadFailed ? { ...known, error: null } : { status: 'error', error, downloadFailed });
+  const failed = (error, downloadFailed = false) => done(known && !downloadFailed && checking ? { ...known, error: null } : { status: 'error', error, downloadFailed });
 
   let updater = null;
   function ensureUpdater() {
@@ -124,7 +125,8 @@ function register(ipcMain, { emit, beforeInstall }) {
     if (state.mode === 'dev') return set({ status: 'dev' });
     if (state.mode === 'installer') {
       if (['downloading', 'downloaded'].includes(state.status)) return state;
-      try { await ensureUpdater().checkForUpdates(); } catch (e) { failed(errText(e)); }
+      checking = true;
+      try { await ensureUpdater().checkForUpdates(); } catch (e) { failed(errText(e)); } finally { checking = false; }
       return state;
     }
     // portable：只查最新版號
@@ -136,7 +138,8 @@ function register(ipcMain, { emit, beforeInstall }) {
       known = null;
       return done({ status: 'latest', latest });
     } catch (e) {
-      return failed(e.message);
+      checking = true;
+      try { return failed(e.message); } finally { checking = false; }
     }
   }
 

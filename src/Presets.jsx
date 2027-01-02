@@ -247,8 +247,8 @@ export function ImportView({ importing, setImporting, busy, err, onCreate, onDow
         {items.map((m) => (
           <div key={m.key} className={`ps-import-row st-${m.status}`}>
             <span className="ps-st">{STATUS[m.status]}</span>
-            <span className="ps-name" title={m.key}>{m.name}{m.category ? <small> · {m.category}</small> : null}</span>
-            {m.status === 'have' && m.localName !== m.name && <small className="muted">→ {m.localName}</small>}
+            <span className="ps-name" title={m.key}><span translate="no">{m.name}</span>{m.category ? <small> · {m.category}</small> : null}</span>
+            {m.status === 'have' && m.localName !== m.name && <small className="muted" translate="no">→ {m.localName}</small>}
             {m.origin?.url && <button className="link" onClick={() => window.modhub.openExternal(m.origin.url)}>網頁</button>}
           </div>
         ))}

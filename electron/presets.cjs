@@ -33,9 +33,14 @@ function planApply(modsRoot, enabledKeys, scanOpts) {
   const want = new Set(enabledKeys);
   const mods = currentMods(modsRoot, scanOpts);
   const present = new Set(mods.map((m) => m.key));
+  // 存組合時整個資料夾算一個 MOD，現在認出是分類了（新增的角色簡稱、換過資料夾圖示）：
+  // 裡面的照現在的樣子留著，不能把原本要開的關掉
+  const parent = (m) => m.key.split('/').slice(0, -1).map(cleanName).join('/');
+  const whole = new Set([...want].filter((k) => !present.has(k) && mods.some((m) => parent(m) === k)));
+  const open = new Set(mods.filter((m) => whole.has(parent(m)) && m.key.startsWith(`${parent(m)}/`)).map(parent)); // 分類本身沒有停用
   const toEnable = mods.filter((m) => !m.enabled && want.has(m.key));
-  const toDisable = mods.filter((m) => m.enabled && !want.has(m.key));
-  const missing = [...want].filter((k) => !present.has(k)).sort();
+  const toDisable = mods.filter((m) => m.enabled && !want.has(m.key) && !whole.has(parent(m)));
+  const missing = [...want].filter((k) => !present.has(k) && !open.has(k)).sort();
   return { toEnable, toDisable, missing, unchanged: mods.length - toEnable.length - toDisable.length };
 }
 

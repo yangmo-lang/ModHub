@@ -169,7 +169,8 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
   const [cur, setCur] = useState(job); // 改解裡面的壓縮檔後，分析結果會換掉
   const a = cur.analysis;
   // ASK：上次只裝了其中一個，這次對不到是哪一個：要使用者選，不能默默全部裝進去
-  const [variant, setVariant] = useState(() => (a.variants.length <= 1 || !job.replaceVariant ? '' : a.variants.includes(job.replaceVariant) ? job.replaceVariant : ASK));
+  const firstVariant = (list, was) => (list.length <= 1 || !was ? '' : list.includes(was) ? was : ASK);
+  const [variant, setVariant] = useState(() => firstVariant(a.variants, job.replaceVariant));
   const [nestedPassword, setNestedPassword] = useState('');
   const sortedChars = useMemo(() => [...characters].sort((x, y) => x.nameTw.localeCompare(y.nameTw, 'zh-Hant')), [characters]);
   const otherCats = useMemo(() => categories.filter((c) => !c.character && !c.virtual), [categories]);
@@ -237,7 +238,7 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
     try {
       const next = await api.unpackJob(job.id, { nested, password: nestedPassword });
       setCur(next);
-      setVariant('');
+      setVariant(firstVariant(next.analysis.variants, next.replaceVariant));
       setFolderName(defaultName(next.analysis));
       setNamed(false);
       const nextAsk = job.gameId === 'EFMI' && next.analysis.effMod;
@@ -273,7 +274,7 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
   return (
     <div className="modal-bg" onClick={busy ? undefined : onClose}>
       <div className="modal install" onClick={(e) => e.stopPropagation()} {...dlg}>
-        <h3>安裝：{job.title}</h3>
+        <h3>安裝：<span translate="no">{job.title}</span></h3>
         <div className="analysis">
           <span>{a.fileCount} 個檔案 · {fmtSize(a.totalSize)} · {a.iniCount} 個 ini</span>
           {a.effFramework && <div className="warn-box">這是 EFF 框架本體（plugin/eff.dll），不是 MOD。請到終末地「本機 MOD → EFF」按「安裝 EFF」。</div>}

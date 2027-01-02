@@ -280,9 +280,9 @@ function GachaView({ gameId, gameName, showToast, planReq = 0 }) {
           <>
             <div className="g-title">
               <div className="g-title-row">
-                <h1>{vis.account.name || '我'} 的抽卡數據統計</h1>
+                <h1>{vis.account.name ? <span translate="no">{vis.account.name}</span> : '我'} 的抽卡數據統計</h1>
                 <button type="button" className="btn small" title="複製抽卡統計與各池保底摘要" onClick={() => {
-                  const lines = [`${gameName} · ${vis.account.name || '我'} 抽卡統計`];
+                  const lines = [`${gameName} · ${vis.account.name || '我'}：抽卡統計`];
                   lines.push(`總抽數：${vis.totals.pulls}${vis.totals.free ? ` (+${vis.totals.free})` : ''} ｜ ${T.top} 出率：${pct(vis.totals.topRate)} ｜ UP 不歪率：${pct(vis.totals.upWin)}`);
                   if (vis.totals.avgUpChar) lines.push(`平均限定${T.top}角色：${vis.totals.avgUpChar.avg.toFixed(1)} 抽`);
                   if (vis.totals.avgUpWeapon) lines.push(`平均限定${WEAPON_WORD[gameId] || '武器'}：${vis.totals.avgUpWeapon.avg.toFixed(1)} 抽`);

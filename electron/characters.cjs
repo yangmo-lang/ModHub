@@ -238,7 +238,7 @@ function buildCharacterList(game, raw) {
       }
     }
   }
-  return out.map(finishEntry);
+  return addShortAliases(out.map(finishEntry), game);
 }
 
 // 終末地干員英文名（森空島 wiki 只有中文；MOD 網站多用英文命名）
@@ -396,7 +396,38 @@ function loadCache(userDataDir, gameId) {
     applyEndfieldEn(data, loadEndfieldEn(userDataDir));
     applyEndfieldTw(data?.characters);
   }
+  addShortAliases(data?.characters, SOURCES[gameId]);
   return fillMeta(data, SOURCES[gameId]);
+}
+
+// 常用的簡稱：MOD 網站和資料夾多半只寫名，不寫姓
+const SHORT_ALIASES = {
+  gi: {
+    10000002: ['ayaka'], 10000047: ['kazuha'], 10000054: ['kokomi'], 10000056: ['sara'], 10000057: ['itto'],
+    10000058: ['yaemiko', 'yae'], 10000059: ['heizou'], 10000065: ['shinobu'], 10000066: ['ayato'],
+  },
+  hsr: { 1213: ['danhengil'], 1414: ['danhengpt'] },
+};
+/**
+ * 補上簡稱：表裡的，加上「A & B」的 A、「A • B」的 B（托帕&账账 → 托帕、丹恒•饮月 → 饮月）。
+ * 已經是別的角色的名稱、或兩個角色都會有的不加。讀快取時也補，不用重新同步
+ */
+function addShortAliases(list, game) {
+  const owner = new Map(); // 別名 → 有它的角色數
+  for (const c of list || []) for (const a of new Set(c.aliases || [])) owner.set(a, (owner.get(a) || 0) + 1);
+  const parts = (s) => {
+    const [head, ...rest] = stripTags(s).split(/\s*[&＆]\s*/);
+    const [, ...tail] = stripTags(s).split(/\s*[•·・‧]\s*/);
+    return [...(rest.length ? [head] : []), ...(tail.length === 1 ? tail : [])];
+  };
+  const more = (list || []).map((c) => [...new Set([...(SHORT_ALIASES[game]?.[c.id] || []), ...parts(c.en), ...parts(c.zh)].map(normalizeName).filter((a) => a.length >= (/^[a-z0-9]+$/.test(a) ? 4 : 2) || SHORT_ALIASES[game]?.[c.id]?.includes(a)))]);
+  const times = new Map();
+  for (const m of more) for (const a of m) times.set(a, (times.get(a) || 0) + 1);
+  (list || []).forEach((c, i) => {
+    const own = new Set(c.aliases || []);
+    c.aliases = [...own, ...more[i].filter((a) => !own.has(a) && !owner.has(a) && times.get(a) === 1)];
+  });
+  return list;
 }
 
 /** 屬性 / 命途 / 特性的對照是同步時寫進快取的；之後才補上的代碼，讀快取時補翻 */
@@ -569,12 +600,29 @@ function guessCharacter(index, folderName) {
   const exact = matchCharacter(index, folderName);
   if (exact) return exact;
   const n = matchKey(folderName);
+  // 英文要從一個字的開頭算起（Secret Chamber 不是 Amber）；夠長的也可以是字尾
+  const flat = matchKey(String(folderName).replace(/[^\p{L}\p{N}]+/gu, ' ')); // 括號、逗號這些也去掉，位置才對得上
+  const starts = new Set();
+  const ends = new Set();
+  let at = 0;
+  for (const w of String(folderName).replace(/^disabled_?/i, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').replace(/([A-Za-z])(\d)|(\d)([A-Za-z])/g, '$1$3 $2$4').split(/[^\p{L}\p{N}]+|(?<=[^\x00-\x7f])(?=[\x00-\x7f])|(?<=[\x00-\x7f])(?=[^\x00-\x7f])/u)) {
+    const len = matchKey(w).length;
+    if (!len) continue;
+    starts.add(at);
+    at += len;
+    ends.add(at);
+  }
+  const inside = (a) => {
+    for (let i = flat.indexOf(a); i >= 0; i = flat.indexOf(a, i + 1)) if ((starts.has(i) && (a !== 'sara' || ends.has(i + a.length))) || // Sarah 不是九條裟羅
+       (a.length >= 6 && ends.has(i + a.length))) return true;
+    return false;
+  };
   let best = null;
   let bestLen = 0;
   for (const [alias, c] of index) {
     const ascii = /^[a-z0-9]+$/.test(alias);
     if (alias.length < (ascii ? 4 : 2) || alias.length <= bestLen) continue;
-    if (n.includes(alias)) { best = c; bestLen = alias.length; }
+    if (ascii ? inside(alias) : n.includes(alias)) { best = c; bestLen = alias.length; }
   }
   return best;
 }

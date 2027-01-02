@@ -34,6 +34,7 @@ function relevant(e) {
   if (e.isDirectory() || e.isSymbolicLink()) return true; // 連結只拿來告訴使用者有這些，不會跟進去
   if (!e.isFile()) return false;
   const name = e.name.toLowerCase();
+  if (name === 'desktop.ini') return false; // 在檔案總管換過資料夾圖示就會有，不是 MOD 的 ini
   const dot = name.lastIndexOf('.');
   const ext = dot > 0 ? name.slice(dot) : '';
   return ext === '.ini' || IMAGE_EXT.has(ext) || name.startsWith('_cover') || name === '.modhub.json';

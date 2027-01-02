@@ -159,7 +159,7 @@ export default function BlueprintImport({ showToast, modeSwitch, onConvert, onCo
                   <div className="bp-preview-chips">
                     {parsedPreview.slice(0, 6).map((x) => (
                       <span key={x.code} className={`bp-site-badge ${existingSet.has(x.code) ? 'muted' : ''}`}>
-                        {x.label || x.code.slice(0, 12)}
+                        <span translate="no">{x.label || x.code.slice(0, 12)}</span>
                       </span>
                     ))}
                     {parsedPreview.length > 6 && <span className="card-meta">…等 {parsedPreview.length} 組</span>}
@@ -230,7 +230,7 @@ export default function BlueprintImport({ showToast, modeSwitch, onConvert, onCo
                   onClick={() => startEdit(x)}
                   title="點擊修改名稱"
                 >
-                  {x.label || '（沒有名稱，點此命名）'}
+                  {x.label ? <span translate="no">{x.label}</span> : '（沒有名稱，點此命名）'}
                 </button>
               )}
               <code className="bp-code">{x.code}</code>

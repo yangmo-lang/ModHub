@@ -64,7 +64,7 @@ describe('FarmDays', () => {
 
 it('天數列表：天賦書的輪替跟著材料走', () => {
   render(<FarmDays gameId="GIMI" materials={[{ id: 'n', name: '「新書」的教導', rarity: 2, uses: ['skill'], short: 3, week: 1 }]} exp={[]} onChange={() => {}} />);
-  expect(screen.getByTitle('天賦秘境開放：週二、五、週日')).toBeTruthy();
+  expect(screen.getByTitle('天賦秘境開放：週二、週五、週日')).toBeTruthy();
 });
 
 describe('週本每週次數與沒算到的', () => {

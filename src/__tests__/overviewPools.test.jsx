@@ -85,6 +85,6 @@ describe('總覽的重新整理更新卡池', () => {
     await open(toast);
     await act(async () => { fireEvent.click(button()); });
     expect(api.codexGet.mock.calls).toEqual([['SRMI', false], ['SRMI', true]]);
-    expect(toast.mock.calls[0]).toEqual(['卡池更新失敗（星鐵：卡池時間表：HTTP 500）', 'error']);
+    expect(toast.mock.calls[0]).toEqual(['卡池更新失敗：星鐵：卡池時間表：HTTP 500', 'error']);
   });
 });

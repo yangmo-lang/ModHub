@@ -696,14 +696,14 @@ app.whenReady().then(() => {
       const names = { SRMI: '星鐵', ZZMI: '絕區零', GIMI: '原神', EFMI: '終末地' };
       if (channel === 'hoyo:signed' && payload?.reason === 'schedule') {
         const bad = Object.values(payload.results || {}).filter((r) => r.loggedIn && !r.ok);
-        if (bad.length) notify({ title: '自動簽到失敗', body: bad.map((r) => `${names[r.gameId]}失敗（${r.message}）`).join('，'), level: 'error' });
+        if (bad.length) notify({ title: '自動簽到失敗', body: bad.map((r) => `${names[r.gameId]}：${r.message}`).join('；'), level: 'error' });
       } else if (channel === 'hoyo:autoRedeemed' && payload?.reason === 'auto') {
         const bad = Object.entries(payload.problems || {});
         if (bad.length) notify({ title: '自動兌換沒有成功', body: bad.map(([g, why]) => `${names[g] || g}：${why}`).join('；'), level: 'error' });
         const parts = Object.entries(payload.games || {})
           .filter(([, g]) => g?.ok?.length)
-          .map(([gid, g]) => `${names[gid] || gid} +${g.ok.length} 組（${g.ok.slice(0, 3).join('、')}${g.ok.length > 3 ? '…' : ''}）`);
-        if (parts.length) notify({ title: '自動兌換新碼成功', body: `${parts.join('；')}，獎勵已寄至遊戲內信箱`, level: 'info' });
+          .map(([gid, g]) => `${names[gid] || gid} +${g.ok.length}（${g.ok.slice(0, 3).join('、')}${g.ok.length > 3 ? '…' : ''}）`);
+        if (parts.length) notify({ title: '自動兌換新碼成功', body: `${parts.join('、')}；獎勵已寄至遊戲內信箱`, level: 'info' });
       }
     },
   });

@@ -138,7 +138,7 @@ export default function BlueprintSaved({ showToast, modeSwitch, onConvert }) {
                 <button type="button" className={`tag-chip ${!tagFilter ? 'active' : 'ghost'}`} onClick={() => setTagFilter('')}>全部標籤</button>
                 {allTags.map(([tag, count]) => (
                   <button key={tag} type="button" className={`tag-chip ${tagFilter === tag ? 'active' : 'ghost'}`} onClick={() => setTagFilter(tagFilter === tag ? '' : tag)}>
-                    {tag} <small>{count}</small>
+                    <span translate="no">{tag}</span> <small>{count}</small>
                   </button>
                 ))}
               </div>
@@ -198,10 +198,10 @@ export default function BlueprintSaved({ showToast, modeSwitch, onConvert }) {
                       <div className="bp-label">
                         <div className="bp-saved-head">
                           {x.region && <span className="bp-site-badge">{x.region === 'cn' ? '國服' : '國際服'}</span>}
-                          <span>{x.label || '（未命名藍圖）'}</span>
-                          {x.tag && <span className="bp-site-badge muted">{x.tag}</span>}
+                          {x.label ? <span translate="no">{x.label}</span> : <span>（未命名藍圖）</span>}
+                          {x.tag && <span className="bp-site-badge muted" translate="no">{x.tag}</span>}
                         </div>
-                        {x.note && <small className="card-meta">{x.note}</small>}
+                        {x.note && <small className="card-meta" translate="no">{x.note}</small>}
                       </div>
                       <code className="bp-code">{x.code}</code>
                       <span className="bp-acts">

@@ -95,7 +95,9 @@ button.chip.suggest:hover { filter: brightness(1.1); }
 .cat.ghost:hover { opacity: 1; background: transparent; }
 .cat .add { margin-left: auto; width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); flex: none; }
 .cat .add:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-2); }
-.chip.suggest { left: auto; right: 6px; background: var(--accent-fill); }
+.chip.suggest { left: auto; right: 6px; max-width: calc(100% - 46px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--accent-fill); }
+/* 有「移到…」按鈕就看得出還沒分類；英文比較長，兩個會疊在一起 */
+.thumb:has(> .chip.suggest) > .chip:not(.suggest):not(.update-chip):not(.conflict-chip) { display: none; }
 .cat-list { overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
 .cat { position: relative; display: flex; align-items: center; gap: 10px; background: transparent; border: 0; border-radius: 8px; padding: 6px 8px; text-align: left; }
 .cat:hover { background: var(--panel-2); }

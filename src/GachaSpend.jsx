@@ -43,7 +43,7 @@ export default function GachaSpend({ gameId, accountId, version, T }) {
     const lines = [
       `抽卡花費摘要（${RANGES.find(([k]) => k === range)?.[1] || '全部'}${pickedKind ? ` · ${KIND_LABEL[pickedKind]}` : ''}）`,
       `付費抽數：${num(s.totals.paid)} 抽`,
-      `約 ${cur.name}：${num(s.totals.moneyPulls * cur.perPull)}`,
+      `折合 ${cur.name}：${num(s.totals.moneyPulls * cur.perPull)}`,
       ...(twd ? [`等值台幣：NT$ ${num(s.totals.moneyPulls * twd)}`] : []),
       ...(s.top.length ? [`抽最兇月份：${s.top.map((m) => `${m.ym}（${m.total} 抽）`).join('、')}`] : []),
     ];

@@ -160,8 +160,10 @@ function register(rawIpc, ctx) {
   const KEY_BUDGET_MS = 100;
   const warmed = new Set(); // 背景讀過的 MOD：不再延後，免得一直重掃
   const warming = new Map(); // gameId → Promise
+  const warmNext = new Map(); // gameId → 下一批
   function warmLater(gameId, paths) {
-    if (!paths.length || warming.has(gameId)) return;
+    if (!paths.length) return;
+    if (warming.has(gameId)) { warmNext.set(gameId, paths); return; } // 讀到一半又重掃（剛停用的換了路徑）：這批讀完再補
     const counts = {};
     const run = (async () => {
       await Promise.all(Array.from({ length: 4 }, async () => {
@@ -176,6 +178,9 @@ function register(rawIpc, ctx) {
       }));
     })().finally(() => {
       warming.delete(gameId);
+      const next = (warmNext.get(gameId) || []).filter((p) => !warmed.has(p));
+      warmNext.delete(gameId);
+      warmLater(gameId, next);
       if (Object.keys(counts).length) {
         for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('mods:keysWarmed', { gameId, counts });
       }
@@ -481,7 +486,7 @@ function register(rawIpc, ctx) {
     let data;
     try { data = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); } catch { throw new Error('讀不到檔案或不是 JSON'); }
     presetShare.validateShare(data, gameById(gameId).id);
-    const items = presetShare.matchShare(data, sharedMods(gameId));
+    const items = presetShare.matchShare(data, sharedMods(gameId), (name) => matcherFor(gameId).matchCharacter?.(name)?.id);
     pendingShare = { gameId, name: String(data.name || '匯入的組合'), items };
     return { name: pendingShare.name, items };
   });

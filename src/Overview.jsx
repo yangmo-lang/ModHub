@@ -161,7 +161,7 @@ function usePoolUpdate(load, showToast) {
     busy.current = false;
     if (!alive.current) return;
     setUpdating('');
-    if (failed.length) showToast?.(`卡池更新失敗（${failed.join('；')}）`, 'error');
+    if (failed.length) showToast?.(`卡池更新失敗：${failed.join('；')}`, 'error');
   };
   return { updating, update };
 }
@@ -395,7 +395,7 @@ export default function Overview({ onOpen, showToast, memo, onLaunch = null, xxm
                       : <span className="card-meta">{gc ? '沒有可以顯示的卡池' : '還沒有抽卡紀錄'}</span>}
                     {staleNotice(gc?.updatedAt, undefined, g.id) && <span className="card-meta warn-text">{staleNotice(gc.updatedAt, undefined, g.id)}</span>}
                     <GachaGap gap={gc?.gap} updatedAt={gc?.updatedAt} hideLight={Boolean(staleNotice(gc?.updatedAt, undefined, g.id))} onUpdate={() => onOpen(g.id, 'gacha')} />
-                    {gc?.updatedAt && <span className="card-meta">{gc.account?.name || gc.account?.uid || ''} · 更新於 {ago(gc.updatedAt)}</span>}
+                    {gc?.updatedAt && <span className="card-meta"><span translate="no">{gc.account?.name || gc.account?.uid || ''}</span> · 更新於 {ago(gc.updatedAt)}</span>}
                   </div>
                 )}
 

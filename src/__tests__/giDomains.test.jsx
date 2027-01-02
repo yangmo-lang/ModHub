@@ -22,7 +22,7 @@ describe('giDomains', () => {
     expect(todayBooks(MON)).toEqual(['自由', '繁榮', '浮世', '諍言', '公平', '角逐', '月光', '慈愛']);
     expect(todayBooks(new Date(2026, 11, 6, 12))).toHaveLength(24);
     expect(dayText(bookDays('「自由」的哲學'), MON)).toBe('今天可刷');
-    expect(dayText(bookDays('「抗爭」的哲學'), MON)).toBe('週二、五');
+    expect(dayText(bookDays('「抗爭」的哲學'), MON)).toBe('週二、週五');
   });
 });
 
@@ -63,6 +63,6 @@ describe('GiToday', () => {
     expect(await screen.findByText('你缺的今天能刷：「自由」的哲學 ×3')).toBeTruthy();
     cleanup();
     render(<BookDay name="「抗爭」的指引" />);
-    expect(screen.getByText('週二、五')).toBeTruthy();
+    expect(screen.getByText('週二、週五')).toBeTruthy();
   });
 });

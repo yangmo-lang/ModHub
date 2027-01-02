@@ -92,7 +92,10 @@ function register(ipcMain, ctx) {
     const { analysis, ...rest } = j;
     for (const k of Object.keys(rest)) if (k.startsWith('_')) delete rest[k]; // _getUrl 等內部欄位不送到畫面
     // 上次一包多版本只裝了其中一個：更新時安裝視窗要預選同一個，預設「全部一起裝」會在遊戲裡互相衝突
-    const old = j.status === 'ready' && j.replacePath ? installedMeta(j.replacePath) : null;
+    // 下載後停用、改名過的，路徑已經不在：用當時記下的
+    const meta = j.replacePath ? installedMeta(j.replacePath) : null;
+    if (meta) j.replaceSaw = { path: j.replacePath, variant: meta.variant, fileName: meta.fileName, version: meta.version };
+    const old = j.status === 'ready' && j.replacePath ? meta || (j.replaceSaw?.path === j.replacePath ? j.replaceSaw : null) : null;
     // 版本資料夾常帶版本號（Red v1.0 → Red v1.1）：去掉版本號後只對得到一個就是它
     const list = analysis?.variants || [];
     const near = old?.variant && !list.includes(old.variant) ? list.filter((v) => fileStem(v) && fileStem(v) === fileStem(old.variant)) : [];

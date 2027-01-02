@@ -132,7 +132,7 @@ function parseKeyBinds(text) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const trimmed = line.trim();
-    const sec = /^\[([^\]]+)\]/.exec(trimmed);
+    const sec = /^\[([^\]]+)/.exec(trimmed); // 沒有「]」時 3DMigoto 用整行當名稱
     if (sec) {
       finish();
       const name = sec[1].trim();
@@ -150,7 +150,9 @@ function parseKeyBinds(text) {
     const kv = /^([^=]+?)\s*=\s*(.*)$/.exec(trimmed);
     if (!kv) continue;
     const k = kv[1].trim().toLowerCase();
-    const v = kv[2].replace(/\s;.*$/, '').trim();
+    // 「ctrl ;」的分號是按鍵，不是註解
+    const semi = (k === 'key' || k === 'back') && /^(?:(?:no_)?(?:modifiers|ctrl|alt|shift|windows)\s+)+;$/i.test(kv[2].trim());
+    const v = (semi ? kv[2] : kv[2].replace(/\s;.*$/, '')).trim();
     if (k === 'key') cur.keys.push({ raw: v, ...formatKey(v) });
     else if (k === 'back') cur.back.push({ raw: v, ...formatKey(v) });
     else if (k === 'type') cur.type = v.toLowerCase();

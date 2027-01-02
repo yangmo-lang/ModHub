@@ -36,7 +36,7 @@ test('原神便籤：樹脂、委託、派遣、質變儀', () => {
   assert.equal(n.stamina.fullAt, NOW + 48000000);
   assert.equal(n.items[0].value, '4/4（已領獎）');
   assert.equal(n.items.find((i) => i.label === '洞天寶錢').done, false);
-  assert.equal(n.items.find((i) => i.label === '參量質變儀').value, '2 天3 小時後');
+  assert.equal(n.items.find((i) => i.label === '參量質變儀').value, '2 天 3 小時後');
   assert.deepEqual(n.expeditions, { done: 0, total: 5, nextAt: NOW + 600000 });
 });
 

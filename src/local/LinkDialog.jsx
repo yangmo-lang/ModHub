@@ -57,7 +57,7 @@ export default function LinkDialog({ gameId, mod, onClose, onDone, showToast }) 
   return (
     <div className="modal-bg" onClick={busy ? undefined : onClose}>
       <div className="modal file-dialog" onClick={(e) => e.stopPropagation()} {...dlg}>
-        <h3>連結線上來源：{mod.name}</h3>
+        <h3>連結線上來源：<span translate="no">{mod.name}</span></h3>
         <div className="card-meta">連結後可以檢查更新、開啟線上頁面。只會在 MOD 資料夾加一個紀錄檔，不會動到 MOD。</div>
         <form className="row" onSubmit={read}>
           <input className="search" autoFocus value={url} onChange={(e) => setUrl(e.target.value)} aria-label="MOD 頁面網址" placeholder="貼上 GameBanana 或 Nexus 的 MOD 網址" />

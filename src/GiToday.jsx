@@ -6,7 +6,7 @@ export function BookDay({ name, week }) {
   const info = bookDays(name, week);
   if (!info) return null;
   const today = info.days.includes(gameWeekday());
-  return <span className={`day-chip ${today ? 'on' : ''}`} title={`天賦秘境開放：週${info.days.filter((d) => d).map((d) => DAY_NAMES[d]).join('、')}、週日`}>{dayText(info)}</span>;
+  return <span className={`day-chip ${today ? 'on' : ''}`} title={`天賦秘境開放：${info.days.filter((d) => d).map((d) => `週${DAY_NAMES[d]}`).join('、')}、週日`}>{dayText(info)}</span>;
 }
 
 /**

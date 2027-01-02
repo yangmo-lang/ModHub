@@ -158,6 +158,15 @@ describe('壓縮檔密碼與安裝確認', () => {
     expect(api.installJob).toHaveBeenCalledWith('j', expect.objectContaining({ variant: '紅' }));
   });
 
+  it('改解裡面的壓縮檔後也一樣：對不到上次的版本要自己選', async () => {
+    const nested = { ...base, replacePath: 'C:\\Mods\\a\\Pack', replaceVariant: '綠', analysis: { ...analysis, variants: [], nestedArchives: ['in.zip'] } };
+    api.unpackJob.mockResolvedValueOnce({ ...nested, analysis });
+    render(<InstallDialog job={nested} characters={[]} categories={[]} onClose={() => {}} onDone={() => {}} />);
+    fireEvent.click(screen.getByText('改解這個'));
+    await screen.findByLabelText('要裝哪一個版本');
+    expect(screen.getByRole('button', { name: '安裝' }).disabled).toBe(true);
+  });
+
   it('上次沒裝成功的更新（遊戲開著）：關掉後還是可以一次裝完', () => {
     const one = { status: 'ready', error: '正被其他程式使用', analysis: { ...analysis, variants: [] } };
     expect(quickUpdates([{ ...one, id: '1', replacePath: 'a' }, { ...one, id: '2', replacePath: 'b' }])).toHaveLength(2);

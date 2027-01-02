@@ -101,7 +101,7 @@ describe('啟動前檢查「先處理」', () => {
     render(<App />);
     await launch();
     await screen.findByText('先處理');
-    expect(screen.getByText('A：缺少檔案：x.dds')).toBeTruthy();
+    expect(screen.getByText((_t, el) => el.tagName === 'LI' && el.textContent === 'A：缺少檔案：x.dds')).toBeTruthy();
     expect(screen.getByText('C → 2.0')).toBeTruthy();
   });
 

@@ -80,7 +80,7 @@ describe('兌換碼對話框', () => {
     render(<RedeemDialog onClose={() => {}} showToast={toast} />);
     fireEvent.click(await screen.findByText(/立即巡檢全部遊戲/));
     await vi.waitFor(() => expect(toast).toHaveBeenCalled());
-    expect(toast).toHaveBeenLastCalledWith('成功兌換 星鐵 +1 組；絕區零：2 組沒有兌換成功；原神：連不上 HoYoLAB', 'error');
+    expect(toast).toHaveBeenLastCalledWith('成功兌換：星鐵 +1；絕區零：2 組沒有兌換成功；原神：連不上 HoYoLAB', 'error');
     delete window.modhub.hoyoAutoRedeem;
   });
   it('切到別的遊戲、角色還在讀取時不能按兌換', async () => {

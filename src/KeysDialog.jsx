@@ -176,7 +176,7 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false, onTr
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className={`modal keys-modal ${compact ? 'compact' : ''}`} onClick={(e) => e.stopPropagation()} {...dlg}>
-        <h3>{controls.length && !binds.length ? '滑桿設定' : '按鍵設定'}：{mod.name}</h3>
+        <h3>{controls.length && !binds.length ? '滑桿設定' : '按鍵設定'}：<span translate="no">{mod.name}</span></h3>
         <p className="card-meta">
           從 MOD 的 ini 讀出（[Key…] 區段）。{onTrigger ? '可直接點「▶ 觸發」或鍵帽送出按鍵給遊戲，也能在遊戲裡按鍵盤切換；' : '在遊戲裡按下對應按鍵切換；'}{mod.enabled ? '' : '這個 MOD 目前停用中，啟用並按 F10 後才有作用；'}
           有「條件」的按鍵只在條件成立時有效（例如角色在畫面上）。

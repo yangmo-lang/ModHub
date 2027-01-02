@@ -217,7 +217,7 @@ export default function HealthDialog({ scanId, busy, onClose, onShow, onOpen, on
                   <div key={f.name} className="hc-item">
                     <div className="hc-mod">
                       <span className="hc-file" translate="no">{f.name}</span>
-                      <small>{f.modName}{f.mod === 'off' ? '・停用中，但這個檔案還在生效' : f.mod === 'gone' ? '・找不到這個 MOD，但這個檔案還在生效' : ''}{f.changed ? '・之後被改過' : ''}</small>
+                      <small><span translate="no">{f.modName}</span>{f.mod === 'off' ? '・停用中，但這個檔案還在生效' : f.mod === 'gone' ? '・找不到這個 MOD，但這個檔案還在生效' : ''}{f.changed ? '・之後被改過' : ''}</small>
                       <span className="spacer" />
                       <button className="btn small" disabled={busy || working || f.changed} title={f.changed ? '內容和 ModHub 放的不同，請自己確認後處理' : ''} onClick={() => removeFix(f)}>移除</button>
                     </div>

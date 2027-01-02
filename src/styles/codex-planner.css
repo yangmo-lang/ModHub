@@ -60,7 +60,7 @@
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; }
 .effect { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
-.effect p { margin: 4px 0 0; white-space: pre-wrap; color: #c9cdd8; line-height: 1.6; }
+.effect p { margin: 4px 0 0; white-space: pre-wrap; color: var(--text); line-height: 1.6; }
 .cd-info h4 { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
 .skins { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
 .skin { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px; font-size: 12px; display: flex; flex-direction: column; gap: 4px; align-items: center; text-align: center; }

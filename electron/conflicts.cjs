@@ -12,7 +12,7 @@ const MAX_SIZE = 16 * 1024 * 1024;
 const MAJOR_RATIO = 0.25; // 比較小的那個 MOD 有這個比例以上被搶，才算嚴重
 
 // 不算「改到東西」的行：比對條件、變數、流程控制（其他像 this / ib / vb0 / ps-t0 / handling / run / draw… 才算）
-const PASSIVE_LINE = /^(?:(?:hash|match_\w+|filter_index|allow_duplicate_hash|checktextureoverride|if|elif|else|endif)\b|\$[\w.\\]+\s*=)/i;
+const PASSIVE_LINE = /^(?:(?:hash|match_\w+|filter_index|allow_duplicate_hash|checktextureoverride|if|elif|else|endif)\b|(?:(?:pre|post|local)\s+)*\$[^=]+=|local\s+\$)/i; // namespace 裡可以有空白和中文
 
 /**
  * 一個 ini 的 TextureOverride 區段

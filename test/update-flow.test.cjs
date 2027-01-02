@@ -108,6 +108,16 @@ test('按更新後又停用、改名那個 MOD，再按一次還是同一份下�
   assert.equal(body(off), 'w2');
 });
 
+test('只裝了其中一個版本的：下載後停用再開安裝視窗，還是知道上次裝哪一個', async () => {
+  const d = put('C9/Red', { modId: '90', fileId: '1', fileName: 'v_v1.zip', variant: 'Red' });
+  await release('90', 'v', 9000, { 'Red/mod.ini': 'r2', 'Blue/mod.ini': 'b2' });
+  const { id } = await call('updates:start', 'EFMI', d);
+  await ready(id);
+  fs.renameSync(d, path.join(path.dirname(d), 'DISABLED_Red'));
+  const j = await ready(id);
+  assert.deepEqual([j.replaceVariant, j.replaceFile.fileName], ['Red', 'v_v1.zip']);
+});
+
 test('更新後沿用選過的 MOD 選項；新版沒有那個選擇就用新版的預設', async () => {
   const ini = (v) => `[Constants]\nglobal $outfit = 0\nglobal $hat = 0\n[KeySwap]\nkey = 1\ntype = cycle\n$outfit = ${v}\n$hat = 0,1\n`;
   for (const [rel, modId, next, want] of [['C7/O', '70', '0,1,2', '2'], ['C7/P', '71', '0,1', '0']]) {

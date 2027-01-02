@@ -190,7 +190,7 @@ const ModCard = memo(function ModCard({
             {(m.tags || []).map((t) => (
               <button key={t} className="tag-chip" onClick={doTagClick ? (e) => { e.stopPropagation(); doTagClick(t); } : undefined} title={`只看「${t}」`}>#{t}</button>
             ))}
-            {m.note && <span className="note-mark" title={m.note}>📝 {m.note.length > 24 ? `${m.note.slice(0, 24)}…` : m.note}</span>}
+            {m.note && <span className="note-mark" title={m.note} translate="no">📝 {m.note.length > 24 ? `${m.note.slice(0, 24)}…` : m.note}</span>}
           </div>
         )}
         <div className="card-meta">
