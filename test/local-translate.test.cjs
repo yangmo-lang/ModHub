@@ -1,5 +1,5 @@
 const test = require('node:test');
-const assert = require('node:assert');
+const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -155,7 +155,7 @@ test('IPC：標題認得所屬角色的部分名字；沒裝時回空字串；�
   const before = calls;
   await h['translate:names'](null, 'GIMI', list);
   assert.equal(calls, before, '翻過的不重翻');
-  assert.deepEqual(await h['translate:page'](null, ['한국어', 'Valley IV', 'x'.repeat(3000)], 'en'), [null, '四號谷地', null]);
+  assert.deepEqual(await h['translate:page'](null, ['한국어', 'Valley IV', 'x'.repeat(10001)], 'en'), [null, '四號谷地', null]);
   await assert.rejects(async () => h['translate:install'](null, '../x'), /沒有這個語言/);
 });
 
