@@ -1,7 +1,8 @@
-// 從 3DMigoto 格式的 MOD 讀出 3D 模型（原神、星鐵、絕區零）：只讀檔案，不執行也不改任何東西
+// 從 3DMigoto 格式的 MOD 讀出 3D 模型（原神、星鐵、絕區零、終末地）：只讀檔案，不執行也不改任何東西
 //
 // 格式是看 MOD 自己的 ini 與檔案大小得出的：
-//   位置 stride 40：座標 float3、法線 float3、切線 float4；貼圖座標另一個檔；索引 R32_UINT
+//   原神、星鐵、絕區零：位置 stride 40（座標 float3、法線 float3、切線 float4）；貼圖座標另一個檔；索引 R32_UINT
+//   終末地：每個部位各有自己的 vb0（前 12 位元組是座標）、vb1（貼圖座標）與索引，寫在同一個繪製清單裡
 // ini 裡有很多套衣服和開關：照 [Constants] 的預設值走一遍，只留遊戲一開始會畫出來的部分
 const fs = require('node:fs');
 const path = require('node:path');
@@ -37,6 +38,9 @@ function constants(sections, saved = null) {
     if (name && Number.isFinite(Number(v))) vars.set(name.toLowerCase(), Number(v));
   }
   if (saved) for (const [k, v] of saved) if (vars.has(k)) vars.set(k, v);
+  // 終末地的 MOD 要等遊戲認出角色才畫：當作已經認出、離鏡頭最近的那一級
+  for (const k of ['$mod_enabled', '$object_detected']) if (vars.has(k)) vars.set(k, 1);
+  vars.set('draw_type', 4);
   return vars;
 }
 
@@ -53,7 +57,7 @@ function evaluate(expr, vars) {
     if (t === '-') return -prim();
     if (/^\d/.test(t)) return Number(t);
     if (t[0] === '$') { const n = t.toLowerCase(); return vars.has(n) ? vars.get(n) : /active/.test(n) ? 1 : 0; }
-    return 0; // 遊戲裡才有的值（time、cursor…）
+    return vars.get(t.toLowerCase()) ?? 0; // 遊戲裡才有的值（time、cursor…）當 0
   };
   const bin = (next, ops) => () => { let a = next(); while (ops[peek()]) { const f = ops[tokens[i++]]; a = f(a, next()); } return a; };
   const mul = bin(prim, { '*': (a, b) => a * b, '/': (a, b) => a / b, '%': (a, b) => a % b });
@@ -81,6 +85,8 @@ function* active(sections, name, vars, budget = { left: 20000 }, depth = 0) {
     if (!live()) continue;
     if (/^\$[\w.]+$/.test(l.k)) continue; // 執行中才會改的變數，照初始值
     if (l.k === 'run' && /^commandlist/i.test(l.v)) { yield* active(sections, l.v, vars, budget, depth + 1); continue; }
+    // EFMI：把要畫的清單交給它的框架去呼叫
+    if (/^commandlist\\.*draw/i.test(l.k)) { const to = /(commandlist\S+)$/i.exec(l.v)?.[1]; if (to) yield* active(sections, to, vars, budget, depth + 1); continue; }
     yield l;
   }
 }
@@ -90,12 +96,14 @@ const common = (a, b) => { let i = 0; while (i < a.length && i < b.length && a[i
 const plain = (s) => path.basename(s).toLowerCase().replace(/\.[^.]+$/, '');
 
 /** 一個 ini 預設會畫的部分：[{ ib, start, count, image }]，加上可用的位置、貼圖座標檔 */
-function readDraws(sections, dir, vars) {
+function readDraws(sections, dir, vars, root = dir) {
   const res = new Map();
   for (const [key, s] of sections) {
     if (!key.startsWith('resource')) continue;
     const o = Object.fromEntries(s.lines.filter((l) => l.k).map((l) => [l.k, l.v]));
-    if (o.filename) res.set(key, { file: path.resolve(dir, o.filename.replace(/^["']|["']$/g, '').replace(/^\.[\\/]/, '')), stride: Number(o.stride) || 0, format: String(o.format || '').toUpperCase(), key });
+    const file = o.filename && path.resolve(dir, o.filename.replace(/^["']|["']$/g, '').replace(/^\.[\\/]/, ''));
+    // 只認 MOD 資料夾裡的：寫成網路路徑（\\\\主機\\…）的話，光是打開就會連出去
+    if (file && inside(root, file)) res.set(key, { file, stride: Number(o.stride) || 0, format: String(o.format || '').toUpperCase(), key });
   }
   const draws = [];
   const swapped = []; // 用雜湊換掉的貼圖（[TextureOverrideXDiffuse] this = ResourceXDiffuse）：靠名稱對回索引檔
@@ -104,13 +112,20 @@ function readDraws(sections, dir, vars) {
     let ib = null;
     let image = null;
     let any = false;
-    const push = (start, count) => { if (ib && draws.length < MAX_PARTS) { draws.push({ ib, start, count, image }); any = true; } };
+    const vb = {};
+    const slots = new Map();
+    const push = (start, count, base = 0) => { if (ib && draws.length < MAX_PARTS) { draws.push({ ib, start, count, base, image, ...(vb.vb0 && { vb: { ...vb }, slots: [...slots.values()] }) }); any = true; } };
     for (const { k, v } of active(sections, key, vars)) {
       const r = res.get(resName(v));
+      if (/^vb\d$/.test(k)) { if (r) vb[k] = r; else delete vb[k]; continue; }
+      if (/^ps-t\d+$/.test(k) || /^resource/.test(k)) { if (r) slots.set(k, r); else slots.delete(k); }
       if (k === 'this' && r && /diffuse/.test(r.key)) swapped.push(r);
       if (k === 'ib') { ib = r && /\.(ib|buf|assets)$/i.test(r.file) ? r : null; any = false; } else if (r && (/^ps-t\d+$/.test(k) || /^resource/.test(k)) && /\.(dds|png|jpe?g)$/i.test(r.file)) {
         // 貼圖有好幾種（法線、光照…）：只要顏色那一張
         if (/diffuse|albedo|basecolor|colou?r/i.test(r.key + plain(r.file)) || (!image && k === 'ps-t0' && !/normal|light|shadow|metal|glow|emis|ramp/i.test(r.key + plain(r.file)))) image = r;
+      } else if (k === 'drawindexedinstanced') {
+        const m = /^(\d+)\s*,[^,]*,\s*(\d+)\s*(?:,\s*(-?\d+))?/.exec(v);
+        if (m) push(Number(m[2]), Number(m[1]), Number(m[3]) || 0);
       } else if (k === 'drawindexed') {
         const m = /^(\d+)\s*,\s*(\d+)/.exec(v);
         if (m) push(Number(m[2]), Number(m[1])); else if (/^auto/i.test(v)) push(0, 0);
@@ -118,11 +133,45 @@ function readDraws(sections, dir, vars) {
     }
     if (ib && !any) push(0, 0); // 只換掉索引檔、沒寫要畫幾個的：整個畫
   }
-  for (const d of draws) d.image = d.image || imageFor(d.ib, swapped.length ? swapped : [...res.values()].filter((r) => /diffuse/.test(r.key) && /\.(dds|png|jpe?g)$/i.test(r.file)));
+  const images = [...res.values()].filter((r) => /\.(dds|png|jpe?g)$/i.test(r.file));
+  const sizes = new Map(); // 同一張圖很多部位都會問
+  const sizeOf = (f) => { if (!sizes.has(f)) sizes.set(f, srgbSize(f)); return sizes.get(f); };
+  for (const d of draws) if (d.vb) d.image = colorImage(d, images, sizeOf);
+  for (const d of draws) if (!d.vb) d.image = d.image || imageFor(d.ib, swapped.length ? swapped : [...res.values()].filter((r) => /diffuse/.test(r.key) && /\.(dds|png|jpe?g)$/i.test(r.file)));
   const list = [...res.values()];
   const pos = list.filter((r) => r.stride === POS_STRIDE && /position/i.test(r.key + plain(r.file)));
   const tex = list.filter((r) => r.stride >= 8 && r.stride <= 64 && /texcoord/i.test(r.key + plain(r.file)));
   return { draws, pos, tex };
+}
+
+const SRGB = new Set([29, 72, 75, 78, 91, 93, 99]);
+/** 顏色貼圖標成 sRGB（法線、光照都不是）；不是 DDS、讀不到時回 null。回傳寬 × 高 */
+function srgbSize(file) {
+  let fd = null;
+  try {
+    fd = fs.openSync(file, 'r');
+    const h = Buffer.alloc(148);
+    fs.readSync(fd, h, 0, 148, 0);
+    if (h.readUInt32LE(0) !== 0x20534444 || h.toString('latin1', 84, 88) !== 'DX10' || !SRGB.has(h.readUInt32LE(128))) return 0;
+    return h.readUInt32LE(12) * h.readUInt32LE(16);
+  } catch { return 0; } finally { if (fd !== null) fs.closeSync(fd); }
+}
+/** 終末地：這個部位的顏色貼圖。先看名稱，再看放進去的貼圖裡哪一張是 sRGB（同一張常放好幾格），最後看檔名寫的部位編號 */
+function colorImage(d, images, sizeOf) {
+  const named = d.slots.filter((r) => /diffuse|albedo|basecolor/i.test(r.key + plain(r.file)) && /\.(dds|png|jpe?g)$/i.test(r.file));
+  const count = new Map();
+  for (const r of d.slots) if (sizeOf(r.file) > 64 * 64) count.set(r, (count.get(r) || 0) + 1);
+  const best = [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (named.length) return named.find((r) => count.has(r)) || named[0];
+  if (best) return best;
+  // 65436-3444-Index.buf ↔ 65436-3444-DiffuseMap.dds
+  const bare = (f) => plain(f).replace(/^[0-9a-f]{8}-/, ''); // 前面的雜湊值各檔不同
+  const head = bare(d.ib.file).replace(/[-_ ]?(?:index|ib)$/, '');
+  const twin = head.length > 3 && images.find((r) => bare(r.file).startsWith(head) && /^[-_ ]?diffuse/.test(bare(r.file).slice(head.length)));
+  if (twin) return twin;
+  const n = /component[_ ]?(\d+)/i.exec(d.ib.key + plain(d.ib.file))?.[1];
+  if (n === undefined) return null;
+  return images.filter((r) => new RegExp(`components?-(?:\\d+-)*${n}(?:-\\d+)*(?!\\d)`, 'i').test(path.basename(r.file)) && sizeOf(r.file) > 0).sort((a, b) => sizeOf(b.file) - sizeOf(a.file))[0] || null;
 }
 
 /** 索引檔 ResourceXBodyBIB 的顏色貼圖：XBodyBDiffuse → 同一個部位的 XBodyADiffuse（A、B、C 常共用一張） */
@@ -214,11 +263,11 @@ function readModel(modDir, { saved = null } = {}) {
   for (const ini of listInis(modDir)) {
     let sections;
     try { sections = parseIni(decodeIni(fs.readFileSync(ini))); } catch { continue; }
-    const { draws, pos, tex } = readDraws(sections, path.dirname(ini), constants(sections, saved));
-    if (!draws.length || !pos.length) continue;
+    const { draws, pos, tex } = readDraws(sections, path.dirname(ini), constants(sections, saved), modDir);
+    if (!draws.length || (!pos.length && !draws.some((d) => d.vb))) continue;
     const seen = new Set();
     for (const d of draws) {
-      const id = `${d.ib.file}|${d.start}|${d.count}`;
+      const id = `${d.ib.file}|${d.start}|${d.count}|${d.base}`;
       if (seen.has(id)) continue;
       seen.add(id);
       const ibuf = read(d.ib.file);
@@ -231,28 +280,30 @@ function readModel(modDir, { saved = null } = {}) {
       if (total + end - d.start > MAX_INDEX) { truncated = true; continue; }
       let max = 0;
       const index = new Uint32Array(Math.floor((end - d.start) / 3) * 3);
-      for (let i = 0; i < index.length; i++) { const x = wide ? ibuf.readUInt32LE((d.start + i) * 4) : ibuf.readUInt16LE((d.start + i) * 2); index[i] = x; if (x > max) max = x; }
+      for (let i = 0; i < index.length; i++) { let x = wide ? ibuf.readUInt32LE((d.start + i) * 4) : ibuf.readUInt16LE((d.start + i) * 2); x += d.base; if (x < 0) { max = Infinity; break; } index[i] = x; if (x > max) max = x; }
       // 一個 ini 可能有好幾個角色、好幾套：名稱最像、而且頂點夠多的那一個位置檔
       const near = (list, need) => list.filter((r) => { const b = read(r.file); return b && Math.floor(b.length / r.stride) > need; })
         .sort((a, b) => common(plain(b.file), plain(d.ib.file)) - common(plain(a.file), plain(d.ib.file)))[0];
-      const p = near(pos, max);
+      const own = d.vb?.vb0.stride >= 12 ? d.vb.vb0 : null;
+      const p = own ? near([own], max) : near(pos, max);
       if (!p) continue;
       const pbuf = read(p.file);
-      const count = Math.floor(pbuf.length / POS_STRIDE);
-      const t = near(tex.filter((r) => Math.floor((read(r.file)?.length || 0) / r.stride) === count), max);
+      const stride = p.stride;
+      const count = Math.floor(pbuf.length / stride);
+      const t = own ? near(['vb1', 'vb2'].map((k) => d.vb[k]).filter((r) => r && r.stride >= 4 && Math.floor((read(r.file)?.length || 0) / r.stride) >= count && findUv(read(r.file), r.stride)).slice(0, 1), max) : near(tex.filter((r) => Math.floor((read(r.file)?.length || 0) / r.stride) === count), max);
       // 只帶用到的頂點
       const remap = new Int32Array(count).fill(-1);
       const used = [];
       for (let i = 0; i < index.length; i++) { const x = index[i]; if (remap[x] < 0) { remap[x] = used.length; used.push(x); } index[i] = remap[x]; }
       const position = new Float32Array(used.length * 3);
-      const normal = new Float32Array(used.length * 3);
+      const normal = stride === POS_STRIDE ? new Float32Array(used.length * 3) : null; // 沒有的話畫面自己算
       let ok = true;
       used.forEach((x, i) => {
         for (let k = 0; k < 3; k++) {
-          const a = pbuf.readFloatLE(x * POS_STRIDE + k * 4);
+          const a = pbuf.readFloatLE(x * stride + k * 4);
           if (!Number.isFinite(a) || Math.abs(a) > 1e4) ok = false;
           position[i * 3 + k] = a;
-          normal[i * 3 + k] = pbuf.readFloatLE(x * POS_STRIDE + 12 + k * 4) || 0;
+          if (normal) normal[i * 3 + k] = pbuf.readFloatLE(x * POS_STRIDE + 12 + k * 4) || 0;
         }
       });
       if (!ok) continue;
@@ -281,9 +332,9 @@ function readModel(modDir, { saved = null } = {}) {
 /** 有沒有可能讀得出模型（只看 ini，不讀模型檔）：決定要不要顯示按鈕 */
 function hasModel(modDir) {
   for (const ini of listInis(modDir)) {
-    try { const t = decodeIni(fs.readFileSync(ini)); if (/^\s*stride\s*=\s*40\s*$/im.test(t) && /^\s*ib\s*=\s*(?:(?:ref|copy)\s+)?Resource/im.test(t)) return true; } catch { /* 讀不到就略過 */ }
+    try { const t = decodeIni(fs.readFileSync(ini)); if (/^\s*drawindexedinstanced\s*=\s*\d/im.test(t) && /^\s*vb0\s*=\s*(?:(?:ref|copy)\s+)?Resource/im.test(t)) return true; if (/^\s*stride\s*=\s*40\s*$/im.test(t) && /^\s*ib\s*=\s*(?:(?:ref|copy)\s+)?Resource/im.test(t)) return true; } catch { /* 讀不到就略過 */ }
   }
   return false;
 }
 
-module.exports = { shrinkDds, readModel, hasModel, parseIni, constants, evaluate, findUv };
+module.exports = { readDraws, srgbSize, shrinkDds, readModel, hasModel, parseIni, constants, evaluate, findUv };

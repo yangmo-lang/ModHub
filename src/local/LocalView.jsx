@@ -17,7 +17,7 @@ const TagDialog = lazyRetry(() => import('./TagDialog.jsx'));
 const RandomDialog = lazyRetry(() => import('./RandomDialog.jsx'));
 const ShotPicker = lazyRetry(() => import('./ShotPicker.jsx'));
 const ModelDialog = lazyRetry(() => import('./ModelDialog.jsx'));
-const MODEL_GAMES = new Set(['GIMI', 'SRMI', 'ZZMI']); // 讀得懂模型格式的遊戲（electron/model3d.cjs）
+const MODEL_GAMES = new Set(['GIMI', 'SRMI', 'ZZMI', 'EFMI']); // 讀得懂模型格式的遊戲（electron/model3d.cjs）
 const UpdateFileDialog = lazyRetry(() => import('./UpdateFileDialog.jsx'));
 const LinkDialog = lazyRetry(() => import('./LinkDialog.jsx'));
 

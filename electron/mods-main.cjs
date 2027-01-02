@@ -670,8 +670,8 @@ ${modPath}`,
   });
 
   // src：{ path } 圖片檔（拖進來的）、{ dataUrl } 貼上的圖片，或不給 → 跳出選檔視窗
-  // 3D 預覽（model3d.cjs）：只有原神、星鐵、絕區零的格式讀得懂
-  const MODEL_GAMES = new Set(['GIMI', 'SRMI', 'ZZMI']);
+  // 3D 預覽（model3d.cjs）：原神、星鐵、絕區零、終末地的格式讀得懂
+  const MODEL_GAMES = new Set(['GIMI', 'SRMI', 'ZZMI', 'EFMI']);
   const modelDir = (gameId, modPath) => {
     if (!MODEL_GAMES.has(gameId)) return '';
     scanner.assertInside(config.modsDirFor(S(), gameId), modPath);

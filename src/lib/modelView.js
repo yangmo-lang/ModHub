@@ -59,9 +59,9 @@ export async function showModel(canvas, model) {
   for (const p of model.parts) {
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(turn(p.position), 3));
-    g.setAttribute('normal', new BufferAttribute(turn(p.normal), 3));
     if (p.uv) g.setAttribute('uv', new BufferAttribute(p.uv, 2));
     g.setIndex(new BufferAttribute(p.index, 1));
+    if (p.normal) g.setAttribute('normal', new BufferAttribute(turn(p.normal), 3)); else g.computeVertexNormals();
     const map = p.image >= 0 ? textures[p.image] : null;
     const m = new MeshLambertMaterial({ side: DoubleSide, map, color: map ? 0xffffff : 0xb9bed0 });
     scene.add(new Mesh(g, m));

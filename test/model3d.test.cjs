@@ -94,3 +94,80 @@ test('指令清單互相呼叫很多次：很快就停，不會卡住', (t) => {
   M.readModel(d);
   assert.ok(process.cpuUsage(t0).user / 1000 < 1000);
 });
+
+/** 終末地（EFMI）：每個部位自己的 vb0 / vb1 / 索引，貼圖靠 sRGB 認 */
+function writeEf(dir, ini) {
+  fs.mkdirSync(path.join(dir, 'Meshes'), { recursive: true });
+  const pos = Buffer.alloc(8 * 16);
+  const uv = Buffer.alloc(8 * 8);
+  [...QUAD, ...QUAD.map(([x, y]) => [x, y, 1])].forEach((v, i) => { v.forEach((x, k) => pos.writeFloatLE(x, i * 16 + k * 4)); uv.writeFloatLE(v[0] * 0.9, i * 8); uv.writeFloatLE(v[1] * 0.45, i * 8 + 4); });
+  fs.writeFileSync(path.join(dir, 'Meshes', 'Component3_VB0.buf'), pos);
+  fs.writeFileSync(path.join(dir, 'Meshes', 'Component3_VB1.buf'), uv);
+  fs.writeFileSync(path.join(dir, 'Meshes', 'Component3_IB.buf'), Buffer.from(new Uint16Array([0, 1, 2, 0, 2, 3]).buffer));
+  for (const [n, code] of [['a', 98], ['b', 99], ['Components-1-3 t=00000000', 99], ['Components-13 t=00000000', 99]]) { const h = Buffer.alloc(200); h.write('DDS ', 0, 'latin1'); h.writeUInt32LE(512, 12); h.writeUInt32LE(512, 16); h.write('DX10', 84, 'latin1'); h.writeUInt32LE(code, 128); fs.writeFileSync(path.join(dir, `${n}.dds`), h); }
+  fs.writeFileSync(path.join(dir, 'mod.ini'), `[Constants]
+global $mod_enabled = 0
+global $lod_level = 0
+${ini}
+[Resource_A]
+filename = a.dds
+[Resource_B]
+filename = b.dds
+[Resource_C13]
+filename = Components-13 t=00000000.dds
+[Resource_C3]
+filename = Components-1-3 t=00000000.dds
+[Resource_Component3_IB]
+type = Buffer
+format = DXGI_FORMAT_R16_UINT
+stride = 6
+filename = Meshes/Component3_IB.buf
+[Resource_Component3_VB0]
+type = Buffer
+stride = 16
+filename = Meshes/Component3_VB0.buf
+[Resource_Component3_VB1]
+type = Buffer
+stride = 8
+filename = Meshes/Component3_VB1.buf
+`);
+}
+const EF_DRAW = (tex) => `[CommandList_Draw_Component3]
+ib = ref Resource_Component3_IB
+if $lod_level == 0
+  vb0 = ref Resource_Component3_VB0
+  vb1 = ref Resource_Component3_VB1
+endif
+${tex}drawindexedinstanced = 6, INSTANCE_COUNT, 0, 4, FIRST_INSTANCE
+`;
+
+test('終末地：部位自己的座標、起始頂點、認出遊戲後才畫的條件，LOD 不重複畫', (t) => {
+  const d = tmp(t);
+  const entry = (n) => `[TextureOverride_Component3${n}]\nif $mod_enabled && DRAW_TYPE == 4\nrun = CommandList_Draw_Component3\nendif\n`;
+  writeEf(d, EF_DRAW('ps-t16 = Resource_A\nps-t17 = Resource_B\n') + entry('') + entry('_LOD1'));
+  assert.equal(M.hasModel(d), true);
+  const m = M.readModel(d);
+  assert.equal(m.parts.length, 1);
+  const [p] = m.parts;
+  assert.deepEqual([p.normal, p.index.length, p.position[2], Math.round(p.uv[2] * 10)], [null, 6, 1, 9]); // 起始頂點 4：第二組，z = 1
+  assert.equal(m.images[p.image].name, 'b.dds'); // sRGB 的那一張
+});
+
+test('終末地：交給框架呼叫的繪製清單；沒指定貼圖時看檔名的部位編號', (t) => {
+  const d = tmp(t);
+  writeEf(d, EF_DRAW('') + '[TextureOverride_Entry]\nif $mod_enabled\nCommandList\\EFMIv1\\Callback_Component_DrawCustom = ref CommandList_Draw_Component3\nendif\n');
+  const m = M.readModel(d);
+  assert.deepEqual([m.parts.length, m.images[0].name], [1, 'Components-1-3 t=00000000.dds']);
+});
+
+test('網路路徑、MOD 外面的檔案：連打開都不打開', (t) => {
+  const d = tmp(t);
+  writeEf(d, EF_DRAW('ps-t16 = Resource_Net\nps-t17 = Resource_Up\n') + '[TextureOverride_X]\nif $mod_enabled\nrun = CommandList_Draw_Component3\nendif\n[Resource_Net]\nfilename = \\\\127.0.0.1\\x\\a.dds\n[Resource_Up]\nfilename = ..\\up.dds\n');
+  const opened = [];
+  const [open, stat] = [fs.openSync, fs.statSync];
+  t.after(() => { fs.openSync = open; fs.statSync = stat; });
+  fs.openSync = (f, ...a) => { opened.push(String(f)); return open(f, ...a); };
+  fs.statSync = (f, ...a) => { opened.push(String(f)); return stat(f, ...a); };
+  assert.equal(M.readModel(d).parts.length, 1);
+  assert.deepEqual(opened.filter((f) => !f.startsWith(d)), []);
+});
