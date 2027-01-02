@@ -10,6 +10,7 @@
 //   - FAT32 / exFAT / 網路磁碟不保證更新資料夾時間：不快取
 //   - 剛變動過的資料夾不信任（系統時鐘精度有限，同一瞬間的第二次變動時間可能相同）
 const fs = require('node:fs');
+const path = require('node:path');
 
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
 const SETTLE_MS = 2000;
@@ -87,33 +88,96 @@ function list(dir) {
 
 let last = null; // 上一批查過的結果 { pass, stats, at }
 let drop = null;
+let gen = 0; // ModHub 改過檔案就加一：prime 查到一半時被改過，查到的要丟掉
 /** ModHub 自己改了檔案：上一批查到的不能再沿用 */
 function forget() {
+  gen += 1;
+  release();
+}
+/** 只是不再沿用（時間到了、換掃別的）：檔案沒有變，不影響正在查的 prime */
+function release() {
   clearTimeout(drop);
   last = null;
+}
+
+function keep(seen) {
+  clearTimeout(drop);
+  last = { ...seen, at: Date.now() };
+  drop = setTimeout(release, REUSE_MS);
+  drop.unref?.();
 }
 
 /**
  * 在一次「同步」操作裡，每個資料夾只確認一次
  * reuse：接著上一批做的事（掃描完馬上查衝突），剛查過的資料夾和檔案不用再問一次
+ * primed：prime 的結果（null 就照常自己查）
  */
-function batch(fn, { reuse = false } = {}) {
+function batch(fn, { reuse = false, primed = null } = {}) {
   if (pass) return fn();
   const kept = reuse && last && Date.now() - last.at < REUSE_MS ? last : null;
-  if (!kept) forget();
-  const seen = kept || { pass: new Set(), stats: new Map() };
+  if (!kept) release();
+  const seen = kept || (primed?.gen === gen && { pass: primed.pass, stats: primed.stats }) || { pass: new Set(), stats: new Map() };
   ({ pass, stats } = seen);
   try {
     const result = fn();
     if (!kept) {
-      last = { ...seen, at: Date.now() };
-      drop = setTimeout(forget, REUSE_MS);
-      drop.unref?.();
+      keep(seen);
     }
     return result;
   } finally { pass = null; stats = null; }
 }
 
+const PRIME_AT_ONCE = 32;
+const PRIME_DEPTH = 8; // 更深的照舊用到才查
+const statOf = (p) => new Promise((r) => { fs.stat(p, (e, st) => r(e ? null : st)); });
+const readOf = (p) => new Promise((r) => { fs.readdir(p, { withFileTypes: true }, (e, l) => r(e ? null : l)); });
+
+/**
+ * 掃描前先在背景把整個 Mods 的資料夾和 ini 查過一遍，接著用 batch(fn, { primed }) 掃描就不用再問硬碟。
+ * 幾百個 MOD 有幾千個要查，在掃描裡同步地查會讓所有視窗停住零點幾秒。
+ * 查的途中 ModHub 改了檔案（forget），查到的就不用，掃描自己重查
+ * @returns 給 batch 的 primed；途中被改過是 null
+ */
+async function prime(root) {
+  const mine = gen;
+  const seen = { pass: new Set(), stats: new Map() };
+  const todo = [{ p: root, depth: 0 }];
+  const one = async ({ p, depth, file }) => {
+    const st = await statOf(p);
+    if (!st) return;
+    seen.stats.set(p, st);
+    if (file) return;
+    const sig = `${st.mtimeMs}:${st.ctimeMs}:${st.ino}`;
+    let hit = cache.get(p);
+    if (!hit || !hit.trusted || hit.sig !== sig) {
+      const readAt = Date.now();
+      const entries = await readOf(p);
+      if (!entries || gen !== mine) return;
+      if (cache.size >= MAX_DIRS) cache.clear();
+      hit = { sig, entries: entries.filter(relevant), trusted: readAt - Math.max(st.mtimeMs, st.ctimeMs) > SETTLE_MS && timesReliable(p) };
+      cache.set(p, hit);
+    }
+    seen.pass.add(p);
+    for (const e of hit.entries) {
+      const full = path.join(p, e.name);
+      if (e.isDirectory()) { if (depth < PRIME_DEPTH) todo.push({ p: full, depth: depth + 1 }); } else if (/\.ini$|^\.modhub\.json$/i.test(e.name)) todo.push({ p: full, file: true });
+    }
+  };
+  await new Promise((done) => {
+    let active = 0;
+    const pump = () => {
+      if (gen !== mine) todo.length = 0;
+      if (!todo.length && !active) { done(); return; }
+      while (active < PRIME_AT_ONCE && todo.length) {
+        active += 1;
+        one(todo.pop()).catch(() => {}).finally(() => { active -= 1; pump(); });
+      }
+    };
+    pump();
+  });
+  return gen === mine ? { ...seen, gen } : null;
+}
+
 const clear = () => { cache.clear(); forget(); };
 
-module.exports = { list, stat, batch, forget, clear, SETTLE_MS };
+module.exports = { list, stat, batch, prime, forget, clear, SETTLE_MS };

@@ -116,3 +116,39 @@ test('prelaunch 對停用中 MOD 傳 checkFiles: false，只讀 namespace 不掃
   );
   assert.deepStrictEqual(seen, [['on', true], ['off', false]]);
 });
+
+test('停用中的 MOD 只查函式庫、不整份解析，結果和整份解析一樣（含 UTF-16 的 ini）', async () => {
+  const { modLibraries } = require('../electron/mod-health.cjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-pre-'));
+  const put = (f, t) => { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), t); };
+  put('d3dx.ini', 'x');
+  put('Mods/A/mod.ini', '[TextureOverrideA]\nhash = 1234abcd\nrun = CommandList\\RabbitFX\\Run\n');
+  put('Mods/DISABLED_Fx/fx.ini', 'namespace = RabbitFX\r\n[CommandListRun]\r\nx = 1\r\n');
+  put('Mods/DISABLED_U/u.ini', Buffer.from('\ufeffnamespace = Other\r\n', 'utf16le'));
+  const mods = [{ path: path.join(root, 'Mods/A'), name: 'A', category: 'c', enabled: true }, { path: path.join(root, 'Mods/DISABLED_Fx'), name: 'Fx', category: 'c', enabled: false }, { path: path.join(root, 'Mods/DISABLED_U'), name: 'U', category: 'c', enabled: false }, { path: path.join(root, 'Mods/DISABLED_Gone'), name: 'Gone', category: 'c', enabled: false }];
+  const parsed = [];
+  const spy = (p, o) => { parsed.push(path.basename(p)); return checkMod(p, o); };
+  const full = await check(mods, { importerDir: root });
+  const quick = await check(mods, { importerDir: root, checkMod: spy, librariesOf: (p) => modLibraries(p) });
+  assert.deepStrictEqual(quick, full);
+  assert.deepStrictEqual(parsed, ['A']);
+  assert.match(quick.issues[0].issues[0].text, /「Fx」裡，但那個 MOD 停用中/);
+});
+
+test('先查過的結果（primed）和自己查的一樣；之後才補上、刪掉的檔案照樣看得到；查完被搬走的不說缺檔', async () => {
+  const dirCache = require('../electron/dir-cache.cjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-pre-'));
+  const put = (f, t = 'x') => { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), t); };
+  const ini = '[TextureOverrideA]\nhash = 1234abcd\nps-t0 = ResourceA\n[ResourceA]\nfilename = a.dds\n';
+  const mods = ['A', 'B'].map((n) => ({ path: path.join(root, 'Mods', n), name: n, category: 'c', enabled: true }));
+  put('Mods/A/mod.ini', ini); put('Mods/A/a.dds'); put('Mods/B/mod.ini', ini);
+  const cache = new Map();
+  const run = async (primed) => (await check(mods, { importerDir: root, cache, primed })).issues.map((m) => m.name);
+  assert.deepStrictEqual(await run(null), ['B']);
+  const primed = await dirCache.prime(path.join(root, 'Mods'));
+  assert.deepStrictEqual(await run(primed), ['B']);
+  put('Mods/B/a.dds'); fs.rmSync(path.join(root, 'Mods/A/a.dds'));
+  assert.deepStrictEqual(await run(primed), ['A']);
+  fs.renameSync(path.join(root, 'Mods/A'), path.join(root, 'Mods/A2'));
+  assert.deepStrictEqual(await run(primed), []);
+});

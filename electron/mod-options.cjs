@@ -266,6 +266,40 @@ function resetOptions(modDir, importerDir) {
   return n;
 }
 
+/**
+ * 更新後沿用在「MOD 選項」選過的值：同一個 ini 裡還有同名的變數、而且那個值還是選項之一才套用。
+ * d3dx_user.ini 不動：遊戲裡切換過的本來就會留著
+ * @returns 套用了幾個
+ */
+function carryOptions(oldDir, newDir) {
+  const picked = []; // { file, name, value }
+  const walk = (d, depth) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const full = path.join(d, e.name);
+      if (e.isDirectory()) { if (depth < 6) walk(full, depth + 1); continue; }
+      if (!e.isFile() || !e.name.endsWith(ORIG_EXT)) continue;
+      const ini = full.slice(0, -ORIG_EXT.length);
+      if (!fs.existsSync(ini)) continue;
+      const was = new Map(parseConstants(decodeIni(fs.readFileSync(full))).map((c) => [c.name.toLowerCase(), c.value]));
+      for (const c of parseConstants(decodeIni(fs.readFileSync(ini)))) {
+        const v = was.get(c.name.toLowerCase());
+        if (v !== undefined && v !== c.value) picked.push({ file: path.relative(oldDir, ini), name: c.name, value: c.value });
+      }
+    }
+  };
+  walk(oldDir, 0);
+  if (!picked.length) return 0;
+  const now = modOptions(newDir, '');
+  let n = 0;
+  for (const p of picked) {
+    const o = now.find((x) => x.file.toLowerCase() === p.file.toLowerCase() && x.name.toLowerCase() === p.name.toLowerCase());
+    if (!o || o.default === p.value || !o.values.includes(p.value)) continue;
+    setOption(newDir, '', o.file, o.name, p.value);
+    n++;
+  }
+  return n;
+}
+
 function hasEdits(modDir) {
   let found = false;
   const walk = (d, depth) => {
@@ -281,4 +315,4 @@ function hasEdits(modDir) {
   return found;
 }
 
-module.exports = { parseConstants, explicitNamespace, userKey, modOptions, setOption, resetOptions, hasEdits, ORIG_EXT };
+module.exports = { parseConstants, explicitNamespace, userKey, modOptions, setOption, resetOptions, carryOptions, hasEdits, ORIG_EXT };

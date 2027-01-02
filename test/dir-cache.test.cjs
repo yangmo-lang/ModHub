@@ -156,3 +156,41 @@ test('batch reuse：接著上一批做時不再問硬碟；過期、clear、forg
   t.mock.method(Date, 'now', () => real() + 1600);
   assert.equal(size({ reuse: true }), 2, '超過 1.5 秒');
 });
+
+test('prime：先在背景查過，接著掃描不再碰硬碟，結果和直接掃描一樣', async (t) => {
+  const root = tmp();
+  for (let i = 0; i < 40; i++) { write(path.join(root, 'Cat', `M${i}`, 'mod.ini'), '[KeyA]\nkey = a\n'); write(path.join(root, 'Cat', `M${i}`, 'sub', 'b.ini')); }
+  const scan = () => scanner.scanMods(root, { knownCategories: new Set(['cat']) });
+  settled(t);
+  const plain = scan();
+  dirCache.clear();
+  const job = dirCache.prime(root);
+  dirCache.batch(() => scanner.scanMods(tmp(), {})); // 途中掃別的遊戲、另一個視窗也在查：不影響
+  const [ready] = await Promise.all([job, dirCache.prime(tmp())]);
+  const stat = t.mock.method(fs, 'statSync').mock;
+  const readdir = fs.readdirSync.mock;
+  const before = readdir.callCount();
+  const primed = dirCache.batch(scan, { primed: ready });
+  assert.deepStrictEqual(primed, plain);
+  assert.strictEqual(readdir.callCount() - before, 0);
+  assert.ok(stat.callCount() < 10, `還查了 ${stat.callCount()} 次`);
+});
+
+test('prime：查的途中 ModHub 改了檔案，查到的不用；之後的變動照樣看得到', async (t) => {
+  const root = tmp();
+  for (let i = 0; i < 60; i++) write(path.join(root, `M${i}`, 'mod.ini'));
+  settled(t);
+  const job = dirCache.prime(root);
+  dirCache.forget();
+  fs.renameSync(path.join(root, 'M0'), path.join(root, 'DISABLED_M0'));
+  const primed = await job;
+  assert.strictEqual(primed, null);
+  const seen = dirCache.batch(() => names(root), { primed });
+  assert.ok(seen.includes('DISABLED_M0') && !seen.includes('M0'));
+  const old = await dirCache.prime(root);
+  dirCache.forget();
+  sleep(30);
+  write(path.join(root, 'New', 'mod.ini'));
+  assert.ok(dirCache.batch(() => names(root), { primed: old }).includes('New'));
+  await dirCache.prime(path.join(root, '不存在')); // 不丟錯
+});

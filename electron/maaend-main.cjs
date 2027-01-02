@@ -152,10 +152,13 @@ function register(ipcMain, ctx) {
     const id = cfg.instances.find((i) => i.name === instance)?.id;
     if (!found || !id) throw new Error('找不到 MaaEnd 的實例');
     const list = meTasks.readDetail(found, id).tasks.filter((t) => t.enabled);
-    if (list.length !== summary.tasks.length || list.some((t, i) => daily.cleanName(t.label) !== summary.tasks[i].name)) throw new Error('任務清單和這次的紀錄對不起來，請按一次執行');
+    const runs = meTasks.matchRuns(found, list, summary.tasks);
+    if (!runs) throw new Error('任務清單和這次的紀錄對不起來，請按一次執行');
     // 活躍度沒滿：補跑完要再領一次獎勵，所以領獎勵的不取消勾選
     const again = (t) => summary.lowActivity && daily.REWARD_TASK.test(daily.cleanName(t.label));
-    const done = list.filter((t, i) => summary.tasks[i].status === 'ok' && !/^CloseGame/i.test(t.name) && !again(t)).map((t) => t.id);
+    const done = list.filter((t) => runs.get(t.id)?.status === 'ok' && !/^CloseGame/i.test(t.name) && !again(t)).map((t) => t.id);
+    // 「等到指定時間」時間已過會等到明天：重跑時連同「等待」都先取消勾選。關機、通知照舊留著
+    done.push(...list.filter((t) => /^__MXU_(?:WAITUNTIL|SLEEP)_/.test(t.name)).map((t) => t.id));
     if (!done.length) return;
     meTasks.pauseTasks(found, id, done, (tasks) => ctx.saveSettings({ mePaused: { instanceId: id, tasks } }));
     watchRestore();
@@ -545,7 +548,7 @@ function register(ipcMain, ctx) {
     const task = writeChain.then(async () => {
       const dir = need();
       if (busy || importing || retry.active()) throw new Error('MaaEnd 正在準備或執行中，請稍後再調整設定');
-      if (await processRunning(me.EXE)) throw new Error(LOCKED);
+      await auto.assertNotRunning(me.EXE, LOCKED, ' MaaEnd ');
       if (!watcher.active()) await restoreSafely();
       if (busy || importing || retry.active()) throw new Error('MaaEnd 正在準備或執行中，請稍後再調整設定');
       return { ...fn(dir), running: false };
@@ -559,7 +562,7 @@ function register(ipcMain, ctx) {
       const { found, cfg, instance } = info();
       return { found, instance, id: cfg.instances.find((i) => i.name === instance)?.id || '' };
     },
-    assertClosed: async () => { if (await processRunning(me.EXE)) throw new Error(LOCKED); },
+    assertClosed: () => auto.assertNotRunning(me.EXE, LOCKED, ' MaaEnd '),
   };
   ipcMain.handle('me:tasks', async (_e, instanceId) => meTasks.readDetail(need(), instanceId));
   // 查程序清單要 0.4 秒左右：和任務清單分開問，清單先出來（寫入時會再擋一次）
@@ -639,6 +642,7 @@ function register(ipcMain, ctx) {
       const choices = extraChoices(dir);
       const isExtra = (x) => Boolean(choices.four[x] || choices.early[x]);
       const saved = extras();
+      const before = meEssence.snapshot(dir, id);
       const had = meEssence.anyTargeting(dir) ? saved : {}; // 都改成別的刷法了：以前選的不算
       const next = { ...had, ...pickExtras(choices, add) };
       for (const x of remove) delete next[x];
@@ -647,9 +651,23 @@ function register(ipcMain, ctx) {
         meEssence.changeEssence(dir, id, { add: add.filter((x) => !isExtra(x)), remove }, { had: Object.keys(had), extra: Object.keys(next) });
       } catch (e) { putExtras(dir, saved); throw e; }
       saveExtras(next);
+      essenceUndo = { id, before, extras: saved, after: JSON.stringify(meEssence.snapshot(dir, id)), ids: add.join() };
       return essenceState(dir, id);
     });
   });
+  // 「帶到自動每日」的復原：只拿掉武器的話，原本是隨機刷或選地點刷的會變成沒有目標又沒勾選，基質就不刷了
+  let essenceUndo = null;
+  ipcMain.handle('me:undoEssence', (_e, ids) => writeEssence((dir, id) => {
+    const u = essenceUndo;
+    const mine = u && u.id === id && u.ids === (Array.isArray(ids) ? ids : []).map(String).join();
+    // 之後又改過：不能整個蓋回去
+    if (!mine || JSON.stringify(meEssence.snapshot(dir, id)) !== u.after) return { undone: false };
+    meEssence.restore(dir, id, u.before);
+    putExtras(dir, u.extras);
+    saveExtras(u.extras);
+    essenceUndo = null;
+    return { undone: true, ...essenceState(dir, id) };
+  }));
   /** 自選刷取地點（level_id）；空的就是讓 MaaEnd 自己選 */
   ipcMain.handle('me:essencePlaces', (_e, ids) => writeEssence((dir, id) => {
     const want = (Array.isArray(ids) ? ids : []).slice(0, 100).map(String);
@@ -720,8 +738,8 @@ function register(ipcMain, ctx) {
     covers: (r) => {
       const { found, cfg, instance } = info();
       const done = (r?.tasks || []).filter((t) => t.status === 'ok').map((t) => t.name);
-      const list = meTasks.readDetail(found, cfg.instances.find((i) => i.name === instance)?.id).tasks.filter((t) => t.enabled && !/^CloseGame/i.test(t.name));
-      return list.length > 0 && list.every((t) => { const i = done.indexOf(daily.cleanName(t.label)); if (i < 0) return false; done.splice(i, 1); return true; });
+      const list = meTasks.readDetail(found, cfg.instances.find((i) => i.name === instance)?.id).tasks.filter((t) => t.enabled && !/^CloseGame/i.test(t.name) && !meTasks.isBuiltin(t.name));
+      return list.length > 0 && list.every((t) => { const i = done.findIndex((n) => meTasks.sameTask(t, n)); if (i < 0) return false; done.splice(i, 1); return true; });
     },
   };
   return { status, run, taskEntry, stop, chain, farm, lastResult: () => lastResult(root(), me.options(ctx.getSettings())) };

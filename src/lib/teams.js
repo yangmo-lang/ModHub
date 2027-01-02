@@ -45,6 +45,9 @@ export function mergeTeams(mine, imported) {
   return [...mine, ...imported.filter((x) => !have.has(x.id))].slice(0, MAX_TEAMS);
 }
 
+/** 匯入後放不下的有幾隊 */
+export const teamsLeft = (merged, imported) => { const have = new Set(merged.map((x) => x.id)); return imported.filter((x) => !have.has(x.id)).length; };
+
 /** 角色的識別；官方偶爾沒給 id，和戰績其他地方一樣改用名字 */
 export const charId = (c) => String(c.id || c.name);
 

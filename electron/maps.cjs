@@ -124,7 +124,8 @@ function setupMapWebviews({ app, session, shell, isVideoHost = () => false, onVi
       guest.on('will-navigate', (ev, url) => {
         if (!inside(url)) { ev.preventDefault(); leave(url); }
       });
-      guest.on('will-redirect', (ev, url) => {
+      guest.on('will-redirect', (ev, url, _inPlace, isMainFrame) => {
+        if (isMainFrame === false) return; // 頁面裡嵌的廣告、登入框自己轉址，不是要離開這一頁
         if (!inside(url)) { ev.preventDefault(); leave(url); }
       });
     });

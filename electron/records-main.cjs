@@ -44,7 +44,7 @@ function networkText(e) {
 async function throwIfOffline(login, providers, label) {
   for (const p of providers) {
     const s = p ? await login.status?.(p, { fresh: true }) : null; // 剛讀失敗，不能拿快取的結果
-    if (s?.error) throw new Error(`連不上${label}，請檢查網路後再試（${s.error}）`);
+    if (s?.error) throw new Error(s.rejected ? s.error : `連不上${label}，請檢查網路後再試（${s.error}）`);
   }
 }
 

@@ -1,7 +1,7 @@
 import { locale } from './i18n/index.js';
 import React, { useState } from 'react';
 import { api, errText } from './common.jsx';
-import { loadTeams, mergeTeams, teamsGame } from './lib/teams.js';
+import { loadTeams, MAX_TEAMS, mergeTeams, teamsGame, teamsLeft } from './lib/teams.js';
 import { loadSaved, mergeSaved, SAVED_KEY, SAVED_MAX } from './lib/blueprintSaved.js';
 
 export const SECTIONS = [
@@ -26,9 +26,10 @@ const BP_FAVS = 'modhub.blueprint.favs';
 const localSnapshot = () => Object.fromEntries(Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))
   .filter((k) => k.startsWith('modhub.')).map((k) => [k, localStorage.getItem(k)]));
 
-/** 匯入的 localStorage 內容寫回：藍圖收藏和配隊跟現有的合併，其他以匯入的為準；回傳放不下的收藏藍圖數 */
+/** 匯入的 localStorage 內容寫回：藍圖收藏和配隊跟現有的合併，其他以匯入的為準；回傳放不下的收藏藍圖與配隊數 */
 function restoreLocal(values = {}) {
   let left = 0;
+  let teams = 0;
   for (const [k, v] of Object.entries(values)) {
     let next = v;
     if (k === BP_FAVS) {
@@ -54,12 +55,14 @@ function restoreLocal(values = {}) {
       try {
         const incoming = JSON.parse(v);
         if (!Array.isArray(incoming)) continue;
-        next = JSON.stringify(mergeTeams(loadTeams(teamsGame(k)), incoming));
+        const merged = mergeTeams(loadTeams(teamsGame(k)), incoming);
+        teams += teamsLeft(merged, incoming);
+        next = JSON.stringify(merged);
       } catch { continue; }
     }
     try { localStorage.setItem(k, next); } catch {}
   }
-  return left;
+  return { left, teams };
 }
 
 /** 設定 → 匯出 / 匯入設定與資料（換電腦、重灌用） */
@@ -92,8 +95,8 @@ export default function DataTransfer({ onImported = () => window.location.reload
     const sections = SECTIONS.map(([k]) => k).filter((k) => pick[k]);
     if (pick.localData) await api.dataStashLocal(localSnapshot()); // 匯入前的備份要連介面這邊的資料一起留
     const r = await api.dataImportApply(sections);
-    const left = r.done.includes('localData') ? restoreLocal(pending.summary.localData?.values) : 0;
-    const full = left ? `；收藏藍圖最多 ${SAVED_MAX} 個，有 ${left} 個放不下沒有匯入` : '';
+    const { left, teams } = r.done.includes('localData') ? restoreLocal(pending.summary.localData?.values) : { left: 0, teams: 0 };
+    const full = (left ? `；收藏藍圖最多 ${SAVED_MAX} 個，有 ${left} 個放不下沒有匯入` : '') + (teams ? `；每款遊戲最多 ${MAX_TEAMS} 個配隊，有 ${teams} 個放不下沒有匯入` : '');
     setPending(null);
     const skipped = r.skipped?.length ? `；${r.skipped.length} 個資料夾路徑在這台電腦上不存在，沿用目前的設定` : '';
     const warn = (r.warnings || []).map((w) => `；${w}`).join('');

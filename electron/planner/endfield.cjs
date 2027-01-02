@@ -6,6 +6,7 @@
 const fs = require('node:fs');
 const { humanize } = require('../err-text.cjs');
 const path = require('node:path');
+const { writeJson } = require('../json-store.cjs');
 const { fetchJson, UA, retryFetch } = require('../net.cjs');
 
 const CDN = 'https://data.akedata.wiki';
@@ -134,6 +135,14 @@ function cachedDataFiles(dir) {
   return fs.readdirSync(dir).filter(isDataFile).sort((a, b) => mtime(a) - mtime(b) || a.localeCompare(b));
 }
 
+/** 讀已下載的資料；寫到一半當機留下的壞檔刪掉重新下載，不然每次打開都是同一個錯誤 */
+function readData(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {
+    if (e instanceof SyntaxError) fs.rmSync(file, { force: true });
+    return null;
+  }
+}
+
 /**
  * 下載最新版資料表並整理（有快取就直接用）
  * fetchManifest / fetchTableFn 預設連 akedata，測試時換成假的
@@ -145,11 +154,19 @@ async function loadEndfield(userDataDir, { force = false, onProgress, fetchManif
   let why = null;
   try { manifest = await fetchManifest(); } catch (e) { why = e; }
   const latest = manifest && (manifest.versions || []).find((v) => v.id === manifest.latest);
-  const cached = cachedDataFiles(dir).pop();
+  // 最新的讀不了就往前找
+  let old = null;
+  let cached;
+  for (const f of cachedDataFiles(dir).reverse()) {
+    old = readData(path.join(dir, f));
+    if (old) { cached = f; break; }
+  }
   const wantFile = latest ? `endfield-${latest.id.replace(/[^\w.@-]/g, '_')}.json` : cached;
-  if (!force && wantFile && fs.existsSync(path.join(dir, wantFile))) return JSON.parse(fs.readFileSync(path.join(dir, wantFile), 'utf8'));
+  if (!force && old && wantFile === cached) return old;
+  const ready = !force && latest && fs.existsSync(path.join(dir, wantFile)) ? readData(path.join(dir, wantFile)) : null;
+  if (ready) return ready;
   if (!latest) {
-    if (cached) return JSON.parse(fs.readFileSync(path.join(dir, cached), 'utf8'));
+    if (old) return old;
     throw new Error(`讀不到終末地的養成資料（akedata）${why ? `：${humanize(why)}` : '：來源沒有可用的版本，請稍後再試'}`);
   }
   const t = {};
@@ -164,11 +181,22 @@ async function loadEndfield(userDataDir, { force = false, onProgress, fetchManif
       done++;
     }
   };
-  await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+  // 來源改了格式、下載到一半斷線：有上次的資料就先用
+  try { await Promise.all(Array.from({ length: CONCURRENCY }, worker)); } catch (e) {
+    if (force || !old?.characters?.length) throw e;
+    return old;
+  }
   onProgress?.({ done: TABLES.length, total: TABLES.length });
   const data = buildFromTables(t, latest.gameVersion || latest.id);
+  // 新版可能整張表讀不出來：留著上次的，不能存空的再把舊的刪掉
+  const poor = (k) => data[k].length < (old?.[k]?.length || 0) / 2;
+  if (poor('characters') || poor('weapons')) {
+    console.warn('終末地養成資料新版內容不完整，沿用上次的：', latest.id);
+    return old;
+  }
+  if (!cached && !data.characters.length) throw new Error('終末地的養成資料（akedata）內容是空的，來源可能正在更新，請稍後再試');
   // 先寫新檔再清舊版，寫入失敗時舊資料還在；圖示快取不動
-  fs.writeFileSync(path.join(dir, wantFile), JSON.stringify(data));
+  writeJson(path.join(dir, wantFile), data);
   for (const f of cachedDataFiles(dir)) if (f !== wantFile) fs.rmSync(path.join(dir, f), { force: true });
   return data;
 }

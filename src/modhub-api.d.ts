@@ -171,6 +171,8 @@ interface ModhubApi {
   essenceGet(): Promise<any>;
   /** me:essence */
   meEssence(): Promise<any>;
+  /** me:undoEssence */
+  meUndoEssence(ids?: any): Promise<any>;
   /** me:changeEssence */
   meChangeEssence(change?: any): Promise<any>;
   /** me:essencePlaces */

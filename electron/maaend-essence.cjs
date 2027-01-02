@@ -171,6 +171,19 @@ function prioritizeEssence(root, instanceId, extra = []) {
   return readEssence(root, instanceId, extra);
 }
 
+/** 基質任務現在的樣子（復原用） */
+function snapshot(root, instanceId) {
+  const inst = (readConfig(root).instances || []).find((i) => String(i?.id) === String(instanceId));
+  return (inst?.tasks || []).filter((t) => t?.taskName === TASK);
+}
+/** 換回 snapshot 記的樣子；當時還沒有的拿掉 */
+function restore(root, instanceId, saved) {
+  const was = new Map(saved.map((t) => [String(t.id), t]));
+  mutate(root, instanceId, (inst) => {
+    inst.tasks = inst.tasks.filter((t) => t?.taskName !== TASK || was.has(String(t.id))).map((t) => (t?.taskName === TASK ? was.get(String(t.id)) : t));
+  });
+}
+
 /** 有沒有任何一個實例的基質刷取是「目標選擇」（清單以外的武器是全部實例共用的） */
 function anyTargeting(root) {
   const def = loadInterface(root);
@@ -180,4 +193,4 @@ function anyTargeting(root) {
 /** MaaEnd 清單裡的武器編號 */
 const listed = (root) => weaponGroups(loadInterface(root)).flatMap((g) => g.names);
 
-module.exports = { anyTargeting, listed, readEssence, setEssence, changeEssence, setEssenceEnabled, prioritizeEssence };
+module.exports = { anyTargeting, listed, readEssence, setEssence, changeEssence, setEssenceEnabled, prioritizeEssence, snapshot, restore };

@@ -160,3 +160,24 @@ test('交給 MaaEnd 開遊戲：打開「啟動遊戲」前置任務並設定伺
   assert.deepEqual(mt.readLaunchPretask(root, 'i1'), { exists: true, enabled: true, region: 'Steam' });
   assert.deepEqual(mt.readDetail(root, 'i1').tasks.map((t) => t.id), ['t1', 't2'], '任務清單仍然不顯示前置任務');
 });
+
+test('對照執行紀錄：MaaEnd 用哪種語言都認得；內建任務與切換帳號有沒有記都不影響，其他對不上就不猜', () => {
+  const root = fixture();
+  const iface = fs.readFileSync(path.join(root, 'interface.json'), 'utf8').replace('"zh_tw.json"', '').replace(/"languages": \{[^}]*\}/, '"languages": { "zh_tw": "locales/interface/zh_tw.json", "zh_cn": "locales/interface/zh_cn.json", "en_us": "locales/interface/en_us.json" }');
+  fs.writeFileSync(path.join(root, 'interface.json'), iface);
+  fs.writeFileSync(path.join(root, 'locales', 'interface', 'zh_cn.json'), JSON.stringify({ 'task.Dijiang': '🏠基建任务' }));
+  fs.writeFileSync(path.join(root, 'locales', 'interface', 'en_us.json'), JSON.stringify({ 'task.Dijiang': '🏠 Dijiang Tasks' }));
+  const cfg = JSON.parse(fs.readFileSync(me.configFile(root), 'utf8'));
+  cfg.instances[0].tasks.push({ id: 'pw', taskName: '__MXU_POWER__abc', enabled: true });
+  cfg.instances[0].tasks.forEach((t) => { if (t.id !== 'p1') { t.enabled = true; delete t.enabledByController; } });
+  fs.writeFileSync(me.configFile(root), JSON.stringify(cfg));
+  const all = mt.readDetail(root, 'i1').tasks;
+  const power = all.find((t) => t.id === 'pw');
+  assert.deepEqual([power.known, power.label], [true, '電腦操作（關機、睡眠…）']);
+  const match = (...names) => { const m = mt.matchRuns(root, all, names.map((name) => ({ name }))); return m && [...m].map(([id, r]) => `${id}=${r.name}`); };
+  assert.deepEqual(match('基建任务', '信用'), ['t1=基建任务', 't2=信用']);
+  assert.deepEqual(match('切號', 'Dijiang Tasks', '信用', 'Shutdown'), ['t1=Dijiang Tasks', 't2=信用']);
+  assert.equal(match('信用', '基建任務'), null);
+  assert.equal(match('基建任務'), null);
+  assert.equal(match('基建任務', '信用', '安卓'), null, '多跑了別的任務');
+});

@@ -588,3 +588,33 @@ test('上次留下的暫時實例：下次執行每日前清掉', async (t) => {
   await h.api.run('manual');
   assert.deepEqual(h.config().instances.map((i) => i.id), ['i1']);
 });
+
+test('查不到 MaaEnd 是不是開著（電腦很忙）：不寫設定，說明原因', async (t) => {
+  const h = setup(t);
+  const before = h.read('config/mxu-MaaEnd.json');
+  state.fail = true;
+  t.after(() => { state.fail = false; });
+  await assert.rejects(h.call('me:setTasks', 'i1', [{ id: 't1', enabled: true }]), /查不到 MaaEnd 是不是開著/);
+  assert.equal(h.read('config/mxu-MaaEnd.json'), before);
+});
+
+test('只重跑沒完成的：「等到指定時間」先取消勾選（時間過了會等到明天），關機照舊；之後勾回來', async (t) => {
+  const h = updateSetup(t);
+  const cfg = h.config();
+  const extra = (id, taskName) => ({ id, taskName, enabled: true, optionValues: {} });
+  cfg.instances[0].tasks.unshift(extra('w0', '__MXU_WAITUNTIL__'));
+  cfg.instances[0].tasks.push(extra('n0', '__MXU_NOTIFY__'));
+  h.w('config/mxu-MaaEnd.json', JSON.stringify(cfg));
+  const before = h.enabled();
+  await h.call('me:run');
+  await h.finish([['等到 05:00', 'success'], ...FIRST]);
+  state.running = [];
+  await h.step();
+  await h.call('me:rerun');
+  assert.match(h.enabled(), /w0:false/);
+  assert.match(h.enabled(), /n0:true/);
+  await h.finish([['⚔️協議空間', 'success'], ['關閉遊戲（PC）', 'success']]);
+  state.running = [];
+  await h.step();
+  assert.equal(h.enabled(), before);
+});

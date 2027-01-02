@@ -42,7 +42,7 @@ function NumberBox({ value, min, max, onChange }) {
   const [v, setV] = useState(String(value));
   useEffect(() => setV(String(value)), [value]);
   const commit = () => {
-    let n = Number(v);
+    let n = v.trim() ? Number(v) : value; // 清空後離開：維持原本的數字，不能變成最小值
     if (!Number.isFinite(n)) n = value;
     n = Math.min(max, Math.max(min, Math.round(n)));
     setV(String(n));
@@ -134,7 +134,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
   // 換遊戲：讀存檔與清單
   useEffect(() => {
     let alive = true;
-    setLoadedFor(null); setPlan({ entries: [], inventory: {} }); setEntities(null); setEntErr(''); setModels({}); setSelected(null); setResult(null); setProgress(null); setOnlyOne(false); setPicker(null); setOpenMat(null);
+    setLoadedFor(null); setPlan({ entries: [], inventory: {} }); setEntities(null); setEntErr(''); setModels({}); setSelected(null); setResult(null); setProgress(null); setOnlyOne(false); setPicker(null); setOpenMat(null); setMatQ(''); setOnlyToday(false);
     readPlan(api, gameId).then((p) => { if (alive) { setPlan(p); 
       // 從圖鑑「去調整」過來：選剛加的那個；用過就清掉，下次進來照舊選第一個
       const want = focusKey?.current;

@@ -7,9 +7,10 @@ let JobsPanel;
 let JobsButton;
 let useJobsOpen;
 let InstallDialog;
+let quickUpdates;
 beforeAll(async () => {
   window.modhub = api;
-  ({ JobsPanel, JobsButton, useJobsOpen, InstallDialog } = await import('../Jobs.jsx'));
+  ({ JobsPanel, JobsButton, useJobsOpen, InstallDialog, quickUpdates } = await import('../Jobs.jsx'));
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -144,6 +145,22 @@ describe('壓縮檔密碼與安裝確認', () => {
     render(<InstallDialog job={{ ...base, replacePath: 'C:\\Mods\\a\\Pack', replaceVariant: '藍' }} characters={[]} categories={[]} onClose={() => {}} onDone={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: '安裝' }));
     expect(api.installJob).toHaveBeenCalledWith('j', expect.objectContaining({ variant: '藍', replace: true }));
+  });
+
+  it('新版裡對不到上次裝的版本：要自己選，不能默默全部裝', () => {
+    api.installJob.mockResolvedValue('x');
+    render(<InstallDialog job={{ ...base, replacePath: 'C:\\Mods\\a\\Pack', replaceVariant: '綠' }} characters={[]} categories={[]} onClose={() => {}} onDone={() => {}} />);
+    const go = screen.getByRole('button', { name: '安裝' });
+    expect(go.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('要裝哪一個版本'), { target: { value: '紅' } });
+    expect(go.disabled).toBe(false);
+    fireEvent.click(go);
+    expect(api.installJob).toHaveBeenCalledWith('j', expect.objectContaining({ variant: '紅' }));
+  });
+
+  it('上次沒裝成功的更新（遊戲開著）：關掉後還是可以一次裝完', () => {
+    const one = { status: 'ready', error: '正被其他程式使用', analysis: { ...analysis, variants: [] } };
+    expect(quickUpdates([{ ...one, id: '1', replacePath: 'a' }, { ...one, id: '2', replacePath: 'b' }])).toHaveLength(2);
   });
 
   it('更新時不用選分類和資料夾名稱，取消勾選才出現', () => {

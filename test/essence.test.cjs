@@ -325,3 +325,21 @@ test('基質優先：把 AutoEssence 移到排在前面的理智任務之前', a
   const res = await app.call('me:essencePrioritize');
   assert.deepEqual(res.before, []);
 });
+
+test('「帶到自動每日」復原：原本隨機刷的換回隨機刷並保持勾選；之後又改過就不整個蓋回去', async (t) => {
+  const fx = fixture({ tasks: [essenceTask({ AutoEssenceMenu: { type: 'select', caseName: 'Random' } }, { note: 'x' })] });
+  const app = fakeApp({ meRoot: fx.root, meInstance: fx.config().instances[0].name });
+  app.ctx.userDataDir ||= () => tmp('ud');
+  const api = meMain.register(app.ipcMain, app.ctx);
+  t.after(() => api.stop());
+  state.running = [];
+  const before = fx.config().instances[0].tasks;
+  await app.call('me:changeEssence', { add: ['wpn_sword_1'] });
+  assert.equal(me.readEssence(fx.root, 'i1').mode, 'Target');
+  assert.equal((await app.call('me:undoEssence', ['wpn_sword_1'])).undone, true);
+  assert.deepEqual(fx.config().instances[0].tasks, before);
+  await app.call('me:changeEssence', { add: ['wpn_sword_1'] });
+  await app.call('me:changeEssence', { add: ['wpn_bow_1'] });
+  assert.equal((await app.call('me:undoEssence', ['wpn_sword_1'])).undone, false);
+  assert.equal(me.readEssence(fx.root, 'i1').mode, 'Target');
+});

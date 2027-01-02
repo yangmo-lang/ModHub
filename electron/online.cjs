@@ -13,6 +13,7 @@ const scanner = require('./scanner.cjs');
 const eff = require('./eff.cjs');
 const translator = require('./translate.cjs');
 const modUpdates = require('./mod-updates.cjs');
+const { fileStem } = modUpdates;
 const installed = require('./installed-mods.cjs');
 const modLink = require('./mod-link.cjs');
 const backups = require('./backups.cjs');
@@ -92,8 +93,11 @@ function register(ipcMain, ctx) {
     for (const k of Object.keys(rest)) if (k.startsWith('_')) delete rest[k]; // _getUrl 等內部欄位不送到畫面
     // 上次一包多版本只裝了其中一個：更新時安裝視窗要預選同一個，預設「全部一起裝」會在遊戲裡互相衝突
     const old = j.status === 'ready' && j.replacePath ? installedMeta(j.replacePath) : null;
+    // 版本資料夾常帶版本號（Red v1.0 → Red v1.1）：去掉版本號後只對得到一個就是它
+    const list = analysis?.variants || [];
+    const near = old?.variant && !list.includes(old.variant) ? list.filter((v) => fileStem(v) && fileStem(v) === fileStem(old.variant)) : [];
     // replaceFile：安裝前寫出「舊檔名 → 新檔名」，換錯造型時看得出來
-    return { ...rest, replaceVariant: old?.variant || undefined, replaceFile: old ? { fileName: old.fileName || '', version: old.version || '' } : undefined, analysis: analysis ? { ...analysis, root: undefined } : null };
+    return { ...rest, replaceVariant: (near.length === 1 ? near[0] : old?.variant) || undefined, replaceFile: old ? { fileName: old.fileName || '', version: old.version || '' } : undefined, analysis: analysis ? { ...analysis, root: undefined } : null };
   };
   const installedMeta = (dir) => {
     try { return JSON.parse(fs.readFileSync(path.join(dir, '.modhub.json'), 'utf8')) || null; } catch { return null; }
@@ -456,6 +460,9 @@ function register(ipcMain, ctx) {
   const waitKey = (gameId, modId, fileId) => `${gameId}:${modId}:${fileId}`;
   const WAIT_MS = 60 * 60000;
 
+  /** 這個工作是不是要更新同一個 MOD（沒指定、或還沒決定取代誰的都算） */
+  const forSame = (j, mod, mods) => !mod || !j.replacePath || installed.samePath(installed.findReplaced(mods, j)?.path || j.replacePath, mod.path); // 下載後停用、改名過的，路徑會變
+
   /** @param target 按「更新」時指定要取代的 MOD；沒給就只在確定是同一個時才預設取代 */
   async function startDownload(gameId, source, modId, fileId, d, target = null) {
     // GameBanana 復用剛抓過的詳情快取省一次請求；Nexus 下載前必須即時核對最新掃毒／隔離狀態
@@ -464,9 +471,10 @@ function register(ipcMain, ctx) {
     if (!f) throw new Error('找不到這個檔案');
     if (nx.scanBlock(f)) throw new Error(nx.scanBlock(f));
     // 同一個檔案已經在清單裡（連按兩次、批次更新又按一次）就不重抓
-    const dup = [...jobs.values()].find((j) => j.gameId === gameId && j.source === source && j.modId === d.id && j.fileId === f.id
-      && (!['done', 'cancelled', 'error'].includes(j.status) || j.resumable || j.needPassword));
     const trackedMods = tracked(allMods(gameId));
+    // 同一個檔案裝成兩個 MOD（一包兩種配色各裝一份）時，要更新的是另一個就另外下載一份，不能把前一個的更新搶走
+    const dup = [...jobs.values()].find((j) => j.gameId === gameId && j.source === source && j.modId === d.id && j.fileId === f.id
+      && (!['done', 'cancelled', 'error'].includes(j.status) || j.resumable || j.needPassword) && forSame(j, target, trackedMods));
     const old = target || installed.defaultReplace(trackedMods, d.files, { source, modId: d.id, fileId: f.id });
     if (dup && target && dup.status !== 'installing') Object.assign(dup, installed.replaceFields(target, trackedMods));
     if (dup && !dup.needsLink) {
@@ -654,7 +662,7 @@ function register(ipcMain, ctx) {
       || (d ? installed.defaultReplace(mods, d.files, { source: 'nexus', modId: n.modId, fileId: n.fileId }) : null);
     // 清單裡已經有同一個檔案（上次沒下載完、連結過期）：用這次的新連結接著下載
     const old = [...jobs.values()].find((x) => x.gameId === gameId && x.source === 'nexus' && x.modId === n.modId && x.fileId === n.fileId
-      && (!['done', 'cancelled', 'error'].includes(x.status) || x.resumable || x.needPassword));
+      && (!['done', 'cancelled', 'error'].includes(x.status) || x.resumable || x.needPassword) && forSame(x, wait && inst, mods));
     if (old) {
       if (wait && inst && old.status !== 'installing') Object.assign(old, installed.replaceFields(inst, mods));
       if (old.status === 'queued') old._getUrl = linkFor(old, n); // 還在排隊：輪到時用這次的新連結
@@ -819,6 +827,9 @@ function register(ipcMain, ctx) {
     return publicJob(j);
   });
 
+  /** 壓縮檔裡的資料夾有時叫 DISABLED_…（作者停用時打包的）：裝好要是啟用的 */
+  const enabledName = (n) => String(n || '').replace(/^DISABLED_?/i, '') || n;
+
   ipcMain.handle('jobs:install', async (_e, id, opts) => {
     const j = jobs.get(id);
     if (!j || j.status !== 'ready') throw new Error('這個項目還不能安裝');
@@ -839,15 +850,18 @@ function register(ipcMain, ctx) {
       analysis = installer.analyze(path.join(analysis.root, opts.variant));
     }
     if (j.meta) j.meta = { ...j.meta, variant: opts.variant || undefined };
+    // 自己下載的新版取代有線上來源的：來源留著，但不知道是頁面上的哪個檔案（和「連結線上來源」選不確定一樣）
+    const from = !j.meta && old ? installedMeta(old.path) : null;
+    const meta = j.meta || (from?.source && from.modId ? { source: from.source, modId: from.modId, name: from.name, url: from.url, linked: true, unsure: true, fileId: null, fileName: '', version: '', updatedAt: Date.now(), ...(opts.variant && { variant: opts.variant }) } : null);
     // 這次取代的是哪一個，裝好才記到工作上：失敗（遊戲開著）時先記了，再按一次會對到工作原本記的那一個，換掉別的 MOD
     const replaced = old ? { replacePath: old.path, replaceLoader: old.loader === 'eff' ? 'eff' : null } : null;
-    if (loader === 'eff') return installEff(j, opts, analysis, old?.path || null, replaced);
+    if (loader === 'eff') return installEff(j, opts, analysis, old?.path || null, replaced, meta);
     const root = ctx.modsDirFor(j.gameId);
     if (!fs.existsSync(root)) throw new Error(`找不到 Mods 資料夾：${root}。請先用 XXMI Launcher 啟動一次這個遊戲（它會建立資料夾），或到「設定」確認 XXMI 的位置`);
     update(j, { status: 'installing', error: undefined }); // 上次安裝失敗的訊息不要留到「已安裝」
     try {
       let categoryDir;
-      let { folderName } = opts;
+      let folderName = enabledName(opts.folderName);
       const scanOpts = { ...(ctx.scanOptions?.(j.gameId) || {}), matchCharacter: ctx.matcherFor(j.gameId).matchCharacter };
       if (old) {
         categoryDir = path.dirname(old.path); // 更新裝回原本的位置，不另外建角色資料夾
@@ -864,7 +878,7 @@ function register(ipcMain, ctx) {
         categoryDir = root; // 不分類
         folderName = scanner.looseName(analysis.root, installer.sanitizeEntryPath(folderName || analysis.rootName).split(path.sep).pop(), scanOpts);
       }
-      const { onWarn, finish } = afterInstall(j);
+      const { onWarn, finish } = afterInstall(j, meta);
       const target = await installer.installAsync({
         onWarn,
         modsRoot: root,
@@ -874,8 +888,8 @@ function register(ipcMain, ctx) {
         excludeExecutables: opts.excludeExecutables !== false,
         replacePath: old?.path || null,
         backupDir: path.join(dirs().backups, j.gameId),
-        onPlan: (p) => plan(j, analysis, p),
-        meta: j.meta,
+        onPlan: (p) => plan(j, analysis, { ...p, meta }),
+        meta,
         backupNote: { gameId: j.gameId },
       });
       // 裝好了才停用其他的：先停用的話，安裝失敗時整個分類會變成全部停用
@@ -894,7 +908,7 @@ function register(ipcMain, ctx) {
    * MOD 已經搬進遊戲資料夾之後的收尾。做不到的只寫在完成的項目上，不能變成「安裝失敗」：
    * 使用者會再按一次，結果找不到檔案，或裝成兩份
    */
-  function afterInstall(j) {
+  function afterInstall(j, meta) {
     const failed = new Set();
     const notes = [];
     const finish = async (target, analysis, patch) => {
@@ -906,7 +920,7 @@ function register(ipcMain, ctx) {
       } catch (e) { console.warn('下載預覽圖失敗：', e); }
       cleanup(j);
       // 清掉暫存後磁碟可能有空間了，再記一次
-      if (failed.has('meta')) try { installer.writeMeta(target, j.meta); failed.delete('meta'); } catch { /* 下面會說 */ }
+      if (failed.has('meta')) try { installer.writeMeta(target, meta); failed.delete('meta'); } catch { /* 下面會說 */ }
       if (failed.has('meta')) notes.push('MOD 裝好了，但沒有記到線上來源，之後不會提醒更新；可以在 MOD 卡片按「連結線上來源…」補上');
       if (failed.has('cover')) notes.push('MOD 裝好了，但裡面的 _cover 圖片沒有改名，可能會被當成分類資料夾');
       j._plan = undefined;
@@ -932,7 +946,7 @@ function register(ipcMain, ctx) {
   }
 
   /** 終末地的 EFF MOD：直接放到 <遊戲>/plugin/mods/<資料夾>（EFF 依內容判斷角色，不用分類資料夾） */
-  async function installEff(j, opts, analysis, replacePath, replaced) {
+  async function installEff(j, opts, analysis, replacePath, replaced, meta) {
     if (j.gameId !== 'EFMI') throw new Error('只有終末地支援 EFF');
     const dir = ctx.effGameDir?.();
     const st = dir ? eff.status(dir) : null;
@@ -942,10 +956,10 @@ function register(ipcMain, ctx) {
     update(j, { status: 'installing', error: undefined });
     try {
       fs.mkdirSync(p.mods, { recursive: true });
-      const folderName = installer.sanitizeEntryPath(opts.folderName || analysis.rootName).split(path.sep).pop();
+      const folderName = installer.sanitizeEntryPath(enabledName(opts.folderName) || analysis.rootName).split(path.sep).pop();
       // 不取代時先挑一個在 mods 與 mods_disabled 都沒用過的名稱
       const categoryDir = p.mods;
-      const { onWarn, finish } = afterInstall(j);
+      const { onWarn, finish } = afterInstall(j, meta);
       const target = await installer.installAsync({
         onWarn,
         modsRoot: p.plugin, // 取代的舊版可能在 mods_disabled（停用中），兩邊都在 plugin 底下
@@ -955,8 +969,8 @@ function register(ipcMain, ctx) {
         excludeExecutables: opts.excludeExecutables !== false,
         replacePath,
         backupDir: path.join(dirs().backups, 'EFF'),
-        onPlan: (x) => plan(j, analysis, x, 'eff'),
-        meta: j.meta,
+        onPlan: (x) => plan(j, analysis, { ...x, meta }, 'eff'),
+        meta,
         backupNote: { gameId: 'EFF' },
       });
       await finish(target, analysis, { installedLoader: 'eff', ...replaced });
@@ -999,7 +1013,8 @@ function register(ipcMain, ctx) {
         const state = root ? store.recoverInstall(installPlan, { modsRoot: root, stagingDir, backupsRoot: dirs().backups }) : 'broken';
         if (state === 'done') {
           const meta = path.join(installPlan.target, '.modhub.json');
-          try { if (j.meta && !fs.existsSync(meta)) fs.writeFileSync(meta, JSON.stringify({ ...j.meta, installedAt: new Date().toISOString() }, null, 2), 'utf8'); } catch {}
+          const origin = j.meta || installPlan.meta;
+          try { if (origin && !fs.existsSync(meta)) fs.writeFileSync(meta, JSON.stringify({ ...origin, installedAt: new Date().toISOString() }, null, 2), 'utf8'); } catch {}
           cleanup(j);
           Object.assign(j, { status: 'done', installedPath: installPlan.target, installedLoader: installPlan.loader === 'eff' ? 'eff' : undefined, error: undefined });
           continue;

@@ -41,6 +41,16 @@ async function processRunning(match, execFileImpl) {
   return set.has(String(match).toLowerCase());
 }
 
+/**
+ * 改工具的設定前：確定它沒開著。查不到程序清單（電腦很忙時 tasklist 會逾時）也不能寫：
+ * 工具其實開著的話，關閉時會用記憶體裡的舊設定蓋掉，看起來像存好了卻不見
+ */
+async function assertNotRunning(match, lockedMsg, label) {
+  const set = (await runningSet()) || (await runningSet());
+  if (!set) throw new Error(`電腦忙碌中，查不到${label}是不是開著，沒有修改；請再試一次`);
+  if (typeof match === 'function' ? [...set].some(match) : set.has(String(match).toLowerCase())) throw new Error(lockedMsg);
+}
+
 /** tasklist /v 的 CSV 一行 → 欄位 */
 function csvFields(line) {
   return [...String(line).matchAll(/"((?:[^"]|"")*)"/g)].map((m) => m[1].replace(/""/g, '"'));
@@ -274,6 +284,6 @@ function startSchedule({ ctx, id, options, run, ownActive, createScheduler = que
 }
 
 module.exports = {
-  GAME_SETTLE_MS, sleep, waitFor, runningSet, processRunning, csvFields, gameWindowShown, sha256File, shellStart,
+  GAME_SETTLE_MS, sleep, waitFor, runningSet, processRunning, assertNotRunning, csvFields, gameWindowShown, sha256File, shellStart,
   launchGameAndWait, downloadRelease, resumeWatch, assertFree, withRunning, skipToday, scheduleOf, startSchedule,
 };

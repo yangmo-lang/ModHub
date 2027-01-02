@@ -5,6 +5,7 @@ import { ago } from './hooks.js';
 import GiToday from './GiToday.jsx';
 import ChallengeBrief from './ChallengeBrief.jsx';
 import { bannerGoneDays, staleNotice } from './lib/gachaStale.js';
+import { UPDATES_CHECKED } from './lib/events.js';
 import { HoyoBar, HoyoSection, signGame, useHoyoDaily } from './HoyoDaily.jsx';
 import { sameGameDay } from './lib/gameDay.js';
 import { openCodexSection } from './lib/codexSection.js';
@@ -201,6 +202,8 @@ function useDailyRun(reload, showToast) {
   return { starting, start };
 }
 
+let checkAllRunning = false; // 「檢查全部更新」跑到一半切走再回來，不要再跑一輪
+
 /**
  * 首頁總覽：所有遊戲一頁看完（只讀快取，不連網）
  * onOpen(gameId, view, opts)：切到那個遊戲的某個分頁（opts.filter = 'update' 會直接篩出有更新的 MOD）
@@ -249,6 +252,8 @@ export default function Overview({ onOpen, showToast, memo, onLaunch = null, xxm
   useEffect(() => {
     const onFocus = () => { if (!document.hidden && Date.now() - loadedAt.current > 5 * 60000) reloadRef.current(); };
     window.addEventListener('focus', onFocus);
+    const onChecked = () => loadRef.current();
+    window.addEventListener(UPDATES_CHECKED, onChecked);
     // 一直開著沒離開過就不會有 focus：過了凌晨 4 點（遊戲的今天）或午夜（簽到的今天）也要重讀
     const daily = setInterval(() => {
       const at = loadedAt.current;
@@ -256,7 +261,7 @@ export default function Overview({ onOpen, showToast, memo, onLaunch = null, xxm
     }, 60000);
     // 從面板或定時啟動、跑完都要更新，不然按鈕的「執行中」是舊的
     const offs = ['onDailyResult', 'onDailyChanged', 'onM7aStarted', 'onOdStarted', 'onMeStarted'].map((on) => api[on]?.(() => reloadRef.current()));
-    return () => { window.removeEventListener('focus', onFocus); clearInterval(daily); offs.forEach((off) => off?.()); };
+    return () => { window.removeEventListener('focus', onFocus); window.removeEventListener(UPDATES_CHECKED, onChecked); clearInterval(daily); offs.forEach((off) => off?.()); };
   }, []);
 
   if (err && !games) return <div className="empty">讀取總覽失敗：{err}<br /><button className="btn" onClick={load}>重試</button></div>;
@@ -266,6 +271,8 @@ export default function Overview({ onOpen, showToast, memo, onLaunch = null, xxm
   const trackedGames = games.filter((g) => g.available && g.tracked > 0);
   const checkAllUpdates = async () => {
     if (checkingAll || !trackedGames.length) return;
+    if (checkAllRunning) { showToast?.('正在檢查更新，查完會通知'); return; }
+    checkAllRunning = true;
     let found = 0;
     let checked = 0;
     let offline = 0; // 被限流或斷線，沒查到的 MOD
@@ -275,8 +282,8 @@ export default function Overview({ onOpen, showToast, memo, onLaunch = null, xxm
     try {
       for (let i = 0; i < trackedGames.length; i++) {
         const g = trackedGames[i];
-        if (!mounted.current) return;
-        setCheckingAll(`${i + 1}/${trackedGames.length} · ${g.short || g.name}`);
+        // 切到別頁也查完剩下的，結果一樣會通知
+        if (mounted.current) setCheckingAll(`${i + 1}/${trackedGames.length} · ${g.short || g.name}`);
         let r = null;
         try { r = await api.updatesCheck?.(g.id); } catch (e) { reason ||= errText(e); }
         if (r?.results) {
@@ -285,22 +292,21 @@ export default function Overview({ onOpen, showToast, memo, onLaunch = null, xxm
           found += list.filter((x) => x?.hasUpdate).length;
           offline += list.filter((x) => x?.offline).length;
           gone += list.filter((x) => x?.error && !x.offline).length;
-          if (mounted.current) load();
+          window.dispatchEvent(new Event(UPDATES_CHECKED)); // 切走再回來的總覽、開著的本機 MOD 都要跟著更新
         } else {
           failed.push(g.short || g.name);
         }
       }
-      if (mounted.current) {
-        // 有沒查到的就不能說「都是最新版」
-        const missed = [found ? `${found} 個有更新` : '', gone ? `${gone} 個查不到（可能已下架）` : '', offline ? `${offline} 個連不上，請稍後再查` : ''].filter(Boolean).join('，');
-        if (checked === 0) showToast?.(reason ? `檢查更新失敗：${reason}` : '檢查更新失敗，請檢查網路連線', 'error');
-        else if (offline + gone && failed.length) showToast?.(`已檢查 ${checked}/${trackedGames.length} 款遊戲：${missed}（${failed.join('、')}檢查失敗）`, 'error');
-        else if (offline + gone) showToast?.(`已檢查 ${trackedGames.length} 款遊戲：${missed}`, offline ? 'error' : 'info');
-        else if (failed.length) showToast?.(`已檢查 ${checked}/${trackedGames.length} 款遊戲${found ? `，發現 ${found} 個可更新 MOD` : ''}（${failed.join('、')}檢查失敗）`, 'error');
-        else showToast?.(found ? `已檢查 ${trackedGames.length} 款遊戲，共發現 ${found} 個可更新 MOD` : `已檢查 ${trackedGames.length} 款遊戲，目前都是最新版`);
-        reload();
-      }
+      // 有沒查到的就不能說「都是最新版」
+      const missed = [found ? `${found} 個有更新` : '', gone ? `${gone} 個查不到（可能已下架）` : '', offline ? `${offline} 個連不上，請稍後再查` : ''].filter(Boolean).join('，');
+      if (checked === 0) showToast?.(reason ? `檢查更新失敗：${reason}` : '檢查更新失敗，請檢查網路連線', 'error');
+      else if (offline + gone && failed.length) showToast?.(`已檢查 ${checked}/${trackedGames.length} 款遊戲：${missed}（${failed.join('、')}檢查失敗）`, 'error');
+      else if (offline + gone) showToast?.(`已檢查 ${trackedGames.length} 款遊戲：${missed}`, offline ? 'error' : 'info');
+      else if (failed.length) showToast?.(`已檢查 ${checked}/${trackedGames.length} 款遊戲${found ? `，發現 ${found} 個可更新 MOD` : ''}（${failed.join('、')}檢查失敗）`, 'error');
+      else showToast?.(found ? `已檢查 ${trackedGames.length} 款遊戲，共發現 ${found} 個可更新 MOD` : `已檢查 ${trackedGames.length} 款遊戲，目前都是最新版`);
+      if (mounted.current) reload();
     } finally {
+      checkAllRunning = false;
       if (mounted.current) setCheckingAll('');
     }
   };

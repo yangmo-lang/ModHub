@@ -145,3 +145,17 @@ test('寫回 config.yaml 只換有改的欄位：註解、日期、換行都保�
   const again = m7a.readYamlDoc(dir).doc;
   assert.ok(!('last' in again) && again.plan[0][1] === 12 && again.day.raw === '2026-12-01' && again.text === '2026-12-01');
 });
+
+test('只改其中一個副本：那一段的其他註解都留著；整段換掉時標題行的註解也留著', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-m7a-'));
+  fs.mkdirSync(path.join(dir, 'userdata'), { recursive: true });
+  const file = path.join(dir, 'userdata', 'config.yaml');
+  fs.writeFileSync(file, 'instance_names: # 每種副本\n  # 金花萼\n  拟造花萼（金）: 回忆之蕾 # 預設\n  凝滞虚影: 空海之形\npower_plan: [] # 體力\nz: 1\n');
+  const r = m7a.readYamlDoc(dir);
+  r.doc.instance_names['拟造花萼（金）'] = '以太之蕾';
+  r.doc.power_plan = [['凝滞虚影', '空海之形', 2]];
+  m7a.writeYamlDoc(r.file, r.doc);
+  const text = fs.readFileSync(file, 'utf8');
+  assert.match(text, /^instance_names: # 每種副本\n {2}# 金花萼\n {2}拟造花萼（金）: 以太之蕾 # 預設\n {2}凝滞虚影: 空海之形\npower_plan: # 體力\n/);
+  assert.deepEqual(m7a.readYamlDoc(dir).doc, r.doc);
+});

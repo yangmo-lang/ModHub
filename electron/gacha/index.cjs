@@ -176,14 +176,17 @@ function register(ipcMain, ctx) {
 
   // ---- 終末地卡池內容快取（UP 角色、立繪）：存在 _meta 資料夾，不會被當成帳號 ----
   const poolsFile = () => path.join(dir('EFMI'), '_meta', 'pools.json');
-  const loadPools = () => { try { return JSON.parse(fs.readFileSync(poolsFile(), 'utf8')); } catch { return {}; } };
+  const loadPools = () => readJson(poolsFile(), () => ({}), { validate: isObject, soft: true });
   /**
    * @param force 使用者按了更新：剛才連不上也再查一次
    * @returns 查到了新的內容（畫面要重讀）
    */
   async function refreshPoolInfo(provider, serverId, records, force = false) {
     if (!force && coolingDown('EFMI')) return false;
-    const cache = loadPools();
+    // 舊卡池過期後官方就查不到了，這份蓋掉救不回來：檔案暫時讀不到就不查，不能當成空的
+    const readPools = () => readJson(poolsFile(), () => ({}), { validate: isObject });
+    const cache = readPools();
+    const found = {};
     const ids = ['standard', ...new Set(records.map((r) => r.bannerId).filter(Boolean))]; // 常駐名單每個卡池判斷歪都要用，先查
     let wrote = false;
     let failed = 0; // 連續幾個失敗
@@ -201,13 +204,15 @@ function register(ipcMain, ctx) {
         continue;
       }
       failed = 0;
-      cache[id] = info || { missing: true, fetchedAt: Date.now() };
+      found[id] = info || { missing: true, fetchedAt: Date.now() };
       wrote = true;
       if (info) changed = true;
     }
     if (wrote) {
-      fs.mkdirSync(path.dirname(poolsFile()), { recursive: true });
-      fs.writeFileSync(poolsFile(), JSON.stringify(cache));
+      // 查的途中可能匯入了備份：重讀再合併，已經有內容的不能換成「查不到」
+      const now = readPools();
+      for (const [id, x] of Object.entries(found)) if (!x.missing || !(now[id]?.up6 || now[id]?.all6?.length)) now[id] = x;
+      writeJson(poolsFile(), now, { backup: true });
     }
     return changed;
   }
@@ -268,6 +273,16 @@ function register(ipcMain, ctx) {
     return { data, added: records.length, warning: joinWarn(warning, lostNote(gameId, old)) };
   }
 
+  /** 讀不到角色時分清楚「沒登入」和「連不上」：斷線時不要叫人重新登入 */
+  const offlineText = async (providers, label) => {
+    for (const p of providers) {
+      const s = await login.status?.(p, { fresh: true });
+      if (s?.error) return s.rejected ? s.error : `連不上${label}，請檢查網路後再試（${s.error}）`;
+      if (s?.loggedIn) return `剛才連不上${label}，請再試一次`; // 現在又讀得到：網路剛好恢復
+    }
+    return ''; // 真的沒登入
+  };
+
   /** 用已登入的官方帳號更新：帳號底下每個角色都更新；accountId = 畫面上正在看的，更新完留在那一個 */
   async function updateByAccount(gameId, progress, accountId) {
     const results = [];
@@ -283,8 +298,15 @@ function register(ipcMain, ctx) {
       } catch (e) { failed.push({ name, e }); }
     };
     if (gameId === 'EFMI') {
+      let down = '';
       for (const provider of ['gryphline', 'hypergryph']) {
-        const s = await login.hgRoles(provider).catch(() => null);
+        let s = null;
+        try { s = await login.hgRoles(provider); } catch (e) {
+          const why = await offlineText([provider], '鷹角通行證');
+          if (!why) continue; // 沒登入過這一服，只是它的網站剛好連不上
+          down ||= why;
+          warning = joinWarn(warning, `${provider === 'gryphline' ? '國際服' : '國服'}這次讀不到，沒有更新：${humanize(e)}`);
+        }
         if (!s) continue;
         for (const role of s.roles) {
           await each(role.name || role.roleId, async () => {
@@ -296,13 +318,19 @@ function register(ipcMain, ctx) {
           });
         }
       }
+      if (!results.length && !failed.length && down) throw new Error(down);
       if (!results.length && !failed.length) throw new Error('沒有已登入的鷹角帳號，或帳號底下沒有終末地角色');
     } else if (HOYO[gameId]) {
       const H = HOYO[gameId];
       // 星鐵：HoYoLAB 產生的 authkey 會被 getGachaLog 拒絕（-100 authkey error），官方工具也只能從遊戲內開啟
       if (!H.account) throw new Error(`${H.game}的${H.label}只能從遊戲讀取：官方不接受 HoYoLAB 登入產生的憑證。請在${H.open}後按「從遊戲更新」，或「貼上網址」`);
       const roles = await login.hoyoRoles(H.biz);
-      if (!roles) throw new Error('官方帳號尚未登入或登入已過期，請重新登入');
+      if (!roles) throw new Error(await offlineText(login.hoyoProvidersFor?.(H.biz) || [], '官方帳號') || '官方帳號尚未登入或登入已過期，請重新登入');
+      // 其中一服連不上：不能把只讀到國服說成「要從遊戲讀取」
+      if (roles.offline?.length && !roles.some((r) => !r.cn)) {
+        const down = await offlineText(roles.offline, '官方帳號');
+        if (down) throw new Error(down);
+      }
       if (!roles.length) throw new Error(`這個官方帳號沒有${H.game}角色`);
       // 米游社網頁登入換不到抽卡憑證（官方只給手機 App）：國服從遊戲快取讀
       const usable = roles.filter((r) => !r.cn);
@@ -365,6 +393,8 @@ function register(ipcMain, ctx) {
           progress({ stage: `${why}，改用已登入的鷹角帳號` });
           return updateByAccount(gameId, progress, opts.accountId);
         }
+        const down = await offlineText(['gryphline', 'hypergryph'], '鷹角通行證');
+        if (down) throw new Error(down);
         throw new Error(`${why}。新版終末地不再把抽卡連結寫進遊戲日誌，請在上方「官方帳號」登入鷹角通行證後按「用帳號更新」（或貼上網址）`);
       };
       if (!auth) return viaAccount('遊戲日誌裡找不到抽卡連結');

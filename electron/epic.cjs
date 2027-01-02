@@ -33,13 +33,15 @@ function parseProtocolCommand(text) {
   return m ? m[1] : '';
 }
 
-function findLauncherExe({ exists = fs.existsSync, execFileImpl = execFile } = {}) {
-  return new Promise((resolve) => {
-    execFileImpl('reg', ['query', 'HKCR\\com.epicgames.launcher\\shell\\open\\command', '/ve'], { windowsHide: true, timeout: 5000 }, (err, out) => {
-      const fromReg = err ? '' : parseProtocolCommand(out);
-      resolve([fromReg, ...DEFAULT_EXES].find((p) => p && exists(p)) || '');
-    });
+async function findLauncherExe({ exists = fs.existsSync, execFileImpl = execFile, powershell = require('./elevated.cjs').powershell } = {}) {
+  let fromReg = await new Promise((resolve) => {
+    execFileImpl('reg', ['query', 'HKCR\\com.epicgames.launcher\\shell\\open\\command', '/ve'], { windowsHide: true, timeout: 5000 }, (err, out) => resolve(err ? '' : parseProtocolCommand(out)));
   });
+  // reg 用系統的編碼輸出，裝在中文資料夾時路徑會變亂碼：改用 PowerShell 以 UTF-8 再讀一次（比較慢，平常不用）
+  if (fromReg.includes('\ufffd')) {
+    fromReg = parseProtocolCommand(await powershell("[Console]::OutputEncoding = [Text.Encoding]::UTF8; (Get-Item -LiteralPath 'Registry::HKEY_CLASSES_ROOT\\com.epicgames.launcher\\shell\\open\\command').GetValue('')", { timeout: 10000 }).catch(() => ''));
+  }
+  return [fromReg, ...DEFAULT_EXES].find((p) => p && exists(p)) || '';
 }
 
 /**

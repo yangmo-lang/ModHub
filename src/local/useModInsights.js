@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { UPDATES_CHECKED } from '../lib/events.js';
 import { api, errText } from '../common.jsx';
 
 /**
@@ -60,6 +61,10 @@ export default function useModInsights({ gameId, scanId, data, showToast, attach
     const g = gameRef.current;
     return api.updatesGet(g).then((r) => { if (g === gameRef.current) setUpdates(r); }).catch(() => {});
   }, []);
+  useEffect(() => {
+    window.addEventListener(UPDATES_CHECKED, reloadUpdates);
+    return () => window.removeEventListener(UPDATES_CHECKED, reloadUpdates);
+  }, [reloadUpdates]);
 
   /** 略過這一版更新：作者再更新時才會再提醒 */
   const skipUpdate = async (m) => {

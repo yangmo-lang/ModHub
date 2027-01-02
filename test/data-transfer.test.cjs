@@ -459,3 +459,11 @@ test('終末地的繁中補丁開關與自選刷取地點會帶走；地點格�
   assert.deepStrictEqual(run({ meZhtw: false, meEssencePlaces: ['a'] }), { meZhtw: false, meEssencePlaces: ['a'] });
   assert.deepStrictEqual(run({ meZhtw: 'x', meEssencePlaces: [1] }), {});
 });
+
+test('匯入工具位置與定時：預覽沒列的（關著的定時、空的資料夾）不會蓋掉這台電腦的', () => {
+  const dst = fs.mkdtempSync(path.join(os.tmpdir(), 'dt-off-'));
+  const data = { app: 'ModHub', format: dt.FORMAT ?? 1, settings: { m7aRoot: 'E:\\M7', effGameDir: '', m7aScheduleEnabled: false, openAtLogin: false } };
+  const cur = { m7aRoot: 'D:\\M7', effGameDir: 'E:\\Endfield', m7aScheduleEnabled: true, openAtLogin: true };
+  const r = dt.applyImport(dst, cur, data, ['automation'], { settingKeys: new Set(Object.keys(cur)), now: 1, pathExists: () => true });
+  assert.deepStrictEqual(r.settings, { ...cur, m7aRoot: 'E:\\M7' });
+});

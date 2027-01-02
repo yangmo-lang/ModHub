@@ -452,6 +452,8 @@ function applyImport(userDataDir, settings, raw, sections, { settingKeys, defaul
   for (const section of ['settings', 'automation']) {
     if (!want.has(section) || !isObj(data.settings)) continue;
     const incoming = usableSettings(data.settings, settingKeys, defaults).filter(([k]) => isAutomation(k) === (section === 'automation')).filter(([k, v]) => {
+      // 預覽只列有設定的：關著的定時、空的資料夾不能悄悄蓋掉這台電腦的
+      if (section === 'automation' && !v) return false;
       // 資料夾路徑（xxmiRoot、odRoot、screenshotDir…）是舊電腦的：這台電腦上不存在就不帶過來，
       // 不然使用者名稱或磁碟不同時會蓋掉這台電腦正確的設定、找不到 Mods
       if (!PATH_KEY.test(k) || !v) return true;

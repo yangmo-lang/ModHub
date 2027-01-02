@@ -14,6 +14,7 @@ cp.execFile = (cmd, args, opts, cb) => {
     return;
   }
   if (cmd !== 'tasklist') throw new Error(`測試不可以執行程式：${cmd}`);
+  if (state.fail) { setImmediate(cb, new Error('timeout'), ''); return; }
   setImmediate(cb, null, state.running.map((n, i) => `"${n}","${100 + i}","Console","1","1,000 K"`).join('\r\n'));
 };
 cp.spawn = (cmd, args) => {

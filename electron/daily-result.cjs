@@ -55,7 +55,7 @@ function readOdRecord(root, idx, appId) {
   try {
     const doc = yaml.load(fs.readFileSync(path.join(root, 'config', String(idx).padStart(2, '0'), 'app_run_record', `${appId}.yml`), 'utf8'));
     const at = Number(doc?.run_time_float) * 1000;
-    return doc && typeof doc === 'object' ? { status: Number(doc.run_status), at: Number.isFinite(at) ? at : 0 } : null;
+    return doc && typeof doc === 'object' ? { status: Number(doc.run_status), at: Number.isFinite(at) ? at : 0, doc } : null;
   } catch { return null; }
 }
 
@@ -90,13 +90,35 @@ function periodOf(ms, weekly) {
   return d.getTime();
 }
 
-function odStatusOf(appId, rec, since, ref) {
+/**
+ * 週任務這一週的目標達成了沒（和 OneDragon 各自的 is_finished_by_week 一樣，預設值也照它的）。
+ * 這一週成功過不代表做完：沒達成的，OneDragon 之後每天還會再跑
+ */
+function weekDone(root, idx, appId, doc) {
+  let cfg = {};
+  try { cfg = yaml.load(fs.readFileSync(odApps.appFile(root, idx, appId), 'utf8')) || {}; } catch { /* 沒設定過就是預設值 */ }
+  const num = (v, d) => (Number.isFinite(Number(v ?? undefined)) ? Number(v) : d);
+  const enough = () => num(doc.weekly_run_times, 0) >= num(cfg.weekly_plan_times, 2);
+  if (appId === 'notorious_hunt') return num(doc.left_times, 3) <= 0;
+  if (appId === 'intel_board') return cfg.exp_grind_mode ? num(doc.base_exp, 0) + 500 * num(doc.notorious_hunt_count, 0) + 250 * num(doc.expert_challenge_count, 0) >= 5000 : Boolean(doc.progress_complete);
+  if (appId === 'lost_void') {
+    const goal = { 刷满业绩点: 'eval_point_complete', 刷满周期奖励: 'period_reward_complete', 完成周计划次数: '' }[cfg.extra_task];
+    return goal === '' ? enough() : Boolean(doc[goal || 'bounty_commission_complete']);
+  }
+  if (!enough()) return false; // withered_domain
+  return cfg.extra_task === '不进行' || Boolean(doc[cfg.extra_task === '刷满业绩点' ? 'no_eval_point' : 'period_reward_complete']);
+}
+
+function odStatusOf(appId, rec, since, ref, weekly = () => true) {
   if (!rec) return 'notrun';
   const fresh = rec.at >= since;
   if (rec.status === 1) {
     if (fresh) return 'ok';
-    const weekly = WEEKLY.has(appId);
-    return periodOf(rec.at, weekly) === periodOf(ref, weekly) ? 'already' : 'notrun';
+    if (!WEEKLY.has(appId)) return periodOf(rec.at, false) === periodOf(ref, false) ? 'already' : 'notrun';
+    if (periodOf(rec.at, true) !== periodOf(ref, true)) return 'notrun';
+    // 空洞有每日次數：同一天做過就不會再跑
+    const today = /void|domain/.test(appId) && periodOf(rec.at, false) === periodOf(ref, false);
+    return today || weekly() ? 'already' : 'notrun';
   }
   if (fresh && rec.status === 2) return 'fail';
   if (fresh && rec.status === 3) return 'running';
@@ -136,7 +158,7 @@ function summarizeOd(root, { since = 0, odInstance = '', gameDir, ownRuns = fals
   }
   const ref = since || newest;
   const tasks = items.map((i) => {
-    let status = odStatusOf(i.appId, i.rec, from, ref);
+    let status = odStatusOf(i.appId, i.rec, from, ref, () => weekDone(root, i.idx, i.appId, i.rec.doc));
     if (status === 'notrun' && i.appId === 'notorious_hunt' && huntNotStarted(root, i.idx, ref)) status = 'skip';
     return { id: i.id, name: i.name, status, at: i.rec?.at || 0 };
   });
@@ -174,7 +196,7 @@ const plainMsg = (s) => toTw(cleanName(String(s || '').replace(/<[^>]*>/g, ' '))
 // 只認這一句：「當前遊戲語言不是簡體中文…任務可能會失敗」這種每次都有，看關鍵字會天天誤報
 const LOW_ACTIVITY = /活[躍跃]度不[滿满]/;
 const REWARD_TASK = /日常[獎奖][勵励]/;
-const STAMINA_TASK = /[協协][議议]空[間间]|基[質质]刷取/;
+const STAMINA_TASK = /[協协][議议]空[間间]|基[質质]刷取|培[養养][幹干][員员]/;
 
 // 失敗前遊戲視窗卡頓（類型是 agent，不是一般訊息）：和失敗那一筆幾乎同時
 const LAG = /[遊游][戲戏][視视]窗[回響响][應应][緩缓]慢/;

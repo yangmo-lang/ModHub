@@ -10,7 +10,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { parseJsonc, configFile, isHidden } = require('./maaend.cjs');
+const { cleanName } = require('./daily-result.cjs');
 const YES = ['Yes', 'yes', 'Y', 'y'];
+
+// MaaEnd（MXU）介面內建的任務，不在 interface.json 裡
+const BUILTIN = { POWER: '電腦操作（關機、睡眠…）', SLEEP: '等待', WAITUNTIL: '等到指定時間', LAUNCH: '執行程式', NOTIFY: '系統通知', WEBHOOK: 'Webhook 通知', KILLPROC: '結束程式' };
+const isBuiltin = (name) => /^__MXU_/.test(String(name || ''));
+const builtinLabel = (name) => BUILTIN[/^__MXU_([A-Z]+)__/.exec(String(name || ''))?.[1]];
 
 const readJsonc = (file) => parseJsonc(fs.readFileSync(file, 'utf8'));
 
@@ -80,6 +86,9 @@ function loadInterface(root, lang = 'zh_tw') {
 
   let locale = {};
   if (locFile) try { locale = readJsonc(path.join(root, locFile)); } catch {}
+  // 執行紀錄用 MaaEnd 當時的介面語言記名稱：每種語言的都留著比對
+  const others = Object.values(iface.languages || {}).filter((f) => typeof f === 'string' && f !== locFile && !f.includes('..')).map((f) => { try { return readJsonc(path.join(root, f)); } catch { return null; } }).filter(Boolean);
+  const aliases = (s) => (typeof s === 'string' && s.startsWith('$') ? others.map((l) => l[s.slice(1)]).filter((x) => typeof x === 'string' && x) : []);
   const tr = (s) => (typeof s === 'string' && s.startsWith('$') ? locale[s.slice(1)] ?? '' : s ?? '');
   const rawTasks = [...(iface.task || [])];
   const rawOptions = { ...(iface.option || {}) };
@@ -93,7 +102,7 @@ function loadInterface(root, lang = 'zh_tw') {
   const tasks = {};
   for (const t of rawTasks) {
     if (!t?.name) continue;
-    tasks[t.name] = { name: t.name, label: tr(t.label) || t.name, description: tr(t.description), group: t.group || [], controller: t.controller || null, resource: t.resource || null, option: t.option || [] };
+    tasks[t.name] = { name: t.name, label: tr(t.label) || t.name, aliases: aliases(t.label), description: tr(t.description), group: t.group || [], controller: t.controller || null, resource: t.resource || null, option: t.option || [] };
   }
   const options = {};
   for (const [k, d] of Object.entries(rawOptions)) {
@@ -165,9 +174,10 @@ function readDetail(root, instanceId) {
     return {
       id: String(t.id),
       name: t.taskName,
-      label: t.customName || d?.label || t.taskName,
+      label: t.customName || d?.label || builtinLabel(t.taskName) || t.taskName,
+      names: t.customName ? [t.customName] : d ? [d.label, ...d.aliases] : [],
       description: d?.description || '',
-      known: Boolean(d),
+      known: Boolean(d) || isBuiltin(t.taskName),
       enabled: isEnabled(inst, t),
       option: d ? d.option : [],
       values: t.optionValues || {},
@@ -177,6 +187,29 @@ function readDetail(root, instanceId) {
     .filter((t) => !isHidden(t.name) && applies(t.controller, ctl) && applies(t.resource, res))
     .map((t) => ({ name: t.name, label: t.label, group: t.group[0] || '' }));
   return { id: String(inst.id), name: inst.name, controller: ctl, resource: res, tasks, available, options: def.options, groups: def.groups };
+}
+
+const plain = (s) => cleanName(s).replace(/\s+/g, ' ');
+/** 執行紀錄裡的名稱是不是這個任務（不管 MaaEnd 是哪種語言） */
+const sameTask = (t, name) => (t.names?.length ? t.names : [t.label]).some((n) => plain(n) === plain(name));
+
+/**
+ * 把有勾選的任務依順序對到執行紀錄 → Map(任務 id → 那一筆)；對不起來回 null。
+ * 內建任務（關機、等待）和切換帳號在 ModHub 另外處理，紀錄裡有沒有都不影響；其他多出來、少掉或順序不同就不能猜
+ */
+function matchRuns(root, tasks, runs) {
+  const def = loadInterface(root);
+  const ours = Object.values(def.tasks).filter((d) => !isHidden(d.name)).map((d) => ({ names: [d.label, ...d.aliases] }));
+  const extra = (r) => !ours.some((d) => sameTask(d, r.name)) && !tasks.some((t) => sameTask(t, r.name));
+  const out = new Map();
+  let i = 0;
+  for (const t of tasks) {
+    if (isBuiltin(t.name)) continue;
+    while (i < runs.length && !sameTask(t, runs[i].name) && extra(runs[i])) i++;
+    if (i >= runs.length || !sameTask(t, runs[i].name)) return null;
+    out.set(t.id, runs[i++]);
+  }
+  return runs.slice(i).every(extra) ? out : null;
 }
 
 /** 寫回設定檔：只動 instances，其他欄位原樣保留；第一次先備份；先寫暫存檔再改名 */
@@ -357,4 +390,4 @@ function ensureLaunchPretask(root, instanceId, region) {
   return true;
 }
 
-module.exports = { forgetInterface, isEnabled, setEnabled, readOptionRaw, applies, readConfig, writeConfig, newId, PRETASK, readLaunchPretask, ensureLaunchPretask, isHidden, defaultValue, activeCases, initValues, reachable, loadInterface, readDetail, mutate, pauseTasks, resumeTasks, setTasks, setOption, addTask, removeTask, cleanValue };
+module.exports = { isBuiltin, sameTask, matchRuns, forgetInterface, isEnabled, setEnabled, readOptionRaw, applies, readConfig, writeConfig, newId, PRETASK, readLaunchPretask, ensureLaunchPretask, isHidden, defaultValue, activeCases, initValues, reachable, loadInterface, readDetail, mutate, pauseTasks, resumeTasks, setTasks, setOption, addTask, removeTask, cleanValue };

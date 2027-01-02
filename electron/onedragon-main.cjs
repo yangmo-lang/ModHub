@@ -271,7 +271,7 @@ function register(ipcMain, ctx) {
   });
   const assertEditable = async (msg = 'OneDragon 正在執行，請先關閉 OneDragon 再修改設定（否則它會蓋掉這裡的設定）') => {
     if (busy || retry.active()) throw new Error('OneDragon 正在準備或執行中，請稍後再調整設定');
-    if (await oneDragonRunning()) throw new Error(msg);
+    await auto.assertNotRunning((n) => n.startsWith('onedragon'), msg, ' OneDragon ');
     if (busy || retry.active()) throw new Error('OneDragon 正在準備或執行中，請稍後再調整設定');
   };
   ipcMain.handle('od:setAppConfig', async (_e, idx, appId, patch) => {

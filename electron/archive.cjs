@@ -15,14 +15,15 @@ function createUsage(file) {
   // 只試一次：停用時間沒記到只是少一筆，不值得為它卡住畫面。讀不到就丟錯不寫，別的紀錄才不會被洗掉
   const readAll = () => readJson(file, () => ({}), { validate: isObject, tries: 1 });
   const writeAll = (all) => writeJson(file, all, { backup: true });
-  /** 一次改很多筆，只讀寫一次。marks: [{ key, enabled, at? }]，依序套用 */
+  /** 一次改很多筆，只讀寫一次。marks: [{ key, enabled, at?, fresh? }]，依序套用。fresh：這次真的從啟用變成停用 */
   function markMany(gameId, marks) {
     if (!marks.some((m) => m.key)) return;
     const all = readAll();
     const g = all[gameId] || (all[gameId] = {});
     let dirty = false;
-    for (const { key, enabled, at = Date.now() } of marks) {
-      if (!key || (enabled ? !(key in g) : g[key])) continue; // 停用過的不覆蓋原本的時間
+    for (const { key, enabled, at = Date.now(), fresh } of marks) {
+      // 本來就停用的不覆蓋原本的時間；剛停用的要：舊時間是在別處啟用過、或從別台電腦匯入的
+      if (!key || (enabled ? !(key in g) : g[key] && !fresh)) continue;
       if (enabled) delete g[key]; else g[key] = at;
       dirty = true;
     }

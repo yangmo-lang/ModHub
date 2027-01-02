@@ -124,3 +124,11 @@ test('封存途中改了裡面的檔案：不刪、不留封存', async () => {
   assert.equal(fs.readFileSync(path.join(dir, 'sub/a.ini'), 'utf8'), 'edited');
   assert.deepEqual(fs.readdirSync(path.join(root, 'SRMI')), []);
 });
+
+test('剛從啟用變成停用：舊的停用時間（別處啟用過、匯入的）要換成現在；本來就停用的不動', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'modhub-arc-')), 'u.json');
+  const u = archive.createUsage(file);
+  u.markMany('SRMI', [{ key: 'a', enabled: false, at: 1 }, { key: 'b', enabled: false, at: 1 }]);
+  u.markMany('SRMI', [{ key: 'a', enabled: false, at: 9, fresh: true }, { key: 'b', enabled: false, at: 9 }]);
+  assert.deepEqual(u.get('SRMI'), { a: 9, b: 1 });
+});

@@ -157,7 +157,7 @@ function register(rawIpc, ctx) {
 
   // 按鍵說明要讀每個 ini；剛開機檔案還沒進快取時（防毒也會掃），幾百個 MOD 要好幾秒，全程凍住畫面。
   // 掃描時只花 KEY_BUDGET_MS，剩下的在背景慢慢讀，讀完再通知介面更新
-  const KEY_BUDGET_MS = 250;
+  const KEY_BUDGET_MS = 100;
   const warmed = new Set(); // 背景讀過的 MOD：不再延後，免得一直重掃
   const warming = new Map(); // gameId → Promise
   function warmLater(gameId, paths) {
@@ -215,13 +215,17 @@ function register(rawIpc, ctx) {
     return { ...base, ...result };
   }
 
-  // 整個掃描是同步的：掃描與讀按鍵共用同一次資料夾確認
-  ipcMain.handle('mods:scan', (_e, gameId) => dirCache.batch(() => {
-    if (gameId === eff.EFF_ID) return scanEffMods();
+  // 先在背景查過資料夾，真正掃描那一段是同步的：掃描與讀按鍵共用同一次資料夾確認
+  ipcMain.handle('mods:scan', async (_e, gameId) => {
+    if (gameId === eff.EFF_ID) return dirCache.batch(scanEffMods);
     gameById(gameId);
     const modsDir = config.modsDirFor(S(), gameId);
     if (!fs.existsSync(modsDir)) { watcherOf(gameId).stop(); return { modsDir, missing: true, categories: [], mods: [] }; }
-    watcherOf(gameId).set(gameId, modsDir);
+    watcherOf(gameId).set(gameId, modsDir); // 要在查之前就監看：查的途中外部有變動才會再掃一次
+    const primed = await dirCache.prime(modsDir);
+    return dirCache.batch(() => scanGame(gameId, modsDir), { primed });
+  });
+  function scanGame(gameId, modsDir) {
     const { c } = matcherFor(gameId);
     const result = scanner.scanMods(modsDir, scanOptions(gameId));
     const manual = S().manualMap?.[gameId] || {};
@@ -259,7 +263,7 @@ function register(rawIpc, ctx) {
       charDb: c ? { version: c.data.version, source: c.data.source, roleLabel: c.data.roleLabel, syncedAt: c.data.syncedAt, count: c.data.characters.length } : null,
       charDbSupported: Boolean(chars.SOURCES[gameId]),
     };
-  }));
+  }
 
   ipcMain.handle('chars:sync', async (e, gameId) => {
     gameById(gameId);
@@ -384,7 +388,7 @@ function register(rawIpc, ctx) {
     const root = config.modsDirFor(S(), gameById(gameId).id);
     const to = scanner.setModEnabled(root, modPath, enabled);
     watcherOf(gameId).own([modPath, to], who);
-    usage.mark(presets.modKey(root, to || modPath), Boolean(enabled));
+    usage.mark(presets.modKey(root, to || modPath), Boolean(enabled), undefined, !enabled && Boolean(to) && to !== modPath);
     return to;
   };
   /**
@@ -396,7 +400,7 @@ function register(rawIpc, ctx) {
     let before = null;
     return {
       offAt: (key) => { before = before || usageStore().get(gameId); return before[key]; },
-      mark: (key, enabled, at) => marks.push({ key, enabled, at }),
+      mark: (key, enabled, at, fresh) => marks.push({ key, enabled, at, fresh }),
       save: () => {
         if (!marks.length) return;
         try { usageStore().markMany(gameId, marks); } catch (e) { console.warn('記錄停用時間失敗：', e); }
@@ -832,15 +836,16 @@ ${modPath}`,
   ipcMain.handle('mods:random', (e, gameId, opts) => randomize(gameId, opts || {}, e.sender?.id));
 
   // ---------- 開遊戲前先檢查 ----------
-  ipcMain.handle('prelaunch:check', (_e, gameId) => {
+  ipcMain.handle('prelaunch:check', async (_e, gameId) => {
     const id = gameById(gameId).id;
     const root = config.modsDirFor(S(), id);
     if (!fs.existsSync(root)) return { conflicts: [], issues: [], updates: [], total: 0 };
-    const mods = scanner.scanMods(root, scanOptions(id, LIGHT)).mods.map((m) => ({ ...m, enabled: scanner.inGame(m) }));
+    const primed = await dirCache.prime(root);
+    const mods = dirCache.batch(() => scanner.scanMods(root, scanOptions(id, LIGHT)).mods, { primed }).map((m) => ({ ...m, enabled: scanner.inGame(m) }));
     const updates = modUpdates.currentResult(app.getPath('userData'), id, mods).results;
     const importerDir = path.join(S().xxmiRoot, id);
     if (!healthCaches.has(id)) healthCaches.set(id, new Map());
-    return prelaunch.check(mods, { hashesOf: (p) => conflicts.modHashes(p, hashCache), updates, importerDir, cache: healthCaches.get(id), core: coreOf(importerDir) });
+    return prelaunch.check(mods, { hashesOf: (p) => conflicts.modHashes(p, hashCache), updates, importerDir, cache: healthCaches.get(id), core: coreOf(importerDir), librariesOf: (p) => health.modLibraries(p, libCache), primed });
   });
 
   // ---------- 健康檢查與占用空間 ----------

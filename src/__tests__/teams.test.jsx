@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within, act, waitFor } from '@testing-library/react';
-import { MAX_TEAMS, challengeTeams, loadTeams, mergeTeams, nextTeamName, saveTeams, toggleMember } from '../lib/teams.js';
+import { MAX_TEAMS, challengeTeams, loadTeams, mergeTeams, nextTeamName, saveTeams, teamsLeft, toggleMember } from '../lib/teams.js';
 
 const api = {
   codexGet: vi.fn(async () => ({ sections: [{ items: [{ id: '54001', kind: 'bangboo', name: '鯊牙布', icon: 'https://x/b.png' }] }] })),
@@ -64,6 +64,8 @@ describe('lib/teams', () => {
     const T = (id, name) => ({ id, name, members: ['1'], buddy: null });
     expect(mergeTeams([T('a', '我的')], [T('a', '舊的'), T('b', '新的')]).map((x) => x.name)).toEqual(['我的', '新的']);
     expect(mergeTeams([T('a', '我的')], Array.from({ length: 30 }, (_, i) => T(`x${i}`, 'x')))).toHaveLength(MAX_TEAMS);
+    const many = Array.from({ length: 22 }, (_, i) => T(`x${i}`, 'x'));
+    expect(teamsLeft(mergeTeams([T('a', '我的')], many), many)).toBe(3);
   });
 
   it('挑戰隊伍：本期在前、去重複、跳過借來的和太少人的', () => {

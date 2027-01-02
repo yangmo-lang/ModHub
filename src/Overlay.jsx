@@ -11,6 +11,9 @@ const MODE_KEY = 'modhub.overlayMode';
 const HAS_MAP = new Set(['EFMI']); // 有內嵌互動地圖的遊戲
 const KEYS_FOLD = 8; // 一個 MOD 超過這麼多按鍵先收起來，不然一個大 MOD 就佔掉整頁
 
+/** 終末地在主視窗選的是 XXMI 還是 EFF（App.jsx 存的）：面板換到終末地時照它打開 */
+const mainEff = () => { try { return localStorage.getItem('modhub.efmiLoader') === 'eff'; } catch { return false; } };
+
 /**
  * 遊戲內面板（快捷鍵叫出的置頂小面板）
  * 只做遊戲中最常用的事：搜尋、開關 MOD、切換預設組合；改完在遊戲內按 F10 重新載入
@@ -94,8 +97,9 @@ export default function Overlay() {
       setKeysFor(null);
       setKeysView(false);
       // 換了遊戲就先清掉上一款的清單，免得載入完之前點到別款的 MOD
-      const nextScan = g === 'EFMI' && scanRef.current === 'EFF' ? 'EFF' : g;
-      if (g !== gameRef.current) { setData(null); setPresetList([]); setPresetId(''); if (g !== 'EFMI') setEffMode(false); }
+      const eff = g === 'EFMI' && (g === gameRef.current ? scanRef.current === 'EFF' : mainEff());
+      const nextScan = eff ? 'EFF' : g;
+      if (g !== gameRef.current) { setData(null); setPresetList([]); setPresetId(''); setEffMode(eff); }
       setGameId(g);
       scanRef.current = nextScan;
       load(nextScan);
@@ -150,8 +154,9 @@ export default function Overlay() {
   const switchGame = (g) => {
     api.overlaySetWide(HAS_MAP.has(g) && mode === 'map').catch(() => {});
     setGameId(g);
-    if (g !== 'EFMI') setEffMode(false);
-    const nextScan = g === 'EFMI' && effMode ? 'EFF' : g;
+    const eff = g === 'EFMI' && (gameId === 'EFMI' ? effMode : mainEff());
+    setEffMode(eff);
+    const nextScan = eff ? 'EFF' : g;
     scanRef.current = nextScan;
     setData(null);
     setPresetId('');

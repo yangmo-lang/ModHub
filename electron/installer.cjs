@@ -567,6 +567,7 @@ async function installNow(o) {
       throw e.code === 'ENOSPC' ? e : require('./scanner.cjs').fsError(e, target);
     }
     keepCustomCover(backupPath, target, loose);
+    try { require('./mod-options.cjs').carryOptions(backupPath, target); } catch (e) { console.warn('沿用 MOD 選項失敗：', e); }
   } else {
     target = uniqueTarget(categoryDir, folderName);
     o.onPlan?.({ target });

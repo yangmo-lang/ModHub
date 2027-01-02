@@ -41,3 +41,13 @@ test('tasklist CSV：欄位含逗號、引號', () => {
   assert.deepEqual(csvFields('"a ""b"" c","2"'), ['a "b" c', '2']);
   assert.deepEqual(csvFields('資訊: 沒有執行中的工作符合指定的準則。'), []);
 });
+
+test('啟動器裝在中文資料夾：reg 的輸出變亂碼時改用 UTF-8 再讀一次；正常的不用', async () => {
+  const exe = 'D:\\遊戲\\EpicGamesLauncher.exe';
+  let asked = 0;
+  const powershell = async () => { asked++; return `"${exe}" %1`; };
+  const reg = (p) => (_c, _a, _o, cb) => cb(null, `    (預設值)    REG_SZ    "${p}" %1`);
+  assert.equal(await epic.findLauncherExe({ exists: (p) => p === exe, execFileImpl: reg('D:\\\ufffd\ufffd\\EpicGamesLauncher.exe'), powershell }), exe);
+  assert.equal(await epic.findLauncherExe({ exists: (p) => p === exe, execFileImpl: reg(exe), powershell }), exe);
+  assert.equal(asked, 1);
+});

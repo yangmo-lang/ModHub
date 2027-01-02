@@ -53,7 +53,7 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // 只有這個 MOD 本身就是該角色（primary）時才換成角色名
 const AMBIGUOUS = new Set([
   'sunday', 'robin', 'blade', 'jade', 'hook', 'cipher', 'saber', 'archer', 'sparkle',
-  'grace', 'lighter', 'trigger', 'alice', 'rover', 'encore', 'ember', 'catcher', 'fluorite', 'arclight',
+  'grace', 'lighter', 'trigger', 'alice', 'rover', 'encore', 'ember', 'catcher', 'fluorite', 'arclight', 'gaming', 'amber', 'seed',
 ]);
 
 /**

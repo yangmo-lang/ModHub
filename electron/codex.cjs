@@ -210,7 +210,7 @@ function versionNewer(a, b) {
   return false;
 }
 
-async function nanokaCodex(gameId) {
+async function nanokaCodex(gameId, old = null) {
   const game = NANOKA_GAME[gameId];
   const manifest = await fetchJson(`${BASE}/manifest.json`);
   const m = manifest[game];
@@ -225,12 +225,14 @@ async function nanokaCodex(gameId) {
       file(latest, def.file),
       hasBeta ? file(live, def.file).then((o) => new Set(Object.keys(o))).catch(() => null) : Promise.resolve(null),
     ]);
+    // 正式服的清單這次讀不到、分不出哪些是前瞻：照上次的，上次沒有的當成前瞻
+    const was = hasBeta && !liveIds ? new Map((old?.sections?.find((s) => s.kind === def.kind)?.items || []).map((x) => [x.id, x.preview])) : null;
     const items = [];
     for (const [id, c] of Object.entries(raw)) {
       if (!c || (!c.zh && !c.en)) continue;
       const base = def.map(id, c);
       if (!base.name || base.name.includes('{')) continue;
-      const preview = Boolean((liveIds && !liveIds.has(id)) || (def.kind === 'character' && (game === 'hsr' || game === 'gi') && base.previewByDate));
+      const preview = Boolean((liveIds && !liveIds.has(id)) || (was?.size && (was.get(String(id)) ?? true)) || (def.kind === 'character' && (game === 'hsr' || game === 'gi') && base.previewByDate));
       delete base.previewByDate;
       items.push({ id: String(id), kind: def.kind, zh: cleanText(c.zh), ...base, preview, order: Number(id) || 0 });
     }
@@ -243,7 +245,7 @@ async function nanokaCodex(gameId) {
       } catch {}
     }));
     items.sort((a, b) => (b.release || 0) - (a.release || 0) || b.order - a.order);
-    return { def, items };
+    return { def, items, partial: Boolean(was) };
   }));
   const sections = [];
   const previewGroups = [];
@@ -259,11 +261,14 @@ async function nanokaCodex(gameId) {
     siteUrl: `https://${game}.nanoka.cc/`,
     versions: { live, latest, hasBeta },
     fetchedAt: Date.now(),
+    ...(sectionResults.some((r) => r.partial) && { retryAt: Date.now() + RETRY_MS }),
     sections,
     preview: {
       note: hasBeta
         ? `正式服 ${live} · 前瞻資料 ${latest}：以下是測試資料裡才有、正式服還沒有的內容（未上線，內容可能變動）。`
-        : `目前 nanoka 的最新資料就是正式服 ${live}，沒有額外的前瞻內容。`,
+        : previewGroups.length
+          ? `以下是正式服 ${live} 的資料裡已經有、還沒到實裝日期的內容。`
+          : `目前 nanoka 的最新資料就是正式服 ${live}，沒有額外的前瞻內容。`,
       groups: previewGroups,
       pools: [],
       activities: [],
@@ -412,6 +417,11 @@ function sklandCodex(w, DETAIL, old = null) {
     // 只有森空島有的（通常是剛加的前瞻）也要列；森空島讀不到就用上次的
     const got = new Set(items.map((x) => x.id));
     if (intl && !cn) items.unshift(...oldItems(kind).filter((x) => !got.has(x.id) && !x.id.startsWith('sp-')));
+    // 只有 SKPORT 有的（剛加的幹員）：這次讀不到 SKPORT 就用上次的
+    if (!sp && old?.intl) {
+      const names = new Set(items.map((x) => sameName(x.zh)));
+      items.unshift(...oldItems(kind).filter((x) => x.id.startsWith('sp-') && !names.has(sameName(x.zh))));
+    }
     if (intl && cn) {
       const rest = cn.items.filter((it) => !got.has(String(it.id)));
       items.unshift(...rest.map((it, i) => build(it, i, false, cn, cnTags, items.length + rest.length)));
@@ -581,7 +591,7 @@ async function refresh(file, gameId, old, { loadWiki, DETAIL, fetchSchedule }) {
   let data;
   try {
     const wiki = gameId === 'EFMI' ? await loadWiki() : null;
-    data = wiki ? sklandCodex(wiki, DETAIL, old) : await nanokaCodex(gameId);
+    data = wiki ? sklandCodex(wiki, DETAIL, old) : await nanokaCodex(gameId, old);
     checkComplete(data, old);
     if (wiki) {
       keepWikiPools(data, wiki, old);

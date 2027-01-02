@@ -96,6 +96,7 @@ contextBridge.exposeInMainWorld('modhub', {
   meRewardLast: () => ipcRenderer.invoke('me:rewardLast'),
   essenceGet: () => ipcRenderer.invoke('essence:get'),
   meEssence: () => ipcRenderer.invoke('me:essence'),
+  meUndoEssence: (ids) => ipcRenderer.invoke('me:undoEssence', ids),
   meChangeEssence: (change) => ipcRenderer.invoke('me:changeEssence', change),
   meEssencePlaces: (ids) => ipcRenderer.invoke('me:essencePlaces', ids),
   meEssenceEnabled: (on) => ipcRenderer.invoke('me:essenceEnabled', on),

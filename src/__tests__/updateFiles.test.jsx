@@ -124,7 +124,7 @@ describe('安裝視窗', () => {
     await show({}, { current: null, list: [{ ...page('舊的', ''), why: 'name' }] });
     expect(screen.queryByLabelText(/取代已安裝的舊版本/)).toBeNull();
     fireEvent.change(screen.getByLabelText('放到哪個分類'), { target: { value: 'char:1' } });
-    expect(screen.getByText(/名稱相同、沒有來源紀錄/)).toBeTruthy();
+    expect(screen.getByText(/名稱相同的 MOD/)).toBeTruthy();
     expect(screen.getByLabelText(/取代已安裝的舊版本/).checked).toBe(false);
   });
 });

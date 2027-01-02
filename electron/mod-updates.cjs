@@ -221,7 +221,7 @@ function saveResult(userDataDir, gameId, results) {
     const old = v.offline && find(p, v);
     if (old) Object.assign(v, { hasUpdate: old.hasUpdate, remoteUpdatedAt: old.remoteUpdatedAt, remoteVersion: old.remoteVersion, state: old.state, newFile: old.newFile });
   }
-  all[gameId] = { checkedAt: Date.now(), results, skipped: all[gameId]?.skipped };
+  all[gameId] = { checkedAt: Date.now(), results, skipped: all[gameId]?.skipped, skippedFiles: all[gameId]?.skippedFiles };
   writeJsonQuiet(storeFile(userDataDir), all);
   return all[gameId];
 }
@@ -236,6 +236,9 @@ function noteResult(userDataDir, gameId, mod, patch) {
   writeJsonQuiet(storeFile(userDataDir), all);
 }
 
+/** 新版是哪個檔案；作者沿用同一個編號換內容時分不出版本，不記（照更新時間判斷） */
+const fileSign = (r, origin) => (r.newFile?.id && String(r.newFile.id) !== String(origin.fileId || '') ? `${r.newFile.id}:${r.newFile.version || ''}` : '');
+
 /**
  * 略過這一版：記下線上版本的更新時間，作者之後再更新才會再提醒（不是永遠忽略）
  * @param on false = 取消略過
@@ -245,9 +248,10 @@ function skipUpdate(userDataDir, gameId, origin, on = true) {
   const r = finder(all[gameId]?.results)('', origin);
   if (!r) return false;
   const skipped = { ...all[gameId].skipped };
-  if (on) skipped[fileKey(origin)] = r.remoteUpdatedAt;
-  else { delete skipped[fileKey(origin)]; delete skipped[pageKey(origin)]; } // 後者是 1.0.12 以前的寫法
-  all[gameId] = { ...all[gameId], skipped };
+  const skippedFiles = { ...all[gameId].skippedFiles }; // 略過的是哪個檔案：作者之後只改網頁說明，不要又提醒
+  const file = fileSign(r, origin);
+  if (on) { skipped[fileKey(origin)] = r.remoteUpdatedAt; if (file) skippedFiles[fileKey(origin)] = file; else delete skippedFiles[fileKey(origin)]; } else { delete skipped[fileKey(origin)]; delete skipped[pageKey(origin)]; delete skippedFiles[fileKey(origin)]; } // pageKey 是 1.0.12 以前的寫法
+  all[gameId] = { ...all[gameId], skipped, skippedFiles };
   writeJson(storeFile(userDataDir), all);
   return true;
 }
@@ -265,7 +269,8 @@ function currentResult(userDataDir, gameId, installed, r = loadStore(userDataDir
   for (const m of installed) {
     const v = m.origin && find(m.path, m.origin);
     if (!v) continue;
-    const seen = Math.max(r.skipped?.[fileKey(m.origin)] || 0, r.skipped?.[pageKey(m.origin)] || 0) >= v.remoteUpdatedAt;
+    const seen = Math.max(r.skipped?.[fileKey(m.origin)] || 0, r.skipped?.[pageKey(m.origin)] || 0) >= v.remoteUpdatedAt
+      || Boolean(fileSign(v, m.origin) && r.skippedFiles?.[fileKey(m.origin)] === fileSign(v, m.origin));
     const newer = isNewer(v.remoteUpdatedAt, m.origin.updatedAt) && !seen;
     // pageUpdated：頁面有更新，但裝的檔案沒變（或不知道裝的是哪一個）
     results[m.path] = { ...v, hasUpdate: Boolean(v.hasUpdate && newer), ...(v.state && !updatable(v.state) && { pageUpdated: newer }), localVersion: m.origin.version || '' };

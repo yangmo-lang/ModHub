@@ -189,6 +189,25 @@ const dump = (v) => yaml.dump(v, { lineWidth: -1, noRefs: true, schema: getSchem
 /**
  * 只換掉有改的最外層欄位，其他行（註解、排版）原封不動；做不到就回 null，由呼叫端整份重寫
  */
+/** 只改了清單裡某幾個副本：換那幾行就好，其他行和註解不動。結構變了回 false（整段重寫） */
+function patchInner(lines, from, to, was, now, noteOf) {
+  const flat = (o) => o && typeof o === 'object' && !Array.isArray(o) && !(o instanceof Date);
+  if (!flat(was) || !flat(now) || Object.keys(was).join('\n') !== Object.keys(now).join('\n')) return false;
+  const edits = [];
+  for (const key of Object.keys(now)) {
+    if (dump({ [key]: was[key] }) === dump({ [key]: now[key] })) continue;
+    const [next, ...more] = dump({ [key]: now[key] }).trimEnd().split('\n');
+    const head = next.slice(0, next.indexOf(':') + 1);
+    const hits = lines.slice(from, to).map((l, i) => [l, from + i]).filter(([l]) => l.trimStart().startsWith(head));
+    if (more.length || hits.length !== 1) return false;
+    const [line, at] = hits[0];
+    const indent = /^\s*/.exec(line)[0];
+    edits.push([at, `${indent}${next}${noteOf(line.trimStart(), key, was[key])}`]);
+  }
+  for (const [at, line] of edits) lines[at] = line;
+  return true;
+}
+
 function patchYaml(text, doc) {
   const schema = getSchema();
   const old = yaml.load(text, { schema });
@@ -209,12 +228,14 @@ function patchYaml(text, doc) {
     while (end < lines.length && (!lines[end].trim() || /^(?:\s|- |-$)/.test(lines[end]))) end++;
     while (end > at + 1 && !lines[end - 1].trim()) end--; // 後面的空行留著
     // 行尾註解留著；引號裡的「 #」不是註解，拿掉後值還一樣才算
-    let note = '';
-    if (end === at + 1 && block.length === 1) {
-      for (const m of lines[at].matchAll(/\s+#/g)) {
-        try { if (dump(yaml.load(lines[at].slice(0, m.index), { schema })) === dump({ [k]: old[k] })) { note = lines[at].slice(m.index); break; } } catch { /* 切在引號中間 */ }
+    const noteOf = (line, key, val) => {
+      for (const m of line.matchAll(/\s+#/g)) {
+        try { if (dump(yaml.load(line.slice(0, m.index), { schema })) === dump({ [key]: val })) return line.slice(m.index); } catch { /* 切在引號中間 */ }
       }
-    }
+      return '';
+    };
+    const note = end === at + 1 ? noteOf(lines[at], k, old[k]) : noteOf(lines[at], k, null);
+    if (patchInner(lines, at + 1, end, old[k], v, noteOf)) continue;
     lines.splice(at, end - at, block[0] + note, ...block.slice(1));
   }
   const out = lines.join(nl);

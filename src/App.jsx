@@ -919,7 +919,7 @@ export default function App() {
             onOpenDaily={() => setView('daily')}
           />
         ) : view === 'online' ? (
-          <Online gameId={gameId} characters={data.allCharacters || []} showAdult={showAdult} setShowAdult={setShowAdult} showToast={showToast} seed={onlineSeed} memo={onlineMemo} onShowInstalled={showInstalled} onOpenSettings={(s) => setShowSettings(s)} />
+          <Online gameId={gameId} characters={data.allCharacters || []} showAdult={showAdult} setShowAdult={setShowAdult} showToast={showToast} seed={onlineSeed} memo={onlineMemo} onShowInstalled={showInstalled} onOpenSettings={(s) => setShowSettings(s)} onOpenJobs={() => setJobsOpen(true)} />
         ) : (
           <LocalView
             key={scanId} memo={localMemo.current}

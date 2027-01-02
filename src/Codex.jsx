@@ -515,9 +515,9 @@ function ItemDetail({ gameId, it, essence, mods, onClose, onShowLocal, onFindMod
       let cfg = await api.plannerDefault(gameId, planKind, id);
       const now = entities?.find((e) => e.kind === planKind && e.id === id)?.now;
       if (now) cfg = withProgress(cfg, now);
-      else if (isChar && entities) { // 有這個角色就從戰績查到的等級開始
+      else if (isChar) { // 有這個角色就從戰績查到的等級開始
         const known = (await Promise.resolve(api.recordsGet?.(gameId)).catch(() => null))?.characters || [];
-        cfg = withProgress(cfg, known.find((c) => matchCharacter(gameId, c, entities)?.id === id));
+        cfg = withProgress(cfg, known.find((c) => (entities ? matchCharacter(gameId, c, entities)?.id === id : String(c.id) === String(id))));
       }
       const plan = await api.plannerGet(gameId); // 下載資料可能很久，存之前重讀一次
       const again = plan.entries.find(isIt);

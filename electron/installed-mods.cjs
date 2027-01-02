@@ -53,13 +53,14 @@ function findReplaced(mods, job) {
 }
 
 /**
- * 安裝視窗可以選的「要取代哪一個」：同一個網頁裝過的，加上沒有來源紀錄、但名稱對得上的（可能是自己放進去的舊版）
+ * 安裝視窗可以選的「要取代哪一個」：同一個網頁裝過的，加上沒有來源紀錄、但名稱對得上的（可能是自己放進去的舊版）。
+ * 自己拖進來的檔案不知道從哪個網頁來：名稱對得上的都列，包含有來源紀錄的（Nexus 免費會員就是這樣更新）
  * @param names 這次下載的檔名、壓縮檔裡的資料夾名、頁面名稱
  */
 function replaceChoices(mods, job, names) {
   const page = job.source === 'local' ? [] : ofPage(mods, job.source, job.modId);
   const keys = new Set(names.map(nameKey).filter(Boolean));
-  const alike = mods.filter((m) => !m.origin?.source && keys.has(nameKey(baseName(m))));
+  const alike = mods.filter((m) => (job.source === 'local' || !m.origin?.source) && keys.has(nameKey(baseName(m))));
   const brief = (m, why) => ({
     path: m.path, name: m.name, category: m.category, categoryTw: m.categoryTw || m.category, charId: m.charId || null, loader: loaderOf(m), enabled: m.enabled,
     fileName: m.origin?.fileName || '', version: m.origin?.version || '', why,

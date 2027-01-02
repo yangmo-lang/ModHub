@@ -264,7 +264,7 @@ async function readHgToken(provider) {
 
 async function hgOAuth(provider, accountToken) {
   const j = await postJson(`https://as.${provider}.com/user/oauth2/v2/grant`, { token: accountToken, appCode: PROVIDERS[provider].appCode, type: 1 });
-  if (j.status !== 0 || !j.data?.token) { loginLost(provider); throw new Error('鷹角帳號授權失敗，請重新登入'); }
+  if (j.status !== 0 || !j.data?.token) { loginLost(provider); throw Object.assign(new Error('鷹角帳號授權失敗，請重新登入'), { rejected: true }); } // 官方不收這個登入，不是連不上
   return j.data.token;
 }
 
@@ -404,7 +404,7 @@ async function queryStatus(provider) {
     const r = await hgRoles(provider);
     return r ? { loggedIn: true, roles: r.roles } : { loggedIn: false };
   } catch (e) {
-    return { loggedIn: false, error: e.message };
+    return { loggedIn: false, error: e.message, ...(e.rejected && { rejected: true }) };
   }
 }
 

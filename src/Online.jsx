@@ -1,5 +1,5 @@
 import { locale } from './i18n/index.js';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, errText, fmtSize } from './common.jsx';
 import { useDialog } from './lib/useDialog.js';
 import { pressable } from './lib/a11y.js';
@@ -111,7 +111,7 @@ export function toSearchTerm(text, characters = []) {
   return out.replace(/\s+/g, ' ').trim();
 }
 
-export default function Online({ gameId, characters, showAdult, setShowAdult, showToast, seed, memo, onShowInstalled, onOpenSettings }) {
+export default function Online({ gameId, characters, showAdult, setShowAdult, showToast, seed, memo, onShowInstalled, onOpenSettings, onOpenJobs }) {
   // memo：切到別的分頁再回來，搜尋條件還在（只記條件，列表重抓才會有最新的「已安裝」）
   const saved = useRef(memo?.current?.gameId === gameId ? memo.current : null).current;
   const [source, setSource] = useState(saved?.source || 'gamebanana');
@@ -140,7 +140,20 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
   const feedRun = useRef(0); // 追蹤作者也一樣：舊回應蓋上來的話，會把別款遊戲的 MOD 裝進目前這一款
   const [feed, setFeed] = useState(null);
   const [author, setAuthor] = useState(null); // 正在看的作者 { id, name, avatar }
-  const openAuthor = (a) => { if (a?.id) { setDetail(null); setAuthor({ id: String(a.id), name: a.name || '', avatar: a.avatar || '' }); } };
+  const listTop = useRef(null); // 去看作者之前捲到哪裡：{ gameId, view, top }
+  const openAuthor = (a) => {
+    if (!a?.id) return;
+    if (!author) listTop.current = { gameId, view, top: document.querySelector('.online-body')?.scrollTop || 0 };
+    setDetail(null);
+    setAuthor({ id: String(a.id), name: a.name || '', avatar: a.avatar || '' });
+  };
+  useLayoutEffect(() => {
+    if (author || !listTop.current) return;
+    const at = listTop.current;
+    listTop.current = null;
+    const body = document.querySelector('.online-body');
+    if (body && at.gameId === gameId && at.view === view) body.scrollTop = at.top;
+  }, [author]); // eslint-disable-line react-hooks/exhaustive-deps
   // 詳細資料也要關：還開著的話，下載會裝到切過去的那一款
   useEffect(() => { setDetail(null); setAuthor(null); setFavQ(''); setFavOnlyNew(false); setFavOnlyUninstalled(false); }, [gameId]);
   useInstalledJobs(gameId, (mark) => {
@@ -350,6 +363,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
         setDetail((cur) => (cur ? { ...cur, nexusHint: { ...r, fileId: f.id, opened } } : cur)); // 下載途中關掉詳細資料就不要再打開
         return;
       }
+      if (r.existing && onOpenJobs) { setDetail(null); onOpenJobs(); return; } // 已經在清單裡：直接打開清單（詳細資料會蓋住它）
       showToast(r.existing ? `「${f.name}」已經在「下載」清單裡` : `開始下載：${f.name}`);
     } catch (e) {
       showToast(`下載失敗：${errText(e)}`, 'error');

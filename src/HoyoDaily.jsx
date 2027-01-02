@@ -1,5 +1,5 @@
 // 首頁的 HoYoLAB 每日：即時便籤（體力回滿時間、每日任務、派遣）、每日簽到（可設定每天固定時間自動簽）、兌換碼
-import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { api, errText } from './common.jsx';
 import { ago } from './hooks.js';
 import { lazyRetry } from './PageBoundary.jsx';
@@ -148,13 +148,28 @@ export function HoyoBar({ sign, onChanged, showToast, onOpenRecords }) {
   const [busy, setBusy] = useState(false);
   const [signingId, setSigningId] = useState('');
   const [redeem, setRedeem] = useState(false);
-  const sch = sign?.schedule || { enabled: false, time: '09:00' };
+  // 設定直接讀存檔：簽到狀態要等四款遊戲連線查完才回來，照它顯示會先看到沒勾的 09:00，一按就蓋掉原本的時間
+  const [cfg, setCfg] = useState(null); // { enabled, time, redeem }
+  const edits = useRef(0);
+  const readCfg = useCallback(() => {
+    const n = edits.current;
+    Promise.resolve(api.getState?.()).then((s) => {
+      const o = s?.settings;
+      if (o && n === edits.current) setCfg({ enabled: Boolean(o.signScheduleEnabled), time: o.signScheduleTime || '09:00', redeem: Boolean(o.autoRedeemCodes) });
+    }).catch(() => {});
+  }, []);
+  useEffect(() => { if (!redeem) readCfg(); }, [redeem, sign, readCfg]); // 兌換碼視窗裡也能開關自動尋碼，關掉後重讀
+  const ready = Boolean(cfg || sign);
+  const sch = cfg || sign?.schedule || { enabled: false, time: '09:00' };
+  const autoRedeem = cfg ? cfg.redeem : Boolean(sign?.autoRedeem?.enabled);
   const loggedGames = Object.entries(sign?.games || {}).filter(([, g]) => g?.loggedIn);
   const anyLogged = loggedGames.length > 0;
   const unsignedCount = loggedGames.filter(([, g]) => !g.signed || g.error).length;
   const allSigned = anyLogged && unsignedCount === 0;
-  const save = async (patch) => {
-    try { await api.saveSettings(patch); onChanged?.(); } catch (e) { showToast?.(errText(e), 'error'); }
+  const save = async (patch, shown) => {
+    edits.current += 1;
+    setCfg({ enabled: sch.enabled, time: sch.time || '09:00', redeem: autoRedeem, ...shown }); // 先反映在畫面上，時間打到一半不會被舊值蓋掉
+    try { await api.saveSettings(patch); } catch (e) { showToast?.(errText(e), 'error'); readCfg(); }
   };
   const signAll = async () => {
     setBusy(true);
@@ -173,13 +188,13 @@ export function HoyoBar({ sign, onChanged, showToast, onOpenRecords }) {
     <div className="hoyo-bar">
       <b>每日簽到</b>
       <label className="hoyo-sch" title="ModHub 開著時，每天到這個時間幫已登入的遊戲簽到（國際服、國服都會簽）；晚開會補簽，每天最多一次">
-        <input type="checkbox" checked={sch.enabled} onChange={(e) => save({ signScheduleEnabled: e.target.checked, signScheduleTime: sch.time || '09:00' })} />
+        <input type="checkbox" checked={sch.enabled} disabled={!ready} onChange={(e) => save({ signScheduleEnabled: e.target.checked, signScheduleTime: sch.time || '09:00' }, { enabled: e.target.checked })} />
         每天
-        <input type="time" value={sch.time || '09:00'} onChange={(e) => e.target.value && save({ signScheduleTime: e.target.value })} />
+        <input type="time" value={sch.time || '09:00'} disabled={!ready} onChange={(e) => e.target.value && save({ signScheduleTime: e.target.value }, { time: e.target.value })} />
         自動簽到
       </label>
       <label className="hoyo-sch" title="ModHub 開著時每 6 小時自動搜尋網路最新兌換碼，替所有已登入的國際服遊戲（星鐵／絕區零／原神）自動兌換新碼">
-        <input type="checkbox" checked={Boolean(sign?.autoRedeem?.enabled)} onChange={(e) => save({ autoRedeemCodes: e.target.checked })} />
+        <input type="checkbox" checked={autoRedeem} disabled={!ready} onChange={(e) => save({ autoRedeemCodes: e.target.checked }, { redeem: e.target.checked })} />
         自動尋碼兌換
       </label>
       {loggedGames.length > 0 && (

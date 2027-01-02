@@ -19,7 +19,7 @@ function odRoot(records, { idx = [1], off = [] } = {}) {
     write(path.join(dir, 'one_dragon', '_group.yml'), `app_list:\n${[...Object.keys(records), ...off].map((id) => `- app_id: ${id}\n  enabled: ${!off.includes(id)}\n`).join('')}`);
     for (const [id, r] of Object.entries(records)) {
       if (r == null) continue;
-      write(path.join(dir, 'app_run_record', `${id}.yml`), typeof r === 'string' ? r : `run_status: ${r[0]}\nrun_time_float: ${r[1] / 1000}\n`);
+      write(path.join(dir, 'app_run_record', `${id}.yml`), typeof r === 'string' ? r : `run_status: ${r[0]}\nrun_time_float: ${r[1] / 1000}\n${r[2] ?? (id === 'intel_board' ? 'progress_complete: true\n' : '')}`);
     }
   }
   return root;
@@ -353,4 +353,35 @@ test('awakeClock：睡眠與時間往回調都不算，其他照加', () => {
   t += 9 * 3600000; assert.equal(awake(), 60000);
   t -= 3600000; assert.equal(awake(), 60000);
   t += 30000; assert.equal(awake(), 90000);
+});
+
+test('OneDragon：這一週成功過但週目標還沒達成的，今天還會再跑，不能當成已完成', () => {
+  const week = (id, extra, cfg) => {
+    const root = odRoot({ email: [1, at(5, 1)], [id]: [1, at(12, 0, 22), extra] });
+    if (cfg) write(path.join(root, 'config', '01', 'one_dragon', `${id}.yml`), cfg);
+    const r = d.summarizeOd(root, { since: at(5) });
+    return [statuses(r)[id], r.finished];
+  };
+  const no = ['notrun', false];
+  const yes = ['already', true];
+  assert.deepEqual(week('lost_void', ''), no);
+  assert.deepEqual(week('lost_void', 'bounty_commission_complete: true\n'), yes);
+  assert.deepEqual(week('lost_void', 'weekly_run_times: 2\n', 'extra_task: 完成周计划次数\n'), yes);
+  assert.deepEqual(week('lost_void', 'bounty_commission_complete: true\n', 'extra_task: 刷满业绩点\n'), no);
+  assert.deepEqual(week('withered_domain', 'period_reward_complete: true\n'), no, '次數還沒滿');
+  assert.deepEqual(week('withered_domain', 'weekly_run_times: 2\nperiod_reward_complete: true\n'), yes);
+  assert.deepEqual(week('withered_domain', 'weekly_run_times: 2\n', 'extra_task: 不进行\n'), yes);
+  assert.deepEqual(week('intel_board', ''), no);
+  assert.deepEqual(week('intel_board', 'base_exp: 4000\nnotorious_hunt_count: 1\nexpert_challenge_count: 2\n', 'exp_grind_mode: true\n'), yes);
+  assert.deepEqual(week('notorious_hunt', 'left_times: 1\n'), no);
+  assert.deepEqual(week('notorious_hunt', 'left_times: 0\n'), yes);
+  // 空洞有每日次數：同一天做過就不會再跑
+  const same = d.summarizeOd(odRoot({ email: [1, at(8, 1)], lost_void: [1, at(5), ''] }), { since: at(8) });
+  assert.equal(statuses(same).lost_void, 'already');
+});
+
+test('領獎勵要排在「培養幹員」後面：它也會用理智', () => {
+  const list = ['日常獎勵領取', '協議空間', '🌱培養幹員', '拜訪好友'].map((label, i) => ({ id: String(i), label, enabled: true }));
+  assert.deepEqual(d.rewardAfterStamina(list).map((t) => t.id), ['1', '2', '0', '3']);
+  assert.equal(d.rewardAfterStamina([list[0], { ...list[2], enabled: false }]), null);
 });

@@ -64,7 +64,8 @@ export default function FarmLink({ gameId, scope, targets, selected, payloadFor,
   const undo = async (essence, essenceOnly) => {
     try {
       if (!essenceOnly) await api.farmUndo(gameId);
-      if (essence.length) await api.meChangeEssence({ remove: essence });
+      // 之後又自己改過基質目標的，只拿掉這次加的
+      if (essence.length && !(await api.meUndoEssence?.(essence))?.undone) await api.meChangeEssence({ remove: essence });
       showToast('已復原自動每日的設定');
     } catch (e) {
       showToast(`復原失敗：${errText(e)}`, 'error');

@@ -25,7 +25,8 @@ const fileChange = (from, j) => (from?.fileName ? `${from.fileName}${ver(from.ve
 export function quickUpdates(jobs) {
   const list = jobs.filter((j) => {
     const a = j.analysis;
-    return j.status === 'ready' && !j.error && j.replacePath && a && !a.executables.length && !a.nestedArchives.length
+    // 上次沒裝成功的（遊戲開著、磁碟滿）也算：處理完可以再一次裝完
+    return j.status === 'ready' && j.replacePath && a && !a.executables.length && !a.nestedArchives.length
       && a.variants.length <= 1 && !a.effFramework && (a.iniCount > 0 || a.effMod) && (j.replaceLoader !== 'eff' || a.effMod);
   });
   // 同一個舊版有兩份新檔在等：要裝哪一份讓使用者自己挑
@@ -159,19 +160,22 @@ export function JobsPanel({ jobs: propJobs, open, onClose, onInstall, onDismiss,
 
 const DISABLE_OTHERS_KEY = 'modhub.installDisableOthers';
 
+const ASK = '?';
+
 /** 安裝確認：選角色分類、資料夾名稱、安全選項 */
 export function InstallDialog({ job, characters, categories, place, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const dlg = useDialog({ onClose: busy ? null : onClose, label: '安裝 MOD', dirty: () => named && !replacing });
   const [cur, setCur] = useState(job); // 改解裡面的壓縮檔後，分析結果會換掉
   const a = cur.analysis;
-  const [variant, setVariant] = useState(() => (a.variants.length > 1 && a.variants.includes(job.replaceVariant) ? job.replaceVariant : ''));
+  // ASK：上次只裝了其中一個，這次對不到是哪一個：要使用者選，不能默默全部裝進去
+  const [variant, setVariant] = useState(() => (a.variants.length <= 1 || !job.replaceVariant ? '' : a.variants.includes(job.replaceVariant) ? job.replaceVariant : ASK));
   const [nestedPassword, setNestedPassword] = useState('');
   const sortedChars = useMemo(() => [...characters].sort((x, y) => x.nameTw.localeCompare(y.nameTw, 'zh-Hant')), [characters]);
   const otherCats = useMemo(() => categories.filter((c) => !c.character && !c.virtual), [categories]);
   // place：拖到哪個角色上（explicit）、或拖進來時正在看哪個角色。明確拖上去的最優先，其次檔名認出來的，再來才是正在看的
   const [target, setTarget] = useState(place?.explicit ? place.target : job.suggest ? `char:${job.suggest.charId}` : place?.target || '');
-  const defaultName = (x) => (x.rootName && !/^[0-9a-f-]{36}$/i.test(x.rootName) ? x.rootName : job.title);
+  const defaultName = (x) => (x.rootName && !/^[0-9a-f-]{36}$/i.test(x.rootName) ? x.rootName.replace(/^DISABLED_?/i, '') || x.rootName : job.title);
   const [folderName, setFolderName] = useState(() => defaultName(a));
   const [named, setNamed] = useState(false); // 自己改過資料夾名稱
   const pickVariant = (v) => { setVariant(v); setNamed(false); setFolderName(v ? `${defaultName(a)}-${v}` : defaultName(a)); };
@@ -302,6 +306,7 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
         {a.variants.length > 1 && (
           <label>要裝哪一個版本
             <select className="sel wide" value={variant} onChange={(e) => pickVariant(e.target.value)}>
+              {variant === ASK && <option value={ASK}>請選擇（上次裝的是「{job.replaceVariant}」）</option>}
               <option value="">全部一起裝（{a.variants.length} 個）</option>
               {a.variants.map((v) => <option key={v} value={v}>只裝 {v}</option>)}
             </select>
@@ -309,7 +314,7 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
         )}
         {replacing && old.fileName && <div className="info-box file-change">換掉的檔案：<b>{fileChange(old, job)}</b></div>}
         {replacing && (
-          <div className="card-meta">會沿用原本的資料夾「{oldParts.slice(-2).join(' / ')}」：啟用狀態、分類、標籤、預設組合和自訂預覽圖都保留。直接改在舊版 ini 裡的設定不會帶過來（舊版在「設定 → 備份」）。</div>
+          <div className="card-meta">會沿用原本的資料夾「{oldParts.slice(-2).join(' / ')}」：啟用狀態、分類、標籤、預設組合、選過的 MOD 選項和自訂預覽圖都保留。直接改在舊版 ini 裡的設定不會帶過來（舊版在「設定 → 備份」）。</div>
         )}
         {!toEff && !replacing && <label>放到哪個分類
           {sortedChars.length > 10 && (
@@ -347,7 +352,7 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
         )}
         {options.length > 0 && !replace && (
           <div className="info-box">
-            {options.some((c) => c.why === 'page') ? '這一頁你已經裝了' : '這個分類裡有名稱相同、沒有來源紀錄的 MOD，可能是舊版'}：{options.map((c) => `「${label(c)}」`).join('、')}。這次會另外裝一份。
+            {options.some((c) => c.why === 'page') ? '這一頁你已經裝了' : '這個分類裡有名稱相同的 MOD，可能是舊版'}：{options.map((c) => `「${label(c)}」`).join('、')}。這次會另外裝一份。
           </div>
         )}
         {options.length > 0 && (
@@ -367,7 +372,7 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
         {err && <div className="error-text">{err}</div>}
         <div className="row end">
           <button className="btn ghost" onClick={onClose} disabled={busy}>稍後</button>
-          <button className="btn primary" onClick={submit} disabled={busy || !folderName.trim() || !loader || a.effFramework || (replace && options.length > 1 && !old)}>{busy ? '安裝中…' : '安裝'}</button>
+          <button className="btn primary" onClick={submit} disabled={busy || variant === ASK || !folderName.trim() || !loader || a.effFramework || (replace && options.length > 1 && !old)}>{busy ? '安裝中…' : '安裝'}</button>
         </div>
       </div>
     </div>

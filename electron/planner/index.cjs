@@ -123,9 +123,19 @@ function register(ipcMain, ctx) {
   /** 終末地圖示：森空島 wiki 的干員 / 武器 / 物品目錄，用名稱對應（有快取與併發去重） */
   function readEfIcons() { try { return JSON.parse(fs.readFileSync(iconsFile(), 'utf8')); } catch { return null; } }
   let inFlightIcons = null;
+  let iconsTriedAt = 0;
   async function efIcons({ refresh = false } = {}) {
     const cached = readEfIcons();
-    if (cached && !refresh) return cached;
+    if (cached && !refresh) {
+      // 改版後新幹員、新材料的圖示：超過一天就在背景更新，這次先用舊的
+      let age = 0;
+      try { age = Date.now() - fs.statSync(iconsFile()).mtimeMs; } catch { /* 剛好被清掉 */ }
+      if (age > 86400000 && Date.now() - iconsTriedAt > 3600000) {
+        iconsTriedAt = Date.now();
+        efIcons({ refresh: true }).then(() => { catalogs.delete('EFMI'); for (const k of models.keys()) if (k.startsWith('EFMI:')) models.delete(k); }).catch(() => {});
+      }
+      return cached;
+    }
     if (inFlightIcons) return inFlightIcons;
     inFlightIcons = (async () => {
       try {
@@ -141,8 +151,9 @@ function register(ipcMain, ctx) {
             if (it.cover && !map[k]) map[k] = it.cover;
           }
         }
-        writeJsonQuiet(iconsFile(), map);
-        return map;
+        const all = { ...cached, ...map }; // 兩個站只讀到一個時，另一站才有的圖示留著
+        writeJsonQuiet(iconsFile(), all);
+        return all;
       } catch {
         return cached || {};
       }
@@ -343,7 +354,7 @@ function register(ipcMain, ctx) {
     const offline = async (providers, label) => {
       for (const provider of providers) {
         const s = provider ? await login.status?.(provider, { fresh: true }) : null; // 剛讀失敗，不能拿快取的結果
-        if (s?.error) throw new Error(`連不上${label}，請檢查網路後再試（${s.error}）`);
+        if (s?.error) throw new Error(s.rejected ? s.error : `連不上${label}，請檢查網路後再試（${s.error}）`);
       }
     };
     // 終末地：用鷹角通行證登入 SKPORT（國服森空島），讀官方養成計算機的進度與倉庫；讀不到就用名片（只有進度）

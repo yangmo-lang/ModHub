@@ -47,6 +47,19 @@ describe('Overlay 隨機換裝', () => {
   });
 });
 
+describe('Overlay 終末地的 XXMI / EFF', () => {
+  it('換到終末地時照主視窗選的打開；別款不受影響', async () => {
+    localStorage.setItem('modhub.efmiLoader', 'eff');
+    render(<Overlay />);
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { showCb({ gameId: 'SRMI', detected: true }); });
+    expect(api.scan).toHaveBeenLastCalledWith('SRMI');
+    await act(async () => { showCb({ gameId: 'EFMI', detected: true }); });
+    expect(api.scan).toHaveBeenLastCalledWith('EFF');
+    localStorage.removeItem('modhub.efmiLoader');
+  });
+});
+
 describe('Overlay 復原', () => {
   it('復原失敗時說失敗，不能說已復原', async () => {
     api.undoMod.mockResolvedValueOnce({ label: '停用「HUD」', done: 0, errors: ['HUD：資料夾已經不在了'] });

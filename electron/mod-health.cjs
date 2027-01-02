@@ -260,7 +260,7 @@ function checkMod(modDir, { index = null, importerDir = '', cache = null, checkF
     let c;
     let text = null;
     try {
-      const st = fs.statSync(ini);
+      const st = dirCache.stat(ini);
       if (st.size > MAX_INI) { issues.push({ kind: 'syntax', level: 'info', text: 'ini 太大，沒有檢查內容', file: rel }); continue; }
       const sig = `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.ino}`;
       c = cache?.get(ini);
@@ -271,7 +271,7 @@ function checkMod(modDir, { index = null, importerDir = '', cache = null, checkF
         if (!utf16) text = decodeIni(buf);
         c = { sig, utf16, ...(!utf16 && { r: checkIniText(text), keys: parseOverrideHashes(text).map((h) => h.key) }) };
         // 複製一份再存：解析出來的字串是整個 ini 內文的片段，直接存會把內文一起留在記憶體
-        cache?.set(ini, structuredClone(c));
+        if (cache) { c = structuredClone(c); cache.set(ini, c); }
       }
     } catch { continue; }
     readAny = !cache;
@@ -307,7 +307,7 @@ function checkMod(modDir, { index = null, importerDir = '', cache = null, checkF
     for (const ref of r.refs) {
       if (/^[a-z]+:\\|^\\\\|\$|%/i.test(ref.file)) continue; // 絕對路徑、變數：不檢查
       const local = ref.file.replace(/\\/g, path.sep);
-      const target = path.resolve(path.dirname(ini), local);
+      const target = ref.target ??= path.resolve(path.dirname(ini), local); // 記在快取的解析結果上：ini 沒變就不用每次重算
       const firstPos = /\s/.test(ref.section) ? spaced.indexOf(ref.section) : -1;
       const used = uses.has(ref.section) || (firstPos >= 0 && spaced.indexOf(ref.section, firstPos + ref.section.length) >= 0);
       const t = targets.get(target);
@@ -508,12 +508,23 @@ async function checkAll(mods, { onProgress, importerDir = '', modsRoot = '', own
   let nextIdx = 0;
   let done = 0;
   const workers = Math.min(4, Math.max(1, mods.length));
+  // 解析 ini 是同步的，幾個接在一起做會讓視窗頓住：排隊輪流，超過一小段就先讓出主程序
+  let since = Date.now();
+  let turn = Promise.resolve();
+  const inTurn = (fn) => {
+    const job = turn.then(async () => {
+      if (Date.now() - since >= 12) { await new Promise((r) => { setImmediate(r); }); since = Date.now(); }
+      return fn();
+    });
+    turn = job.catch(() => {});
+    return job;
+  };
   await Promise.all(Array.from({ length: workers }, async () => {
     while (nextIdx < mods.length) {
       const idx = nextIdx++;
       const m = mods[idx];
       const st = await dirStats(m.path);
-      const c = checkMod(m.path, { index: st.index, importerDir });
+      const c = await inTurn(() => checkMod(m.path, { index: st.index, importerDir }));
       const issues = [...c.issues];
       if (st.files === 0) issues.unshift({ kind: 'empty', level: 'bad', text: '資料夾是空的' });
       else if (!c.iniCount) issues.unshift(explainNoIni(m.path, st.index, importerDir, ownFixes(m.path)));
