@@ -34,3 +34,10 @@ it('匯入收藏藍圖超過上限：這台電腦的先留', () => {
   expect(out.filter((x) => x.code.startsWith('M')).length).toBe(150);
   expect(out.some((x) => x.code === 'N149')).toBe(true);
 });
+
+it('換帳號同步：新帳號沒有的角色不留著上一個帳號的進度', () => {
+  const p = { entries: [{ key: 'a', cur: { level: 80 }, tgt: { level: 90 } }, { key: 'b', cur: { level: 70 } }], inventory: { x: 5 }, syncUid: '1' };
+  const res = (uid) => ({ results: [{ key: 'a', status: 'not-owned' }, { key: 'b', status: 'unknown' }], inventory: { x: 1 }, role: { uid } });
+  expect(applySync(p, res('2')).entries).toEqual([{ key: 'a', cur: { level: 1, stage: 0, skills: {}, nodes: [] }, tgt: { level: 90 } }, { key: 'b', cur: { level: 1, stage: 0, skills: {}, nodes: [] } }]);
+  expect(applySync(p, res('1')).entries).toEqual(p.entries);
+});

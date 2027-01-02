@@ -371,7 +371,7 @@ function register(ipcMain, ctx) {
       const owned = official && efcalc.ownedOf(official, data);
       await efcalc.fetchPreview(api, data).catch(() => ({ characters: [], weapons: [], items: {} })).then((p) => savePreview(p, owned));
       const chars = official?.chars.length ? official.chars : (await records.fetchEndfield({ session: acc.session, onProgress, roleId: acc.uid, keepRaw: true })).rawChars;
-      return require('./efsync.cjs').efSync({ chars, official, entries: plan.entries || [], modelOf: (e) => model(gameId, e.kind, e.id) });
+      return require('./efsync.cjs').efSync({ uid: acc.uid, chars, official, entries: plan.entries || [], modelOf: (e) => model(gameId, e.kind, e.id) });
     }
     const biz = { SRMI: 'hkrpg_global', ZZMI: 'nap_global', GIMI: 'hk4e_global' }[gameId];
     if (!biz) throw new Error('這個遊戲沒有 HoYoLAB 同步');

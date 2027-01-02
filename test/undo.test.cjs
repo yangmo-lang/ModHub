@@ -10,7 +10,6 @@ const mk = (p) => fs.mkdirSync(p, { recursive: true });
 
 test('復原改名與移動，回呼更新預設組合', () => {
   const root = tmp();
-  mk(path.join(root, 'A', 'DISABLED_mod'));
   const u = createUndo();
   const from = path.join(root, 'A', 'mod');
   mk(from);

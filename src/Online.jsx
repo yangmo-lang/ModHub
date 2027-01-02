@@ -221,10 +221,24 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
   }, [view, loadAuthorsFeed]);
   const favModSet = useMemo(() => new Set(favKeys.mods), [favKeys.mods]);
   const isFav = (it) => favModSet.has(`${it.source}:${it.id}`);
+  // 提示可能在切到別頁之後才按：用當下的畫面決定要不要重新讀
+  const viewRef = useRef('');
+  viewRef.current = `${gameId}|${view}`;
+  const undoFav = async (kind, key) => {
+    try {
+      await api.favUndo(kind, key);
+      refreshKeys();
+      if (kind === 'authors' && viewRef.current === `${gameId}|authors`) loadAuthorsFeed();
+      if (kind === 'mods' && viewRef.current === `${gameId}|favs`) {
+        const list = await api.favMods(gameId, true);
+        setFavState((f) => (f?.gameId === gameId ? { ...f, list: arrangeFavs(list, favCache.get(gameId)?.news) } : f));
+      }
+    } catch (e) { showToast(errText(e), 'error'); }
+  };
   const toggleFav = async (it) => {
     try {
       const on = await api.favToggleMod(gameId, it);
-      showToast(on ? `已收藏「${it.name}」` : `已取消收藏「${it.name}」`);
+      showToast(on ? `已收藏「${it.name}」` : `已取消收藏「${it.name}」`, 'info', on ? null : { label: '復原', plain: true, run: () => undoFav('mods', `${gameId}:${it.source}:${it.id}`) });
       refreshKeys();
       if (!on) favCache.get(gameId)?.news.delete(favKey(it));
       if (view !== 'favs') return;
@@ -250,7 +264,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
   const toggleAuthor = async (a) => {
     try {
       const on = await api.favToggleAuthor(a);
-      showToast(on ? `已追蹤作者 ${a.name}，可以在「追蹤作者」看他的新作` : `已取消追蹤 ${a.name}`);
+      showToast(on ? `已追蹤作者 ${a.name}，可以在「追蹤作者」看他的新作` : `已取消追蹤 ${a.name}`, 'info', on ? null : { label: '復原', plain: true, run: () => undoFav('authors', String(a.id)) });
       refreshKeys();
       if (view === 'authors' && on) loadAuthorsFeed();
       else if (view === 'authors') setFeed((f) => (f ? { ...f, authors: f.authors.filter((x) => x.id !== a.id), items: f.items.filter((x) => x.authorId !== a.id) } : f));

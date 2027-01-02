@@ -7,6 +7,7 @@ const { humanize } = require('./err-text.cjs');
 const MAX_MODS = 500;
 const MAX_AUTHORS = 200;
 
+const removed = new Map(); // 剛取消的（'mods|鍵' → { entry, index }）：提示上的「復原」用，關掉程式就沒有了
 function createStore(file) {
   const load = (opts) => { // 要改動時用（不給 opts）：讀不到就丟錯，不能拿空的蓋掉
     const j = readJson(file, () => ({}), { validate: isObject, ...opts });
@@ -25,7 +26,7 @@ function createStore(file) {
       const d = load();
       const key = modKey({ gameId, ...item });
       const i = d.mods.findIndex((m) => modKey(m) === key);
-      if (i >= 0) { d.mods.splice(i, 1); write(d); return false; }
+      if (i >= 0) { const [entry] = d.mods.splice(i, 1); write(d); removed.set(`mods|${key}`, { entry, index: i }); return false; }
       d.mods.unshift({
         gameId, source: item.source, id: String(item.id), name: item.name || '', author: item.author || '', authorId: item.authorId || '',
         thumb: item.thumb || '', url: item.url || '', updatedAt: item.updatedAt || 0, seenUpdatedAt: item.updatedAt || 0, addedAt: now,
@@ -40,9 +41,21 @@ function createStore(file) {
       if (!author?.id) throw new Error('這個作者沒有 id，不能追蹤');
       const d = load();
       const i = d.authors.findIndex((a) => a.source === 'gamebanana' && a.id === String(author.id));
-      if (i >= 0) { d.authors.splice(i, 1); write(d); return false; }
+      if (i >= 0) { const [entry] = d.authors.splice(i, 1); write(d); removed.set(`authors|${entry.id}`, { entry, index: i }); return false; }
       d.authors.unshift({ source: 'gamebanana', id: String(author.id), name: author.name || '', avatar: author.avatar || '', addedAt: now, seenAt: {} });
       d.authors = d.authors.slice(0, MAX_AUTHORS);
+      write(d);
+      return true;
+    },
+    /** 放回剛取消的收藏或作者：位置、加入時間、看過的紀錄都照舊 */
+    undoRemove(kind, key) {
+      const r = removed.get(`${kind}|${key}`);
+      if (!r) return false;
+      removed.delete(`${kind}|${key}`);
+      const d = load();
+      const same = kind === 'mods' ? (x) => modKey(x) === key : (x) => x.id === key;
+      if (d[kind].some(same)) return true;
+      d[kind].splice(Math.min(r.index, d[kind].length), 0, r.entry);
       write(d);
       return true;
     },
@@ -80,9 +93,17 @@ async function authorFeed(store, gameId, fetchAuthor, { limit = 60 } = {}) {
   const items = [];
   const errors = [];
   const failed = []; // 沒讀到的作者 id（markSeen 的 except）
-  for (const a of authors.filter((x) => x.source === 'gamebanana')) {
+  const list4 = authors.filter((x) => x.source === 'gamebanana');
+  // 一次問 4 個：追蹤很多人時不用一個等一個
+  const got = new Array(list4.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(4, list4.length) }, async () => {
+    while (next < list4.length) { const i = next++; try { got[i] = { list: await fetchAuthor(list4[i].id) }; } catch (e) { got[i] = { error: e }; } }
+  }));
+  for (const [i, a] of list4.entries()) {
     try {
-      const list = await fetchAuthor(a.id);
+      if (got[i].error) throw got[i].error;
+      const { list } = got[i];
       const seen = a.seenAt?.[gameId] || a.addedAt || 0;
       for (const it of list) items.push({ ...it, isNew: (it.addedAt || 0) > seen });
     } catch (e) {

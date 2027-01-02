@@ -137,10 +137,12 @@ export function applySync(plan, r) {
   const atLeast = new Set(r.atLeast || []);
   const base = otherAccount(plan, r) ? {} : plan.inventory || {}; // 上一個帳號的背包不能混在一起算
   const got = Object.entries(r.inventory);
+  // 換了帳號：這個帳號沒有、或查不到的（沒裝備的武器）不能留著上一個帳號的進度
+  const gone = new Set(otherAccount(plan, r) ? r.results.filter((x) => x.status !== 'ok').map((x) => x.key) : []);
   return {
     ...plan,
     ...(got.length > 0 && r.role?.uid && { syncUid: String(r.role.uid) }),
-    entries: plan.entries.map((e) => (byKey.has(e.key) ? { ...e, cur: byKey.get(e.key).cur } : e)),
+    entries: plan.entries.map((e) => (byKey.has(e.key) ? { ...e, cur: byKey.get(e.key).cur } : gone.has(e.key) ? { ...e, cur: { level: 1, stage: 0, skills: {}, nodes: [] } } : e)),
     inventory: { ...base, ...Object.fromEntries(got.map(([id, n]) => [id, atLeast.has(id) ? Math.max(n, Number(base[id]) || 0) : n])) },
   };
 }

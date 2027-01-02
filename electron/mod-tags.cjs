@@ -24,6 +24,16 @@ function createStore(file) {
 
   return {
     get(gameId) { return look()[gameId] || {}; },
+    /** 原樣放回一筆（復原、還原封存時用）；那個位置已經有的不蓋；replace：那裡的是別的 MOD 留下的，換掉（原本沒有標籤就清掉） */
+    putBack(gameId, key, entry, { replace = false } = {}) {
+      const e = tidy(entry);
+      const all = readAll();
+      const had = all[gameId]?.[key];
+      if (had && !replace) return;
+      if (!e) { if (had) { delete all[gameId][key]; writeAll(all); } return; }
+      all[gameId] = { ...(all[gameId] || {}), [key]: { tags: cleanTags(e.tags), note: String(e.note || '').slice(0, MAX_NOTE) } };
+      writeAll(all);
+    },
     /** patch：{ tags } 取代、{ add, remove } 增減、{ note } 改備註；回傳改了幾個 */
     update(gameId, keys, patch = {}) {
       const all = readAll();

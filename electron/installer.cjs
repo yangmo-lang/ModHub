@@ -407,6 +407,23 @@ function writeMeta(modDir, meta) {
   }
 }
 
+/** EFF 的滑桿值存在 MOD 裡的 state.ini：更新時帶到新版（新版自己附了一份的話，只換同名的值） */
+function keepEffState(from, to) {
+  const old = path.join(from, 'state.ini');
+  const now = path.join(to, 'state.ini');
+  if (!fs.existsSync(old) || !fs.existsSync(path.join(to, 'mod.ini'))) return;
+  if (!fs.existsSync(now)) { fs.copyFileSync(old, now); return; }
+  const KV = /^(\s*)([^=;[]+?)(\s*=\s*)(.*?)(\s*)$/;
+  const mine = new Map();
+  /** 只看 [Values] 區段 */
+  const inValues = () => { let on = false; return (line) => { const s = /^\s*\[([^\]]+)\]/.exec(line); if (s) on = s[1].trim().toLowerCase() === 'values'; return on && !s; }; };
+  const a = inValues();
+  for (const line of fs.readFileSync(old, 'utf8').split(/\r?\n/)) { const m = a(line) && KV.exec(line); if (m) mine.set(m[2].toLowerCase(), m[4]); }
+  const b = inValues();
+  const next = fs.readFileSync(now, 'utf8').split('\n').map((line) => { const m = b(line) && KV.exec(line); return m && mine.has(m[2].toLowerCase()) ? `${m[1]}${m[2]}${m[3]}${mine.get(m[2].toLowerCase())}${m[5]}` : line; }).join('\n');
+  fs.writeFileSync(now, next);
+}
+
 /** 使用者自訂的預覽圖帶到新版：分類裡的是 _cover.*，未分類（loose）的是 preview.*（見 scanner.writeModCover） */
 function keepCustomCover(from, to, loose) {
   const { customCover, modCoverFiles, COVER_MARK } = require('./scanner.cjs');
@@ -567,6 +584,7 @@ async function installNow(o) {
       throw e.code === 'ENOSPC' ? e : require('./scanner.cjs').fsError(e, target);
     }
     keepCustomCover(backupPath, target, loose);
+    if (o.backupNote?.gameId === 'EFF') try { keepEffState(backupPath, target); } catch (e) { console.warn('沿用 EFF 滑桿失敗：', e); }
     try { require('./mod-options.cjs').carryOptions(backupPath, target); } catch (e) { console.warn('沿用 MOD 選項失敗：', e); }
   } else {
     target = uniqueTarget(categoryDir, folderName);

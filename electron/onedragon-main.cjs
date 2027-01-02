@@ -85,10 +85,12 @@ function register(ipcMain, ctx) {
       report(s, reason);
     },
   });
+  /** 今天早就全部做完、這次只是再跑一遍：一開始就「都完成」，要等 OneDragon 關掉才算，不然還在跑又能再開一個（最多等 20 分鐘；依序執行自己會等工具關掉，不用在這裡等） */
+  const isComplete = (s) => daily.odComplete(s) && (s.tasks?.some((t) => t.status === 'ok' || t.status === 'fail') || ctx.chainBusy?.() || Date.now() - watched.since > 20 * 60000);
   const watcher = daily.createWatcher({
     read: (since) => read(since, watched.odInstance),
     check: daily.processCheck((n) => n.startsWith('onedragon'), auto.runningSet),
-    isComplete: daily.odComplete,
+    isComplete,
     onTick: warnStuck,
     onEnd: (summary, reason) => { retry.end(summary, reason).catch((e) => console.warn('回報一條龍結果失敗：', e)); },
   });

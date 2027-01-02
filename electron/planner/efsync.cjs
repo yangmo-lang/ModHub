@@ -50,7 +50,7 @@ function talentNodes(model, talent, cur = []) {
 }
 
 /** official：官方計算機的 { weapons（含沒裝備的）, inventory, boxes }；沒有就只用名片 */
-async function efSync({ chars, entries, modelOf, official = null }) {
+async function efSync({ chars, entries, modelOf, official = null, uid = '' }) {
   const list = chars || [];
   const charIdx = indexBy(list, (c) => [String(c.charData?.id || c.id || ''), `n:${norm(c.charData?.name)}`, `e:${norm(c.charData?.engName)}`]);
   const equipped = list.map((c) => c.weapon).filter((w) => w?.weaponData);
@@ -81,6 +81,7 @@ async function efSync({ chars, entries, modelOf, official = null }) {
   }
   return {
     results,
+    ...(uid && { role: { uid: String(uid) } }), // 換了帳號時，背包不能和上一個帳號的混在一起
     inventory: official?.inventory || {},
     inventoryError: official && Object.keys(official.inventory).length ? '' : '這次讀不到官方養成計算機的倉庫資料，材料數量請自己填',
     note: [

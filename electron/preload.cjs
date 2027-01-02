@@ -200,6 +200,7 @@ contextBridge.exposeInMainWorld('modhub', {
   backupsList: () => ipcRenderer.invoke('backups:list'),
   backupsRemove: (ids) => ipcRenderer.invoke('backups:remove', ids),
   backupsPrune: (keep) => ipcRenderer.invoke('backups:prune', keep),
+  backupsPrevious: (gameId, modPath) => ipcRenderer.invoke('backups:previous', gameId, modPath),
   backupsRestore: (id) => ipcRenderer.invoke('backups:restore', id),
   backupsOpen: (id) => ipcRenderer.invoke('backups:open', id),
 
@@ -296,6 +297,7 @@ contextBridge.exposeInMainWorld('modhub', {
   presetImportCreate: (gameId, name) => ipcRenderer.invoke('presets:importCreate', gameId, name),
   favKeys: (gameId) => ipcRenderer.invoke('favs:keys', gameId),
   favToggleMod: (gameId, item) => ipcRenderer.invoke('favs:toggleMod', gameId, item),
+  favUndo: (kind, key) => ipcRenderer.invoke('favs:undo', kind, key),
   favToggleAuthor: (author) => ipcRenderer.invoke('favs:toggleAuthor', author),
   favMods: (gameId, cachedOnly) => ipcRenderer.invoke('favs:mods', gameId, cachedOnly),
   favFeed: (gameId) => ipcRenderer.invoke('favs:feed', gameId),

@@ -345,8 +345,9 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
     });
   };
   // 背包的復原：按下時可能已經換遊戲，只能改原本那一款
-  const undoInventory = async (g, change, extra) => {
-    const apply = (p) => ({ ...p, ...extra, inventory: change(p.inventory || {}) });
+  const undoInventory = async (g, change, extra, entries = null) => {
+    const was = new Map((entries || []).map((e) => [e.key, e.cur])); // 連進度一起復原；目標不動
+    const apply = (p) => ({ ...p, ...extra, entries: p.entries.map((e) => (was.has(e.key) ? { ...e, cur: was.get(e.key) } : e)), inventory: change(p.inventory || {}) });
     try {
       if (live.current?.gameId === g) live.current.apply(apply);
       else await savePlan(api, g, apply(await readPlan(api, g)));
@@ -413,14 +414,14 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
       const inv = Object.keys(r.inventory).length;
       showToast([
         `已同步 ${synced} 個目標的目前進度`,
-        switched ? '這次是另一個帳號，背包已換成它的數量' : '',
+        switched ? '這次是另一個帳號，進度與背包已換成它的' : '',
         unsure ? '背包裡其他材料沿用原本的數量；如果是別的帳號的，請按「只用這次的」' : '',
         inv ? `背包 ${inv} 種材料` : g === 'EFMI' ? r.inventoryError : r.inventoryError ? `背包抓取失敗：${r.inventoryError}` : '（未抓到背包材料，可能目標未實裝或已滿級）',
         inv && r.inventoryError ? `部分背包抓取失敗：${r.inventoryError}` : '',
         notOwned ? `${notOwned} 個尚未擁有` : '',
         unknown ? `${unknown} 個查不到（未裝備的武器）` : '',
         r.note || '',
-      ].filter(Boolean).join('，'), 'info', switched ? { label: '復原背包', plain: true, run: () => undoInventory(g, () => ({ ...old.inventory }), { syncUid: old.syncUid }) }
+      ].filter(Boolean).join('，'), 'info', switched ? { label: '復原', plain: true, run: () => undoInventory(g, () => ({ ...old.inventory }), { syncUid: old.syncUid }, old.entries) }
         : unsure ? { label: '只用這次的', plain: true, run: () => undoInventory(g, () => ({ ...r.inventory })) } : undefined);
     } catch (e) {
       showToast(`同步失敗：${errText(e)}`, 'error');

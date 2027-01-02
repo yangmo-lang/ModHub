@@ -9,7 +9,7 @@ import { ALL, UNCAT, MOD_SORTS, toggleTagToken, nextSelection, pruneSelection, f
 import { MOD_MIME, dragPaths } from '../lib/dragMods.js';
 import { moveFocus, columnsOf } from '../lib/kbNav.js';
 import { useDialog } from '../lib/useDialog.js';
-import { nameHit, t } from '../i18n/index.js';
+import { locale, nameHit, t } from '../i18n/index.js';
 
 // 對話框按需載入，減少啟動主包體積
 const HealthDialog = lazyRetry(() => import('./HealthDialog.jsx'));
@@ -436,6 +436,15 @@ export default function LocalView({
   });
   function trashSelected() { return bulk(() => api.trashMany(scanId, paths()), '刪除', true); }
 
+  const findPrevious = (m) => {
+    if (isEff) return;
+    api.backupsPrevious?.(gameId, m.path).then((prev) => { if (prev) setCtxMenu((c) => (c?.mod.path === m.path ? { ...c, prev } : c)); }).catch(() => {});
+  };
+  const goBack = (m, prev) => act(async () => {
+    await api.backupsRestore(prev.id);
+    showToast(`「${m.name}」已換成備份的版本，原本的換進備份（遊戲內按 F10 重新載入）`);
+  });
+
   // quiet：批次更新時不逐個開網頁、跳提示，結果交給 updateMany 一次處理
   const startUpdate = async (m, { quiet = false, fileId } = {}) => {
     try {
@@ -557,7 +566,7 @@ export default function LocalView({
 
   // 單一穩定的卡片動作表：避免每張 ModCard 在 render 時產生 17 個新函式而破壞 React.memo
   const cardRef = useRef({});
-  cardRef.current = { select, selected, selectedMods, startUpdate, skipUpdate: insights.skipUpdate, solo, toggle, moveMod, setPicker, scanId, setKeysFor, trash, rename, setShotFor, setTagging, setQuery, query, setLightboxMod };
+  cardRef.current = { select, selected, selectedMods, findPrevious, startUpdate, skipUpdate: insights.skipUpdate, solo, toggle, moveMod, setPicker, scanId, setKeysFor, trash, rename, setShotFor, setTagging, setQuery, query, setLightboxMod };
   const cardActions = useMemo(() => ({
     onFocus: (m) => setFocusId(m.id),
     onSelect: (m, o) => { setFocusId(m.id); cardRef.current.select(m, o); },
@@ -573,6 +582,8 @@ export default function LocalView({
       const x = Math.max(8, Math.min(e.clientX, (window.innerWidth || 1000) - 196));
       const y = Math.max(8, Math.min(e.clientY, (window.innerHeight || 700) - 300));
       setCtxMenu({ mod: m, x, y });
+      // 有備份才多一項「換成備份的版本」
+      cardRef.current.findPrevious(m);
     },
     onUpdate: (m) => cardRef.current.startUpdate(m),
     onSkipUpdate: (m) => cardRef.current.skipUpdate?.(m),
@@ -785,6 +796,7 @@ export default function LocalView({
             {!isEff && <button role="menuitem" disabled={busy} onClick={run(() => setTagging([m]))}>標籤與備註…</button>}
             {!isEff && <button role="menuitem" disabled={busy} onClick={run(() => setPicker({ mode: 'move', mod: m }))}>移動到分類…</button>}
             {hasKeys && <button role="menuitem" onClick={run(() => setKeysFor(m))}>按鍵說明…</button>}
+            {ctxMenu.prev && <button role="menuitem" disabled={busy} title="和最近一份備份互換；現在這份會留在備份裡，可以再換回來" onClick={run(() => goBack(m, ctxMenu.prev))}>換成備份的版本（{ctxMenu.prev.version ? `v${String(ctxMenu.prev.version).replace(/^v/i, '')}` : new Date(ctxMenu.prev.at).toLocaleDateString(locale(), { month: 'numeric', day: 'numeric' })}）</button>}
             <button role="menuitem" onClick={run(() => api.openPath(scanId, m.path))}>開啟資料夾</button>
             <div className="ctx-sep" />
             <button role="menuitem" className="danger" disabled={busy} onClick={run(() => trash(m))}>移到資源回收筒</button>

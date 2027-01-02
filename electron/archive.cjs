@@ -90,6 +90,15 @@ async function contentSign(dir) {
   await walk(dir);
   return out.sort().join('\n');
 }
+/** 還原到一半被關掉留下的解壓資料夾：清單上看不到，可能和整個 MOD 一樣大 */
+function dropStaleRestores(root, now) {
+  let names = [];
+  try { names = fs.readdirSync(root); } catch { return; }
+  for (const n of names) {
+    const at = Number(/^_restore-(\d{13})$/.exec(n)?.[1]);
+    if (at && now - at > DAY) try { removeTree(path.join(root, n)); } catch { /* 下次再清 */ }
+  }
+}
 /** 上次壓到一半被關掉留下的（超過一天的才清，別次封存可能還在壓） */
 function dropStaleParts(dir, now) {
   for (const f of fs.readdirSync(dir)) {
@@ -99,7 +108,7 @@ function dropStaleParts(dir, now) {
 }
 
 /** 壓縮 → 檢查壓縮檔 → 寫說明檔 → 刪原資料夾（任何一步失敗都不刪原資料夾） */
-async function archiveMod({ gameId, modsRoot, modPath, archiveRoot, run7z, rm = removeTree, size = 0, now = Date.now() }) {
+async function archiveMod({ gameId, modsRoot, modPath, archiveRoot, run7z, rm = removeTree, size = 0, now = Date.now(), kept = null }) {
   const rel = path.relative(modsRoot, modPath);
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('不在 Mods 資料夾裡');
   const folder = path.basename(modPath);
@@ -119,6 +128,7 @@ async function archiveMod({ gameId, modsRoot, modPath, archiveRoot, run7z, rm = 
   // 檢查過才改成正式名稱：壓到一半被關掉的話，清單上不能出現打不開的封存
   const part = `${file}${PART}`;
   dropStaleParts(dir, now);
+  dropStaleRestores(archiveRoot, now);
   const before = folderId(modPath);
   try {
     const sign = await contentSign(modPath);
@@ -133,7 +143,7 @@ async function archiveMod({ gameId, modsRoot, modPath, archiveRoot, run7z, rm = 
   }
   const info = {
     gameId, rel, folder, name: folder.replace(/^DISABLED_?/i, ''), category: path.dirname(rel) === '.' ? '' : path.dirname(rel),
-    size, archiveSize: fs.statSync(file).size, archivedAt: now,
+    size, archiveSize: fs.statSync(file).size, archivedAt: now, ...(kept && { kept }), // kept：標籤、備註、遊戲記住的造型
   };
   writeJson(sidecar(file), info, { space: 1 });
   await rm(modPath);
@@ -174,6 +184,7 @@ function resolveId(archiveRoot, id) {
 async function restore({ archiveRoot, id, modsRoot, run7z, moveDir, uniqueTarget, scanOpts = null, now = Date.now() }) {
   const file = resolveId(archiveRoot, id);
   const info = readJson(sidecar(file)) || {};
+  dropStaleRestores(archiveRoot, now);
   const staging = path.join(archiveRoot, `_restore-${now}`);
   fs.mkdirSync(staging, { recursive: true });
   try {
@@ -197,7 +208,7 @@ async function restore({ archiveRoot, id, modsRoot, run7z, moveDir, uniqueTarget
     fs.rmSync(file, { force: true });
     fs.rmSync(sidecar(file), { force: true });
     if (lost) demoteCover(dest); // 最外層的資料夾有 _cover 會被當成分類
-    return { path: dest, name: info.name || folder, ...(lost && { movedFrom: path.join(parent, info.category, folder) }) };
+    return { path: dest, name: info.name || folder, kept: info.kept || null, ...(lost && { movedFrom: path.join(parent, info.category, folder) }) };
   } finally {
     removeTree(staging);
   }

@@ -353,6 +353,8 @@ interface ModhubApi {
   backupsRemove(ids?: any): Promise<any>;
   /** backups:prune */
   backupsPrune(keep?: any): Promise<any>;
+  /** backups:previous */
+  backupsPrevious(gameId?: any, modPath?: any): Promise<any>;
   /** backups:restore */
   backupsRestore(id?: any): Promise<any>;
   /** backups:open */
@@ -516,6 +518,8 @@ interface ModhubApi {
   favKeys(gameId?: any): Promise<any>;
   /** favs:toggleMod */
   favToggleMod(gameId?: any, item?: any): Promise<any>;
+  /** favs:undo */
+  favUndo(kind?: any, key?: any): Promise<any>;
   /** favs:toggleAuthor */
   favToggleAuthor(author?: any): Promise<any>;
   /** favs:mods */

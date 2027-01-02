@@ -29,6 +29,19 @@ const HOYO = {
   SRMI: { mod: hsr, game: '星穹鐵道', biz: 'hkrpg_global', host: 'public-operation-hkrpg-sg.hoyoverse.com', official: null, account: false, open: '遊戲內開啟「躍遷 → 查看詳情 → 紀錄」頁面', label: '躍遷紀錄' },
 };
 
+/** 目前卡池這次沒讀到的頻段沿用上次的：少了它，大保底和 UP 平均會算錯 */
+function keepCurrent(official, old) {
+  let failed = false;
+  for (const [k, t] of Object.entries(official?.types || {})) {
+    if (!t.curFailed) continue;
+    delete t.curFailed;
+    if (/_(UP|RETURN)$/.test(k)) failed = true; // 常駐、邦布沒有大保底，讀不到不影響
+    const done = new Set(t.hist.map((p) => `${p.version}|${p.start_ts}`));
+    t.cur = (old?.types?.[k]?.cur || []).filter((p) => !done.has(`${p.version}|${p.start_ts}`));
+  }
+  return failed ? '官方統計的目前卡池沒有讀到，先沿用上次的；大保底可能不準，過一下再更新' : '';
+}
+
 const joinWarn = (a, b) => [...new Set([a, b].filter(Boolean))].join('；');
 
 function register(ipcMain, ctx) {
@@ -63,6 +76,12 @@ function register(ipcMain, ctx) {
     const names = codexNames(gameId);
     for (const r of bad) r.name = names?.get(String(r.itemId)) || r.name;
     return bad.every((r) => !needsName(r.name));
+  }
+  /** 原神官方紀錄沒有物品 id，UIGF 規定要有：匯出時依名稱從圖鑑補（查不到的照舊空白） */
+  function withIds(gameId, records) {
+    if (!records.some((r) => !r.itemId)) return records;
+    const ids = new Map([...(codexNames(gameId) || [])].map(([id, name]) => [name, id]));
+    return records.map((r) => (r.itemId || !ids.has(toTw(r.name || '')) ? r : { ...r, itemId: ids.get(toTw(r.name)) }));
   }
   // 帳號檔案快取（依 mtimeMs:size 失效，避免 gacha:overview 重複同步讀檔與排序）
   const accountCache = new Map();
@@ -132,7 +151,7 @@ function register(ipcMain, ctx) {
       const vis = visual.mergeHistory(visual.buildEndfield(data.records, {}, {}), data.history, data.records);
       for (const g of vis.groups) {
         if (have.has(g.key)) continue;
-        s.pools.push({ pool: g.key, label: g.label, total: g.pulls, pity: g.pityNow, pityMax: g.pityMax, order: g.order, tops: [] });
+        s.pools.push({ pool: g.key, label: g.label, total: g.pulls, pity: g.pityNow, pityMax: g.pityMax, order: g.order, tops: [], last: Math.max(0, ...g.banners.map((b) => b.end || 0)) });
       }
       s.pools.sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
       if (vis.totals?.pulls > s.total) s.total = vis.totals.pulls;
@@ -347,6 +366,7 @@ function register(ipcMain, ctx) {
         progress({ stage: `${role.name}｜讀取官方統計` });
         try {
           const official = await H.official(role);
+          res.warning = joinWarn(res.warning, keepCurrent(official, load(gameId, account.id)?.official));
           if (!res.empty || visual.buildZzz([], official)?.totals.pulls) {
             res.data = { ...(load(gameId, account.id) || res.data), official };
             save(gameId, res.data);
@@ -444,6 +464,7 @@ function register(ipcMain, ctx) {
         progress({ stage: '讀取 HoYoLAB 官方統計' });
         try {
           const official = await H.official(role);
+          warning = joinWarn(warning, keepCurrent(official, load(gameId, uid)?.official));
           data = { ...load(gameId, uid), official };
           data.account = { ...data.account, name: data.account.name || role.name };
           save(gameId, data);
@@ -637,7 +658,7 @@ function register(ipcMain, ctx) {
     });
     if (r.canceled || !r.filePath) return null;
     const body = asUigf
-      ? uigf.toUIGF(gameId, [{ account: d.account, records: d.records }], ctx.appVersion?.() || '')
+      ? uigf.toUIGF(gameId, [{ account: d.account, records: withIds(gameId, d.records) }], ctx.appVersion?.() || '')
       : { app: 'ModHub', game: gameId, exportedAt: new Date().toISOString(), account: d.account, records: d.records, ...(d.history ? { history: d.history } : {}) };
     fs.writeFileSync(r.filePath, JSON.stringify(body, null, 1));
     return r.filePath;
@@ -700,4 +721,4 @@ function register(ipcMain, ctx) {
   return { trimMemory };
 }
 
-module.exports = { register, SUPPORTED };
+module.exports = { keepCurrent, register, SUPPORTED };

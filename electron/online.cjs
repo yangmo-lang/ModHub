@@ -272,6 +272,7 @@ function register(ipcMain, ctx) {
   };
   ipcMain.handle('favs:keys', (_e, gameId) => favKeys(gameId));
   ipcMain.handle('favs:toggleMod', (_e, gameId, item) => favStore().toggleMod(gameId, item));
+  ipcMain.handle('favs:undo', (_e, kind, key) => favStore().undoRemove(kind === 'authors' ? 'authors' : 'mods', String(key)));
   ipcMain.handle('favs:toggleAuthor', (_e, author) => favStore().toggleAuthor(author));
   // cachedOnly：只讀存檔，讓收藏頁先畫出來
   ipcMain.handle('favs:mods', async (_e, gameId, cachedOnly) => {

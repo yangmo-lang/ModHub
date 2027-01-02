@@ -111,7 +111,7 @@ async function trashDir(p) {
 }
 
 // 這些只讀不改；其他通道可能動到 MOD 檔案，先丟掉「剛查過的檔案資訊」（dir-cache 的沿用）
-const READ_ONLY = new Set(['mods:scan', 'mods:conflicts', 'mods:keys', 'mods:options', 'mods:undoPeek', 'overview:get', 'presets:list', 'shots:list', 'xxmi:available', 'archive:list', 'backups:list', 'shaderfix:leftover']);
+const READ_ONLY = new Set(['mods:scan', 'mods:conflicts', 'mods:keys', 'mods:options', 'mods:undoPeek', 'overview:get', 'presets:list', 'shots:list', 'xxmi:available', 'archive:list', 'backups:list', 'backups:previous', 'shaderfix:leftover']);
 
 /**
  * @param ctx {
@@ -297,7 +297,45 @@ function register(rawIpc, ctx) {
     return to;
   });
   // 搬移或改名後，預設組合裡記的是舊路徑：換成新的，組合才不會把它列成「找不到」（支援批次一次寫盤避免多次 fsync）
-  function followPresetsMany(gameId, root, moves) {
+  const importerOf = (gameId) => (gameId !== eff.EFF_ID && S().xxmiRoot ? path.join(S().xxmiRoot, gameById(gameId).id) : '');
+  /**
+   * 搬到的位置以前屬於另一個現在不在的 MOD（封存了、在資源回收筒）：它的標籤、造型、所在的組合先記著，
+   * 復原時放回去，不然之後把它還原回來就什麼都沒了
+   */
+  const displaced = new Map(); // 遊戲|鍵 → { tag, offAt, ini, had: [{ id, both }] }
+  function noteDisplaced(gameId, pairs) {
+    const froms = new Set(pairs.map((p) => p.from));
+    const tags = tagStore().get(gameId);
+    const usage = usageStore().get(gameId);
+    const list = presetStore().list(gameId);
+    const imp = importerOf(gameId);
+    const iniOf = imp ? modOptions.userValuesReader(imp) : () => [];
+    for (const p of pairs) {
+      if (p.merge || froms.has(p.to)) continue;
+      const d = { tag: tags[p.to], offAt: usage[p.to], ini: iniOf(p.newPath), had: list.filter((x) => x.enabled.includes(p.to)).map((x) => ({ id: x.id, at: x.updatedAt, both: x.enabled.includes(p.from) })) };
+      const k = `${gameId}|${p.to}`;
+      if (d.tag || d.offAt || d.ini.length || d.had.length) displaced.set(k, d); else displaced.delete(k);
+      if (d.tag && !tags[p.from]) tagStore().update(gameId, [p.to], { tags: [], note: '' }); // 搬過來的沒有標籤：不要變成有別人的
+    }
+  }
+  function putDisplaced(gameId, pairs) {
+    const asOf = new Map(presetStore().list(gameId).map((x) => [x.id, x.updatedAt]));
+    for (const p of pairs) {
+      if (p.from === p.to) continue; // 只是啟用、停用的復原，位置沒變
+      const k = `${gameId}|${p.from}`;
+      const d = displaced.get(k);
+      if (!d) continue;
+      displaced.delete(k);
+      if (d.tag) tagStore().putBack(gameId, p.from, d.tag);
+      if (d.offAt) usageStore().mark(gameId, p.from, false, d.offAt);
+      if (importerOf(gameId)) modOptions.putUserValues(importerOf(gameId), p.oldPath, d.ini);
+      for (const h of d.had) {
+        const x = asOf.get(h.id) === h.at && presetStore().get(gameId, h.id); // 之後重新存過的組合不動
+        if (x) presetStore().update(gameId, h.id, { enabled: [...new Set([...x.enabled.filter((e) => h.both || e !== p.to), p.from])].sort(), wants: x.wants || [] });
+      }
+    }
+  }
+  function followPresetsMany(gameId, root, moves, { undoing = false } = {}) {
     const pairs = [];
     for (const { from: oldPath, to: newPath } of moves || []) {
       if (!newPath || newPath === oldPath) continue;
@@ -308,12 +346,16 @@ function register(rawIpc, ctx) {
       pairs.push({ from, to, merge: twin, oldPath, newPath });
     }
     if (!pairs.length) return 0;
+    if (!undoing) try { noteDisplaced(gameId, pairs); } catch (e) { console.warn('記下被取代的標籤失敗：', e); }
     try { tagStore().renameKeys(gameId, pairs); } catch (e) { console.warn('改名後搬移標籤失敗：', e); }
     try { usageStore().renameKeys(gameId, pairs); } catch (e) { console.warn('改名後搬移停用紀錄失敗：', e); }
     try { shaderFixes.renameKeys(app.getPath('userData'), gameId, pairs); } catch (e) { console.warn('改名後更新著色器修正的紀錄失敗：', e); }
     try { if (gameId !== eff.EFF_ID && S().xxmiRoot) modOptions.followUserIni(path.join(S().xxmiRoot, gameById(gameId).id), pairs.filter((p) => !p.merge)); } catch (e) { console.warn('改名後搬移遊戲記住的造型失敗：', e); }
     backups.followMoves(backupRoot(), gameId, root, pairs.map((p) => ({ from: p.oldPath, to: p.newPath })));
-    try { return presetStore().renameKeys(gameId, pairs); } catch { return 0; }
+    let n = 0;
+    try { n = presetStore().renameKeys(gameId, pairs); } catch { /* 組合讀不到：下次開啟時列成找不到 */ }
+    if (undoing) try { putDisplaced(gameId, pairs); } catch (e) { console.warn('放回原本的標籤失敗：', e); }
+    return n;
   }
   function followPresets(gameId, root, oldPath, newPath) {
     return followPresetsMany(gameId, root, [{ from: oldPath, to: newPath }]);
@@ -736,7 +778,7 @@ ${modPath}`,
       // 停用時間也要跟著改，不然復原後再停用會被當成很久以前就停用了
       if (on === scanner.isDisabledName(path.basename(from))) usage.mark(presets.modKey(root, to), on, step.offAt || Date.now());
     });
-    if (root && moved.length) followPresetsMany(gameId, root, moved);
+    if (root && moved.length) followPresetsMany(gameId, root, moved, { undoing: true });
     usage.save();
     return r;
   });
@@ -963,10 +1005,13 @@ ${modPath}`,
     const { id, root } = archiveGame(gameId);
     let saved = 0;
     const archived = []; // { name, id }
+    const keptOf = (g, modsRoot, p) => {
+      try { return { tag: tagStore().get(g)[presets.modKey(modsRoot, p)] || null, ini: importerOf(g) ? modOptions.userValuesReader(importerOf(g))(p) : [] }; } catch { return null; }
+    };
     const r = await fileOps.track('正在封存 MOD', '', () => eachMod(paths, async (p) => {
       scanner.assertInside(root, p);
       const size = (await health.dirStats(p)).size;
-      const a = await archive.archiveMod({ gameId: id, modsRoot: root, modPath: p, archiveRoot: archiveRoot(), run7z: installer.run7z, size });
+      const a = await archive.archiveMod({ gameId: id, modsRoot: root, modPath: p, archiveRoot: archiveRoot(), run7z: installer.run7z, size, kept: keptOf(id, root, p) });
       saved += Math.max(0, size - a.archiveSize);
       archived.push({ name: nameOf(p), id: a.id });
     }));
@@ -978,6 +1023,14 @@ ${modPath}`,
     const r = await fileOps.track('正在還原封存的 MOD', root, () => archive.restore({ archiveRoot: archiveRoot(), id: archiveId, modsRoot: root, run7z: installer.run7z, moveDir: installer.moveDirAsync, uniqueTarget: installer.uniqueTarget, scanOpts: scanOptions(id, LIGHT) }));
     undo.restored(archiveId);
     if (r.movedFrom) followPresets(id, root, r.movedFrom, r.path); // 換了位置：標籤、備註、預設組合跟過去
+    // 封存期間原本的位置放過別的 MOD，標籤、造型已經是別人的了：用封存時記下的補回來
+    try {
+      if (r.kept) {
+        // 封存時沒記到的（本來就沒有、或那時讀不到）不清現有的
+        if (r.kept.tag) tagStore().putBack(id, presets.modKey(root, r.path), r.kept.tag, { replace: true });
+        if (r.kept.ini?.length && importerOf(id)) modOptions.putUserValues(importerOf(id), r.path, r.kept.ini, { replace: true });
+      }
+    } catch (e) { console.warn('還原封存的標籤失敗：', e); }
     return r;
   });
   ipcMain.handle('archive:remove', (_e, archiveId) => archive.remove(archiveRoot(), archiveId, (p) => shell.trashItem(p)));
@@ -993,6 +1046,17 @@ ${modPath}`,
     const target = id ? path.resolve(root, String(id)) : root;
     if (target !== root && (!backups.list(root, { withSize: false }).some((b) => b.path === target))) throw new Error('找不到這份備份');
     return shell.openPath(target);
+  });
+  // 這個 MOD 最近一份可以互換的備份（右鍵「換成備份的版本」）；沒有就是 null
+  ipcMain.handle('backups:previous', (_e, gameId, modPath) => {
+    if (gameId === eff.EFF_ID) return null;
+    const entries = backups.list(backupRoot(), { withSize: false }).filter((b) => b.gameId === gameId && b.restorable);
+    if (!entries.length) return null;
+    const modsRoot = config.modsDirFor(S(), gameById(gameId).id);
+    const mods = recentScan(gameId, modsRoot) || scanner.scanMods(modsRoot, scanOptions(gameId, LIGHT)).mods;
+    const hit = entries.find( // 新到舊
+      (b) => backups.currentOf(b, mods, modsRoot)?.path === modPath);
+    return hit ? { id: hit.id, at: hit.createdAt, version: hit.version || '' } : null;
   });
   ipcMain.handle('backups:restore', async (_e, id) => {
     const entry = backups.list(backupRoot(), { withSize: false }).find((b) => b.id === id);

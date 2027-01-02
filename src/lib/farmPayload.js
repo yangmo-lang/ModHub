@@ -10,7 +10,7 @@ export function farmPayload({ gameId, scope = 'all', view, result, farm, nameOf 
   if (!view || !result) return null;
   const skip = new Set(result.expItemIds || []);
   const materials = (view.materials || []).filter((m) => !skip.has(m.id));
-  const runs = new Map(estimate(gameId, [...materials, ...expMaterials(view.exp)], farm || {}).rows.map((r) => [r.id, { runs: r.runs, cost: r.runs > 0 ? r.stamina / Math.ceil(r.runs) : 0 }]));
+  const runs = new Map(estimate(gameId, [...materials, ...expMaterials(view.exp)], farm || {}).rows.map((r) => [r.id, { runs: r.runs, cost: r.runs > 0 ? r.stamina / Math.ceil(r.runs) : 0, ...(r.source === 'none' && !r.guessed && { none: true }) }]));
   const runOf = (id) => runs.get(id) || { runs: 0, cost: 0 };
   return {
     scope,

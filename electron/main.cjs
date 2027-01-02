@@ -923,7 +923,15 @@ app.whenReady().then(() => {
   });
   const savedHotkey = settings.overlayHotkey ?? overlayMod.DEFAULT_HOTKEY;
   let hotkeyError = '';
-  try { overlay.setHotkey(savedHotkey); } catch (e) { hotkeyError = e.message; }
+  // 開機時剛好被別的程式占用：每分鐘再試一次，不用使用者重設
+  const tryHotkey = () => {
+    try { overlay.setHotkey(savedHotkey); hotkeyError = ''; } catch (e) { hotkeyError = e.message; }
+  };
+  tryHotkey();
+  const hotkeyTimer = setInterval(() => {
+    if (hotkeyError && (settings.overlayHotkey ?? overlayMod.DEFAULT_HOTKEY) === savedHotkey) tryHotkey();
+    if (!hotkeyError) clearInterval(hotkeyTimer);
+  }, 60000);
   ipcMain.handle('daily:others', (_e, id) => dailyOthers(String(id)));
   ipcMain.handle('game:running', (_e, gameId) => overlayMod.isGameRunning(gameById(gameId).id));
   ipcMain.handle('overlay:getHotkey', () => ({ hotkey: overlay.hotkey, saved: settings.overlayHotkey ?? overlayMod.DEFAULT_HOTKEY, default: overlayMod.DEFAULT_HOTKEY, error: hotkeyError }));

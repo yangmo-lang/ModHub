@@ -2,6 +2,7 @@
 const { toTw } = require('./characters.cjs');
 const { ZZZ_BOSS, ZZZ_DROP, ZZZ_SIM, HSR_CALYX, HSR_ECHO, HSR_SHADOW, GOLDEN, HSR_GOLDEN, HSR_COST, ZZZ_BASIC, ZZZ_COST, CALYX, SHADOW, ECHO } = require('./farm-stages.cjs');
 
+const USER_NONE = '你設定不用體力';
 const NO_ESTIMATE = '沒有掉落估算，可以在「天數」自訂';
 const MAX_TIMES = 999;
 const MAX_LIMIT = 3000000000;
@@ -12,9 +13,9 @@ const list = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'objec
 /** 介面傳來的資料整理成固定格式 */
 function cleanPayload(p) {
   return {
-    materials: list(p?.materials).map((m) => ({ id: String(m.id), name: String(m.name || m.id), need: num(m.need), short: num(m.short), runs: num(m.runs), cost: num(m.cost) }))
+    materials: list(p?.materials).map((m) => ({ id: String(m.id), name: String(m.name || m.id), need: num(m.need), short: num(m.short), runs: num(m.runs), cost: num(m.cost), ...(m.none === true && { none: true }) }))
       .filter((m) => !m.id.startsWith('exp:')), // 經驗另外放在 exp
-    exp: list(p?.exp).map((x) => ({ pool: String(x.pool), need: num(x.need), shortExp: num(x.shortExp), runs: num(x.runs), cost: num(x.cost) })),
+    exp: list(p?.exp).map((x) => ({ pool: String(x.pool), need: num(x.need), shortExp: num(x.shortExp), runs: num(x.runs), cost: num(x.cost), ...(x.none === true && { none: true }) })),
     entries: list(p?.entries).map((e) => ({ kind: String(e.kind || ''), id: String(e.id), name: String(e.name || '') })),
   };
 }
@@ -47,7 +48,7 @@ function clampLimit(n, verify) {
 
 /** @returns { limits: { 欄位: 字串 }, rows, manual } */
 function planEfmi(payload, { inputs, pools }) {
-  const need = new Map(payload.materials.map((m) => [m.id, m]));
+  const need = new Map(payload.materials.filter((m) => !m.none).map((m) => [m.id, m]));
   const limits = {};
   const rows = [];
   const usedIds = new Set();
@@ -56,6 +57,7 @@ function planEfmi(payload, { inputs, pools }) {
     let total = 0;
     let materials = [];
     const x = payload.exp.find((e) => {
+      if (e.none) return false;
       const items = new Set((pools?.[e.pool]?.items || []).map((i) => i.id));
       return input.terms.length > 0 && input.terms.every((t) => items.has(t.id));
     });
@@ -80,14 +82,14 @@ function planEfmi(payload, { inputs, pools }) {
       : input.terms.map((t) => need.get(t.id)).filter((m) => m?.need).map((m) => ({ id: m.id, name: m.name, amount: m.need }));
     rows.push({ key: input.name, label: input.label, sub: '目標庫存', materials, times: null, limit });
   }
-  const manual = payload.materials.filter((m) => m.short && !usedIds.has(m.id))
-    .map((m) => manualOf(m, m.id.startsWith('item_plant_') ? '要在野外採集' : 'MaaEnd 刷不到'));
-  manual.push(...payload.exp.filter((x) => x.shortExp && !usedPools.has(x.pool)).map((x) => expManual(x, pools, 'MaaEnd 刷不到')));
+  const manual = payload.materials.filter((m) => m.short && (m.none || !usedIds.has(m.id)))
+    .map((m) => manualOf(m, m.none ? USER_NONE : m.id.startsWith('item_plant_') ? '要在野外採集' : 'MaaEnd 刷不到'));
+  manual.push(...payload.exp.filter((x) => x.shortExp && !usedPools.has(x.pool)).map((x) => expManual(x, pools, x.none ? USER_NONE : 'MaaEnd 刷不到')));
   return { limits, rows, manual };
 }
 
 /** 經驗當成一種材料一起排（id 是經驗池） */
-const expMaterials = (payload, pools) => payload.exp.map((x) => ({ id: x.pool, name: pools?.[x.pool]?.label || x.pool, need: x.need, short: x.shortExp, runs: x.runs, cost: x.cost }));
+const expMaterials = (payload, pools) => payload.exp.map((x) => ({ id: x.pool, name: pools?.[x.pool]?.label || x.pool, need: x.need, short: x.shortExp, runs: x.runs, cost: x.cost, none: x.none }));
 /** 使用者自訂的「一次」可能不是遊戲裡的一次（例如一次刷 100 電量）：用體力換算成這種副本的次數 */
 const runsAt = (m, unit) => m.runs * ((m.cost || unit) / unit);
 
@@ -116,6 +118,7 @@ function planSrmi(payload, { names, pools }) {
   };
   for (const m of [...payload.materials, ...expMaterials(payload, pools)]) {
     if (!m.short) continue;
+    if (m.none) { manual.push(manualOf(m, USER_NONE)); continue; }
     const stage = stageOf(m.id);
     if (stage || /^110[1-4]\d\d$/.test(m.id)) {
       const [type, name] = stage || [];
@@ -143,6 +146,7 @@ function planZzmi(payload, { compendium, pools }) {
   const stages = new Map();
   for (const m of [...payload.materials, ...expMaterials(payload, pools)]) {
     if (!m.short) continue;
+    if (m.none) { manual.push(manualOf(m, USER_NONE)); continue; }
     let category = '';
     let type = '';
     let mission = null;

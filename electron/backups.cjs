@@ -51,7 +51,20 @@ const baseKey = (p) => path.basename(p).replace(/^DISABLED_?/i, '').toLowerCase(
 /** 位置的識別鍵：啟用、停用算同一個 */
 const placeKey = (rel) => path.join(path.dirname(rel).toLowerCase(), baseKey(rel));
 
-const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+// 幾百份備份每份要讀兩個小檔：沒變過的用記住的
+const jsonCache = new Map(); // 檔案 → { sig, data }
+const readJson = (f) => {
+  try {
+    const st = fs.statSync(f);
+    const sig = `${st.mtimeMs}:${st.size}`;
+    const hit = jsonCache.get(f);
+    if (hit?.sig === sig) return hit.data;
+    const data = JSON.parse(fs.readFileSync(f, 'utf8'));
+    if (jsonCache.size > 4000) jsonCache.clear();
+    jsonCache.set(f, { sig, data });
+    return data;
+  } catch { return null; }
+};
 
 /**
  * 列出所有備份（新的在前）

@@ -130,6 +130,8 @@ function elevatedLauncherScript(innerScript) {
   ].join('\n');
 }
 
+const NO_ANSWER = '等了 2 分鐘，沒有人回應系統管理員權限詢問，所以沒有啟動';
+
 /** 跳一次 UAC，建立 / 更新（desired 非空）或全部移除（desired 為空）\ModHub\ 的工作 */
 async function applyTasks(desired, userId, opts = {}) {
   if (!userId) throw new Error('讀不到目前的 Windows 使用者名稱');
@@ -137,7 +139,7 @@ async function applyTasks(desired, userId, opts = {}) {
     await powershell(elevatedLauncherScript(setupScript(desired, userId)), { timeout: 120000, ...opts });
   } catch (err) {
     if (err.code === 1223) throw new Error('已取消（在系統管理員權限詢問視窗按了「否」）');
-    throw new Error(`工作排程設定失敗（代碼 ${err.code ?? '?'}）`);
+    throw new Error(err.killed ? NO_ANSWER : `工作排程設定失敗（代碼 ${err.code ?? '?'}）`);
   }
 }
 
@@ -161,7 +163,7 @@ async function runAsAdmin(exe, args = [], dir = '', opts = {}) {
   try {
     await powershell(script, { timeout: 120000, ...opts });
   } catch (err) {
-    throw new Error(err.code === 1223 ? '沒有啟動（可能是在系統管理員權限詢問視窗按了「否」）' : `無法啟動：${err.message}`);
+    throw new Error(err.code === 1223 ? '沒有啟動（可能是在系統管理員權限詢問視窗按了「否」）' : err.killed ? NO_ANSWER : `無法啟動（代碼 ${err.code ?? '?'}）`); // err.message 是整串編碼過的指令，不能給人看
   }
 }
 

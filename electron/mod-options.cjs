@@ -292,6 +292,8 @@ function followUserIni(importerDir, moves) {
   let text;
   try { text = fs.readFileSync(uf, 'latin1'); } catch { return 0; }
   const lines = text.split(/(\r?\n)/);
+  const moved = new Map(); // ini → 是不是真的搬走了（一個 ini 有很多變數，只查一次）
+  const seen = new Map(); // 資料夾 → 檔名
   const taken = new Map(); // 換過去的鍵 → 行
   for (let i = 0; i < lines.length; i += 2) {
     const m = /^(\s*)(\$\\[^=]+?)(\s*=.*)$/.exec(lines[i]);
@@ -301,9 +303,12 @@ function followUserIni(importerDir, moves) {
     const hit = pairs.find((x) => low.startsWith(x.from));
     if (!hit || low.length !== raw.length) continue;
     // 位置看起來一樣的不一定是搬走的那一個（DISABLED_甲 旁邊還有 甲）：那個 ini 真的在新位置、舊位置沒有了才改
-    const ini = low.slice(hit.from.length).split('\\').slice(0, -1);
-    if (!findIni(hit.newPath, ini)) continue;
-    if (!arrived.includes(hit.from) && findIni(importerDir, low.slice(2).split('\\').slice(0, -1))) continue;
+    const iniKey = low.slice(0, low.lastIndexOf('\\'));
+    if (!moved.has(iniKey)) {
+      const ini = iniKey.slice(hit.from.length).split('\\');
+      moved.set(iniKey, findIni(hit.newPath, ini, seen) && (arrived.includes(hit.from) || !findIni(importerDir, iniKey.slice(2).split('\\'), seen)));
+    }
+    if (!moved.get(iniKey)) continue;
     const next = hit.to + raw.slice(hit.from.length);
     lines[i] = `${m[1]}${Buffer.from(next, 'utf8').toString('latin1')}${m[3]}`;
     taken.set(next.toLowerCase(), i);
@@ -318,14 +323,43 @@ function followUserIni(importerDir, moves) {
   replaceIni(uf, Buffer.from(lines.join(''), 'latin1'));
   return taken.size;
 }
+/** 讀一次 d3dx_user.ini，回傳 (modDir) → 遊戲替這個 MOD 記住的值 [{ rest: 'mod.ini\\變數', value }]（資料夾在不在都查得到） */
+function userValuesReader(importerDir) {
+  const all = [...readUserIni(path.join(importerDir, 'd3dx_user.ini')).map];
+  return (modDir) => userValuesOf(importerDir, modDir, all);
+}
+function userValuesOf(importerDir, modDir, all) {
+  const prefix = `$\\${cleanSegs(path.relative(importerDir, modDir)).join('\\')}\\`.toLowerCase();
+  return all.filter(([k]) => k.startsWith(prefix)).map(([k, value]) => ({ rest: k.slice(prefix.length), value }));
+}
+/** 把記住的值放回去；已經有值的不蓋。replace：那裡的是別的 MOD 留下的，先清掉 */
+function putUserValues(importerDir, modDir, values, { replace = false } = {}) {
+  if (!values?.length && !replace) return 0;
+  const uf = path.join(importerDir, 'd3dx_user.ini');
+  const prefix = `$\\${asciiLower(cleanSegs(path.relative(importerDir, modDir)).join('\\'))}\\`;
+  if (replace && readUserIni(uf).exists) {
+    const lines = fs.readFileSync(uf, 'latin1').split(/(?<=\n)/);
+    const rest = lines.filter((l) => { const m = /^\s*(\$\\[^=]+?)\s*=/.exec(l); return !m || !userIniKey(m[1]).startsWith(prefix.toLowerCase()); });
+    if (rest.length !== lines.length) replaceIni(uf, Buffer.from(rest.join(''), 'latin1'));
+  }
+  const { map, exists } = readUserIni(uf);
+  if (!exists || !values?.length) return 0;
+  const add = values.filter((v) => typeof v.rest === 'string' && !/[\r\n=]/.test(v.rest) && /^[^\s;]+$/.test(String(v.value)) && !map.has((prefix + v.rest).toLowerCase())).map((v) => `${prefix}${v.rest} = ${v.value}`);
+  if (!add.length) return 0;
+  const old = fs.readFileSync(uf);
+  const nl = old.includes('\r\n') ? '\r\n' : '\n';
+  const gap = old.length && old[old.length - 1] !== 10 ? nl : '';
+  replaceIni(uf, Buffer.concat([old, Buffer.from(gap + add.join(nl) + nl, 'utf8')]));
+  return add.length;
+}
 const DISABLED_RE = /^DISABLED[_\s]*/i;
 const cleanSegs = (rel) => rel.split(path.sep).map((s) => s.replace(DISABLED_RE, ''));
 const asciiLower = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase()); // 3DMigoto 的寫法不確定會不會轉其他字母，照原樣
 /** dir 底下有沒有這個檔案：segs 是小寫、不含 DISABLED_ 的路徑 */
-function findIni(dir, segs) {
-  let names;
-  try { names = fs.readdirSync(dir); } catch { return false; }
-  return names.some((n) => n.replace(DISABLED_RE, '').toLowerCase() === segs[0] && (segs.length === 1 || findIni(path.join(dir, n), segs.slice(1))));
+function findIni(dir, segs, seen = new Map()) {
+  let names = seen.get(dir);
+  if (!names) { try { names = fs.readdirSync(dir); } catch { names = []; } seen.set(dir, names); }
+  return names.some((n) => n.replace(DISABLED_RE, '').toLowerCase() === segs[0] && (segs.length === 1 || findIni(path.join(dir, n), segs.slice(1), seen)));
 }
 
 /**
@@ -377,4 +411,4 @@ function hasEdits(modDir) {
   return found;
 }
 
-module.exports = { parseConstants, explicitNamespace, userKey, modOptions, setOption, resetOptions, followUserIni, carryOptions, hasEdits, ORIG_EXT };
+module.exports = { parseConstants, explicitNamespace, userKey, modOptions, setOption, resetOptions, followUserIni, userValuesReader, putUserValues, carryOptions, hasEdits, ORIG_EXT };

@@ -34,7 +34,7 @@ describe('線上下載：收藏與追蹤作者', () => {
     renderIt(toast);
     fireEvent.click(await screen.findByRole('button', { name: '收藏' }));
     await waitFor(() => expect(api.favToggleMod).toHaveBeenCalledWith('SRMI', expect.objectContaining({ id: '1' })));
-    expect(toast).toHaveBeenCalledWith('已收藏「Swimsuit」');
+    expect(toast).toHaveBeenCalledWith('已收藏「Swimsuit」', 'info', null);
   });
 
   it('收藏分頁標出有更新，看過後標為已看', async () => {

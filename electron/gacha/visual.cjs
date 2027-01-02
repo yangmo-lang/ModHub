@@ -218,6 +218,8 @@ function applyCarry(g, carry) {
   g.pityNow += carry;
 }
 
+const WEAPON_GONE = 90 * 86400000; // 武器池各自保底：這麼久沒抽，那一池早就結束了（和 src/lib/gachaStale.js 一樣）
+
 /**
  * 把外部歷史摘要（離愁軒）補進終末地總覽：只補「比 ModHub 逐抽紀錄更早」的卡池。
  *   - 該類型完全沒有 ModHub 紀錄、或卡池結束日早於 ModHub 該類型第一筆紀錄 → 整期加入
@@ -279,7 +281,7 @@ function mergeHistory(vis, history, records, icons = {}) {
     let g = vis.groups.find((x) => x.key === gkey);
     if (!g) {
       const meta = gkey === 'weapon' ? { label: '武器申領', order: 4, pityMax: 40 } : EF_CHAR[gkey.slice(5)] || { label: gkey, order: 9, pityMax: 80 };
-      g = { key: gkey, label: meta.label, order: meta.order, pityNow: out[out.length - 1].pad || 0, pityMax: meta.pityMax, bigPity: null, pulls: 0, free: 0, banners: [] };
+      g = { key: gkey, label: meta.label, order: meta.order, pityNow: gkey === 'weapon' && Date.now() - Math.max(...out.map((b) => b.end)) > WEAPON_GONE ? 0 : out[out.length - 1].pad || 0, pityMax: meta.pityMax, bigPity: null, pulls: 0, free: 0, banners: [] };
       vis.groups.push(g);
     }
     g.banners = [...g.banners, ...out.sort((a, b) => b.end - a.end)];
@@ -626,13 +628,19 @@ function buildZzz(records, official, icons = {}, opts = {}) {
       total += list.length;
       s += tops.length;
       const g = groups.find((x) => x.pool === pool); // 每個頻段（含復刻）各自獨立保底
-      if (!g) continue;
+      if (!g) {
+        // 官方統計抓下來之後才第一次抽的頻段：用逐抽紀錄補一組，不然總數對得上、卻看不到它
+        const own = buildZzzFromRecords(list, icons, opts).groups[0];
+        if (own) groups.push({ ...own, order: Object.values(ZZZ_TYPES).find((x) => x.pool === pool)?.order ?? 9, sCount: tops.length });
+        continue;
+      }
       g.pulls += list.length;
       g.pityNow = tops.length ? list.length - 1 - list.lastIndexOf(tops[tops.length - 1]) : g.pityNow + list.length;
       // 抽卡規劃的大保底要看最近一隻 S，新的這隻不在官方出貨清單裡
       if (tops.length && ZZZ_LIMITED.has(pool)) g.lastUp = !ZZZ_STANDARD_S.includes(tops[tops.length - 1].name);
     }
   }
+  groups.sort((a, b) => a.order - b.order);
   return {
     totals: { pulls: total, free: 0, tops: s, topRate: total ? s / total : 0, ...winRate(groups), topLabel: 'S', source: 'official', ...(newer ? { officialStale: { at: official.fetchedAt, newer } } : {}) },
     groups: groups.filter((g) => g.pulls || g.banners.length),

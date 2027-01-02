@@ -367,8 +367,9 @@ async function hoyoOfficial(role) {
       const d = await get('hist_pool_stat', { gacha_type: t.gacha_type, vers: vers.slice(i, i + 8).join(',') });
       hist.push(...(d.list || []));
     }
-    const cur = (await get('cur_pool_stat', { gacha_type: t.gacha_type }).catch(() => ({}))).list || [];
-    types[t.gacha_type] = { stat: t, hist, cur };
+    const open = () => get('cur_pool_stat', { gacha_type: t.gacha_type });
+    const r = await open().catch(() => open()).catch((e) => { console.warn('目前卡池讀取失敗：', e.message); return null; });
+    types[t.gacha_type] = { stat: t, hist, cur: r?.list || [], ...(!r && { curFailed: true }) };
   }
   return { fetchedAt: Date.now(), index: { total: Number(index.total_gacha_count) || 0, s: Number(index.total_s_count) || 0, curVer: index.cur_ver, tickets: index.cur_tickets || [] }, types };
 }

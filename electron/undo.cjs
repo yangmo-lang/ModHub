@@ -12,6 +12,9 @@ function isInside(parent, child) {
   return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
+/** 同一個 MOD 的另一種名稱（啟用 ↔ 停用）：兩個並存的話會共用標籤，而且都切換不了 */
+const counterpart = (p) => path.join(path.dirname(p), /^DISABLED_?/i.test(path.basename(p)) ? path.basename(p).replace(/^DISABLED_?/i, '') : `DISABLED_${path.basename(p)}`);
+
 /** Mods\X\X → Mods\X：外層資料夾只剩這個 MOD 與 _cover 圖時，先把 MOD 搬出來、刪掉外層，再改回原名 */
 function unnest(from, to) {
   const parent = from;
@@ -104,7 +107,7 @@ function createUndo({ max = MAX, now = () => Date.now() } = {}) {
           done++;
           continue;
         }
-        if (!caseOnly && fs.existsSync(s.from)) throw new Error('原本的位置已有同名資料夾');
+        if (!caseOnly && (fs.existsSync(s.from) || (fs.existsSync(counterpart(s.from)) && counterpart(s.from).toLowerCase() !== s.to.toLowerCase()))) throw new Error('原本的位置已有同名資料夾');
         fs.mkdirSync(path.dirname(s.from), { recursive: true });
         if (caseOnly) {
           const temp = path.join(path.dirname(s.to), `.modhub-undo-${Date.now()}`);

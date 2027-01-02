@@ -12,6 +12,7 @@ const auto = require('./automation.cjs');
 const daily = require('./daily-result.cjs');
 const queue = require('./daily-queue.cjs');
 const dailyRetry = require('./daily-retry.cjs');
+const { gameDay } = require('./daily-chain.cjs');
 const evidence = require('./daily-evidence.cjs');
 const bpImport = require('./maaend-import.cjs');
 const essence = require('./essence.cjs');
@@ -176,6 +177,9 @@ function register(ipcMain, ctx) {
   /** 重跑過的，和之前那幾次的結果合起來看 */
   function view(summary, since) {
     const r = retry.saved();
+    // 使用者後來自己開 MaaEnd 跑的（隔天、或隔很久）不是那次重跑：混在一起的話，之前成功的會蓋掉這次的失敗
+    const later = summary && r.at && (summary.startedAt - r.at > daily.MAX_MS || gameDay(summary.startedAt) !== gameDay(r.at));
+    if (later) return summary;
     if (!summary || !r.at || r.at !== since) return retry.mark(summary, since);
     const at = [...(r.prev || []), r.from, r.at];
     let all = null;
