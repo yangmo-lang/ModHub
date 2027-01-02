@@ -1,0 +1,34 @@
+import { expect, it } from 'vitest';
+import { RGBA_BPTC_Format, RGBAFormat } from 'three';
+import { parseDds } from '../lib/dds.js';
+import { upright } from '../lib/modelView.js';
+
+const dds = ({ w = 8, h = 8, mips = 1, four = 'DX10', code = 99, body }) => {
+  const head = new Uint8Array(four === 'DX10' ? 148 : 128);
+  const v = new DataView(head.buffer);
+  v.setUint32(0, 0x20534444, true); v.setUint32(12, h, true); v.setUint32(16, w, true); v.setUint32(28, mips, true); v.setUint32(80, 4, true);
+  [...four].forEach((c, i) => { head[84 + i] = c.charCodeAt(0); });
+  if (four === 'DX10') v.setUint32(128, code, true);
+  return new Uint8Array([...head, ...body]);
+};
+
+it('BC7：各層大小正確；縮小版不完整時只用第一層', () => {
+  const full = parseDds(dds({ mips: 4, body: new Uint8Array(64 + 16 * 3) }));
+  expect([full.format, full.compressed, full.mipmaps.length, full.mipmaps[1].width]).toEqual([RGBA_BPTC_Format, true, 4, 4]);
+  expect(parseDds(dds({ mips: 4, body: new Uint8Array(64 + 16) })).mipmaps).toHaveLength(1);
+});
+
+it('BGRA 換成 RGBA；看不懂、不完整的回 null', () => {
+  const t = parseDds(dds({ w: 1, h: 1, code: 87, body: [1, 2, 3, 4] }));
+  expect([t.format, ...t.mipmaps[0].data]).toEqual([RGBAFormat, 3, 2, 1, 4]);
+  expect(parseDds(dds({ code: 2, body: new Uint8Array(64) }))).toBe(null);
+  expect(parseDds(dds({ body: new Uint8Array(3) }))).toBe(null);
+  expect(parseDds(new Uint8Array(10))).toBe(null);
+});
+
+it('方向：Z 朝上的轉成 Y 朝上', () => {
+  const p = { position: new Float32Array([0, 0, 0, 1, 0.2, 2]) };
+  expect([...upright([p])(p.position)].map((x) => Math.round(x * 10) / 10 + 0)).toEqual([0, 0, 0, -1, 2, -0.2]);
+  const y = { position: new Float32Array([0, 0, 0, 1, 2, 0.5]) };
+  expect([...upright([y])(y.position)].slice(3)).toEqual([-1, 2, 0.5]);
+});

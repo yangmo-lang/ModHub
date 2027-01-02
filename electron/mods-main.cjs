@@ -111,7 +111,7 @@ async function trashDir(p) {
 }
 
 // 這些只讀不改；其他通道可能動到 MOD 檔案，先丟掉「剛查過的檔案資訊」（dir-cache 的沿用）
-const READ_ONLY = new Set(['mods:scan', 'mods:conflicts', 'mods:keys', 'mods:options', 'mods:undoPeek', 'overview:get', 'presets:list', 'shots:list', 'xxmi:available', 'archive:list', 'backups:list', 'backups:previous', 'shaderfix:leftover']);
+const READ_ONLY = new Set(['mods:scan', 'mods:conflicts', 'mods:keys', 'mods:options', 'mods:undoPeek', 'overview:get', 'presets:list', 'shots:list', 'xxmi:available', 'archive:list', 'backups:list', 'backups:previous', 'mods:model', 'mods:hasModel', 'shaderfix:leftover']);
 
 /**
  * @param ctx {
@@ -670,6 +670,22 @@ ${modPath}`,
   });
 
   // src：{ path } 圖片檔（拖進來的）、{ dataUrl } 貼上的圖片，或不給 → 跳出選檔視窗
+  // 3D 預覽（model3d.cjs）：只有原神、星鐵、絕區零的格式讀得懂
+  const MODEL_GAMES = new Set(['GIMI', 'SRMI', 'ZZMI']);
+  const modelDir = (gameId, modPath) => {
+    if (!MODEL_GAMES.has(gameId)) return '';
+    scanner.assertInside(config.modsDirFor(S(), gameId), modPath);
+    return modPath;
+  };
+  ipcMain.handle('mods:hasModel', (_e, gameId, modPath) => { const d = modelDir(gameId, modPath); return Boolean(d) && require('./model3d.cjs').hasModel(d); });
+  ipcMain.handle('mods:model', (_e, gameId, modPath) => {
+    const d = modelDir(gameId, modPath);
+    if (!d) throw new Error('這個遊戲的 MOD 還不能看 3D 預覽');
+    // 照遊戲裡現在切換到的樣子畫
+    const saved = S().xxmiRoot ? modOptions.userValuesReader(path.join(S().xxmiRoot, gameId))(d).map((v) => [`$${v.rest.split('\\').pop()}`, Number(v.value)]).filter(([, v]) => Number.isFinite(v)) : null;
+    return require('./model3d.cjs').readModel(d, { saved });
+  });
+
   ipcMain.handle('mods:setPreview', async (e, gameId, modPath, src) => {
     let root;
     if (gameId === eff.EFF_ID) { root = eff.locate(effGameDir(), modPath).root; } else {

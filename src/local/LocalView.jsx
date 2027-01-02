@@ -16,6 +16,8 @@ const HealthDialog = lazyRetry(() => import('./HealthDialog.jsx'));
 const TagDialog = lazyRetry(() => import('./TagDialog.jsx'));
 const RandomDialog = lazyRetry(() => import('./RandomDialog.jsx'));
 const ShotPicker = lazyRetry(() => import('./ShotPicker.jsx'));
+const ModelDialog = lazyRetry(() => import('./ModelDialog.jsx'));
+const MODEL_GAMES = new Set(['GIMI', 'SRMI', 'ZZMI']); // 讀得懂模型格式的遊戲（electron/model3d.cjs）
 const UpdateFileDialog = lazyRetry(() => import('./UpdateFileDialog.jsx'));
 const LinkDialog = lazyRetry(() => import('./LinkDialog.jsx'));
 
@@ -222,6 +224,7 @@ export default function LocalView({
   const followFocus = useRef(false); // 用方向鍵移動時才捲過去；滑鼠點的本來就看得到，捲了反而會點不準第二下
   const [lightboxMod, setLightboxMod] = useState(null); // 預覽圖大圖檢視
   const [shotFor, setShotFor] = useState(null); // 換預覽圖的 MOD
+  const [modelFor, setModelFor] = useState(null); // 看 3D 模型的 MOD
   const [healthKey, setHealthKey] = useState(0);
   const [picks, setPicks] = useState([]); // 要使用者選檔案的更新，一個一個問
   const [linking, setLinking] = useState(null); // 連結線上來源的 MOD
@@ -438,6 +441,7 @@ export default function LocalView({
 
   const findPrevious = (m) => {
     if (isEff) return;
+    if (MODEL_GAMES.has(scanId)) api.modHasModel?.(scanId, m.path).then((ok) => { if (ok) setCtxMenu((c) => (c?.mod.path === m.path ? { ...c, model: true } : c)); }).catch(() => {});
     api.backupsPrevious?.(gameId, m.path).then((prev) => { if (prev) setCtxMenu((c) => (c?.mod.path === m.path ? { ...c, prev } : c)); }).catch(() => {});
   };
   const goBack = (m, prev) => act(async () => {
@@ -597,6 +601,7 @@ export default function LocalView({
     onTrash: (m) => cardRef.current.trash(m),
     onRename: (m, name) => cardRef.current.rename(m, name),
     onSetPreview: (m) => cardRef.current.setShotFor(m),
+    onModel: (m) => setModelFor(m),
     onTags: (m) => cardRef.current.setTagging([m]),
     onTagClick: (tag) => cardRef.current.setQuery(toggleTagToken(cardRef.current.query, tag)),
     onLightbox: (m) => cardRef.current.setLightboxMod(m),
@@ -762,7 +767,7 @@ export default function LocalView({
               focused={focusId === m.id} renameRequest={renameReq.id === m.id ? renameReq.n : 0}
               update={updates.get(m.path)}
               conflicts={conflictsOf(m.path)}
-              actions={cardActions}
+              actions={cardActions} canModel={MODEL_GAMES.has(scanId)}
               canDrag={!isEff}
               canPick={!isEff}
               canTag={!isEff}
@@ -793,6 +798,7 @@ export default function LocalView({
             {!isEff && <button role="menuitem" disabled={busy} onClick={run(() => setRenameReq((r) => ({ id: m.id, n: r.n + 1 })))}>重新命名</button>}
             {(m.preview || m.previews?.length > 0) && <button role="menuitem" onClick={run(() => setLightboxMod(m))}>檢視大圖…</button>}
             <button role="menuitem" disabled={busy} onClick={run(() => setShotFor(m))}>換預覽圖…</button>
+            {ctxMenu.model && <button role="menuitem" onClick={run(() => setModelFor(m))}>3D 預覽…</button>}
             {!isEff && <button role="menuitem" disabled={busy} onClick={run(() => setTagging([m]))}>標籤與備註…</button>}
             {!isEff && <button role="menuitem" disabled={busy} onClick={run(() => setPicker({ mode: 'move', mod: m }))}>移動到分類…</button>}
             {hasKeys && <button role="menuitem" onClick={run(() => setKeysFor(m))}>按鍵說明…</button>}
@@ -805,6 +811,10 @@ export default function LocalView({
       })()}
 
       <Suspense fallback={null}>
+      {modelFor && (
+        <ModelDialog scanId={scanId} mod={modelFor} onClose={() => setModelFor(null)}
+          onUse={(dataUrl) => { const m = modelFor; setModelFor(null); setPreview(m, { dataUrl }); }} />
+      )}
       {shotFor && (
         <ShotPicker scanId={scanId} mod={shotFor} onClose={() => setShotFor(null)}
           onPick={(src) => { const m = shotFor; setShotFor(null); setPreview(m, src); }} />

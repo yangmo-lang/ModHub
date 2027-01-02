@@ -1113,6 +1113,7 @@ MaaEnd 的目標清單只有已收錄的五星、六星，程式也只替五星�
 | `offline-cache.cjs` | 網路讀不到時改用上次成功的結果（線上列表、即時便籤） |
 | `hoyo-daily.cjs`、`hoyo-daily-main.cjs` | HoYoLAB 即時便籤、每日簽到（含定時，終末地走 SKPORT）、兌換碼 |
 | `backups.cjs` | 更新時被取代的舊版：列出、還原、清理 |
+| `model3d.cjs` | 讀 MOD 的 3D 模型（原神、星鐵、絕區零）：照 ini 的預設開關決定畫哪些；畫面在 `src/lib/modelView.js`、`src/lib/dds.js` |
 | `translate.cjs` | MOD 說明翻譯、名詞保護 |
 | `local-translate.cjs`、`local-translate-worker.cjs`、`translate-main.cjs` | 離線翻譯：下載模型、背景執行緒、IPC |
 | `launcher.cjs`、`epic.cjs` | 透過 XXMI 啟動、Epic 版處理 |
@@ -1209,7 +1210,7 @@ npm run release -- --notes changes.md --publish  # 另外建立 GitHub Release�
 ModHub 以 [MIT 授權](LICENSE) 釋出。
 
 - March7thAssistant（GPL-3.0）、OneDragon（GPL-3.0）、MaaEnd / MXU（AGPL-3.0）、EFF（AGPL-3.0）都是使用者自己安裝的獨立程式：ModHub 只啟動它們、讀寫它們的設定檔，**不含**也不散布它們的程式碼
-- 打包的第三方套件各自依其授權：React、electron-updater、js-yaml、node-unrar-js、pinyin-pro（MIT）、opencc-js（MIT 與 Apache-2.0）
+- 打包的第三方套件各自依其授權：React、electron-updater、js-yaml、node-unrar-js、pinyin-pro、three.js（MIT）、opencc-js（MIT 與 Apache-2.0）
   - `vendor/7zip/7za.exe` 是 7-Zip 26.06（GNU LGPL，部分 BSD；授權全文在同一個資料夾的 `License.txt`）
   - `vendor/bergamot/` 是 Firefox 的翻譯引擎 Bergamot（MPL-2.0，未修改；來源與授權全文在同一個資料夾）；翻譯模型由使用者按下載後才從 Mozilla 取得
 - 遊戲名稱、角色名稱與圖片屬於各自的權利人（HoYoverse、庫洛、鷹角網路等）；ModHub 是非官方工具，與上述公司無關

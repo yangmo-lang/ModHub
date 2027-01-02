@@ -51,7 +51,7 @@ export function Icon({ name, size = 17 }) {
  */
 const ModCard = memo(function ModCard({
   m, busy, uncategorized, suggestedName, onToggle, onMoveSuggested, onPick, onOpen, onTrash, onKeys,
-  selected = false, selecting = false, onSelect, onDragStart, onContextMenu, focused = false, renameRequest = 0, update, onUpdate, onSkipUpdate, onLink, conflicts, onSolo, onRename, onSetPreview, onTags, onTagClick, onLightbox,
+  selected = false, selecting = false, onSelect, onDragStart, onContextMenu, focused = false, renameRequest = 0, canModel = false, update, onUpdate, onSkipUpdate, onLink, conflicts, onSolo, onRename, onSetPreview, onTags, onTagClick, onLightbox,
   actions, canSolo, canPick, canDrag, canTag, canSkipUpdate, canLightbox, thumbWidth = 400,
 }) {
   // 支援直接傳單獨 callback（測試與簡用）或共用穩定 actions 物件（保護 React.memo 不因每次 render 建新函式失效）
@@ -69,6 +69,7 @@ const ModCard = memo(function ModCard({
   const doLink = onLink || (actions?.onLink && (() => actions.onLink(m)));
   const doSolo = onSolo || (canSolo && actions?.onSolo && (() => actions.onSolo(m)));
   const doRename = onRename || (actions?.onRename && ((name) => actions.onRename(m, name)));
+  const doModel = canModel && actions?.onModel && (() => actions.onModel(m));
   const doSetPreview = onSetPreview || (actions?.onSetPreview && (() => actions.onSetPreview(m)));
   const doTags = onTags || (canTag && actions?.onTags && (() => actions.onTags(m)));
   const doTagClick = onTagClick || (actions?.onTagClick && ((tag) => actions.onTagClick(tag)));
@@ -124,7 +125,7 @@ const ModCard = memo(function ModCard({
       <div className="thumb" data-mod-path={m.path} onDoubleClick={selecting ? undefined : doToggle}
         onMouseEnter={() => setHover(true)} onMouseLeave={() => { setHover(false); }}
         title={selecting ? '點一下選取或取消' : '雙擊切換啟用；Ctrl / Shift + 點可以多選；把圖片拖到這裡可以換預覽圖'}>
-        {shown ? <img src={img(shown, { w: thumbWidth, v: m.mtime })} alt="" loading="lazy" decoding="async" /> : <div className="noimg">無預覽圖</div>}
+        {shown ? <img src={img(shown, { w: thumbWidth, v: m.mtime })} alt="" loading="lazy" decoding="async" /> : <div className="noimg"><div><span>無預覽圖</span>{doModel && <button type="button" className="btn small" onClick={(e) => { e.stopPropagation(); doModel(); }} onDoubleClick={(e) => e.stopPropagation()} title="不開遊戲直接看模型，也可以把畫面存成預覽圖">3D 預覽</button>}</div></div>}
         {pics.length > 1 && (
           <>
             <button className="thumb-nav prev" onClick={(e) => { e.stopPropagation(); step(-1); }} onDoubleClick={(e) => e.stopPropagation()} aria-label="上一張預覽圖">‹</button>

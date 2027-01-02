@@ -319,6 +319,10 @@ interface ModhubApi {
   modConflicts(gameId?: any, afterScan?: any): Promise<any>;
   /** mods:rename */
   renameMod(gameId?: any, modPath?: any, name?: any): Promise<any>;
+  /** mods:model */
+  modModel(gameId?: any, modPath?: any): Promise<any>;
+  /** mods:hasModel */
+  modHasModel(gameId?: any, modPath?: any): Promise<any>;
   /** mods:setPreview */
   setModPreview(gameId?: any, modPath?: any, src?: any): Promise<any>;
   /** updates:get */
