@@ -1,4 +1,4 @@
-import { locale, searchable, ts } from './i18n/index.js';
+import { locale, nameHit, ts } from './i18n/index.js';
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useFindKey } from './lib/useFindKey.js';
 import { useDialog } from './lib/useDialog.js';
@@ -156,8 +156,8 @@ export default function Codex({ gameId, gameName, categories, onShowLocal, onFin
     const qq = deferredQ.trim().toLowerCase();
     const list = section.items.filter((i) => {
       const w = essSection ? weaponFor(ess.index, i) : null;
-      return (!qq || `${i.name} ${i.zh} ${i.en}`.toLowerCase().includes(qq)
-        || (essSection && searchable(...termsOf(ess.names, w).map((t) => t.name)).includes(qq)))
+      return (!qq || nameHit(qq, i.name, i.zh, i.en)
+        || (essSection && nameHit(qq, ...termsOf(ess.names, w).map((t) => t.name))))
       && (!termFilter || hasTerm(w, termFilter))
       && (!placeFilter || hasPlace(ess.data, w, placeFilter))
       && (!scopeFilter || (scopeFilter === 'hasMod' ? Boolean(modCount.get(i.id)?.total > 0)

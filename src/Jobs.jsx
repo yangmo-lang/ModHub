@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { fmtSize } from './common.jsx';
 import { useDialog } from './lib/useDialog.js';
+import { nameHit } from './i18n/index.js';
 import { errText } from './lib/errText.js';
 import { fixesNow } from './lib/fixLeftover.js';
 import { useJobs } from './lib/jobsStore.js';
@@ -204,8 +205,8 @@ export function InstallDialog({ job, characters, categories, place, onClose, onD
   };
   const [catQuery, setCatQuery] = useState('');
   const catNeedle = catQuery.trim().toLowerCase();
-  const matchedChars = useMemo(() => (catNeedle ? sortedChars.filter((c) => `${c.nameTw || ''} ${c.name || ''} ${c.en || ''}`.toLowerCase().includes(catNeedle)) : sortedChars), [sortedChars, catNeedle]);
-  const matchedCats = useMemo(() => (catNeedle ? otherCats.filter((c) => `${c.displayName || ''} ${c.name || ''}`.toLowerCase().includes(catNeedle)) : otherCats), [otherCats, catNeedle]);
+  const matchedChars = useMemo(() => (catNeedle ? sortedChars.filter((c) => nameHit(catNeedle, c.nameTw, c.name, c.en)) : sortedChars), [sortedChars, catNeedle]);
+  const matchedCats = useMemo(() => (catNeedle ? otherCats.filter((c) => nameHit(catNeedle, c.displayName, c.name)) : otherCats), [otherCats, catNeedle]);
   const filteredChars = useMemo(() => {
     if (!catNeedle) return sortedChars;
     return sortedChars.filter((c) => `char:${c.id}` === target || matchedChars.includes(c));

@@ -1,4 +1,4 @@
-import { locale, searchable } from './i18n/index.js';
+import { locale, nameHit } from './i18n/index.js';
 import React, { useEffect, useRef, useState } from 'react';
 import BlueprintConvert, { loadRoute } from './BlueprintConvert.jsx';
 import { convertQueue } from './lib/convertQueue.js';
@@ -26,12 +26,12 @@ export function filterEntries(entries, q, favs, onlyFav, sectionFilter = '') {
     if (e.type === 'section') {
       section = e;
       inPicked = !sectionFilter || e.title === sectionFilter;
-      sectionHit = Boolean(qq) && searchable(e.title).includes(qq);
+      sectionHit = Boolean(qq) && nameHit(qq, e.title);
       continue;
     }
     if (!inPicked) continue;
     if (onlyFav && !favs.has(e.code)) continue;
-    if (qq && !sectionHit && !searchable(e.label).includes(qq)) continue;
+    if (qq && !sectionHit && !nameHit(qq, e.label)) continue;
     if (section) { out.push(section); section = null; }
     out.push(e);
   }

@@ -1,4 +1,4 @@
-import { locale, searchable } from '../i18n/index.js';
+import { locale, nameHit } from '../i18n/index.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { hasMods as dragsMods, readPaths } from '../lib/dragMods.js';
 import { api } from '../common.jsx';
@@ -81,10 +81,10 @@ const Sidebar = React.memo(function Sidebar({
   const listRef = useRef(null);
   const roleLabel = data.charDb?.roleLabel || '類型';
   const needle = catQ.trim().toLowerCase();
-  const matchCat = (c) => searchable(c.displayName, c.name, c.character?.en).includes(needle); // 照畫面上翻譯過的名字打也要找得到
+  const matchCat = (c) => nameHit(needle, c.displayName, c.name, c.character?.en); // 照畫面上翻譯過的名字打也要找得到
   const visCharCats = useMemo(() => (needle ? charCats.filter(matchCat) : charCats), [charCats, needle]); // eslint-disable-line react-hooks/exhaustive-deps
   const visOtherCats = useMemo(() => (needle ? otherCats.filter(matchCat) : otherCats), [otherCats, needle]); // eslint-disable-line react-hooks/exhaustive-deps
-  const visMissing = useMemo(() => (needle ? missingChars.filter((c) => searchable(c.nameTw, c.name, c.en).includes(needle)) : missingChars), [missingChars, needle]);
+  const visMissing = useMemo(() => (needle ? missingChars.filter((c) => nameHit(needle, c.nameTw, c.name, c.en)) : missingChars), [missingChars, needle]);
   // 切換或從衝突／檢查／線上跳轉分類時，自動將選中項目捲入可視區
   useEffect(() => {
     listRef.current?.querySelector('.cat.active')?.scrollIntoView?.({ block: 'nearest' });

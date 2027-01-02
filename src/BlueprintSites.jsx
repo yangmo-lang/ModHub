@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api, errText } from './common.jsx';
 import { SiteFrame } from './MapView.jsx';
+import { PageTranslate } from './Translate.jsx';
 import { addToList, loadList, subscribeImportList } from './lib/importList.js';
 import { addSaved, guessRegion, loadSaved, subscribeSaved } from './lib/blueprintSaved.js';
 
@@ -208,7 +209,7 @@ export default function BlueprintSites({ showToast, modeSwitch, onConvert }) {
         </div>
       )}
 
-      {site && <SiteFrame key={site.id} site={site} partition="persist:modhub-blueprints" credit={site.note} />}
+      {site && <SiteFrame key={site.id} site={site} partition="persist:modhub-blueprints" credit={site.note} tools={(getView) => <PageTranslate getView={getView} />} />}
     </div>
   );
 }

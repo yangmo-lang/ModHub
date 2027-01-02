@@ -1,4 +1,4 @@
-import { locale, searchable } from '../i18n/index.js';
+import { locale, nameHit } from '../i18n/index.js';
 import React, { useEffect, useState } from 'react';
 import { api, errText } from '../common.jsx';
 import { formatSize } from '../hooks.js';
@@ -43,7 +43,7 @@ export default function ArchivePanel({ scanId, busy, onChanged, showToast }) {
   });
   const toggle = (p) => setPicked((s) => { const n = new Set(s); if (n.has(p)) n.delete(p); else n.add(p); return n; });
   const needle = q.trim().toLowerCase();
-  const match = (x) => !needle || searchable(x.name, x.categoryTw, x.category).includes(needle); // 照畫面上翻譯過的角色名打也要找得到
+  const match = (x) => !needle || nameHit(needle, x.name, x.categoryTw, x.category); // 照畫面上翻譯過的角色名打也要找得到
   const visCands = cands ? cands.filter(match) : null;
   const visArchived = archived ? archived.filter(match) : null;
   const pickedSize = (cands || []).filter((m) => picked.has(m.path)).reduce((s, m) => s + (m.size || 0), 0);

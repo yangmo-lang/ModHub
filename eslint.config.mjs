@@ -5,7 +5,7 @@ import react from 'eslint-plugin-react';
 import reactHooks from 'eslint-plugin-react-hooks';
 
 export default [
-  { ignores: ['dist/**', 'release/**', 'node_modules/**', 'electron/onedragon-plugin/**'] },
+  { ignores: ['dist/**', 'release/**', 'node_modules/**', 'electron/onedragon-plugin/**', 'vendor/**'] },
   js.configs.recommended,
   {
     rules: {

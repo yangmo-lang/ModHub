@@ -295,6 +295,9 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 - **說明翻譯成繁體中文**：點開 MOD 時自動翻譯說明與檔案說明（可取消「自動翻譯」改成手動按，也可「顯示原文」）
   - 簡體中文：本機用 opencc 轉繁體，不連網
   - 其他語言：送到 Google 翻譯公開端點（`translate.googleapis.com`，免金鑰），只送 MOD 網站上公開的說明文字
+  - 離線翻譯（設定 →「翻譯」下載，英文、日文各約 35 MB）：裝了就在本機翻，不連網；也會翻線上 MOD 的標題、MOD 的按鍵說明，以及藍圖網站的網頁（工具列「翻譯網頁」）
+    - 引擎是 Firefox 的 Bergamot（`vendor/bergamot/`），在背景執行緒跑，閒置 1 分鐘就釋放記憶體（`electron/local-translate.cjs`）
+    - 日文先翻成英文再翻成中文；角色名與終末地的物品、設施名稱用官方譯名（`electron/data/endfield-terms.json`，改版後用 `scripts/endfield-terms.cjs` 更新）
   - 翻譯前先把圖鑑裡的角色英文名換成中文名（例如 Firefly → 流螢）；程式開著時，同一段文字不重複翻譯（`electron/translate.cjs`）
 - GameBanana（apiv11，遊戲 ID 星鐵 18366、鳴潮 20357、絕區零 19567、終末地 21842、原神 8552）：直接下載，**校驗 MD5**，顯示掃毒結果
 - Nexus Mods（v2 GraphQL 瀏覽；v1 下載）：
@@ -1110,7 +1113,8 @@ MaaEnd 的目標清單只有已收錄的五星、六星，程式也只替五星�
 | `offline-cache.cjs` | 網路讀不到時改用上次成功的結果（線上列表、即時便籤） |
 | `hoyo-daily.cjs`、`hoyo-daily-main.cjs` | HoYoLAB 即時便籤、每日簽到（含定時，終末地走 SKPORT）、兌換碼 |
 | `backups.cjs` | 更新時被取代的舊版：列出、還原、清理 |
-| `translate.cjs` | MOD 說明翻譯 |
+| `translate.cjs` | MOD 說明翻譯、名詞保護 |
+| `local-translate.cjs`、`local-translate-worker.cjs`、`translate-main.cjs` | 離線翻譯：下載模型、背景執行緒、IPC |
 | `launcher.cjs`、`epic.cjs` | 透過 XXMI 啟動、Epic 版處理 |
 | `prelaunch.cjs` | 開遊戲前檢查（衝突、缺檔、有新版） |
 | `elevated.cjs`、`elevated-main.cjs` | 免確認啟動（工作排程） |
@@ -1205,7 +1209,8 @@ npm run release -- --notes changes.md --publish  # 另外建立 GitHub Release�
 ModHub 以 [MIT 授權](LICENSE) 釋出。
 
 - March7thAssistant（GPL-3.0）、OneDragon（GPL-3.0）、MaaEnd / MXU（AGPL-3.0）、EFF（AGPL-3.0）都是使用者自己安裝的獨立程式：ModHub 只啟動它們、讀寫它們的設定檔，**不含**也不散布它們的程式碼
-- 打包的第三方套件各自依其授權：React、electron-updater、js-yaml、node-unrar-js（MIT）、opencc-js（MIT 與 Apache-2.0）
+- 打包的第三方套件各自依其授權：React、electron-updater、js-yaml、node-unrar-js、pinyin-pro（MIT）、opencc-js（MIT 與 Apache-2.0）
   - `vendor/7zip/7za.exe` 是 7-Zip 26.06（GNU LGPL，部分 BSD；授權全文在同一個資料夾的 `License.txt`）
+  - `vendor/bergamot/` 是 Firefox 的翻譯引擎 Bergamot（MPL-2.0，未修改；來源與授權全文在同一個資料夾）；翻譯模型由使用者按下載後才從 Mozilla 取得
 - 遊戲名稱、角色名稱與圖片屬於各自的權利人（HoYoverse、庫洛、鷹角網路等）；ModHub 是非官方工具，與上述公司無關
 - 圖鑑、卡池等資料於執行時從 nanoka.cc、森空島 wiki、BannerHistory、BWiki、akedata 與官方 API 讀取；互動地圖是內嵌 zmdmap.com 的網頁，不隨程式散布

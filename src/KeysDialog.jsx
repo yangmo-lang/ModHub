@@ -1,6 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api, errText } from './common.jsx';
 import { useDialog } from './lib/useDialog.js';
+import { useZhName } from './lib/zhNames.js';
+
+/** 作者寫的英文說明後面補上中文（遊戲內面板不翻：翻譯引擎要占幾百 MB 記憶體） */
+function ZhLabel({ gameId, text }) {
+  const zh = useZhName(gameId, text);
+  return zh ? <small className="key-zh"> {zh}</small> : null;
+}
 
 /** MOD 選項的預設值：改 ini 的 [Constants]（persist 的話連 d3dx_user.ini），不用每次進遊戲再按 */
 export function OptionsSection({ gameId, mod }) {
@@ -23,7 +30,7 @@ export function OptionsSection({ gameId, mod }) {
       <span className="card-meta">選好之後，進遊戲就是這個狀態，不用再按鍵切換。最好在遊戲關著時改：遊戲開著時，遊戲結束可能會把它記住的值寫回去。第一次修改時，原本的 ini 會備份成 .modhub-orig。</span>
       {data.options.map((o) => (
         <div key={`${o.file}:${o.name}`} className="opt-row" title={`${o.file} · ${o.name}${o.persist ? ' · persist' : ''}`}>
-          <b>{o.label}</b>
+          <b>{o.label}</b><ZhLabel gameId={gameId} text={o.label} />
           {o.keys.length > 0 && <span className="opt-keys">{o.keys.map((k) => <kbd key={k}>{k}</kbd>)}</span>}
           <span className="spacer" />
           <select className="sel" aria-label={o.label} value={o.current} disabled={busy} onChange={(e) => set(o, e.target.value)}>
@@ -209,7 +216,7 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false, onTr
                 return (
                   <div key={c.section} className="ctl-row" title={`${c.section} · ${c.variable}`}>
                     <div className="ctl-head">
-                      <b>{c.label}</b>
+                      <b>{c.label}</b><ZhLabel gameId={gameId} text={c.label} />
                       <code>{c.variable.replace(/^\$/, '')}</code>
                       <span className="ctl-val">{fmt(v)}{c.value === null && c.default !== null ? '（預設）' : ''}</span>
                     </div>
@@ -240,7 +247,7 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false, onTr
                         {b.back.length > 0 && <span className="keys-back">反向 {keyChips(b.back, showPad)}</span>}
                       </td>
                       <td>
-                        <b>{b.label}</b>
+                        <b>{b.label}</b><ZhLabel gameId={gameId} text={b.label} />
                         {b.label !== b.section && <small className="muted"> [{b.section}]</small>}
                         {b.condition && <div className="keys-cond" title={b.condition}>條件：{b.condition}</div>}
                       </td>

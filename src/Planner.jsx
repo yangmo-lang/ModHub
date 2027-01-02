@@ -1,4 +1,4 @@
-import { searchable } from './i18n/index.js';
+import { nameHit } from './i18n/index.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import FarmDays from './FarmDays.jsx';
 import FarmLink from './FarmLink.jsx';
@@ -686,7 +686,7 @@ export default function Planner({ gameId, gameName, showToast, focusKey, onOpenD
                 const wd = onlyToday ? gameWeekday() : -1;
                 const visibleMats = shownMaterials.filter((m) => {
                   if (summaryTab !== 'all' && m.short <= 0 && focusedMat !== m.id) return false;
-                  if (mq && !searchable(m.name).includes(mq)) return false;
+                  if (mq && !nameHit(mq, m.name)) return false;
                   if (onlyToday && gameId === 'GIMI') {
                     const info = bookDays(m.name, m.week);
                     if (!info || !info.days.includes(wd)) return false;
@@ -931,7 +931,7 @@ function EntityPicker({ kind, gameId, entities, taken, onPick, onClose }) {
   const elements = [...new Set(entities.map((e) => e.element).filter(Boolean))];
   const list = entities.filter((e) => {
     const qq = q.trim().toLowerCase();
-    return (!qq || searchable(e.name, e.en).includes(qq)) && (!rarity || (e.rarityLabel || String(e.rarity)) === rarity)
+    return (!qq || nameHit(qq, e.name, e.en)) && (!rarity || (e.rarityLabel || String(e.rarity)) === rarity)
       && (!element || e.element === element)
       && (!own || hasIt(e) === undefined || hasIt(e) === (own === 'yes'));
   });

@@ -708,7 +708,15 @@ app.whenReady().then(() => {
     },
   });
 
+  // ---- 離線翻譯 ----
+  const offlineTranslate = require('./translate-main.cjs').register(ipcMain, {
+    userData: () => app.getPath('userData'),
+    emit: emitAll,
+    characters: (gameId) => matcherFor(gameId)?.c?.data.characters || [],
+  });
+
   const onlineApi = online.register(ipcMain, {
+    offline: () => offlineTranslate,
     focusMain,
     recentScan: (gameId, root) => modsApi.recentScan(gameId, root),
     disableMods: (gameId, paths, label) => modsApi.disableMods(gameId, paths, label),

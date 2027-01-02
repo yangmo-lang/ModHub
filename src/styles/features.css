@@ -285,3 +285,10 @@ body.video-body { overflow: hidden; }
 .vw-settings details > .row { margin-top: 6px; }
 .vw-hotkey > span:first-child { width: 88px; flex: none; }
 .vw-settings .row input.hotkey-input { flex: none; }
+
+/* ---- 離線翻譯 ---- */
+.card-zh { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.key-zh { color: var(--muted); font-weight: 400; }
+.page-tr { position: relative; display: inline-flex; align-items: center; gap: 8px; }
+.map-bar .page-tr .btn.small { white-space: nowrap; }
+.page-tr-pop { position: absolute; right: 0; top: calc(100% + 8px); z-index: 30; width: 290px; display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); font-size: 13px; }

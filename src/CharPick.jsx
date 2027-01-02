@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useDialog } from './lib/useDialog.js';
-import { searchable } from './i18n/index.js';
+import { nameHit } from './i18n/index.js';
 import { Face } from './RecordFace.jsx';
 import { charId } from './lib/teams.js';
 
@@ -23,7 +23,7 @@ export function ChooseChar({ chars, onPick, onClose }) {
   const dlg = useDialog({ onClose, label: '要換哪一位的圖' });
   const [q, setQ] = useState('');
   const s = q.trim().toLowerCase();
-  const shown = s ? chars.filter((c) => searchable(c.name, c.element, c.profession).includes(s)) : chars;
+  const shown = s ? chars.filter((c) => nameHit(s, c.name, c.element, c.profession)) : chars;
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal art-pick" onClick={(e) => e.stopPropagation()} {...dlg}>
@@ -46,7 +46,7 @@ export function SelectChars({ chars, hidden, onApply, onClose }) {
   const [off, setOff] = useState(() => new Set(hidden));
   const [q, setQ] = useState('');
   const s = q.trim().toLowerCase();
-  const shown = s ? chars.filter((c) => searchable(c.name, c.element, c.profession).includes(s)) : chars;
+  const shown = s ? chars.filter((c) => nameHit(s, c.name, c.element, c.profession)) : chars;
   const on = chars.filter((c) => !off.has(charId(c))).length;
   const toggle = (c) => setOff((old) => { const n = new Set(old); if (!n.delete(charId(c))) n.add(charId(c)); return n; });
   const selectAll = () => setOff((old) => {

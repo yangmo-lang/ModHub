@@ -9,7 +9,7 @@ import { ALL, UNCAT, MOD_SORTS, toggleTagToken, nextSelection, pruneSelection, f
 import { MOD_MIME, dragPaths } from '../lib/dragMods.js';
 import { moveFocus, columnsOf } from '../lib/kbNav.js';
 import { useDialog } from '../lib/useDialog.js';
-import { searchable, t } from '../i18n/index.js';
+import { nameHit, t } from '../i18n/index.js';
 
 // 對話框按需載入，減少啟動主包體積
 const HealthDialog = lazyRetry(() => import('./HealthDialog.jsx'));
@@ -64,7 +64,7 @@ function ConflictsDialog({ pairs, pending, busy, modByPath, catLabel = (x) => x,
   const needle = cfQ.trim().toLowerCase();
   const filtered = useMemo(() => {
     if (!needle) return pairs;
-    return pairs.filter((p) => searchable(p.a.name, p.b.name, catLabel(p.a.category), catLabel(p.b.category)).includes(needle)); // 照畫面上翻譯過的角色名打也要找得到
+    return pairs.filter((p) => nameHit(needle, p.a.name, p.b.name, catLabel(p.a.category), catLabel(p.b.category))); // 照畫面上翻譯過的角色名打也要找得到
   }, [pairs, needle, catLabel]);
   const major = filtered.filter((p) => p.major !== false);
   const minor = filtered.filter((p) => p.major === false);

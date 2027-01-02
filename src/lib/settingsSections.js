@@ -9,6 +9,7 @@ export const SETTINGS_SECTIONS = [
   { title: '免確認啟動', label: '免確認', keywords: 'uac 系統管理員 權限' },
   { title: '自動每日', label: '每日補跑', keywords: '定時 補跑' },
   { title: 'Nexus Mods', label: 'Nexus', keywords: 'nxm api key 金鑰 下載' },
+  { title: '翻譯', label: '翻譯', keywords: 'translate 離線 日文 英文 藍圖網站 japanese' },
   { title: 'MOD 備份', label: '備份', keywords: 'backup 還原 舊版' },
   { title: '儲存空間', label: '儲存空間', keywords: 'storage cache 快取 磁碟 硬碟 清除' },
   { title: '匯出 / 匯入設定與資料', label: '匯出匯入', keywords: 'export import 換電腦 重灌' },

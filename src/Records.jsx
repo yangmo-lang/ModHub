@@ -1,4 +1,4 @@
-import { searchable } from './i18n/index.js';
+import { nameHit } from './i18n/index.js';
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errText } from './common.jsx';
 import { lazyRetry } from './PageBoundary.jsx';
@@ -470,7 +470,7 @@ export default function Records({ gameId, gameName, showToast, onOpenPlanner, ca
     const list = data?.characters || [];
     const s = q.trim().toLowerCase();
     const maxLv = gameId === 'ZZMI' ? 60 : gameId === 'SRMI' ? 80 : 90;
-    let found = s ? list.filter((c) => searchable(c.name, c.element, c.profession, c.weapon?.name).includes(s)) : list;
+    let found = s ? list.filter((c) => nameHit(s, c.name, c.element, c.profession, c.weapon?.name)) : list;
     if (rarityFilter) found = found.filter((c) => rarityTag(c.rarity) === rarityFilter);
     if (elFilter) found = found.filter((c) => (ELEMENT[c.element] || c.element) === elFilter);
     if (onlyUnmax) found = found.filter((c) => (c.level || 0) < maxLv);

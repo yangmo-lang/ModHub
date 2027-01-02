@@ -1,4 +1,4 @@
-import { locale } from './i18n/index.js';
+import { locale, nameHit } from './i18n/index.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { keepText, staleNotice } from './lib/gachaStale.js';
 import GachaPlanner, { PLAN_POOLS, endedBannerDays, groupForPool, lastTopUp } from './GachaPlanner.jsx';
@@ -444,7 +444,7 @@ function GroupView({ gameId, accountId, group, allGroups, T, onOpen }) {
         for (const e of b.entries || []) {
           if (e.type !== 'top') continue;
           if (onlyOff && e.isUp !== false) continue;
-          if (needle && !String(e.name || '').toLowerCase().includes(needle) && !String(b.name || '').toLowerCase().includes(needle)) continue;
+          if (needle && !nameHit(needle, e.name, b.name)) continue;
           out.push({ group: grp, banner: b, entry: e });
         }
       }
@@ -618,7 +618,7 @@ function BannerDetail({ gameId, accountId, vis, group, banner, T, onBack, onSele
     return () => { alive = false; };
   }, [gameId, accountId, group, banner]);
   const bNeedle = bq.trim().toLowerCase();
-  const shown = useMemo(() => (grid || []).filter((x) => (!tier || x.tier === tier) && (!bNeedle || String(x.name || '').toLowerCase().includes(bNeedle))), [grid, tier, bNeedle]);
+  const shown = useMemo(() => (grid || []).filter((x) => (!tier || x.tier === tier) && (!bNeedle || nameHit(bNeedle, x.name))), [grid, tier, bNeedle]);
   const midSummary = useMemo(() => {
     const counts = new Map();
     for (const x of grid || []) if (x.tier === 'mid' && x.name) counts.set(x.name, (counts.get(x.name) || 0) + 1);

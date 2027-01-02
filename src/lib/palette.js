@@ -1,4 +1,4 @@
-import { searchable, t } from '../i18n/index.js';
+import { nameHit, searchable, t } from '../i18n/index.js';
 
 /**
  * Ctrl+K 指令面板的搜尋：每個字（空白分開）都要出現在指令的文字裡
@@ -12,7 +12,7 @@ export function scoreCommand(cmd, q) {
   const hay = `${searchable(cmd.label, cmd.hint)} ${String(cmd.keywords || '').toLowerCase()}`;
   let score = 0;
   for (const w of words) {
-    if (!hay.includes(w)) return 0;
+    if (!hay.includes(w) && !nameHit(w, cmd.label)) return 0;
     if (label.startsWith(w)) score += 4;
     else if (label.split(/[\s（(·・/]+/).some((p) => p.startsWith(w))) score += 3;
     else if (label.includes(w)) score += 2;

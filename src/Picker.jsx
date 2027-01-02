@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Avatar } from './common.jsx';
 import { useDialog } from './lib/useDialog.js';
+import { nameHit } from './i18n/index.js';
 
 /** 選角色：手動對應分類資料夾，或把未分類 MOD 移進去 */
 export default function Picker({ picker, characters, categories, onClose, onMap, onMove }) {
@@ -9,8 +10,8 @@ export default function Picker({ picker, characters, categories, onClose, onMap,
   const isMap = picker.mode === 'map';
   const title = isMap ? `「${picker.category.name}」對應哪個角色？` : `把「${picker.mod.name}」移到…`;
   const qq = q.trim().toLowerCase();
-  const list = characters.filter((c) => !qq || `${c.name} ${c.nameTw} ${c.en}`.toLowerCase().includes(qq));
-  const otherCats = isMap ? [] : categories.filter((c) => !c.character && (!qq || `${c.name} ${c.displayName}`.toLowerCase().includes(qq)));
+  const list = characters.filter((c) => !qq || nameHit(qq, c.nameTw, c.name, c.en));
+  const otherCats = isMap ? [] : categories.filter((c) => !c.character && (!qq || nameHit(qq, c.displayName, c.name)));
   // 移動時標出 MOD 目前所在的分類
   const curCat = isMap ? null : categories.find((c) => c.name === picker.mod.category);
   const pickFirst = () => {

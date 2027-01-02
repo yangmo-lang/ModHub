@@ -25,9 +25,9 @@ function saveZoom(site, z) {
 
 /**
  * 在 ModHub 裡打開一個網站（<webview>；主程序限制能載入的網域、獨立分區）：互動地圖與藍圖網站共用
- * site：{ name, url, site }；children 放在工具列右邊；start：一開始要打開的網址；onUrl：換頁時回報
+ * site：{ name, url, site }；children 放在工具列右邊；tools(取得 webview)：要操作網頁的按鈕；start：一開始要打開的網址；onUrl：換頁時回報
  */
-export function SiteFrame({ site: map, partition, compact = false, credit, children, start, onUrl }) {
+export function SiteFrame({ site: map, partition, compact = false, credit, children, tools, start, onUrl }) {
   const [src, setSrc] = useState(start || map.url); // 掛上後再改 src 會重新載入
   const [frameKey, setFrameKey] = useState(0);
   const [note, setNote] = useState('');
@@ -137,6 +137,7 @@ export function SiteFrame({ site: map, partition, compact = false, credit, child
         {loading && <span className="map-status">載入中…</span>}
         <div className="spacer" />
         {children}
+        {tools?.(wv)}
         <span className="map-credit">{credit}</span>
         <button className="link" onClick={copyUrl} title="複製目前頁面網址">{copied ? '已複製 ✓' : '複製網址'}</button>
         <button className="link" onClick={outside}>在瀏覽器開啟</button>

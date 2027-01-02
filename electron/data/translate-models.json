@@ -1,0 +1,72 @@
+{
+ "en": {
+  "version": "3.0",
+  "from": "en",
+  "to": "zh-Hant",
+  "files": [
+   {
+    "kind": "lex",
+    "path": "2fbf2d3e-9917-4564-8348-0bc0356de46c.zst",
+    "size": 1726096,
+    "sha256": "efbff0226db207c2b698b711025e8a11c19ea66fc1cea816a6d182d2d3efff9d",
+    "rawSize": 4057188,
+    "rawSha256": "d891404d1436a7334df12539fe30a26f9e9f2b80bd42fdb8b5f8849e8a1e942b"
+   },
+   {
+    "kind": "model",
+    "path": "c21ec952-90bb-42dc-b245-7b73e90df282.zst",
+    "size": 32758465,
+    "sha256": "8563ada56a7a07323979057d9185e69eec530f70dbc06c1001089cb3f4c01c9f",
+    "rawSize": 43849787,
+    "rawSha256": "559ab90d723a58c1f1e2ab7cc12137bc667af5ba3e325e3eb30b5cdc930db520"
+   },
+   {
+    "kind": "srcvocab",
+    "path": "103d9764-f969-4c25-9ac9-ac08bc628e07.zst",
+    "size": 346110,
+    "sha256": "00736ec54a77532dd7c3f0c1473ed71503260465d67dc5c10d8096317ba932e4",
+    "rawSize": 803694,
+    "rawSha256": "2266df70492162a249ab1c0154f929bd6098b246544c666c1a0d5a24dde7d2ea"
+   },
+   {
+    "kind": "trgvocab",
+    "path": "349beae6-80c3-4e87-bfcb-4963d8f58882.zst",
+    "size": 350477,
+    "sha256": "41c1ce6c9e1fa4eb330dcef5abe718d2c32574d4c6a43dd37b2f22ad9907154b",
+    "rawSize": 751671,
+    "rawSha256": "22b91a4436d70b91ab8777c677252ab5fae2bc284d71f977df5206c110e3444c"
+   }
+  ]
+ },
+ "ja": {
+  "version": "3.1",
+  "from": "ja",
+  "to": "en",
+  "files": [
+   {
+    "kind": "model",
+    "path": "74c6f502-909a-4683-a5f3-e1283ad086a9.zst",
+    "size": 31973916,
+    "sha256": "dadb385632174c77ab57c130c9e3cab1cd1a6874fe85b799a8b0af439fe78c91",
+    "rawSize": 43977787,
+    "rawSha256": "3a603e20bfe1be86071913f9e23ab5129075bc0a8490151020ac4821e4f17302"
+   },
+   {
+    "kind": "vocab",
+    "path": "9c331ae2-c079-425a-908b-c1a3192dcfaa.zst",
+    "size": 617539,
+    "sha256": "f41f32e36f879643a47fedbd0616fa12f416da62e23af8620ee4fc7705217acc",
+    "rawSize": 1443222,
+    "rawSha256": "5cb217758bae05877bb3f0c2f612e4e7c1e4cb03c10db11f4a47098d7ae62919"
+   },
+   {
+    "kind": "lex",
+    "path": "55f9a9f0-891f-448b-85b7-d62488b45b1e.zst",
+    "size": 3359102,
+    "sha256": "571403c44adfa4d545e9e4d537e0e7e56ab6bc3858669db7545c70b0bf39f31e",
+    "rawSize": 9348172,
+    "rawSha256": "525f412f0d210536c2933c78ae395fa0bf2b5ee6cc5dda61ebc2e79410ebaee4"
+   }
+  ]
+ }
+}

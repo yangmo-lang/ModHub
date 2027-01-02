@@ -7,6 +7,7 @@ const Overlay = lazy(() => import('./Overlay.jsx'));
 const VideoWindow = lazy(() => import('./VideoWindow.jsx'));
 import './styles.css';
 import { addNames, initI18n } from './i18n/index.js';
+import { preloadOnSearch } from './lib/pinyin.js';
 
 // 介面的錯誤寫進主程序的紀錄檔（%APPDATA%\modhub\logs）
 const report = (level, e) => {
@@ -32,6 +33,8 @@ class ErrorBoundary extends React.Component {
     );
   }
 }
+
+if (window.modhub?.lang !== 'en') preloadOnSearch();
 
 // 同一份前端：#overlay 是遊戲內疊加介面
 const isOverlay = window.location.hash === '#overlay';

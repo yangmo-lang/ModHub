@@ -220,6 +220,7 @@ function register(ipcMain, ctx) {
         installed: inst,
         installs,
         hasUpdate: Boolean(inst?.hasUpdate),
+        gameId,
       };
     });
   }
@@ -242,8 +243,13 @@ function register(ipcMain, ctx) {
     const primaryId = opts?.charId == null ? null : String(opts.charId);
     const glossary = chars.map((c) => ({ en: c.en, zh: c.nameTw || c.name, primary: primaryId !== null && String(c.id) === primaryId }));
     const out = [];
-    for (const t of (Array.isArray(texts) ? texts : []).slice(0, 40)) {
-      out.push(await translator.translate(String(t || '').slice(0, 20000), { glossary, to: require('./i18n/main.cjs').lang() === 'en' ? 'en' : 'zh-TW' }));
+    const list = (Array.isArray(texts) ? texts : []).slice(0, 40).map((t) => String(t || '').slice(0, 20000));
+    // 裝了離線翻譯就不連網；翻不了的語言或引擎出錯時照舊用 Google
+    const offline = ctx.offline?.()?.canUse() ? await ctx.offline().translate(gameId, list, { chars: list.map(() => primaryId) }).catch((e) => { console.warn('離線翻譯失敗：', e); return []; }) : [];
+    for (const [i, t] of list.entries()) {
+      const lang = translator.langOf(t);
+      if (offline[i] != null && lang !== 'zh' && t.trim()) { out.push({ text: offline[i], lang, engine: 'local' }); continue; }
+      out.push(await translator.translate(t, { glossary, to: require('./i18n/main.cjs').lang() === 'en' ? 'en' : 'zh-TW' }));
     }
     return out;
   });

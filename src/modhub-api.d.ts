@@ -528,6 +528,20 @@ interface ModhubApi {
   onlineDetails(gameId?: any, source?: any, modId?: any): Promise<any>;
   /** online:author */
   authorPage(gameId?: any, authorId?: any, page?: any): Promise<any>;
+  /** translate:status */
+  translateStatus(): Promise<any>;
+  /** translate:install */
+  translateInstall(lang?: any): Promise<any>;
+  /** translate:cancel */
+  translateCancel(lang?: any): Promise<any>;
+  /** translate:remove */
+  translateRemove(lang?: any): Promise<any>;
+  /** translate:names */
+  translateNames(gameId?: any, list?: any): Promise<any>;
+  /** translate:page */
+  translatePage(texts?: any, hint?: any): Promise<any>;
+  /** 事件 translate:status；回傳取消訂閱的函式 */
+  onTranslateStatus(cb: (payload: any) => void): () => void;
   /** online:translate */
   onlineTranslate(gameId?: any, texts?: any, opts?: any): Promise<any>;
   /** link:lookup */

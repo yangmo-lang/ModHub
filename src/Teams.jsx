@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { searchable, t, ts } from './i18n/index.js';
+import { nameHit, t, ts } from './i18n/index.js';
 import { useDialog } from './lib/useDialog.js';
 import { Face } from './RecordFace.jsx';
 import { MemberCard, hideBroken, useCodex } from './MemberCard.jsx';
@@ -37,7 +37,7 @@ function Editor({ gameId, data, codex, teams, team, onSave, onClose }) {
   }, [teams, team]);
   const used = useMemo(() => (team ? [] : challengeTeams(data.challenges, data.characters, size)), [team, data, size]);
   const s = q.trim().toLowerCase();
-  const found = s ? chars.filter((c) => searchable(c.name, c.element, c.profession, c.weapon?.name).includes(s)) : chars;
+  const found = s ? chars.filter((c) => nameHit(s, c.name, c.element, c.profession, c.weapon?.name)) : chars;
   // 原本選的邦布不在圖鑑清單裡也要留著
   const had = team?.buddy;
   const bangboos = had && !codex.bangboos.some((b) => b.id === had.id) ? [had, ...codex.bangboos] : codex.bangboos;

@@ -1,4 +1,5 @@
 // 本機 MOD 頁的純函式：分類排序、篩選、多選。不碰 React 也不碰 window.modhub，方便單元測試（src/__tests__）
+import { pinyinHit } from './pinyin.js';
 
 export const ALL = '__all__';
 export const UNCAT = '未分類';
@@ -38,9 +39,10 @@ export const nameQuery = (name) => String(name || '').split(/\s+/).map((t) => t.
 
 /**
  * 空白分詞 AND + `-詞` 排除搜尋（大小寫無關，text 需已小寫或由呼叫端處理）
+ * names：也可以用拼音找的中文名稱（排除時不看拼音）
  * #詞 剛好是某個標籤時只比整個標籤（#拍照 不算 #拍照用）；還沒打完（沒有同名標籤）才用開頭比對
  */
-export function matchesQuery(text, q, { tags = [], known = null } = {}) {
+export function matchesQuery(text, q, { tags = [], known = null, names = [] } = {}) {
   const s = String(q || '').trim().toLowerCase();
   if (!s) return true;
   const hay = String(text || '').toLowerCase();
@@ -55,7 +57,7 @@ export function matchesQuery(text, q, { tags = [], known = null } = {}) {
     if (!tok) continue;
     if (tok.startsWith('-') && tok.length > 1) {
       if (has(tok.slice(1))) return false;
-    } else if (!has(tok)) {
+    } else if (!has(tok) && !pinyinHit(tok, names)) {
       return false;
     }
   }
@@ -136,7 +138,7 @@ export function splitCategories(data, { q = '', sort = 'release', facet = EMPTY_
   const known = tagIndex(mods);
   const matchQ = (c) => !q || matchesQuery(`${c.name} ${c.displayName} ${c.character?.en || ''}`, q)
     // 和右側清單用同一套比對（含 #標籤 與備註），不然開了側欄篩選時搜標籤會把所有分類濾掉
-    || mods.some((m) => m.category === c.name && matchesQuery(modText(m), q, { tags: m.tags, known }));
+    || mods.some((m) => m.category === c.name && matchesQuery(modText(m), q, { tags: m.tags, known, names: [m.name, m.categoryTw] }));
   const real = (data.categories || []).filter((c) => !c.virtual);
   let charCats = real.filter((c) => c.character && passFacet(facet, c.character.meta) && matchQ(c));
   if (facet.hasMods) charCats = charCats.filter((c) => c.total > 0);
@@ -172,7 +174,7 @@ export function filterMods(mods = [], { category = ALL, filter = 'all', q = '', 
     if (filter === 'off' && inGame(m)) return false;
     if (filter === 'update' && !updates?.get(m.path)?.hasUpdate) return false;
     if (filter === 'conflict' && !conflicts?.get(m.path)?.length) return false;
-    if (q && !matchesQuery(modText(m), q, { tags: m.tags, known })) return false;
+    if (q && !matchesQuery(modText(m), q, { tags: m.tags, known, names: [m.name, m.categoryTw] })) return false;
     return true;
   });
 }

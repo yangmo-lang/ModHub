@@ -3,6 +3,7 @@ import { api, errText, img } from './common.jsx';
 import ElevatedSettings from './Elevated.jsx';
 import BackupSettings from './Backups.jsx';
 import DataTransfer from './DataTransfer.jsx';
+import { TranslateSettings } from './Translate.jsx';
 import StorageSettings from './StorageSettings.jsx';
 import { locale, t } from './i18n/index.js';
 import { LANGUAGES, THEMES, FONT_SIZES, BG_DEFAULTS } from './theme.js';
@@ -445,6 +446,7 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
           <span className="card-meta">沒勾時只在定時後 30 分鐘內執行，免得晚上打開 ModHub 突然啟動遊戲。</span>
         </div>
         <NexusSettings />
+        <TranslateSettings />
         <BackupSettings keep={settings.backupKeep} onSaved={onBgChange} openSignal={showBackups} onChanged={() => setBackupsRev((v) => v + 1)} />
         <StorageSettings refresh={backupsRev} onManageBackups={() => { setShowBackups((v) => v + 1); jump('MOD 備份'); }} />
         <DataTransfer />

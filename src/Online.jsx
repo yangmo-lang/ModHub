@@ -4,6 +4,7 @@ import { api, errText, fmtSize } from './common.jsx';
 import { useDialog } from './lib/useDialog.js';
 import { pressable } from './lib/a11y.js';
 import { useJobs } from './lib/jobsStore.js';
+import { useZhName } from './lib/zhNames.js';
 
 const fmtDate = (t) => (t ? new Date(t).toLocaleDateString(locale()) : '');
 const SOURCES = [['gamebanana', 'GameBanana'], ['nexus', 'Nexus Mods']];
@@ -558,10 +559,11 @@ function useTranslation(gameId, d) {
       const r = await api.onlineTranslate(gameId, texts, { charId: d.suggest?.charId ?? null });
       if (seq !== reqRef.current) return;
       const google = r.find((x) => x.engine === 'google');
+      const local = r.find((x) => x.engine === 'local');
       setTr({
         desc: r[0]?.text ?? (d.description || ''),
         files: Object.fromEntries(files.map((f, i) => [f.id, r[i + 1]?.text ?? f.description])),
-        engine: google ? 'google' : 'opencc',
+        engine: google ? 'google' : local ? 'local' : 'opencc',
         lang: google?.lang || '',
       });
     } catch (e) {
@@ -584,7 +586,7 @@ function TranslateBar({ t, hasText }) {
       {tr?.error && <><span className="error-text">翻譯失敗：{tr.error}</span><button className="link" onClick={t.run}>重試</button></>}
       {tr && !tr.loading && !tr.error && (
         <>
-          <span>{t.showOriginal ? '原文' : tr.engine === 'google' ? `Google 翻譯${LANG_NAME[tr.lang] ? `（原文：${LANG_NAME[tr.lang]}）` : ''}` : '已轉為繁體中文'}</span>
+          <span>{t.showOriginal ? '原文' : tr.engine === 'local' ? '離線翻譯' : tr.engine === 'google' ? `Google 翻譯${LANG_NAME[tr.lang] ? `（原文：${LANG_NAME[tr.lang]}）` : ''}` : '已轉為繁體中文'}</span>
           <button className="link" onClick={() => t.setShowOriginal((v) => !v)}>{t.showOriginal ? '顯示譯文' : '顯示原文'}</button>
         </>
       )}
@@ -595,6 +597,7 @@ function TranslateBar({ t, hasText }) {
 
 /** 線上 MOD 卡片（瀏覽、收藏、追蹤作者共用） */
 const OnlineCard = React.memo(function OnlineCard({ it, fav, onFav, onOpen, onAuthor, badge }) {
+  const zh = useZhName(it.gameId, it.name, it.suggest?.charId);
   return (
     <article className="card online-card" onClick={onOpen} {...pressable(onOpen, it.name)}>
       <div className="thumb">
@@ -607,6 +610,7 @@ const OnlineCard = React.memo(function OnlineCard({ it, fav, onFav, onOpen, onAu
       </div>
       <div className="card-body">
         <div className="card-title" title={it.name}>{it.name}</div>
+        {zh && <div className="card-zh" title={zh}>{zh}</div>}
         <div className="card-meta"><AuthorName it={it} onAuthor={onAuthor} /> · {fmtDate(it.updatedAt)}</div>
         {it.likes !== undefined && <div className="card-meta">♥ {it.likes}{it.downloads ? ` · ⬇ ${it.downloads}` : ''}{it.category ? ` · ${it.category}` : ''}</div>}
       </div>
