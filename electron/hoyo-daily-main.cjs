@@ -119,13 +119,38 @@ function register(ipcMain, ctx) {
     const both = sidesOf(gameId).every((s) => loginState(s.key) === 'ok');
     return { ...r, loggedIn: true, ...(both && { server: role.cn ? '國服' : '國際服' }) };
   }
-  ipcMain.handle('hoyo:notes', async () => {
+  /** 終末地：看戰績目前那一服、那個角色；沒看過就國際服優先 */
+  async function efNote() {
+    const last = require('./overview.cjs').readRecords(ctx.userData()).EFMI;
+    let noRole = null; // 這一服登入了但沒有角色：看另一服
+    for (const side of last?.cn ? [...EF_SIDES].reverse() : EF_SIDES) {
+      const accountToken = await login().hgAccountToken(side.provider);
+      if (!accountToken) {
+        const off = loginState(side.key) ? await offlineMessage('EFMI', side) : '';
+        if (off) return { gameId: 'EFMI', loggedIn: true, error: off };
+        continue;
+      }
+      const roleId = Boolean(last?.cn) === side.cn ? String(last?.role?.uid || '') : '';
+      noteCache = noteCache || createCache(path.join(ctx.userData(), 'hoyo-notes-cache.json'), { max: 10 });
+      let r;
+      try { r = await withFallback(noteCache, `EFMI|${side.provider}|${roleId}`, async () => (await require('./records.cjs').fetchEndfield({ provider: side.provider, accountToken, http: require('./records-main.cjs').httpJson, roleId, keepNote: true })).liveNote); } catch (e) {
+        if (!NO_ROLE.test(e.message)) throw e;
+        noRole = e;
+        continue;
+      }
+      return { ...r, loggedIn: true };
+    }
+    if (noRole) throw noRole;
+    return { gameId: 'EFMI', loggedIn: false };
+  }
+  async function readNotes() {
     const out = {};
-    await Promise.all(hd.GAME_IDS.map(async (g) => {
-      try { out[g] = await note(g); } catch (e) { out[g] = { gameId: g, loggedIn: true, error: readable(e.message) }; }
+    await Promise.all([...hd.GAME_IDS, 'EFMI'].map(async (g) => {
+      try { out[g] = await (g === 'EFMI' ? efNote() : note(g)); } catch (e) { out[g] = { gameId: g, loggedIn: true, error: readable(e.message) }; }
     }));
     return out;
-  });
+  }
+  ipcMain.handle('hoyo:notes', readNotes);
 
   // ---- 終末地（國際服 SKPORT、國服森空島）：和戰績共用鷹角通行證登入；沒登入回傳 null ----
   async function efAttendance(provider, claim) {
@@ -495,7 +520,7 @@ function register(ipcMain, ctx) {
     force: true,
   }));
 
-  return { stop: () => { clearTimeout(first); clearInterval(timer); }, tick, signAll: signNow, runAutoRedeem };
+  return { stop: () => { clearTimeout(first); clearInterval(timer); }, tick, signAll: signNow, runAutoRedeem, readNotes };
 }
 
 module.exports = { register };

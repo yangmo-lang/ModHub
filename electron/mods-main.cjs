@@ -678,12 +678,16 @@ ${modPath}`,
     return modPath;
   };
   ipcMain.handle('mods:hasModel', (_e, gameId, modPath) => { const d = modelDir(gameId, modPath); return Boolean(d) && require('./model3d.cjs').hasModel(d); });
-  ipcMain.handle('mods:model', (_e, gameId, modPath) => {
+  // picked：3D 預覽裡切換的選項 { $變數: 值 }，只影響這次畫的，不改檔案
+  ipcMain.handle('mods:model', (_e, gameId, modPath, picked) => {
     const d = modelDir(gameId, modPath);
     if (!d) throw new Error('這個遊戲的 MOD 還不能看 3D 預覽');
     // 照遊戲裡現在切換到的樣子畫
-    const saved = S().xxmiRoot ? modOptions.userValuesReader(path.join(S().xxmiRoot, gameId))(d).map((v) => [`$${v.rest.split('\\').pop()}`, Number(v.value)]).filter(([, v]) => Number.isFinite(v)) : null;
-    return require('./model3d.cjs').readModel(d, { saved });
+    const saved = S().xxmiRoot ? modOptions.userValuesReader(path.join(S().xxmiRoot, gameId))(d).map((v) => [`$${v.rest.split('\\').pop()}`, Number(v.value)]).filter(([, v]) => Number.isFinite(v)) : [];
+    for (const [k, v] of Object.entries(picked || {})) if (Number.isFinite(Number(v))) saved.push([k.toLowerCase(), Number(v)]);
+    const m3 = require('./model3d.cjs');
+    const options = S().xxmiRoot ? modOptions.modOptions(d, path.join(S().xxmiRoot, gameId)) : [];
+    return { ...m3.readModel(d, { saved }), switches: m3.modelSwitches(d, options, saved) };
   });
 
   ipcMain.handle('mods:setPreview', async (e, gameId, modPath, src) => {

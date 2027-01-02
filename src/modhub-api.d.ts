@@ -320,7 +320,7 @@ interface ModhubApi {
   /** mods:rename */
   renameMod(gameId?: any, modPath?: any, name?: any): Promise<any>;
   /** mods:model */
-  modModel(gameId?: any, modPath?: any): Promise<any>;
+  modModel(gameId?: any, modPath?: any, picked?: any): Promise<any>;
   /** mods:hasModel */
   modHasModel(gameId?: any, modPath?: any): Promise<any>;
   /** mods:setPreview */

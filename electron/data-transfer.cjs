@@ -81,6 +81,7 @@ const NOT_TRANSFERRED = {
   'shader-fixes.json': '放進這台電腦 ShaderFixes 的檔案',
   'download-jobs.json': '下載清單與暫存檔的對應，暫存檔只在這台電腦',
   'hoyo-notes-cache.json': '即時便籤快取',
+  'reminders.json': '這台電腦已經跳過的提醒',
   'characters.json': '角色資料快取',
   'en-names.json': '終末地英文名快取',
   'endfield.json': '藍圖庫快取',

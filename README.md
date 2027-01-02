@@ -104,11 +104,14 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
   - 星鐵：開拓力與回滿時間、後備開拓力、每日實訓、模擬宇宙積分、本週首領減半、派遣
   - 絕區零：電量與回滿時間、今日活躍度、刮刮卡、錄像店、懸賞委託、每週嗡嗡點
   - 原神：原粹樹脂與回滿時間、每日委託、洞天寶錢、本週首領減半、參量質變儀、派遣
+  - 終末地：理智與回滿時間、每日活躍（SKPORT／森空島，和戰績同一個登入）
   - 網路讀不到時顯示上次的資料並註明時間（存在 `%APPDATA%\modhub\hoyo-notes-cache.json`）
 - **每日簽到**：
   - 終末地也一起簽，走 SKPORT（國服：森空島）的 `/web/v1/game/endfield/attendance`，用[戰績](#戰績)同一個鷹角通行證登入（`records.cjs` 的 `endfieldAttendance`）；卡片顯示「SKPORT 簽到」、本月已簽天數與今天的獎勵
   - 勾「每天」並設定時間，ModHub 開著時每分鐘檢查一次，時間到了就簽所有已登入的遊戲；晚開 ModHub 也會補簽，每天最多自動簽一次，失敗不會一直重試（設定 `signScheduleEnabled`、`signScheduleTime`）
   - 「✓ 全部簽到」或單一遊戲簽到；被要求人機驗證時打開官方簽到頁，自己在網頁上簽
+- **體力與卡池提醒**（`electron/reminders.cjs`，設定 `remindEnabled`，預設關）：ModHub 開著或縮在系統匣時，用 Windows 通知提醒體力再 1 小時就滿、派遣完成、卡池剩不到一天
+  - 每 2 小時讀一次便籤，提醒前再讀一次確認；同一件事只提醒一次（`reminders.json`）；定時自動每日會先用掉的體力不提醒
 - **兌換碼**（「🎁 兌換碼」）：選遊戲與角色，一次貼上多個碼（英數字 5–20 碼，空白、換行、逗號分開都可以）
   - 每個碼之間隔 5.5 秒（官方限制約 5 秒）
   - 成功或已經用過的碼記在 `%APPDATA%\modhub\hoyo-daily.json`，下次自動略過
@@ -123,6 +126,8 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 
 - 讀取 `%APPDATA%\XXMI Launcher\<SRMI|WWMI|ZZMI|EFMI|GIMI>\Mods`（終末地也可以切到 EFF，見 [EFF](#effendfield-framework)）
 - 目錄慣例與 QAQ Manager 相同：`Mods\<角色>\<MOD>`，角色封面 `_cover.*`；有安裝 QAQ Manager 時讀取它的角色名單來辨識分類（唯讀）
+- **3D 預覽**（卡片右鍵；原神、星鐵、絕區零、終末地）：不開遊戲看模型，會改變外觀的選項可以直接切換，按「進遊戲就用這個造型」才會改 ini 預設值（先備份）；也能把畫面存成預覽圖
+- **補上預覽圖**（「⋯」選單）：替沒有預覽圖的 MOD 各用 3D 模型拍一張，已有圖的不動
 - 啟用 / 停用 = 資料夾加 / 去 `DISABLED_` 前綴（3DMigoto 會略過），遊戲內按 F10 重新載入
 - 刪除：確認後把 MOD 資料夾移到資源回收筒（可還原）
 - 自動監看 Mods 資料夾：在檔案總管新增 / 刪除 / 改名 MOD 後，清單自動更新（`electron/watcher.cjs`）
@@ -1210,7 +1215,7 @@ npm run release -- --notes changes.md --publish  # 另外建立 GitHub Release�
 ModHub 以 [MIT 授權](LICENSE) 釋出。
 
 - March7thAssistant（GPL-3.0）、OneDragon（GPL-3.0）、MaaEnd / MXU（AGPL-3.0）、EFF（AGPL-3.0）都是使用者自己安裝的獨立程式：ModHub 只啟動它們、讀寫它們的設定檔，**不含**也不散布它們的程式碼
-- 打包的第三方套件各自依其授權：React、electron-updater、js-yaml、node-unrar-js、pinyin-pro、three.js（MIT）、opencc-js（MIT 與 Apache-2.0）
+- 打包的第三方套件各自依其授權：React、electron-updater、js-yaml、node-unrar-js、pinyin-pro、three.js、uqr（MIT）、opencc-js（MIT 與 Apache-2.0）
   - `vendor/7zip/7za.exe` 是 7-Zip 26.06（GNU LGPL，部分 BSD；授權全文在同一個資料夾的 `License.txt`）
   - `vendor/bergamot/` 是 Firefox 的翻譯引擎 Bergamot（MPL-2.0，未修改；來源與授權全文在同一個資料夾）；翻譯模型由使用者按下載後才從 Mozilla 取得
 - 遊戲名稱、角色名稱與圖片屬於各自的權利人（HoYoverse、庫洛、鷹角網路等）；ModHub 是非官方工具，與上述公司無關

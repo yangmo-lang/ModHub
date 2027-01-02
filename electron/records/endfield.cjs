@@ -130,7 +130,7 @@ async function skSession({ provider, accountToken, http, onProgress, now = () =>
  * 終末地：account token → OAuth code → cred → 簽名 token → 綁定角色 → 名片
  * http(url, init) 回傳 JSON（可替換成測試用）
  */
-async function fetchEndfield({ provider, accountToken, http, onProgress, roleId = '', now = () => Date.now(), keepRaw = false, session = null }) {
+async function fetchEndfield({ provider, accountToken, http, onProgress, roleId = '', now = () => Date.now(), keepRaw = false, keepNote = false, session = null }) {
   const { signed, roles, pickRole, roleHeader } = session || await skSession({ provider, accountToken, http, onProgress, now });
   const role = pickRole(roleId);
   onProgress?.('讀取名片');
@@ -138,8 +138,29 @@ async function fetchEndfield({ provider, accountToken, http, onProgress, roleId 
   const card = await signed('/api/v1/game/endfield/card/detail', q, roleHeader(role));
   const detail = card?.detail || card;
   const out = { ...normalizeEndfield({ role, detail }), roles: roles.map((x) => ({ uid: x.roleId, name: x.name, server: x.server })), warnings: [] };
+  if (keepNote) out.liveNote = endfieldNote(detail, now());
   if (keepRaw) out.rawChars = detail?.chars || []; // 養成計算同步用（原始欄位：level、evolvePhase、userSkills、weapon）
   return out;
+}
+
+/** 名片 → 即時便籤（格式同 hoyo-daily.cjs 的 parseNote） */
+function endfieldNote(detail, now = Date.now()) {
+  const dg = detail?.dungeon || {};
+  const dm = detail?.dailyMission || {};
+  let cur = Number(dg.curStamina) || 0;
+  const max = Number(dg.maxStamina) || 0;
+  if (!max) throw new Error('官方沒有回傳理智');
+  const full = (Number(dg.maxTs) || 0) * 1000;
+  // 沒滿又沒說什麼時候滿：不能當成已經滿了；回滿時間已經過了才是滿了
+  if (cur < max && !full) throw new Error('官方沒有回傳理智');
+  if (full && full <= now) cur = Math.max(cur, max);
+  const act = [Number(dm.dailyActivation) || 0, Number(dm.maxDailyActivation) || 0];
+  return {
+    gameId: 'EFMI', at: now,
+    stamina: { label: '理智', cur, max, fullAt: cur < max && full > now ? full : null },
+    items: act[1] ? [{ label: '每日活躍', value: `${act[0]}/${act[1]}`, done: act[0] >= act[1] }] : [],
+    expeditions: null,
+  };
 }
 
 const EF_ATTENDANCE = '/web/v1/game/endfield/attendance';
@@ -171,4 +192,4 @@ async function endfieldAttendance({ provider, accountToken, http, claim = false,
   return { signed: true, days: info.days + 1, reward, ...who, ok: true, already: false, message: '簽到成功' };
 }
 
-module.exports = { skSign, normalizeEndfield, skSession, fetchEndfield, efAttendanceInfo, endfieldAttendance };
+module.exports = { skSign, endfieldNote, normalizeEndfield, skSession, fetchEndfield, efAttendanceInfo, endfieldAttendance };

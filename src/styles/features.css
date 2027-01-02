@@ -293,10 +293,20 @@ body.video-body { overflow: hidden; }
 .map-bar .page-tr .btn.small { white-space: nowrap; }
 .page-tr-pop { position: absolute; right: 0; top: calc(100% + 8px); z-index: 30; width: 290px; display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); font-size: 13px; }
 
+/* ---- QR Code ---- */
+.qr-modal { width: 320px; text-align: center; }
+.qr-modal img { width: 100%; image-rendering: pixelated; border-radius: 8px; background: #fff; }
+.qr-modal code { overflow-wrap: anywhere; font-size: 12px; }
+
 /* ---- 3D 預覽 ---- */
 .noimg > div { display: grid; gap: 8px; justify-items: center; }
 .model-modal { width: min(760px, 94vw); }
-.model-stage { position: relative; height: min(66vh, 680px); border-radius: 10px; overflow: hidden; background: #20242e; }
+.model-stage { position: relative; height: min(58vh, 680px); border-radius: 10px; overflow: hidden; background: #20242e; }
+
+.fill-stage { height: min(44vh, 420px); pointer-events: none; }
+.fill-stage[hidden] { display: none; }
+.model-switches { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; max-height: 92px; overflow-y: auto; }
+.model-modal .model-switches label { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; font-size: 13px; }
 .model-stage canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
 .model-stage canvas:active { cursor: grabbing; }
 .model-note { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; color: #c9cede; font-size: 13px; pointer-events: none; }

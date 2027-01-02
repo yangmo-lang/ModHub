@@ -17,6 +17,7 @@ const TagDialog = lazyRetry(() => import('./TagDialog.jsx'));
 const RandomDialog = lazyRetry(() => import('./RandomDialog.jsx'));
 const ShotPicker = lazyRetry(() => import('./ShotPicker.jsx'));
 const ModelDialog = lazyRetry(() => import('./ModelDialog.jsx'));
+const FillPreviews = lazyRetry(() => import('./FillPreviews.jsx'));
 const MODEL_GAMES = new Set(['GIMI', 'SRMI', 'ZZMI', 'EFMI']); // 讀得懂模型格式的遊戲（electron/model3d.cjs）
 const UpdateFileDialog = lazyRetry(() => import('./UpdateFileDialog.jsx'));
 const LinkDialog = lazyRetry(() => import('./LinkDialog.jsx'));
@@ -225,6 +226,7 @@ export default function LocalView({
   const [lightboxMod, setLightboxMod] = useState(null); // 預覽圖大圖檢視
   const [shotFor, setShotFor] = useState(null); // 換預覽圖的 MOD
   const [modelFor, setModelFor] = useState(null); // 看 3D 模型的 MOD
+  const [filling, setFilling] = useState(null); // 要補預覽圖的 MOD
   const [healthKey, setHealthKey] = useState(0);
   const [picks, setPicks] = useState([]); // 要使用者選檔案的更新，一個一個問
   const [linking, setLinking] = useState(null); // 連結線上來源的 MOD
@@ -528,6 +530,7 @@ export default function LocalView({
     if (r.path === m.path) { showToast(`名稱沒有改變，還是「${now}」`); return; }
     showToast(`已改名為「${now}」${now !== name.trim() ? '（有些字不能用在資料夾名稱，已拿掉）' : ''}${r.presets ? `，${r.presets} 個預設組合已跟著更新` : ''}`);
   });
+  const noPreview = useMemo(() => (MODEL_GAMES.has(scanId) ? (data?.mods || []).filter((m) => !m.preview) : []), [scanId, data]);
   const setPreview = (m, src) => act(async () => {
     const f = await api.setModPreview(scanId, m.path, src);
     if (f) showToast(`已更換「${m.name}」的預覽圖（舊的預覽圖在資源回收筒）`);
@@ -656,6 +659,7 @@ export default function LocalView({
           ...(!data.missing && data.modsDir ? [
             { label: '🩺 檢查 MOD', title: '找出缺檔、缺少前置 MOD、不會載入或重複安裝的 MOD，看每個 MOD 占多少空間', onClick: () => setShowHealth(true) },
             !isEff && { label: '🎲 隨機換裝', title: '每個角色隨機挑一個 MOD 啟用', disabled: busy, onClick: () => setShowRandom(true) },
+            noPreview.length > 0 && { label: `🖼 補上預覽圖（${noPreview.length}）`, title: '用 3D 模型替沒有預覽圖的 MOD 拍一張', disabled: busy, onClick: () => setFilling(noPreview) },
             { label: '🕰 備份管理', title: '檢視或還原更新 MOD 時自動建立的舊版備份', onClick: () => onShowSettings?.('MOD 備份') },
             { label: '📂 打開 Mods 資料夾', onClick: () => api.openPath(scanId, data.modsDir) },
           ] : []),
@@ -812,9 +816,10 @@ export default function LocalView({
 
       <Suspense fallback={null}>
       {modelFor && (
-        <ModelDialog scanId={scanId} mod={modelFor} onClose={() => setModelFor(null)}
+        <ModelDialog scanId={scanId} mod={modelFor} showToast={showToast} onClose={() => setModelFor(null)}
           onUse={(dataUrl) => { const m = modelFor; setModelFor(null); setPreview(m, { dataUrl }); }} />
       )}
+      {filling && <FillPreviews scanId={scanId} mods={filling} onClose={() => setFilling(null)} onDone={() => rescan({ silent: true })} />}
       {shotFor && (
         <ShotPicker scanId={scanId} mod={shotFor} onClose={() => setShotFor(null)}
           onPick={(src) => { const m = shotFor; setShotFor(null); setPreview(m, src); }} />

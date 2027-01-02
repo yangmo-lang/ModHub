@@ -178,7 +178,7 @@ contextBridge.exposeInMainWorld('modhub', {
   trashMany: (gameId, paths) => ipcRenderer.invoke('mods:trashMany', gameId, paths),
   modConflicts: (gameId, afterScan) => ipcRenderer.invoke('mods:conflicts', gameId, afterScan),
   renameMod: (gameId, modPath, name) => ipcRenderer.invoke('mods:rename', gameId, modPath, name),
-  modModel: (gameId, modPath) => ipcRenderer.invoke('mods:model', gameId, modPath),
+  modModel: (gameId, modPath, picked) => ipcRenderer.invoke('mods:model', gameId, modPath, picked),
   modHasModel: (gameId, modPath) => ipcRenderer.invoke('mods:hasModel', gameId, modPath),
   setModPreview: (gameId, modPath, src) => ipcRenderer.invoke('mods:setPreview', gameId, modPath, src),
 

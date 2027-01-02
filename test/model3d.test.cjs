@@ -57,6 +57,16 @@ test('開關照預設值走：沒開的不畫；遊戲記住的值優先', (t) =
   assert.deepEqual(size([['$top', 2]]), [3]);
 });
 
+test('3D 預覽能切換的選項：只列會改變樣子的，合併同名，連動的要先開才出現', (t) => {
+  const d = tmp(t);
+  write(d, `[Constants]\nglobal persist $hat = 1\nglobal $sub = 0\nglobal $sound = 0\n[TextureOverrideXBodyA]\nib = ResourceXBodyAIB\nif $hat == 1\ndrawindexed = 3, 0, 0\nelse\nif $sub == 1\ndrawindexed = 3, 3, 0\nendif\nendif\n${RES}`);
+  const opt = (name, current, file = 'mod.ini') => ({ file, name, label: name.slice(1), keys: [], values: ['0', '1'], current });
+  const all = [opt('$Hat', '1'), opt('$sub', '0'), opt('$sound', '0'), opt('$hat', '1', 'b.ini')];
+  assert.deepEqual(M.modelSwitches(d, all), [{ name: '$Hat', label: 'Hat', keys: [], values: ['0', '1'], current: '1', files: [{ file: 'mod.ini', values: ['0', '1'] }, { file: 'b.ini', values: ['0', '1'] }] }]);
+  assert.deepEqual(M.modelSwitches(d, all, [['$hat', 0]]).map((x) => [x.name, x.current]), [['$Hat', '0'], ['$sub', '0']]);
+  assert.deepEqual(M.modelSwitches(d, []), []);
+});
+
 test('條件式', () => {
   const v = new Map([['$a', 1], ['$b', 0]]);
   for (const [e, want] of [['$a == 1', true], ['$a == 1 && $b == 1', false], ['$a == 0 || !$b', true], ['($a + 1) * 2 == 4', true], ['$a != 1', false], ['$active', true], ['$a ==', false], ['time > 3', false]]) assert.equal(M.evaluate(e, v), want, e);

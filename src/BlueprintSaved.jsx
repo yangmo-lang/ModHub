@@ -3,6 +3,7 @@ import { errText } from './lib/errText.js';
 import { addToList, loadList, parseItems, saveList, subscribeImportList } from './lib/importList.js';
 import { addSaved, guessRegion, loadSaved, subscribeSaved, updateSaved } from './lib/blueprintSaved.js';
 import { removeWithUndo } from './lib/savedUndo.js';
+import QrDialog from './QrDialog.jsx';
 import { useFindKey } from './lib/useFindKey.js';
 
 /** 跨來源個人藍圖收藏：整合藍圖庫、更多網站、跨服轉換、匯入清單與手動貼上的藍圖 */
@@ -16,6 +17,7 @@ export default function BlueprintSaved({ showToast, modeSwitch, onConvert }) {
   const [quickTag, setQuickTag] = useState('');
   const [editing, setEditing] = useState(null); // { code, label, tag, note }
   const [copied, setCopied] = useState('');
+  const [qr, setQr] = useState(null); // 顯示 QR Code 的藍圖
   const copyTimer = useRef(null);
   const searchRef = useRef(null);
 
@@ -209,6 +211,7 @@ export default function BlueprintSaved({ showToast, modeSwitch, onConvert }) {
                         <button className="btn small ghost" onClick={() => setEditing({ code: x.code, label: x.label, tag: x.tag, note: x.note })} title="編輯名稱、標籤與備註">編輯</button>
                         <button className="btn small" onClick={() => onConvert(x.code, x.region === 'cn' ? 'cn' : x.server || 'asia')} title="轉成其他伺服器的藍圖碼">轉換</button>
                         <button className={`btn small ${copied === x.code ? 'primary' : ''}`} onClick={() => copyOne(x.code, x.label)}>{copied === x.code ? '已複製' : '複製'}</button>
+                        <button className="btn small" onClick={() => setQr(x)} title="顯示 QR Code，用手機掃描">QR</button>
                         <button
                           className={`btn small ${added ? 'ghost' : ''}`}
                           onClick={() => {
@@ -232,6 +235,7 @@ export default function BlueprintSaved({ showToast, modeSwitch, onConvert }) {
           </div>
         )}
       </div>
+      {qr && <QrDialog text={qr.code} title={qr.label} note="掃描後會得到藍圖碼，複製到手機版遊戲貼上" onClose={() => setQr(null)} />}
     </div>
   );
 }

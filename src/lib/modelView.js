@@ -41,7 +41,7 @@ export function upright(parts) {
   return (a) => { const out = new Float32Array(a.length); for (let i = 0; i < a.length; i += 3) { out[i] = -a[i]; out[i + 1] = zUp ? a[i + 2] : a[i + 1]; out[i + 2] = zUp ? -a[i + 1] : a[i + 2]; } return out; };
 }
 
-/** @returns { dispose, shot() → JPEG data URL, reset } */
+/** @returns { dispose, shot() → JPEG data URL, reset, load(model, { keep }) 換成另一個模型；keep = 角度不變 } */
 export async function showModel(canvas, model) {
   const renderer = new WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: false });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
@@ -53,23 +53,44 @@ export async function showModel(canvas, model) {
   camera.add(sun);
   sun.position.set(0.6, 1, 1);
   scene.add(camera);
-  const textures = await Promise.all(model.images.map(textureOf));
-  const turn = upright(model.parts);
-  const trash = [...textures.filter(Boolean)];
-  for (const p of model.parts) {
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(turn(p.position), 3));
-    if (p.uv) g.setAttribute('uv', new BufferAttribute(p.uv, 2));
-    g.setIndex(new BufferAttribute(p.index, 1));
-    if (p.normal) g.setAttribute('normal', new BufferAttribute(turn(p.normal), 3)); else g.computeVertexNormals();
-    const map = p.image >= 0 ? textures[p.image] : null;
-    const m = new MeshLambertMaterial({ side: DoubleSide, map, color: map ? 0xffffff : 0xb9bed0 });
-    scene.add(new Mesh(g, m));
-    trash.push(g, m);
+  let trash = [];
+  let meshes = [];
+  let size = new Vector3();
+  let mid = new Vector3();
+  let gone = false;
+  const clear = () => {
+    scene.remove(...meshes);
+    for (const x of trash) { x.image?.close?.(); x.dispose(); }
+    trash = [];
+    meshes = [];
+  };
+  const build = async (m3) => {
+    const textures = await Promise.all(m3.images.map(textureOf));
+    if (gone) { for (const t of textures) { t?.image?.close?.(); t?.dispose(); } return; }
+    clear();
+    fill(m3, textures);
+  };
+  function fill(m3, textures) {
+    const turn = upright(m3.parts);
+    trash = [...textures.filter(Boolean)];
+    for (const p of m3.parts) {
+      const g = new BufferGeometry();
+      g.setAttribute('position', new BufferAttribute(turn(p.position), 3));
+      if (p.uv) g.setAttribute('uv', new BufferAttribute(p.uv, 2));
+      g.setIndex(new BufferAttribute(p.index, 1));
+      if (p.normal) g.setAttribute('normal', new BufferAttribute(turn(p.normal), 3)); else g.computeVertexNormals();
+      const map = p.image >= 0 ? textures[p.image] : null;
+      const m = new MeshLambertMaterial({ side: DoubleSide, map, color: map ? 0xffffff : 0xb9bed0 });
+      meshes.push(new Mesh(g, m));
+      trash.push(g, m);
+    }
+    scene.add(...meshes);
+    const box = new Box3();
+    for (const m of meshes) box.expandByObject(m);
+    size = box.getSize(new Vector3());
+    mid = box.getCenter(new Vector3());
   }
-  const box = new Box3().setFromObject(scene);
-  const size = box.getSize(new Vector3());
-  const mid = box.getCenter(new Vector3());
+  await build(model);
   const controls = new OrbitControls(camera, canvas);
   let queued = 0;
   const draw = () => { queued = 0; renderer.render(scene, camera); };
@@ -100,12 +121,14 @@ export async function showModel(canvas, model) {
   reset();
   return {
     reset,
+    async load(next, { keep = false } = {}) { await build(next); if (gone) return; if (keep) ask(); else reset(); },
     shot() { draw(); return canvas.toDataURL('image/jpeg', 0.9); },
     dispose() {
+      gone = true;
       cancelAnimationFrame(queued);
       ro.disconnect();
       controls.dispose();
-      for (const x of trash) { x.image?.close?.(); x.dispose(); }
+      clear();
       renderer.dispose();
       renderer.forceContextLoss();
     },

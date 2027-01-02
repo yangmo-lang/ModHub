@@ -149,13 +149,13 @@ export function HoyoBar({ sign, onChanged, showToast, onOpenRecords }) {
   const [signingId, setSigningId] = useState('');
   const [redeem, setRedeem] = useState(false);
   // 設定直接讀存檔：簽到狀態要等四款遊戲連線查完才回來，照它顯示會先看到沒勾的 09:00，一按就蓋掉原本的時間
-  const [cfg, setCfg] = useState(null); // { enabled, time, redeem }
+  const [cfg, setCfg] = useState(null); // { enabled, time, redeem, remind }
   const edits = useRef(0);
   const readCfg = useCallback(() => {
     const n = edits.current;
     Promise.resolve(api.getState?.()).then((s) => {
       const o = s?.settings;
-      if (o && n === edits.current) setCfg({ enabled: Boolean(o.signScheduleEnabled), time: o.signScheduleTime || '09:00', redeem: Boolean(o.autoRedeemCodes) });
+      if (o && n === edits.current) setCfg({ enabled: Boolean(o.signScheduleEnabled), time: o.signScheduleTime || '09:00', redeem: Boolean(o.autoRedeemCodes), remind: Boolean(o.remindEnabled) });
     }).catch(() => {});
   }, []);
   useEffect(() => { if (!redeem) readCfg(); }, [redeem, sign, readCfg]); // 兌換碼視窗裡也能開關自動尋碼，關掉後重讀
@@ -168,7 +168,7 @@ export function HoyoBar({ sign, onChanged, showToast, onOpenRecords }) {
   const allSigned = anyLogged && unsignedCount === 0;
   const save = async (patch, shown) => {
     edits.current += 1;
-    setCfg({ enabled: sch.enabled, time: sch.time || '09:00', redeem: autoRedeem, ...shown }); // 先反映在畫面上，時間打到一半不會被舊值蓋掉
+    setCfg({ enabled: sch.enabled, time: sch.time || '09:00', redeem: autoRedeem, remind: Boolean(cfg?.remind), ...shown }); // 先反映在畫面上，時間打到一半不會被舊值蓋掉
     try { await api.saveSettings(patch); } catch (e) { showToast?.(errText(e), 'error'); readCfg(); }
   };
   const signAll = async () => {
@@ -196,6 +196,10 @@ export function HoyoBar({ sign, onChanged, showToast, onOpenRecords }) {
       <label className="hoyo-sch" title="ModHub 開著時每 6 小時自動搜尋網路最新兌換碼，替所有已登入的國際服遊戲（星鐵／絕區零／原神）自動兌換新碼">
         <input type="checkbox" checked={autoRedeem} disabled={!ready} onChange={(e) => save({ autoRedeemCodes: e.target.checked }, { redeem: e.target.checked })} />
         自動尋碼兌換
+      </label>
+      <label className="hoyo-sch" title="ModHub 開著（縮到系統匣也算）時，用 Windows 通知提醒：體力再 1 小時就滿、派遣完成、卡池剩不到一天。定時自動每日會先用掉的體力不提醒">
+        <input type="checkbox" checked={Boolean(cfg?.remind)} disabled={!cfg} onChange={(e) => save({ remindEnabled: e.target.checked }, { remind: e.target.checked })} />
+        體力與卡池提醒
       </label>
       {loggedGames.length > 0 && (
         <span className="hoyo-items" style={{ margin: 0 }}>

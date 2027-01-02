@@ -329,6 +329,35 @@ function readModel(modDir, { saved = null } = {}) {
   return { parts, images, truncated };
 }
 
+/**
+ * 哪些選項會改變畫出來的樣子（3D 預覽裡可以直接切換的）
+ * @param options mod-options.cjs 的 modOptions；saved 同 readModel
+ * @returns [{ name, label, keys, values, current, files: [{ file, values }] }]；同名的變數（合併包每個部位各一份）算一個
+ */
+function modelSwitches(modDir, options, saved = null) {
+  const wanted = new Map();
+  for (const o of options) {
+    const key = o.name.toLowerCase();
+    const had = wanted.get(key);
+    if (had) { had.files.push({ file: o.file, values: o.values }); for (const v of o.values) if (!had.values.includes(v)) had.values.push(v); } else wanted.set(key, { name: o.name, label: o.label, keys: o.keys, values: [...o.values], current: o.current, files: [{ file: o.file, values: o.values }] });
+  }
+  if (!wanted.size) return [];
+  const now = new Map(saved || []);
+  for (const [key, o] of wanted) if (now.has(key)) o.current = String(now.get(key));
+  const inis = [];
+  for (const ini of listInis(modDir)) {
+    try { const text = decodeIni(fs.readFileSync(ini)); inis.push({ dir: path.dirname(ini), text: text.toLowerCase(), sections: parseIni(text) }); } catch { /* 讀不到就略過 */ }
+  }
+  const look = ({ dir, sections }, map) => JSON.stringify(readDraws(sections, dir, constants(sections, [...map]), modDir).draws.map((d) => [d.ib.file, d.start, d.count, d.base, d.image?.file]));
+  const base = new Map();
+  const changes = (key, o) => inis.some((f) => {
+    if (!f.text.includes(key)) return false;
+    if (!base.has(f)) base.set(f, look(f, now));
+    return o.values.slice(0, 16).some((v) => Number(v) !== Number(o.current) && look(f, new Map(now).set(key, Number(v))) !== base.get(f));
+  });
+  return [...wanted].filter(([key, o]) => changes(key, o)).map(([, o]) => o);
+}
+
 /** 有沒有可能讀得出模型（只看 ini，不讀模型檔）：決定要不要顯示按鈕 */
 function hasModel(modDir) {
   for (const ini of listInis(modDir)) {
@@ -337,4 +366,4 @@ function hasModel(modDir) {
   return false;
 }
 
-module.exports = { readDraws, srgbSize, shrinkDds, readModel, hasModel, parseIni, constants, evaluate, findUv };
+module.exports = { readDraws, srgbSize, shrinkDds, readModel, modelSwitches, hasModel, parseIni, constants, evaluate, findUv };

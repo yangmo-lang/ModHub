@@ -484,7 +484,7 @@ app.whenReady().then(() => {
   }));
 
   // 介面只能改這些設定；金鑰等由專用 IPC 處理
-  const RENDERER_KEYS = new Set(['xxmiRoot', 'qaqRoot', 'lastGame', 'showAdult', 'trayOnMinimize', 'trayOnClose', 'effGameDir', 'odRoot', 'odAfter', 'odInstance', 'odLaunchVia', 'odScheduleEnabled', 'odScheduleTime', 'meRoot', 'meInstance', 'meQuit', 'meLaunchVia', 'meScheduleEnabled', 'meScheduleTime', 'meBypassModCheck', 'meRegion', 'backupKeep', 'language', 'prelaunchCheck', 'randomOnLaunch', 'theme', 'fontSize', 'screenshotDir', 'onboarded', 'signScheduleEnabled', 'signScheduleTime', 'autoRedeemCodes', 'openAtLogin', 'dailyCatchUp',
+  const RENDERER_KEYS = new Set(['xxmiRoot', 'qaqRoot', 'lastGame', 'showAdult', 'trayOnMinimize', 'trayOnClose', 'effGameDir', 'odRoot', 'odAfter', 'odInstance', 'odLaunchVia', 'odScheduleEnabled', 'odScheduleTime', 'meRoot', 'meInstance', 'meQuit', 'meLaunchVia', 'meScheduleEnabled', 'meScheduleTime', 'meBypassModCheck', 'meRegion', 'backupKeep', 'language', 'prelaunchCheck', 'randomOnLaunch', 'theme', 'fontSize', 'screenshotDir', 'onboarded', 'signScheduleEnabled', 'signScheduleTime', 'autoRedeemCodes', 'remindEnabled', 'openAtLogin', 'dailyCatchUp',
     'm7aRoot', 'm7aTask', 'm7aLaunchVia', 'm7aScheduleEnabled', 'm7aScheduleTime',
     'chainOrder', 'chainSkip', 'chainScheduleEnabled', 'chainScheduleTime']);
   ipcMain.handle('settings:save', (_e, patch) => {
@@ -686,7 +686,7 @@ app.whenReady().then(() => {
   };
 
   // ---- HoYoLAB 每日：即時便籤、每日簽到（可定時）、兌換碼 ----
-  hoyoDailyMain.register(ipcMain, {
+  const hoyoDaily = hoyoDailyMain.register(ipcMain, {
     userData: () => app.getPath('userData'),
     getSettings: () => settings,
     saveSettings: saveQuiet,
@@ -708,6 +708,21 @@ app.whenReady().then(() => {
       }
     },
   });
+
+  // ---- 桌面提醒 ----
+  require('./reminders.cjs').createReminders({
+    userData: () => app.getPath('userData'),
+    getSettings: () => settings,
+    readNotes: hoyoDaily.readNotes,
+    notify,
+    // 定時自動每日（含依序執行）的時間：滿之前就會跑的不用提醒
+    dailyTime: (gameId) => {
+      let takeover = null;
+      try { takeover = dailyChain.takeover(({ SRMI: 'm7a', ZZMI: 'od', EFMI: 'me' })[gameId]); } catch { /* 沒有依序執行 */ }
+      const d = require('./overview.cjs').dailyBrief(gameId, settings, null, false, takeover);
+      return d?.scheduled ? d.time : '';
+    },
+  }).start();
 
   // ---- 離線翻譯 ----
   const offlineTranslate = require('./translate-main.cjs').register(ipcMain, {
