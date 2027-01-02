@@ -311,6 +311,7 @@ function register(rawIpc, ctx) {
     try { tagStore().renameKeys(gameId, pairs); } catch (e) { console.warn('改名後搬移標籤失敗：', e); }
     try { usageStore().renameKeys(gameId, pairs); } catch (e) { console.warn('改名後搬移停用紀錄失敗：', e); }
     try { shaderFixes.renameKeys(app.getPath('userData'), gameId, pairs); } catch (e) { console.warn('改名後更新著色器修正的紀錄失敗：', e); }
+    try { if (gameId !== eff.EFF_ID && S().xxmiRoot) modOptions.followUserIni(path.join(S().xxmiRoot, gameById(gameId).id), pairs.filter((p) => !p.merge)); } catch (e) { console.warn('改名後搬移遊戲記住的造型失敗：', e); }
     backups.followMoves(backupRoot(), gameId, root, pairs.map((p) => ({ from: p.oldPath, to: p.newPath })));
     try { return presetStore().renameKeys(gameId, pairs); } catch { return 0; }
   }
@@ -464,7 +465,7 @@ function register(rawIpc, ctx) {
   };
   let pendingShare = null;
   ipcMain.handle('presets:export', async (e, gameId, id) => {
-    const p = presetStore().get(gameId, id);
+    const p = resolveWants(gameId, presetStore().get(gameId, id));
     if (!p) throw new Error('找不到這個組合');
     const data = presetShare.buildShare(gameId, p, sharedMods(gameId));
     const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), {
@@ -497,7 +498,9 @@ function register(rawIpc, ctx) {
     const taken = new Set(store.list(gameId).map((p) => p.name));
     let title = base;
     for (let i = 2; taken.has(title); i++) title = `${base} (${i})`;
-    const p = store.create(gameId, title, presetShare.presetKeys(pendingShare.items));
+    // 這段時間可能已經裝了幾個：建立時再對一次
+    const items = presetShare.matchShare({ mods: pendingShare.items }, sharedMods(gameId), (n) => matcherFor(gameId).matchCharacter?.(n)?.id);
+    const p = store.create(gameId, title, presetShare.presetKeys(items), presetShare.wantsOf(items));
     changed();
     pendingShare = null;
     return presetSummary(p);
@@ -521,9 +524,22 @@ function register(rawIpc, ctx) {
     return updated;
   });
   ipcMain.handle('presets:remove', (_e, gameId, id) => { const r = presetStore().remove(gameById(gameId).id, id); changed(); return r; });
+  /** 匯入的組合裡當時還沒裝的：現在裝了（資料夾名稱多半不一樣）就換成本機的位置 */
+  function resolveWants(gameId, p) {
+    const want = (p?.wants || []).filter((w) => p.enabled.includes(w.key));
+    if (!want.length) return p;
+    // 組合裡已經有的本機 MOD 不能再拿來配（同一頁的另一個檔案會被認成它）
+    const wantKeys = new Set(want.map((w) => w.key));
+    const local = sharedMods(gameId).filter((m) => wantKeys.has(m.key) || !p.enabled.includes(m.key));
+    const r = presetShare.matchShare({ mods: want }, local, (n) => matcherFor(gameId).matchCharacter?.(n)?.id);
+    const got = new Map();
+    for (const m of r) if (m.status === 'have' && ![...got.values()].includes(m.localKey)) got.set(m.key, m.localKey); // 一個 MOD 只配一項
+    if (!got.size) return p;
+    return presetStore().update(gameId, p.id, { enabled: [...new Set(p.enabled.map((k) => got.get(k) || k))].sort(), wants: want.filter((w) => !got.has(w.key)) });
+  }
   ipcMain.handle('presets:preview', (_e, gameId, id) => {
     const root = presetRoot(gameId);
-    const p = presetStore().get(gameId, id);
+    const p = resolveWants(gameId, presetStore().get(gameId, id));
     if (!p) throw new Error('找不到這個組合');
     return planSummary(presets.planApply(root, p.enabled, scanOptions(gameId)));
   });
@@ -531,7 +547,7 @@ function register(rawIpc, ctx) {
   function applyPreset(gameId, id, who) {
     const root = presetRoot(gameId);
     const store = presetStore();
-    const p = store.get(gameId, id);
+    const p = resolveWants(gameId, store.get(gameId, id));
     if (!p) throw new Error('找不到這個組合');
     fileOps.assertIdle(root);
     const opts = scanOptions(gameId);

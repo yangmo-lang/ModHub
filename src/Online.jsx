@@ -234,12 +234,26 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
       if (run === favRun.current) setFavState((f) => (f ? { ...f, list: arrangeFavs(list, favCache.get(gameId)?.news) } : f));
     } catch (e) { showToast(errText(e), 'error'); }
   };
+  /** 詳細頁「已安裝」那一行的更新：和本機 MOD 的更新同一套，會挑對檔案、取代對的那一個 */
+  const updateInstalled = async (x) => {
+    try {
+      const r = await api.updatesStart(gameId, x.path);
+      if (r?.choose) showToast('分不出哪一個是新版：請在下面的檔案清單選，安裝時可以取代舊的');
+      else if (r?.same) showToast('檔案沒有變，不用更新');
+      else if (r?.needsBrowser) {
+        showToast('Nexus 免費會員要從網頁按「Mod Manager Download」，已開啟 MOD 頁面', 'error');
+        if (r.pageUrl) api.openExternal(r.pageUrl);
+      } else if (r?.existing) showToast('新版已經在「下載」清單裡');
+      else showToast(`開始下載「${x.name}」的新版，下載完會請你確認安裝`);
+    } catch (e) { showToast(`「${x.name}」更新失敗：${errText(e)}`, 'error'); }
+  };
   const toggleAuthor = async (a) => {
     try {
       const on = await api.favToggleAuthor(a);
       showToast(on ? `已追蹤作者 ${a.name}，可以在「追蹤作者」看他的新作` : `已取消追蹤 ${a.name}`);
       refreshKeys();
-      if (view === 'authors') setFeed((f) => (f ? { ...f, authors: f.authors.filter((x) => on || x.id !== a.id), items: on ? f.items : f.items.filter((x) => x.authorId !== a.id) } : f));
+      if (view === 'authors' && on) loadAuthorsFeed();
+      else if (view === 'authors') setFeed((f) => (f ? { ...f, authors: f.authors.filter((x) => x.id !== a.id), items: f.items.filter((x) => x.authorId !== a.id) } : f));
     } catch (e) { showToast(errText(e), 'error'); }
   };
 
@@ -531,7 +545,7 @@ export default function Online({ gameId, characters, showAdult, setShowAdult, sh
       )}
 
       {detail && (
-        <Detail gameId={gameId} detail={detail} source={source} onClose={() => setDetail(null)} onDownload={download}
+        <Detail gameId={gameId} detail={detail} source={source} onClose={() => setDetail(null)} onDownload={download} onUpdate={updateInstalled}
           onRetry={() => openDetail(detail.item)} onShowInstalled={onShowInstalled}
           fav={isFav(detail.data || detail.item)} onFav={() => toggleFav(detail.data || detail.item)}
           following={favKeys.authors} onFollow={toggleAuthor} onAuthor={openAuthor} onOpenSettings={onOpenSettings} />
@@ -666,7 +680,7 @@ function ScanTag({ file }) {
   );
 }
 
-function Detail({ gameId, detail, source, onClose, onDownload, onRetry, onShowInstalled, fav, onFav, following = [], onFollow, onAuthor, onOpenSettings }) {
+function Detail({ gameId, detail, source, onClose, onDownload, onUpdate, onRetry, onShowInstalled, fav, onFav, following = [], onFollow, onAuthor, onOpenSettings }) {
   const dlg = useDialog({ onClose, label: (detail.data || detail.item)?.name || 'MOD 詳細資料' });
   const d = detail.data;
   const [img, setImg] = useState(0);
@@ -716,7 +730,8 @@ function Detail({ gameId, detail, source, onClose, onDownload, onRetry, onShowIn
             </div>
             {installs.map((x) => (
               <div key={x.path} className={`installed-note ${x.hasUpdate ? 'update' : ''}`}>
-                {x.hasUpdate ? '⬆ 網站上有新檔案，下載後可選擇取代舊版' : '✓ 已安裝'}：{x.category} / {x.name}
+                {x.hasUpdate ? '⬆ 網站上有新檔案' : '✓ 已安裝'}：{x.category} / {x.name}
+                {x.hasUpdate && x.loader !== 'eff' && <> <button className="link" onClick={() => onUpdate(x)} title="下載新版並取代這一個（舊版會備份）">更新</button></>}
                 {onShowInstalled && x.loader !== 'eff' && <> <button className="link" onClick={() => onShowInstalled(gameId, x.path)}>在清單裡看</button></>}
               </div>
             ))}

@@ -11,6 +11,8 @@ const { copyTree } = require('./installer.cjs');
 const { merge: mergePlayer } = require('./showcase-main.cjs');
 
 const FORMAT = 1;
+const { BACKUP_ID } = require('./presets.cjs');
+
 const SECTIONS = ['settings', 'automation', 'presets', 'manualMap', 'tags', 'gacha', 'planner', 'recordsHistory', 'showcaseSaved', 'onlineFavs', 'hoyoCodes', 'modUsage', 'bpHistory', 'localData'];
 const SECTION_LABEL = {
   settings: '設定', automation: '工具位置與定時', presets: '預設組合', manualMap: '角色手動對應', tags: 'MOD 標籤與備註', gacha: '抽卡紀錄', planner: '養成計畫',
@@ -242,7 +244,8 @@ function cleanData(data) {
   const out = { ...data };
   const fix = (key, ok, fn) => { if (ok(data[key])) out[key] = fn(data[key]); else delete out[key]; };
   fix('presets', isObj, (v) => byGame(v, (list) => objects(list).filter((p) => p.id && leaf(p.id) && typeof p.name === 'string' && Array.isArray(p.enabled))
-    .map((p) => ({ ...flat(p), enabled: p.enabled.filter((k) => typeof k === 'string') }))));
+    .map((p) => ({ ...flat(p), enabled: p.enabled.filter((k) => typeof k === 'string'),
+      ...(Array.isArray(p.wants) && { wants: objects(p.wants).filter((w) => typeof w.key === 'string').map((w) => ({ key: w.key, ...texts(w, ['name', 'category']), ...(isObj(w.origin) && { origin: leaves(w.origin) }) })) }) }))));
   fix('tags', isObj, (v) => byGame(v, (map) => eachValue(map, (x) => (isObj(x) && (x.tags === undefined || (Array.isArray(x.tags) && x.tags.every((t) => typeof t === 'string')))
     ? { ...flat(x, 'tags'), ...texts(x, ['note']) } : null))));
   fix('gacha', isObj, (v) => byGame(v, (list) => objects(list).filter((a) => isObj(a.account) && a.account.id && leaf(a.account.id) && Array.isArray(a.records)).map((a) => ({
@@ -480,7 +483,7 @@ function applyImport(userDataDir, settings, raw, sections, { settingKeys, defaul
     for (const [g, list] of Object.entries(data.presets)) {
       if (!GAME_ID.test(g) || !Array.isArray(list)) continue;
       const byId = new Map((all[g] || []).map((p) => [p.id, p]));
-      for (const p of list) byId.set(p.id, p);
+      for (const p of list) if (!(p.id === BACKUP_ID && byId.has(BACKUP_ID))) byId.set(p.id, p); // 「套用前的狀態」是各台電腦自己的
       all[g] = [...byId.values()];
     }
     stage(f.presets, all, 1);

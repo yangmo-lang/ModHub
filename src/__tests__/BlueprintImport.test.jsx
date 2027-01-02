@@ -63,7 +63,7 @@ describe('blueprintSaved', () => {
 
 describe('BlueprintImport', () => {
   it('貼上文字加入清單、匯入、顯示結果並保留清單', async () => {
-    render(<BlueprintImport showToast={() => {}} onConvert={() => {}} />);
+    render(<BlueprintImport showToast={() => {}} />);
     fireEvent.change(screen.getByLabelText('藍圖碼或攻略文字'), { target: { value: `分享码${CN} 请复制` } });
     fireEvent.click(screen.getByText('加入清單'));
     const go = await screen.findByText('匯入到遊戲（1）');
@@ -79,18 +79,18 @@ describe('BlueprintImport', () => {
 
   it('別的伺服器的碼：提示、可轉換、不能匯入', async () => {
     addCodes([CN, GL]);
-    const onConvert = vi.fn();
-    render(<BlueprintImport showToast={() => {}} onConvert={onConvert} />);
+    const onConvertAll = vi.fn();
+    render(<BlueprintImport showToast={() => {}} onConvertAll={onConvertAll} />);
     expect(await screen.findByText(/有 1 個藍圖碼是其他伺服器的/)).toBeTruthy();
     expect(screen.getByText('匯入到遊戲（2）').disabled).toBe(true);
     fireEvent.click(screen.getByText('轉換'));
-    expect(onConvert).toHaveBeenCalledWith(GL, 'asia');
+    expect(onConvertAll).toHaveBeenCalledWith([expect.objectContaining({ code: GL })], 'cn');
   });
 
   it('全部轉換：把別服的碼照順序帶名稱交出去；清單隨排隊轉換更新', async () => {
     addCodes([{ code: GL, label: '甲' }, CN, { code: 'EFO01zzzzzzzz', label: '乙' }]);
     const onConvertAll = vi.fn();
-    render(<BlueprintImport showToast={() => {}} onConvert={() => {}} onConvertAll={onConvertAll} />);
+    render(<BlueprintImport showToast={() => {}} onConvertAll={onConvertAll} />);
     fireEvent.click(await screen.findByText('全部轉換（2）'));
     expect(onConvertAll).toHaveBeenCalledWith([{ code: GL, label: '甲' }, { code: 'EFO01zzzzzzzz', label: '乙' }], 'cn');
     replaceCode(GL, 'EF01newcode123');
@@ -101,7 +101,7 @@ describe('BlueprintImport', () => {
   it('MaaEnd 沒準備好：顯示原因、按鈕停用', async () => {
     addCodes([CN]);
     api.meImportState.mockResolvedValue({ running: false, region: '', ready: false, reason: '找不到 MaaEnd' });
-    render(<BlueprintImport showToast={() => {}} onConvert={() => {}} />);
+    render(<BlueprintImport showToast={() => {}} />);
     expect(await screen.findByText('找不到 MaaEnd')).toBeTruthy();
     expect(screen.getByText('匯入到遊戲（1）').disabled).toBe(true);
   });

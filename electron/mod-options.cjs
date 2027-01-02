@@ -49,7 +49,7 @@ function explicitNamespace(text) {
 /** 變數在 d3dx_user.ini 的名稱：$\<namespace>\<變數>（namespace 預設是 ini 相對 XXMI 遊戲資料夾的路徑），小寫比對 */
 function userKey(importerDir, iniPath, text, name) {
   // 停用中的 MOD（DISABLED_ 前綴）在遊戲裡是用啟用後的路徑記，比對時去掉前綴
-  const ns = explicitNamespace(text) || path.relative(importerDir, iniPath).split(path.sep).map((s) => s.replace(/^DISABLED_/i, '')).join('\\');
+  const ns = explicitNamespace(text) || cleanSegs(path.relative(importerDir, iniPath)).join('\\');
   return `$\\${ns}\\${name.replace(/^\$/, '')}`.toLowerCase();
 }
 
@@ -243,7 +243,7 @@ function restoredIni(ini, orig) {
 
 /**
  * 有改過的 ini（有 .modhub-orig 備份）→ 還原；回傳還原的檔數
- * 給 importerDir 時，d3dx_user.ini 裡這些 ini 的 persist 變數也改回原本 ini 的值（不然遊戲照樣用改過的值）
+ * 給 importerDir 時，d3dx_user.ini 裡這次還原的 persist 變數也改回原本的值（不然遊戲照樣用改過的值）；沒在這裡改過、只在遊戲裡切換過的不動
  */
 function resetOptions(modDir, importerDir) {
   let n = 0;
@@ -255,6 +255,8 @@ function resetOptions(modDir, importerDir) {
       if (e.isDirectory() && depth < 6) walk(full, depth + 1);
       else if (e.isFile() && e.name.endsWith(ORIG_EXT)) {
         const ini = full.slice(0, -ORIG_EXT.length);
+        let before = new Map();
+        try { before = new Map(parseConstants(decodeIni(fs.readFileSync(ini))).map((c) => [c.name.toLowerCase(), c.value])); } catch {}
         replaceIni(ini, restoredIni(ini, fs.readFileSync(full)));
         unlock(full);
         fs.rmSync(full, { force: true });
@@ -262,7 +264,7 @@ function resetOptions(modDir, importerDir) {
         if (importerDir) {
           try {
             const text = decodeIni(fs.readFileSync(ini));
-            const values = new Map(parseConstants(text).filter((c) => c.persist && NUM_RE.test(c.value)).map((c) => [c.name.toLowerCase(), c.value]));
+            const values = new Map(parseConstants(text).filter((c) => c.persist && NUM_RE.test(c.value) && before.get(c.name.toLowerCase()) !== c.value).map((c) => [c.name.toLowerCase(), c.value]));
             syncUserIni(importerDir, ini, text, values);
           } catch {}
         }
@@ -271,6 +273,59 @@ function resetOptions(modDir, importerDir) {
   };
   walk(modDir, 0);
   return n;
+}
+
+/**
+ * MOD 改名或搬移後，遊戲記住的造型（d3dx_user.ini 的 `$\\<ini 路徑>\\變數`）跟著換路徑，不然會變回預設的樣子
+ * ini 自己寫 namespace 的不看路徑，不用動。遊戲開著的話，結束時可能會寫回舊的
+ * @param moves [{ oldPath, newPath }]
+ * @returns 改了幾行
+ */
+function followUserIni(importerDir, moves) {
+  const inside = (p) => { const r = path.relative(importerDir, p); return r && !r.startsWith('..') && !path.isAbsolute(r); };
+  const key = (p) => cleanSegs(path.relative(importerDir, p)).join('\\');
+  const pairs = (moves || []).filter((m) => inside(m.oldPath) && inside(m.newPath))
+    .map((m) => ({ from: `$\\${key(m.oldPath)}\\`.toLowerCase(), to: `$\\${asciiLower(key(m.newPath))}\\`, newPath: m.newPath })).filter((x) => x.from !== x.to.toLowerCase());
+  if (!pairs.length) return 0;
+  const arrived = pairs.map((x) => x.to.toLowerCase()); // 兩個互換位置時，舊位置現在是另一個
+  const uf = path.join(importerDir, 'd3dx_user.ini');
+  let text;
+  try { text = fs.readFileSync(uf, 'latin1'); } catch { return 0; }
+  const lines = text.split(/(\r?\n)/);
+  const taken = new Map(); // 換過去的鍵 → 行
+  for (let i = 0; i < lines.length; i += 2) {
+    const m = /^(\s*)(\$\\[^=]+?)(\s*=.*)$/.exec(lines[i]);
+    if (!m) continue;
+    const raw = Buffer.from(m[2], 'latin1').toString('utf8');
+    const low = raw.toLowerCase();
+    const hit = pairs.find((x) => low.startsWith(x.from));
+    if (!hit || low.length !== raw.length) continue;
+    // 位置看起來一樣的不一定是搬走的那一個（DISABLED_甲 旁邊還有 甲）：那個 ini 真的在新位置、舊位置沒有了才改
+    const ini = low.slice(hit.from.length).split('\\').slice(0, -1);
+    if (!findIni(hit.newPath, ini)) continue;
+    if (!arrived.includes(hit.from) && findIni(importerDir, low.slice(2).split('\\').slice(0, -1))) continue;
+    const next = hit.to + raw.slice(hit.from.length);
+    lines[i] = `${m[1]}${Buffer.from(next, 'utf8').toString('latin1')}${m[3]}`;
+    taken.set(next.toLowerCase(), i);
+  }
+  if (!taken.size) return 0;
+  // 新位置以前放過別的 MOD 留下的同名紀錄：拿掉，不然不知道遊戲會用哪一個
+  for (let i = 0; i < lines.length; i += 2) {
+    const m = /^\s*(\$\\[^=]+?)\s*=/.exec(lines[i]);
+    const at = m && taken.get(userIniKey(m[1]));
+    if (m && at !== undefined && at !== i) { lines[i] = ''; if (i + 1 < lines.length) lines[i + 1] = ''; }
+  }
+  replaceIni(uf, Buffer.from(lines.join(''), 'latin1'));
+  return taken.size;
+}
+const DISABLED_RE = /^DISABLED[_\s]*/i;
+const cleanSegs = (rel) => rel.split(path.sep).map((s) => s.replace(DISABLED_RE, ''));
+const asciiLower = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase()); // 3DMigoto 的寫法不確定會不會轉其他字母，照原樣
+/** dir 底下有沒有這個檔案：segs 是小寫、不含 DISABLED_ 的路徑 */
+function findIni(dir, segs) {
+  let names;
+  try { names = fs.readdirSync(dir); } catch { return false; }
+  return names.some((n) => n.replace(DISABLED_RE, '').toLowerCase() === segs[0] && (segs.length === 1 || findIni(path.join(dir, n), segs.slice(1))));
 }
 
 /**
@@ -322,4 +377,4 @@ function hasEdits(modDir) {
   return found;
 }
 
-module.exports = { parseConstants, explicitNamespace, userKey, modOptions, setOption, resetOptions, carryOptions, hasEdits, ORIG_EXT };
+module.exports = { parseConstants, explicitNamespace, userKey, modOptions, setOption, resetOptions, followUserIni, carryOptions, hasEdits, ORIG_EXT };

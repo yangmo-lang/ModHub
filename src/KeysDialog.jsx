@@ -216,7 +216,7 @@ export default function KeysDialog({ gameId, mod, onClose, compact = false, onTr
                 return (
                   <div key={c.section} className="ctl-row" title={`${c.section} · ${c.variable}`}>
                     <div className="ctl-head">
-                      <b>{c.label}</b><ZhLabel gameId={gameId} text={c.label} />
+                      <b>{c.label}</b>{!compact && <ZhLabel gameId={gameId} text={c.label} />}
                       <code>{c.variable.replace(/^\$/, '')}</code>
                       <span className="ctl-val">{fmt(v)}{c.value === null && c.default !== null ? '（預設）' : ''}</span>
                     </div>

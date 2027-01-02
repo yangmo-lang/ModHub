@@ -8,7 +8,7 @@ const DONE = 'MaaEnd 已跑完匯入，請到遊戲的共享藍圖確認';
 const NOT_DONE = 'MaaEnd 沒有跑完匯入，請到遊戲的共享藍圖確認，或打開 MaaEnd 看紀錄';
 
 /** 把清單裡的藍圖碼交給 MaaEnd 貼進遊戲 */
-export default function BlueprintImport({ showToast, modeSwitch, onConvert, onConvertAll }) {
+export default function BlueprintImport({ showToast, modeSwitch, onConvertAll }) {
   const [list, setList] = useState(loadList);
   const [cleared, setCleared] = useState(null); // 清空前的備份，誤點可一鍵復原
   const [copied, setCopied] = useState('');
@@ -239,7 +239,7 @@ export default function BlueprintImport({ showToast, modeSwitch, onConvert, onCo
                 <button className="btn small ghost" disabled={idx === list.length - 1} onClick={() => setList(moveItem(idx, idx + 1))} title="下移" aria-label="下移">↓</button>
                 <button className="btn small" onClick={() => toggleSave(x)} aria-pressed={savedCodes.has(x.code)} title={savedCodes.has(x.code) ? '取消個人收藏' : '加入個人收藏'}>{savedCodes.has(x.code) ? '★' : '☆'}</button>
                 <button className={`btn small ${copied === x.code ? 'primary' : ''}`} onClick={() => copyCode(x.code)}>{copied === x.code ? '已複製' : '複製'}</button>
-                {isWrong(x.code) && <button className="btn small" onClick={() => onConvert(x.code, x.code.startsWith('EF01') ? 'cn' : 'asia')}>轉換</button>}
+                {isWrong(x.code) && <button className="btn small" onClick={() => onConvertAll([x], state.region)}>轉換</button>}
                 <button className="btn small" onClick={() => remove(x.code)}>移除</button>
               </span>
             </div>

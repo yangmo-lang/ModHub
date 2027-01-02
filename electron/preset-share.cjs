@@ -8,7 +8,7 @@ const cleanName = (n) => String(n || '').replace(/^DISABLED_/i, '');
  * @param mods [{ key, name, category, origin }]（目前的 MOD，用來帶出來源）
  */
 function buildShare(gameId, preset, mods, now = Date.now()) {
-  const byKey = new Map(mods.map((m) => [m.key, m]));
+  const byKey = new Map([...(preset.wants || []), ...mods].map((m) => [m.key, m])); // 匯入後還沒裝的，來源照樣帶出去
   return {
     app: 'ModHub',
     kind: 'preset',
@@ -81,6 +81,9 @@ function presetKeys(matched) {
   return [...new Set(matched.map((m) => m.localKey || m.key))].sort();
 }
 
+/** 還沒裝的：記下來源，裝好後才對得上（資料夾名稱通常和分享的人不一樣） */
+const wantsOf = (matched) => matched.filter((m) => !m.localKey).map((m) => ({ key: m.key, name: m.name, category: m.category, ...(m.origin && { origin: m.origin }) }));
+
 const safeFileName = (s) => String(s).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 60) || 'preset';
 
-module.exports = { FORMAT, buildShare, validateShare, matchShare, presetKeys, safeFileName };
+module.exports = { FORMAT, buildShare, validateShare, matchShare, presetKeys, wantsOf, safeFileName };

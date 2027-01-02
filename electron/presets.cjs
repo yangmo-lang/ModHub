@@ -65,7 +65,7 @@ function applyPlan(modsRoot, plan, setEnabled = (p, on) => setModEnabled(modsRoo
 }
 
 // ---------- 儲存 ----------
-// 檔案：<userData>/presets.json → { [gameId]: [{ id, name, enabled: [key], createdAt, updatedAt, auto? }] }
+// 檔案：<userData>/presets.json → { [gameId]: [{ id, name, enabled: [key], createdAt, updatedAt, auto?, wants?: 匯入時還沒裝的 }] }
 
 function createStore(file) {
   const readAll = () => {
@@ -90,12 +90,12 @@ function createStore(file) {
       const all = readJson(file, () => ({}), { validate: isObject, soft: true });
       return (gameId) => pick(all, gameId);
     },
-    create(gameId, name, enabled) {
+    create(gameId, name, enabled, wants = []) {
       const items = list(gameId);
       const title = cleanTitle(name);
       if (items.some((p) => !p.auto && p.name === title)) throw new Error(`已有同名組合：${title}`);
       const now = Date.now();
-      const p = { id: crypto.randomUUID(), name: title, enabled: [...enabled], createdAt: now, updatedAt: now };
+      const p = { id: crypto.randomUUID(), name: title, enabled: [...enabled], createdAt: now, updatedAt: now, ...(wants.length && { wants }) };
       save(gameId, [...items, p]);
       return p;
     },
@@ -109,6 +109,7 @@ function createStore(file) {
         if (items.some((p, j) => j !== i && !p.auto && p.name === next.name)) throw new Error(`已有同名組合：${next.name}`);
       }
       if (patch.enabled) next.enabled = [...patch.enabled];
+      if (patch.wants) { if (patch.wants.length) next.wants = patch.wants; else delete next.wants; } else if (patch.enabled) delete next.wants; // 用目前狀態覆蓋過就不用再找
       items[i] = next;
       save(gameId, items);
       return next;

@@ -59,7 +59,11 @@ export default function Blueprint({ showToast }) {
     const route = region === 'cn'
       ? { source: last.source !== 'cn' ? last.source : 'asia', target: 'cn' }
       : { source: 'cn', target: last.target !== 'cn' ? last.target : 'asia' };
-    if (!convertQueue.load(items, route)) showToast('排隊轉換正在進行中，先等它做完或按「停止」', 'error');
+    // 一個一個按「轉換」：前面按的還沒轉就接在後面
+    const q = convertQueue.get();
+    const same = q.route.source === route.source && q.route.target === route.target;
+    const before = items.length === 1 && same ? q.items.filter((x) => x.status === 'waiting' && x.code !== items[0].code) : [];
+    if (!convertQueue.load([...before, ...items], route)) showToast('排隊轉換正在進行中，先等它做完或按「停止」', 'error');
     setPrefill(null);
     pick('convert');
   };
@@ -73,7 +77,7 @@ export default function Blueprint({ showToast }) {
     </div>
   );
   if (mode === 'sites') return <BlueprintSites showToast={showToast} modeSwitch={modeSwitch} onConvert={toConvert} />;
-  if (mode === 'import') return <BlueprintImport showToast={showToast} modeSwitch={modeSwitch} onConvert={toConvert} onConvertAll={toConvertAll} />;
+  if (mode === 'import') return <BlueprintImport showToast={showToast} modeSwitch={modeSwitch} onConvertAll={toConvertAll} />;
   if (mode === 'saved') return <BlueprintSaved showToast={showToast} modeSwitch={modeSwitch} onConvert={toConvert} />;
   return mode === 'convert'
     ? <BlueprintConvert showToast={showToast} modeSwitch={modeSwitch} prefill={prefill} />

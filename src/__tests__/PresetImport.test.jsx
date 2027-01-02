@@ -17,7 +17,7 @@ describe('匯入分享的組合', () => {
     render(<ImportView importing={importing} setImporting={() => {}} busy={false} err="" onCreate={onCreate} onDownload={onDownload} onCancel={() => {}} />);
     expect(screen.getByText(/本機已有 1 個、可以從線上下載 1 個、找不到 1 個/)).toBeTruthy();
     expect(screen.getAllByText(/^(已有|可下載|找不到)$/).map((e) => e.textContent)).toEqual(['可下載', '找不到', '已有']);
-    fireEvent.click(screen.getByText('下載缺少的 1 個'));
+    fireEvent.click(screen.getByText('建立並下載缺少的 1 個'));
     fireEvent.click(screen.getByText('建立組合'));
     expect(onDownload).toHaveBeenCalled();
     expect(onCreate).toHaveBeenCalled();

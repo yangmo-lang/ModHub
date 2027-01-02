@@ -69,6 +69,7 @@ function createLocalTranslate({ userData, emit = () => {}, download = net.downlo
         before += f.size;
         job.received = before;
       }
+      job.ac.signal.throwIfAborted(); // 最後一步才按取消的也算
       fs.writeFileSync(mark(lang), JSON.stringify({ version: packs[lang].version }));
     })().catch((e) => {
       fs.rmSync(dirOf(lang), { recursive: true, force: true }); // 不留半份

@@ -7,7 +7,7 @@ const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const { createLocalTranslate, PACKS } = require('../electron/local-translate.cjs');
-const { translateLocal, langOf, nameToText } = require('../electron/translate.cjs');
+const { translateLocal, translateTitles, langOf, nameToText } = require('../electron/translate.cjs');
 const { register } = require('../electron/translate-main.cjs');
 
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
@@ -94,7 +94,11 @@ test('vendor 的翻譯引擎和記下的雜湊值一致', () => {
 });
 
 test('語言判斷：日文、英文可以翻，其他用英文字母的語言不行', () => {
-  assert.equal(langOf('設計図の一覧'), 'ja');
+  assert.equal(langOf('設計図の一覧', 'ja'), 'ja');
+  assert.equal(langOf('流螢の泳裝'), 'zh');
+  assert.equal(langOf('おすすめ設計図'), 'ja');
+  for (const s of ['Nova roupa preta', 'Este mod altera a roupa da personagem', 'Instale na pasta Mods', 'Firefly Vestido Rojo']) assert.equal(langOf(s), '', s);
+  for (const s of ['Support me here: https://www.patreon.com/abc', 'Press DEL or E to cycle, O to close', 'Press Ctrl+E / Ctrl+O', 'Hello 世界 players, this is fast.', 'Dan Heng outfit']) assert.equal(langOf(s), 'en', s);
   assert.equal(langOf('設計図一覧'), 'zh');
   assert.equal(langOf('設計図一覧', 'ja'), 'ja');
   assert.equal(langOf('Press H to toggle the hat'), 'en');
@@ -147,7 +151,7 @@ test('IPC：標題認得所屬角色的部分名字；沒裝時回空字串；�
   await assert.rejects(async () => h['translate:page'](null, ['a']), /還沒有下載/);
   on = true;
   const list = [{ name: 'AyakaMaid', charId: 7 }, { name: 'Robin Maid', charId: 8 }, { name: 'Robin Maid' }];
-  assert.deepEqual(await h['translate:names'](null, 'GIMI', list), ['神里綾華Maid', '知更鳥Maid', '']);
+  assert.deepEqual(await h['translate:names'](null, 'GIMI', list), ['神里綾華女僕', '知更鳥女僕', 'Robin女僕']);
   const before = calls;
   await h['translate:names'](null, 'GIMI', list);
   assert.equal(calls, before, '翻過的不重翻');
@@ -184,4 +188,40 @@ test('停掉之後排隊的不會再開執行緒', async (t) => {
   await bad;
   assert.equal(l.running(), false);
   assert.ok(FakeWorker.made - before <= 1);
+});
+
+test('標題：用語表、分段、括號裡的 | 不拆；按鍵代號不翻', async () => {
+  const e = engine({ run: async (_l, t) => t });
+  const go = async (s) => (await translateTitles([nameToText(s)], { engine: e, terms: { en: [{ src: 'Firefly', zh: '流螢' }] } }))[0];
+  assert.equal(await go('Firefly Maid Outfit | Censor Remover'), '流螢女僕裝｜解除遮蔽');
+  assert.equal(await go('Firefly - Menu (Nude | Vanilla)'), '流螢 - 選單(全裸|原版)');
+  assert.equal(await go('Outlines (12.03 v3.4.0)'), '描邊(12.03)');
+  assert.equal(await go('RabbitFX'), 'RabbitFX');
+  assert.equal(nameToText('VK_UP'), '');
+});
+
+test('按鍵表一格一格翻，不會對錯位', async () => {
+  const e = engine({ run: async (_l, t) => t.slice().reverse().reverse() });
+  assert.deepEqual(await translateLocal(['↑:Hat         ←:Cloak             →:Fur'], { engine: e }), ['↑:帽子         ←:斗篷             →:毛皮']);
+});
+
+test('代號不會撞到原文的 Xbox 1、GTX 1；變數與組合鍵不動；中英並列一行一行翻', async () => {
+  const e = engine({ run: async (_l, t) => t });
+  const terms = { en: [{ src: 'Firefly', zh: '流螢' }] };
+  const go = async (s) => (await translateLocal([s], { engine: e, terms }))[0];
+  assert.equal(await go('Xbox 1 toggle for Firefly'), 'Xbox 1 toggle for流螢');
+  assert.equal(await go('press X 1 time Firefly'), 'press X 1 time流螢');
+  assert.equal(await go('Use $hair or Ctrl+H now'), 'Use $hair or Ctrl+H now');
+  assert.equal(await go('感谢 小明 支持我的作品\nHi Firefly'), '感謝 小明 支持我的作品\nHi流螢');
+  const dots = engine({ run: async (_l, t) => t.map(() => '艾·斯·特· ·') });
+  assert.deepEqual(await translateLocal(['Zxcv qwer'], { engine: dots }), ['Zxcv qwer']);
+});
+
+test('下載到最後一步才取消：不會裝上去', async (t) => {
+  const dir = tmp(t);
+  let l;
+  const download = async (_u, dest) => { fs.writeFileSync(dest, ZST); l.cancel('ja'); };
+  l = createLocalTranslate({ userData: () => dir, packs, download, WorkerImpl: fake() });
+  await l.install('ja');
+  assert.equal(l.installed('ja'), false);
 });

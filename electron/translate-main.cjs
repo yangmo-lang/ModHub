@@ -1,10 +1,10 @@
 // 離線翻譯的 IPC：下載與移除模型、翻譯標題與按鍵說明、翻譯藍圖網站的網頁文字
 const { createLocalTranslate } = require('./local-translate.cjs');
-const { translateLocal, nameToText, isAmbiguous } = require('./translate.cjs');
+const { translateLocal, translateTitles, nameToText, isAmbiguous } = require('./translate.cjs');
 const i18n = require('./i18n/main.cjs');
 
 const MAX_TEXTS = 200;
-const MAX_LEN = 2000;
+const MAX_LEN = 10000;
 const CACHE_MAX = 3000;
 
 /**
@@ -15,7 +15,8 @@ function register(ipcMain, { userData, emit, characters = () => [], local = crea
   const cache = new Map(); // 標題與網頁文字；重複出現的很多
   let endfield = null;
   const termsOf = (gameId) => {
-    const names = characters(gameId).filter((c) => c.en?.length >= 3).map((c) => ({ src: c.en, zh: c.nameTw || c.name }));
+    // 別名：Fuxuan、YaeMiko、Ayaka 這些寫法
+    const names = characters(gameId).flatMap((c) => [c.en, ...(c.aliases || []).filter((a) => /^[a-z0-9]{4,}$/.test(a))].filter((s) => s?.length >= 2).map((src) => ({ src, zh: c.nameTw || c.name, cased: src.length < 3 })));
     const out = { en: names.filter((n) => !isAmbiguous(n.src)), ja: [] };
     if (gameId === 'EFMI') {
       endfield = endfield || require('./data/endfield-terms.json');
@@ -34,12 +35,12 @@ function register(ipcMain, { userData, emit, characters = () => [], local = crea
   const remember = (k, v) => { if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value); cache.set(k, v); };
 
   /** 翻不了的（語言不支援、沒裝模型）回 null */
-  async function translate(gameId, texts, { hint = '', chars = [] } = {}) {
-    const keys = texts.map((t, i) => `${gameId}|${chars[i] ?? ''}|${hint}|${t}`);
+  async function translate(gameId, texts, { hint = '', chars = [], title = false } = {}) {
+    const keys = texts.map((t, i) => `${title ? 'T' : ''}${gameId}|${chars[i] ?? ''}|${hint}|${t}`);
     const todo = [...new Map(keys.map((k, i) => [k, i])).entries()].filter(([k]) => !cache.has(k));
     const found = new Map();
     if (todo.length) {
-      const r = await translateLocal(todo.map(([, i]) => texts[i]), { engine: local, terms: termsOf(gameId), hint, extra: todo.map(([, i]) => ownName(gameId, chars[i])) });
+      const r = await (title ? translateTitles : translateLocal)(todo.map(([, i]) => texts[i]), { engine: local, terms: termsOf(gameId), hint, extra: todo.map(([, i]) => ownName(gameId, chars[i])) });
       todo.forEach(([k], i) => { found.set(k, r[i]); if (r[i] !== null) remember(k, r[i]); });
     }
     return keys.map((k) => found.get(k) ?? cache.get(k) ?? null);
@@ -56,7 +57,7 @@ function register(ipcMain, { userData, emit, characters = () => [], local = crea
     const items = (Array.isArray(list) ? list : []).slice(0, MAX_TEXTS).map((x) => ({ text: nameToText(String(x?.name || '').slice(0, 300)), charId: x?.charId }));
     if (!canUse()) return items.map(() => '');
     const use = items.filter((x) => x.text);
-    const r = await translate(String(gameId), use.map((x) => x.text), { chars: use.map((x) => x.charId) });
+    const r = await translate(String(gameId), use.map((x) => x.text), { chars: use.map((x) => x.charId), title: true });
     const map = new Map(use.map((x, i) => [x, r[i] && r[i] !== x.text ? r[i] : '']));
     return items.map((x) => map.get(x) || '');
   });

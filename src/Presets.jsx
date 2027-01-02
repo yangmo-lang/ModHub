@@ -87,8 +87,11 @@ export default function Presets({ gameId, gameName, enabledCount, mods = [], onC
     setImporting(null);
     showToast(`已建立組合「${p.name}」（${p.count} 個 MOD）`);
   });
-  const downloadMissing = () => run(async () => {
+  // 先建立再下載：只下載就關掉的話，組合要重新匯入；裝好後套用時會自己對上
+  const createAndDownload = () => run(async () => {
     const todo = importing.items.filter((m) => m.status === 'download');
+    const p = await api.presetImportCreate(gameId, importing.name);
+    setImporting(null);
     let ok = 0;
     const fails = [];
     for (const m of todo) {
@@ -98,7 +101,7 @@ export default function Presets({ gameId, gameName, enabledCount, mods = [], onC
         ok++;
       } catch (e) { fails.push(`${m.name}：${errText(e)}`); }
     }
-    showToast(fails.length ? `開始下載 ${ok} 個，${fails.length} 個失敗：${fails[0]}` : `開始下載 ${ok} 個 MOD，下載完會請你確認安裝位置`, fails.length ? 'error' : 'info');
+    showToast(fails.length ? `已建立「${p.name}」，開始下載 ${ok} 個，${fails.length} 個失敗：${fails[0]}` : `已建立「${p.name}」，開始下載 ${ok} 個 MOD，下載完會請你確認安裝位置`, fails.length ? 'error' : 'info');
   });
 
   const [showAllKeys, setShowAllKeys] = useState(false);
@@ -131,7 +134,7 @@ export default function Presets({ gameId, gameName, enabledCount, mods = [], onC
         <h3>預設組合 · {gameName}</h3>
         {importing ? (
           <ImportView importing={importing} setImporting={setImporting} busy={busy} err={err}
-            onCreate={createImported} onDownload={downloadMissing} onCancel={() => setImporting(null)} />
+            onCreate={createImported} onDownload={createAndDownload} onCancel={() => setImporting(null)} />
         ) : confirm ? (
           <>
             <p className="ps-hint">套用「{confirm.preset.name}」：組合裡的 MOD 會啟用，其他 MOD 會停用（只改資料夾名稱的 DISABLED_ 前綴，可以隨時切回）。</p>
@@ -253,12 +256,12 @@ export function ImportView({ importing, setImporting, busy, err, onCreate, onDow
           </div>
         ))}
       </div>
-      <small className="card-meta">「下載」會一個個開始下載，下載完照平常的流程確認安裝位置。建立的組合包含所有 MOD；還沒裝的會在套用時列為找不到，裝好後可以按「覆蓋」更新。</small>
+      <small className="card-meta">下載完照平常的流程確認安裝位置。建立的組合包含所有 MOD；還沒裝的在套用時會列為找不到，裝好後會自動對上。</small>
       {err && <div className="error-text">{err}</div>}
       <div className="row end">
         <button className="btn ghost" onClick={onCancel} disabled={busy}>取消</button>
-        {count('download') > 0 && <button className="btn" onClick={onDownload} disabled={busy}>下載缺少的 {count('download')} 個</button>}
-        <button className="btn primary" onClick={onCreate} disabled={busy || !importing.name.trim()}>建立組合</button>
+        {count('download') > 0 && <button className="btn primary" onClick={onDownload} disabled={busy || !importing.name.trim()}>建立並下載缺少的 {count('download')} 個</button>}
+        <button className={`btn ${count('download') > 0 ? '' : 'primary'}`} onClick={onCreate} disabled={busy || !importing.name.trim()}>建立組合</button>
       </div>
     </>
   );

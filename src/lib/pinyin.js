@@ -3,11 +3,13 @@
 let convert = null;
 let loading = null;
 const cache = new Map();
-const MAX_LEN = 16; // 只給名稱用，整句話轉拼音沒有用
+const MAX_LEN = 16; // 一段中文最長取這麼多字：只給名稱用，整句話轉拼音沒有用
+// 套件會讀錯的名稱
+const FIX = { 重雲: 'chóng yún', 重云: 'chóng yún', 仇遠: 'qiú yuǎn', 仇远: 'qiú yuǎn', 音樂: 'yīn yuè', 卡繆: 'kǎ miù' };
 const MAX = 5000;
 
 export function loadPinyin() {
-  loading = loading || import('pinyin-pro').then((m) => { convert = m.pinyin; }).catch(() => { loading = null; });
+  loading = loading || import('pinyin-pro').then((m) => { m.customPinyin(FIX); convert = m.pinyin; }).catch(() => { loading = null; });
   return loading;
 }
 /** 點進任何搜尋框就先載好，打完字時已經能用 */
@@ -22,9 +24,9 @@ export function preloadOnSearch(doc = document) {
 
 function syllables(text) {
   const s = String(text || '');
-  if (!s || s.length > MAX_LEN || !/\p{Script=Han}/u.test(s)) return null;
   if (cache.has(s)) return cache.get(s);
-  const parts = convert(s, { toneType: 'none', type: 'array', v: true }).map((p) => p.toLowerCase());
+  // 名稱裡的中文一段一段轉，後面接的英文、版本號不管
+  const parts = (s.match(/\p{Script=Han}+/gu) || []).filter((x) => x.length <= MAX_LEN).flatMap((x) => convert(x, { toneType: 'none', type: 'array', v: true }));
   if (cache.size >= MAX) cache.clear();
   cache.set(s, parts);
   return parts;
@@ -39,7 +41,7 @@ export function pinyinHit(q, names) {
   if (!convert) { loadPinyin(); return false; }
   return names.some((name) => {
     const p = syllables(name);
-    if (!p) return false;
+    if (!p.length) return false;
     for (let i = 0; i < (q.length > 2 ? p.length : 1); i++) {
       const rest = p.slice(i);
       if (rest.map((x) => x[0]).join('').startsWith(q) || rest.join('').startsWith(q)) return true;

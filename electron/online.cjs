@@ -244,12 +244,19 @@ function register(ipcMain, ctx) {
     const glossary = chars.map((c) => ({ en: c.en, zh: c.nameTw || c.name, primary: primaryId !== null && String(c.id) === primaryId }));
     const out = [];
     const list = (Array.isArray(texts) ? texts : []).slice(0, 40).map((t) => String(t || '').slice(0, 20000));
-    // 裝了離線翻譯就不連網；翻不了的語言或引擎出錯時照舊用 Google
-    const offline = ctx.offline?.()?.canUse() ? await ctx.offline().translate(gameId, list, { chars: list.map(() => primaryId) }).catch((e) => { console.warn('離線翻譯失敗：', e); return []; }) : [];
-    for (const [i, t] of list.entries()) {
-      const lang = translator.langOf(t);
-      if (offline[i] != null && lang !== 'zh' && t.trim()) { out.push({ text: offline[i], lang, engine: 'local' }); continue; }
-      out.push(await translator.translate(t, { glossary, to: require('./i18n/main.cjs').lang() === 'en' ? 'en' : 'zh-TW' }));
+    // 長篇說明 Google 翻得比較好；連不上、被限制時才用離線翻譯（有裝的話）
+    let down = null;
+    for (const t of list) {
+      try {
+        if (down && !translator.isChinese(t)) throw down;
+        out.push(await translator.translate(t, { glossary, to: require('./i18n/main.cjs').lang() === 'en' ? 'en' : 'zh-TW' }));
+      } catch (e) {
+        down = e; // 同一頁剩下的不用再一個一個等逾時
+        const offline = ctx.offline?.();
+        const [zh] = offline?.canUse() ? await offline.translate(gameId, [t], { chars: [primaryId] }).catch(() => [null]) : [null];
+        if (zh == null) throw e;
+        out.push({ text: zh, lang: translator.langOf(t), engine: 'local' });
+      }
     }
     return out;
   });

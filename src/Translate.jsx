@@ -54,9 +54,9 @@ export function TranslateSettings() {
   return (
     <div className="update-settings">
       <b>翻譯</b>
-      <span className="card-meta">下載後在這台電腦上翻譯，文字不會送到網路。用在線上 MOD 的標題與說明、MOD 的按鍵說明、藍圖網站（日文、英文）。</span>
+      <span className="card-meta">下載後在這台電腦上翻譯，不連網。用在線上 MOD 的標題、MOD 的按鍵說明、藍圖網站（日文、英文）。</span>
       <TranslatePacks />
-      <span className="card-meta">使用 Firefox 的翻譯引擎 Bergamot（MPL-2.0），檔案從 Mozilla 下載。沒下載時，MOD 說明用 Google 翻譯。</span>
+      <span className="card-meta">使用 Firefox 的翻譯引擎 Bergamot（MPL-2.0），檔案從 Mozilla 下載。MOD 的長篇說明用 Google 翻譯（譯文較好），連不上時改用這裡的。</span>
     </div>
   );
 }

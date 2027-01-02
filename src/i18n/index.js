@@ -35,7 +35,7 @@ export const searchable = (...parts) => {
   return `${tr.lang === 'zh-TW' ? s : `${s} ${list.map((p) => tr.t(p)).join(' ')}`}`.toLowerCase();
 };
 /** 名稱裡有沒有 q（已是小寫）；中文名稱也可以打拼音（英文介面不用） */
-export const nameHit = (q, ...parts) => searchable(...parts).includes(q) || (tr.lang !== 'en' && pinyinHit(q, parts.filter(Boolean).map(String)));
+export const nameHit = (q, ...parts) => searchable(...parts).includes(q) || (tr.lang !== 'en' && pinyinHit(q.replace(/\s+/g, ''), parts.filter(Boolean).map(String)));
 
 const split = (text) => text.split(/\{(\d+)\}/);
 /** 文字和變數、元素混在一起的句子：key 是「今天完成 {0} 項」，整句翻才有正確的語序 */

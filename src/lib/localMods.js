@@ -136,7 +136,7 @@ export function passFacet(facet, meta) {
 export function splitCategories(data, { q = '', sort = 'release', facet = EMPTY_FACET } = {}) {
   const mods = data.mods || [];
   const known = tagIndex(mods);
-  const matchQ = (c) => !q || matchesQuery(`${c.name} ${c.displayName} ${c.character?.en || ''}`, q)
+  const matchQ = (c) => !q || matchesQuery(`${c.name} ${c.displayName} ${c.character?.en || ''}`, q, { names: [c.displayName, c.name] })
     // 和右側清單用同一套比對（含 #標籤 與備註），不然開了側欄篩選時搜標籤會把所有分類濾掉
     || mods.some((m) => m.category === c.name && matchesQuery(modText(m), q, { tags: m.tags, known, names: [m.name, m.categoryTw] }));
   const real = (data.categories || []).filter((c) => !c.virtual);

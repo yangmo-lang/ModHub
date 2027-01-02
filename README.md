@@ -241,7 +241,7 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 - 變數有 `persist` 時，遊戲記住的值存在 XXMI 的 `<遊戲>\d3dx_user.ini`（`$\mods\…\mod.ini\swapvar = 1`），會蓋過 ini，所以有存的話一起改
   - ini 有 `namespace = …` 時用它比對；路徑含中文時照 d3dx_user.ini 的 UTF-8 比對
 - 只換數字，其餘位元組不動（GBK 等編碼的 ini 也安全）
-- 第一次改之前把原檔複製成 `<檔名>.modhub-orig`，可以「還原原本的 ini」；d3dx_user.ini 裡記住的值也一起改回原本 ini 的值
+- 第一次改之前把原檔複製成 `<檔名>.modhub-orig`，可以「還原原本的 ini」；d3dx_user.ini 裡對應的值也一起改回去（只在遊戲裡切換過的不動）；MOD 改名或搬移時，記住的值跟著換路徑
 - 最好在遊戲關著時改；遊戲開著時改完按 F10，但遊戲結束時可能把記住的值寫回 d3dx_user.ini
 
 #### 隨機換裝
@@ -295,7 +295,7 @@ npm run test:ui  # 只跑介面測試（src/__tests__，jsdom）
 - **說明翻譯成繁體中文**：點開 MOD 時自動翻譯說明與檔案說明（可取消「自動翻譯」改成手動按，也可「顯示原文」）
   - 簡體中文：本機用 opencc 轉繁體，不連網
   - 其他語言：送到 Google 翻譯公開端點（`translate.googleapis.com`，免金鑰），只送 MOD 網站上公開的說明文字
-  - 離線翻譯（設定 →「翻譯」下載，英文、日文各約 35 MB）：裝了就在本機翻，不連網；也會翻線上 MOD 的標題、MOD 的按鍵說明，以及藍圖網站的網頁（工具列「翻譯網頁」）
+  - 離線翻譯（設定 →「翻譯」下載，英文、日文各約 35 MB）：在本機翻，不連網：線上 MOD 的標題、MOD 的按鍵說明，藍圖網站的網頁（工具列「翻譯網頁」）；MOD 說明優先用 Google，連不上才用離線
     - 引擎是 Firefox 的 Bergamot（`vendor/bergamot/`），在背景執行緒跑，閒置 1 分鐘就釋放記憶體（`electron/local-translate.cjs`）
     - 日文先翻成英文再翻成中文；角色名與終末地的物品、設施名稱用官方譯名（`electron/data/endfield-terms.json`，改版後用 `scripts/endfield-terms.cjs` 更新）
   - 翻譯前先把圖鑑裡的角色英文名換成中文名（例如 Firefly → 流螢）；程式開著時，同一段文字不重複翻譯（`electron/translate.cjs`）
