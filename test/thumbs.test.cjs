@@ -96,14 +96,21 @@ test('getThumbAsync：窄圖不縮、同一張同時要只做一次、限制同�
   assert.strictEqual(peak, 2);
 });
 
-test('nativeMakerAsync：系統縮圖比例對就用，不對就退回同步版', async () => {
+test('nativeMakerAsync：自己讀得懂就自己縮；讀不懂才用系統的，比例不對就不用', async () => {
   const img = (w, h) => ({ isEmpty: () => false, getSize: () => ({ width: w, height: h }), toJPEG: () => Buffer.from(`sys${w}x${h}`) });
   const fake = (thumbSize) => ({ createThumbnailFromPath: async () => img(...thumbSize) });
-  const fallback = () => Buffer.from('fallback');
+  const big = { width: 4000, height: 2000 };
+  assert.strictEqual(String(await thumbs.nativeMakerAsync(fake([400, 200]), () => Buffer.from('own'))('x', 400, big)), 'own');
+  const own = () => Buffer.from('own');
+  const jpg = { width: 8000, height: 4000 };
+  assert.strictEqual(String(await thumbs.nativeMakerAsync(fake([400, 200]), own)('x.JPG', 400, jpg)), 'sys400x200'); // 很大的 JPG 先用系統的
+  assert.strictEqual(String(await thumbs.nativeMakerAsync(fake([400, 400]), own)('x.jpg', 400, jpg)), 'own');
+  const fallback = () => null;
   assert.strictEqual(String(await thumbs.nativeMakerAsync(fake([400, 200]), fallback)('x', 400, { width: 4000, height: 2000 })), 'sys400x200');
-  assert.strictEqual(String(await thumbs.nativeMakerAsync(fake([400, 400]), fallback)('x', 400, { width: 4000, height: 2000 })), 'fallback');
-  assert.strictEqual(String(await thumbs.nativeMakerAsync(fake([96, 48]), fallback)('x', 400, { width: 4000, height: 2000 })), 'fallback');
-  assert.strictEqual(String(await thumbs.nativeMakerAsync({ createThumbnailFromPath: async () => { throw new Error('no'); } }, fallback)('x', 400, { width: 4000, height: 2000 })), 'fallback');
+  assert.strictEqual(String(await thumbs.nativeMakerAsync(fake([400, 400]), fallback)('x', 400, big)), 'null');
+  assert.strictEqual(String(await thumbs.nativeMakerAsync(fake([96, 48]), fallback)('x', 400, big)), 'null');
+  assert.strictEqual(String(await thumbs.nativeMakerAsync({ createThumbnailFromPath: async () => { throw new Error('no'); } }, fallback)('x', 400, big)), 'null');
+  assert.strictEqual(await thumbs.nativeMakerAsync(fake([400, 200]), fallback)('x', 400, { width: 420, height: 210 }), null); // 本來就小：不用縮
 });
 
 test('getThumbAsync：make 明確回 null 時記憶負快取，拋錯則不快取並支援預讀 stat', async () => {

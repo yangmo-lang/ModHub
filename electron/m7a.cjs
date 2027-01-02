@@ -6,6 +6,7 @@
 const fs = require('node:fs');
 const { badConfig } = require('./err-text.cjs');
 const path = require('node:path');
+const { isolated } = require('./auto-detect.cjs');
 // 小助手只在 Windows 上跑：路徑偵測一律用 Windows 規則（在其他系統跑測試時結果也一樣）
 const wpath = path.win32;
 const yaml = require('./yaml.cjs');
@@ -122,6 +123,7 @@ function detect(
 ) {
   const validDir = (dir) => Boolean(dir) && (exists(exePath(dir)) || exists(launcherPath(dir)));
   if (settingsRoot) return validDir(settingsRoot) ? settingsRoot : '';
+  if (isolated()) return '';
   for (const reg of readRegisteredInstalls({ localAppData, exists, readFile })) {
     if (validDir(reg)) return reg;
   }

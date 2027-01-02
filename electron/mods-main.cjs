@@ -157,7 +157,7 @@ function register(rawIpc, ctx) {
 
   // 按鍵說明要讀每個 ini；剛開機檔案還沒進快取時（防毒也會掃），幾百個 MOD 要好幾秒，全程凍住畫面。
   // 掃描時只花 KEY_BUDGET_MS，剩下的在背景慢慢讀，讀完再通知介面更新
-  const KEY_BUDGET_MS = 100;
+  const KEY_BUDGET_MS = 30;
   const warmed = new Set(); // 背景讀過的 MOD：不再延後，免得一直重掃
   const warming = new Map(); // gameId → Promise
   const warmNext = new Map(); // gameId → 下一批
@@ -1079,6 +1079,7 @@ ${modPath}`,
     const ud = app.getPath('userData');
     const out = [];
     const records = overviewLib.readRecords(ud);
+    await ctx.dailyWarm?.();
     for (const g of config.GAMES) {
       await yieldToLoop();
       const modsDir = config.modsDirFor(S(), g.id);

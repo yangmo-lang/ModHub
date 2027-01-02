@@ -6,7 +6,8 @@ import BlueprintImport from './BlueprintImport.jsx';
 import { addToList, loadList, saveList, subscribeImportList } from './lib/importList.js';
 import BlueprintSites from './BlueprintSites.jsx';
 import BlueprintSaved from './BlueprintSaved.jsx';
-import { addSaved, loadSaved, migrateFavs, removeSaved, restoreSaved, subscribeSaved } from './lib/blueprintSaved.js';
+import { addSaved, loadSaved, migrateFavs, removeSaved, subscribeSaved } from './lib/blueprintSaved.js';
+import { removeWithUndo } from './lib/savedUndo.js';
 import { useFindKey } from './lib/useFindKey.js';
 import { errText } from './lib/errText.js';
 
@@ -59,11 +60,10 @@ export default function Blueprint({ showToast }) {
     const route = region === 'cn'
       ? { source: last.source !== 'cn' ? last.source : 'asia', target: 'cn' }
       : { source: 'cn', target: last.target !== 'cn' ? last.target : 'asia' };
-    // 一個一個按「轉換」：前面按的還沒轉就接在後面
-    const q = convertQueue.get();
-    const same = q.route.source === route.source && q.route.target === route.target;
-    const before = items.length === 1 && same ? q.items.filter((x) => x.status === 'waiting' && x.code !== items[0].code) : [];
-    if (!convertQueue.load([...before, ...items], route)) showToast('排隊轉換正在進行中，先等它做完或按「停止」', 'error');
+    // 前面排的還沒轉就接在後面
+    const r = convertQueue.add(items, route);
+    if (!r) showToast('排隊轉換正在進行中，先等它做完或按「停止」', 'error');
+    else if (r.dropped) showToast(`換了伺服器，之前排隊還沒轉的 ${r.dropped} 個已拿掉`, 'error');
     setPrefill(null);
     pick('convert');
   };
@@ -123,15 +123,9 @@ function BlueprintLibrary({ showToast, modeSwitch, onConvert }) {
       return;
     }
     const old = list[index];
-    removeSaved(code);
-    // 有自己寫的備註或改過名稱的，誤按要救得回來
-    if (old.note || (old.label && old.label !== String(label).trim().slice(0, 80))) {
-      showToast('已從個人收藏移除', 'info', {
-        label: '復原',
-        plain: true,
-        run: () => { if (restoreSaved(old, index).full) showToast('個人收藏已滿（最多 200 個）', 'error'); },
-      });
-    }
+    // 有自己寫的備註或改過名稱的，誤按要救得回來；沒有的再按一次 ★ 就好，不跳提示
+    if (old.note || (old.label && old.label !== String(label).trim().slice(0, 80))) removeWithUndo(code, showToast);
+    else removeSaved(code);
   };
 
   const load = async (force) => {

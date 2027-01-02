@@ -22,9 +22,11 @@ function hasFeature(gameId, feature) {
   return !list || list.includes(feature);
 }
 
+// 測試用的資料夾開的（auto-detect.cjs）：預設位置也放在測試資料夾裡，不會動到真的 MOD
+const TEST_DIR = process.env.MODHUB_USER_DATA;
 const DEFAULT_SETTINGS = {
-  xxmiRoot: path.join(APPDATA, 'XXMI Launcher'),
-  qaqRoot: path.join(LOCALAPPDATA, 'Programs', 'QAQManagerV4'),
+  xxmiRoot: TEST_DIR ? path.join(TEST_DIR, 'XXMI') : path.join(APPDATA, 'XXMI Launcher'),
+  qaqRoot: TEST_DIR ? path.join(TEST_DIR, 'QAQ') : path.join(LOCALAPPDATA, 'Programs', 'QAQManagerV4'),
   lastGame: 'SRMI',
 };
 

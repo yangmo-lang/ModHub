@@ -2,7 +2,8 @@ import { locale } from './i18n/index.js';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { errText } from './lib/errText.js';
 import { addToList, loadList, parseItems, subscribeImportList } from './lib/importList.js';
-import { addSaved, guessRegion, loadSaved, removeSaved, subscribeSaved } from './lib/blueprintSaved.js';
+import { addSaved, guessRegion, loadSaved, subscribeSaved } from './lib/blueprintSaved.js';
+import { removeWithUndo } from './lib/savedUndo.js';
 import { BATCH, convertQueue, pending } from './lib/convertQueue.js';
 
 const api = () => window.modhub;
@@ -155,8 +156,10 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
     e.preventDefault();
     if (found.length === 1) { onCode(found[0].code); return; }
     const next = queueFromPaste(found, route);
-    if (!convertQueue.load(next.items, next.route)) { showToast('排隊轉換正在進行中，先等它做完或按「停止」', 'error'); return; }
+    const r = convertQueue.add(next.items, next.route);
+    if (!r) { showToast('排隊轉換正在進行中，先等它做完或按「停止」', 'error'); return; }
     setR(next.route);
+    if (r.dropped) showToast(`換了伺服器，之前排隊還沒轉的 ${r.dropped} 個已拿掉`, 'error');
     if (next.skipped) showToast(`國服和國際服的碼混在一起，只排了數量多的那一邊，略過 ${next.skipped} 個`, 'error');
   };
   const copyAll = () => copy(queue.items.filter((x) => x.output).map((x) => x.output).join('\n'));
@@ -291,7 +294,7 @@ export default function BlueprintConvert({ showToast, modeSwitch, prefill }) {
         aria-pressed={saved}
         title={saved ? '取消個人收藏' : '加入個人收藏'}
         onClick={() => {
-          if (saved) { removeSaved(text); showToast('已從個人收藏移除'); }
+          if (saved) removeWithUndo(text, showToast);
           else {
             const r = addSaved({ code: text, label: name || '', tag: target ? `${regionName(target)}轉換` : '', region: guessRegion(text), server: target });
             if (r.full) showToast('個人收藏已滿（最多 200 個）', 'error');

@@ -421,12 +421,15 @@ function createChain({ tools, emit, notify, queue = queueMod, list = queueMod.li
   return { start, startScheduled, stop, status, describe, config, takeover, powerNote, left, preparing, onRunEnd, active: () => state.running || starting };
 }
 
-function register(ipcMain, chain) {
+function register(ipcMain, chain, { warm = () => {} } = {}) {
   ipcMain.handle('daily:chainPlan', (_e, ids) => chain.describe(Array.isArray(ids) ? ids.map(String) : []));
   ipcMain.handle('daily:chainStart', (_e, ids) => chain.start(Array.isArray(ids) ? ids.map(String) : []));
   ipcMain.handle('daily:chainStop', () => chain.stop());
   ipcMain.handle('daily:chainStatus', () => chain.status());
-  ipcMain.handle('daily:chainConfig', () => chain.config());
+  ipcMain.handle('daily:chainConfig', async () => {
+    await warm(); // 第一次讀任務檔比較久，先在背景讀好
+    return chain.config();
+  });
 }
 
 module.exports = { SHORT, createChain, register, ORDER, WAIT_BUSY_MS, SETTLE_MS, DEFAULTS, orderOf, skipOf, takes, timeOf, scheduleSettings, holdPast, isLate, timersAfter, stayText, succeededToday, gameDay };

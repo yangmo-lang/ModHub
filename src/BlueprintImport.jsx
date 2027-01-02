@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, errText } from './common.jsx';
 import { addToList, loadList, moveItem, parseItems, renameItem, saveList, subscribeImportList } from './lib/importList.js';
-import { addSaved, guessRegion, loadSaved, removeSaved, subscribeSaved } from './lib/blueprintSaved.js';
+import { addSaved, guessRegion, loadSaved, subscribeSaved } from './lib/blueprintSaved.js';
+import { removeWithUndo } from './lib/savedUndo.js';
 import { convertQueue } from './lib/convertQueue.js';
 
 const DONE = 'MaaEnd 已跑完匯入，請到遊戲的共享藍圖確認';
@@ -115,8 +116,7 @@ export default function BlueprintImport({ showToast, modeSwitch, onConvertAll })
 
   const toggleSave = (x) => {
     if (savedCodes.has(x.code)) {
-      removeSaved(x.code);
-      showToast('已從個人收藏移除');
+      removeWithUndo(x.code, showToast);
     } else {
       const r = addSaved({ code: x.code, label: x.label, region: guessRegion(x.code) });
       if (r.full) showToast('個人收藏已滿（最多 200 個）', 'error');

@@ -450,6 +450,7 @@ function register(ipcMain, ctx) {
     if (set && !set.has(me.EXE.toLowerCase())) leftoverSince = 0;
   }
   ipcMain.handle('me:status', async () => {
+    await me.warm(root());
     const r = await auto.withRunning(status(), me.EXE.toLowerCase());
     // 看一次分頁就清掉的話，依序執行會把跑完留著的視窗當成還在忙：真的關了才清
     await checkLeftover();
@@ -631,6 +632,7 @@ function register(ipcMain, ctx) {
   });
   ipcMain.handle('essence:get', () => essence.load({ root: root(), userDataDir: ctx.userDataDir() }));
   ipcMain.handle('me:essence', async () => {
+    await me.warm(root());
     const c = current();
     if (!c) return { found: false, instance: '' };
     const running = await processRunning(me.EXE);

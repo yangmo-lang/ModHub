@@ -133,6 +133,15 @@ export function createQueue({ api = () => window.modhub, wait = (ms) => new Prom
       set({ route: { ...route }, message: '', items: items.map((x) => ({ code: x.code, label: x.label || '', status: 'waiting', output: '', name: '', error: '', progress: '', jobId: '', retry: false })) });
       return true;
     },
+    /** 接在還沒轉的後面；換了伺服器的話原本的排不進去。回傳 { dropped } 或 false（正在跑） */
+    add(items, route) {
+      if (state.running) return false;
+      const same = state.route.source === route.source && state.route.target === route.target;
+      const left = pending(state.items).filter((x) => !items.some((y) => y.code === x.code));
+      this.load(items, route);
+      if (same && left.length) set({ items: [...left, ...state.items] }); // 送出過、只是還沒查到結果的保留編號，不重送
+      return { dropped: same ? 0 : left.length };
+    },
     /** 頁面上改了伺服器：還沒有轉出任何一個時才跟著改（轉出來的不能標錯伺服器） */
     setRoute(route) {
       const { items, running } = state;

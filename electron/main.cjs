@@ -1,7 +1,8 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, protocol, net, globalShortcut, screen, Tray, Menu, session, nativeImage } = require('electron');
 
 // 冒煙測試（scripts/smoke.cjs）用另一個資料夾當 userData，不碰使用者真正的設定；要在單一實例鎖之前設定
-if (!app.isPackaged && process.env.MODHUB_USER_DATA) app.setPath('userData', process.env.MODHUB_USER_DATA);
+if (app.isPackaged) delete process.env.MODHUB_USER_DATA;
+if (process.env.MODHUB_USER_DATA) app.setPath('userData', process.env.MODHUB_USER_DATA); // 測試用的資料夾：各工具也不自動找（auto-detect.cjs），不會碰到真的
 // 只允許一個 ModHub；第二次啟動（例如點 nxm:// 連結）在載入其餘模組前立即退出，省下數百毫秒
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -859,7 +860,8 @@ app.whenReady().then(() => {
     const [title, ...rest] = String(unseen.summary).split('：');
     setTimeout(() => notify({ title, body: rest.join('：'), level: 'error', at: unseen.at }), 6000);
   }
-  dailyChainMod.register(ipcMain, dailyChain);
+  const warmMe = () => { const me = require('./maaend.cjs'); try { return me.warm(me.detect(me.options(settings).meRoot)); } catch { return null; } };
+  dailyChainMod.register(ipcMain, dailyChain, { warm: warmMe });
   // 依序定時：和各工具的定時同一套規則；等太久放棄、不硬開
   require('./automation.cjs').startSchedule({
     ctx: { getSettings: () => settings, saveSettings: saveQuiet, emit: emitAll, notify },
@@ -898,6 +900,7 @@ app.whenReady().then(() => {
     setSettings: (next) => { settings = next; config.saveSettings(app.getPath('userData'), settings); },
     gameById, gameLogo, effGameDir, effRoots, matcherFor, getChars,
     clearChars: (gameId) => charCache.delete(gameId),
+    dailyWarm: warmMe, // 總覽要看任務清單：先在背景讀好
     dailyReady: (gameId) => { try { return Boolean(({ SRMI: m7aApi, ZZMI: odApi, EFMI: meApi })[gameId]?.taskEntry()); } catch { return false; } },
     dailyResult: (gameId) => ({ SRMI: m7aApi, ZZMI: odApi, EFMI: meApi })[gameId]?.lastResult() || null,
     dailyTakeover: (gameId) => { try { return dailyChain.takeover(({ SRMI: 'm7a', ZZMI: 'od', EFMI: 'me' })[gameId]); } catch { return null; } },

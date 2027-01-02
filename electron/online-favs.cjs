@@ -27,12 +27,12 @@ function createStore(file) {
       const key = modKey({ gameId, ...item });
       const i = d.mods.findIndex((m) => modKey(m) === key);
       if (i >= 0) { const [entry] = d.mods.splice(i, 1); write(d); removed.set(`mods|${key}`, { entry, index: i }); return false; }
+      if (d.mods.length >= MAX_MODS) throw new Error(`收藏已滿（最多 ${MAX_MODS} 個），請先取消幾個`);
       d.mods.unshift({
         gameId, source: item.source, id: String(item.id), name: item.name || '', author: item.author || '', authorId: item.authorId || '',
         thumb: item.thumb || '', url: item.url || '', updatedAt: item.updatedAt || 0, seenUpdatedAt: item.updatedAt || 0, addedAt: now,
         ...(typeof item.adult === 'boolean' && { adult: item.adult }), // 關掉「顯示成人內容」時收藏頁也要藏得起來
       });
-      d.mods = d.mods.slice(0, MAX_MODS);
       write(d);
       return true;
     },
@@ -42,8 +42,8 @@ function createStore(file) {
       const d = load();
       const i = d.authors.findIndex((a) => a.source === 'gamebanana' && a.id === String(author.id));
       if (i >= 0) { const [entry] = d.authors.splice(i, 1); write(d); removed.set(`authors|${entry.id}`, { entry, index: i }); return false; }
+      if (d.authors.length >= MAX_AUTHORS) throw new Error(`追蹤的作者已滿（最多 ${MAX_AUTHORS} 位），請先取消幾位`);
       d.authors.unshift({ source: 'gamebanana', id: String(author.id), name: author.name || '', avatar: author.avatar || '', addedAt: now, seenAt: {} });
-      d.authors = d.authors.slice(0, MAX_AUTHORS);
       write(d);
       return true;
     },

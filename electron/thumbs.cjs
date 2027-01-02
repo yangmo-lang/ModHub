@@ -280,11 +280,15 @@ async function getThumbAsync(dir, file, width, make, { limit = defaultLimit, sta
 }
 
 /**
- * 非同步縮圖：優先用系統的 nativeImage.createThumbnailFromPath（不在主執行緒解碼）；
- * 系統不支援、或回傳的比例不對時才退回同步的 nativeMaker
+ * 產生縮圖：先用 nativeMaker（實測比系統縮圖快 2～3 倍；系統那一個在 Windows 上同樣會占住主執行緒）；
+ * 讀不懂的格式（WebP、AVIF…）才交給系統的 nativeImage.createThumbnailFromPath
  */
 function nativeMakerAsync(nativeImage, fallback = nativeMaker(nativeImage)) {
   return async (file, w, size) => {
+    const small = size && size.width <= w * 1.2;
+    const sysFirst = !small && size && /\.jpe?g$/i.test(file) && size.width * size.height > 8e6; // 很大的 JPG 系統的比較快
+    const own = sysFirst ? null : fallback(file, w);
+    if (own || small) return own;
     if (size && size.width > 0 && size.height > 0 && typeof nativeImage.createThumbnailFromPath === 'function') {
       const h = Math.max(1, Math.round((w * size.height) / size.width));
       try {
@@ -296,7 +300,7 @@ function nativeMakerAsync(nativeImage, fallback = nativeMaker(nativeImage)) {
         }
       } catch {}
     }
-    return fallback(file, w);
+    return sysFirst ? fallback(file, w) : null;
   };
 }
 

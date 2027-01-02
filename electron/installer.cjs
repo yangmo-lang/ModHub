@@ -547,14 +547,48 @@ async function moveDirAsync(src, dest) {
 
 const installAsync = (o) => fileOps.track('正在安裝 MOD', o.modsRoot, () => installNow(o));
 
+/** 不安裝的檔案先移到旁邊：裝好才刪；安裝失敗就放回去，使用者改成「要裝」再試時還在 */
+function setAside(root, rels, holdRoot) {
+  // 不能放在這個工作的暫存資料夾裡：中途當掉的話，重開後檔案數對得上，會把沒裝完的當成好的
+  const hold = path.join(holdRoot || path.dirname(root), `.modhub-skip-${Date.now()}`);
+  const moved = [];
+  const back = () => {
+    let lost = false;
+    for (const [from, to] of moved.reverse()) {
+      try { fs.renameSync(to, from); } catch {
+        try { fs.copyFileSync(to, from); } catch (e) { lost = true; console.warn('放回不安裝的檔案失敗：', e); } // 剛好被掃毒開著：改用複製
+      }
+    }
+    if (!lost) drop();
+  };
+  const drop = () => { try { fs.rmSync(hold, { recursive: true, force: true }); } catch { /* 暫存，下次啟動會清 */ } };
+  try {
+    for (const [i, rel] of rels.entries()) {
+      const full = path.join(root, rel);
+      if (!isInside(root, full) || !fs.existsSync(full)) continue;
+      fs.mkdirSync(hold, { recursive: true });
+      fs.renameSync(full, path.join(hold, String(i)));
+      moved.push([full, path.join(hold, String(i))]);
+    }
+  } catch (e) { back(); throw e; }
+  return { back, drop };
+}
+
 async function installNow(o) {
   const { analysis, categoryDir, modsRoot } = o;
   if (!isInside(modsRoot, categoryDir)) throw new Error('目標分類不在 Mods 目錄內');
   if (o.excludeExecutables && analysis.executables.length && analysis.executables.length >= analysis.fileCount) {
     throw new Error('裡面只有可執行檔，排除後就沒有東西可以安裝了（這通常是工具程式而不是 MOD）');
   }
-  if (o.excludeExecutables && analysis.executables.length) removeFiles(analysis.root, analysis.executables);
-  if (analysis.shellFiles?.length) removeFiles(analysis.root, analysis.shellFiles);
+  const aside = setAside(analysis.root, [...(o.excludeExecutables ? analysis.executables : []), ...(analysis.shellFiles || [])], o.holdRoot);
+  let target;
+  try { target = await placeMod(o); } catch (e) { aside.back(); throw e; }
+  aside.drop();
+  return target;
+}
+
+async function placeMod(o) {
+  const { analysis, categoryDir, modsRoot } = o;
 
   const folderName = sanitizeEntryPath(o.folderName || analysis.rootName).split(path.sep).pop();
   const { isLoose, demoteCover } = require('./scanner.cjs');

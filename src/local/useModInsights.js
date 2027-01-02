@@ -11,6 +11,7 @@ export default function useModInsights({ gameId, scanId, data, showToast, attach
   const [updates, setUpdates] = useState({ checkedAt: 0, results: {} });
   const [checking, setChecking] = useState(null); // { done, total } | null
   const [conflicts, setConflicts] = useState({ pairs: [], byMod: {}, pending: true });
+  const scan = data.scanSeq ?? data; // 第幾次掃描：之後補上按鍵數不算新的掃描，不用再算一次衝突、讀一次更新
   const gameRef = useRef(gameId);
   gameRef.current = gameId;
 
@@ -21,7 +22,7 @@ export default function useModInsights({ gameId, scanId, data, showToast, attach
     let alive = true;
     api.updatesGet(gameId, true).then((r) => { if (alive && gameRef.current === gameId) setUpdates(r); }).catch(() => {});
     return () => { alive = false; };
-  }, [gameId, data]);
+  }, [gameId, data.gameId, scan]);
 
   useEffect(() => {
     setChecking(null);
@@ -85,7 +86,7 @@ export default function useModInsights({ gameId, scanId, data, showToast, attach
       api.modConflicts(scanId, true).then((r) => { if (alive) setConflicts(r); }).catch(() => { if (alive) setConflicts({ pairs: [], byMod: {} }); });
     }, 150);
     return () => { alive = false; clearTimeout(t); };
-  }, [scanId, gameId, data]);
+  }, [scanId, gameId, data.gameId, data.missing, scan]);
 
   const updateMap = useMemo(() => new Map(Object.entries(updates.results || {})), [updates]);
   // 卡片、分類上的「!」與「只看有衝突」只算嚴重的；只重疊一兩個部位的在衝突清單裡另外列

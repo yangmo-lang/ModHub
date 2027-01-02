@@ -8,6 +8,7 @@
 // 定時：ModHub 開著時（含縮在系統匣），每天到指定時間啟動一次。
 const fs = require('node:fs');
 const path = require('node:path');
+const { isolated } = require('./auto-detect.cjs');
 
 const EXE = 'OneDragon-Launcher.exe';
 const RUNTIME_EXE = 'OneDragon-RuntimeLauncher.exe';
@@ -56,6 +57,7 @@ const hasLauncher = (dir, exists) => EXES.some((name) => exists(path.join(dir, n
 /** 找 OneDragon：設定的資料夾優先，其次常見位置（各磁碟根目錄、使用者資料夾底下名稱含 OneDragon 的資料夾，往下兩層） */
 function detect(settingsRoot, { home = process.env.USERPROFILE || '', drives = ['C', 'D', 'E', 'F'], exists = fs.existsSync, readdir = (d) => fs.readdirSync(d, { withFileTypes: true }) } = {}) {
   if (settingsRoot) return hasLauncher(settingsRoot, exists) ? settingsRoot : '';
+  if (isolated()) return '';
   const bases = [...drives.map((d) => `${d}:\\`), home, home && path.join(home, 'Desktop'), home && path.join(home, 'Documents'), home && path.join(home, 'Downloads')].filter(Boolean);
   for (const base of bases) {
     let entries;

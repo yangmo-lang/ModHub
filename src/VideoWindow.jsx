@@ -218,7 +218,7 @@ export default function VideoWindow() {
       const url = r && withTime(...r);
       if (url) {
         saveVideoMemory(gameId, { site: siteOf(url), url });
-        setRecent(pushRecentVideo(gameId, url, ''));
+        setRecent(pushRecentVideo(gameId, url, '', { exact: true }));
       }
     } catch { /* 網頁剛好在換頁 */ }
   };

@@ -107,8 +107,8 @@ export function readRecentVideos(gameId) {
   } catch { return []; }
 }
 
-/** 記錄最近看過的攻略影片（每個遊戲最多保留 5 支，同一支影片更新標題與順序，並保留已記下的觀看秒數） */
-export function pushRecentVideo(gameId, url, title = '') {
+/** 記錄最近看過的攻略影片（每個遊戲最多保留 5 支，同一支影片更新標題與順序，並保留已記下的觀看秒數；exact：網址就是現在看到的位置，看完了沒有秒數也照記） */
+export function pushRecentVideo(gameId, url, title = '', { exact = false } = {}) {
   if (!gameId || !isVideoPage(url)) return [];
   const cleanUrl = toHttps(url);
   const cleanTitle = String(title || '').replace(/\s*[-–_—]\s*(YouTube|哔哩哔哩.*|bilibili.*)$/i, '').trim().slice(0, 80);
@@ -118,7 +118,7 @@ export function pushRecentVideo(gameId, url, title = '') {
   const existing = prev.find((x) => sameVideo(x.url, cleanUrl));
   const incomingHasT = Boolean(parse(cleanUrl)?.searchParams.get('t'));
   const existingHasT = Boolean(existing && parse(existing.url)?.searchParams.get('t'));
-  const keepUrl = !incomingHasT && existingHasT ? existing.url : cleanUrl;
+  const keepUrl = !exact && !incomingHasT && existingHasT ? existing.url : cleanUrl;
   const next = [{ url: keepUrl, title: cleanTitle || existing?.title || keepUrl }, ...prev.filter((x) => !sameVideo(x.url, cleanUrl))].slice(0, 5);
   all[gameId] = next;
   try { localStorage.setItem(VIDEO_RECENT_KEY, JSON.stringify(all)); } catch { /* 存不進去就算了 */ }

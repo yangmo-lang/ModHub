@@ -377,11 +377,11 @@ function register(ipcMain, ctx) {
         cleanup(j);
       } else if (e.code === 'ARCHIVE_PASSWORD') {
         // 保留壓縮檔，在下載清單輸入密碼後重新解壓
-        installer.removeTree(j.stagingDir);
+        rmQuiet(j.stagingDir);
         update(j, { status: 'error', error: humanize(e), needPassword: true });
       } else if (isDiskFull(e) && (downloading || j.archivePath)) {
         // 空間不夠：保留已下載的部分，清出空間後按「繼續」
-        if (j.stagingDir) installer.removeTree(j.stagingDir);
+        rmQuiet(j.stagingDir);
         update(j, { status: 'error', error: diskFullText(j), resumable: true, retrying: undefined });
       } else if (isDiskFull(e)) {
         update(j, { status: 'error', error: diskFullText(j) });
@@ -391,7 +391,9 @@ function register(ipcMain, ctx) {
         update(j, { status: 'error', error: 'Nexus 不接受 API 金鑰（HTTP 401）：請到「設定」重新貼上金鑰，再按「繼續」', resumable: true, retrying: undefined });
       } else if (linking && j.source === 'nexus' && [400, 403, 410].includes(e.status)) {
         // nxm 連結過期、或免費會員按了「繼續」：原文是英文，而且再按「繼續」只會一直失敗
-        if (isPremium()) update(j, { status: 'error', error: `Nexus 不接受這次下載要求（HTTP ${e.status}）：請到「設定」確認 API 金鑰還有效`, resumable: true, retrying: undefined });
+        const ended = isPremium() && e.status === 403 && await premiumEnded();
+        if (ac.signal.aborted && !j._pausing) { update(j, { status: 'cancelled' }); cleanup(j); } // 查的時候按了移除
+        else if (isPremium() && !ended) update(j, { status: 'error', error: `Nexus 不接受這次下載要求（HTTP ${e.status}）：請到「設定」確認 API 金鑰還有效`, resumable: true, retrying: undefined });
         else {
           j.received = store.partialSize(path.join(dirs().downloads, j.id));
           update(j, needsLinkState(j));
@@ -410,6 +412,15 @@ function register(ipcMain, ctx) {
     }
   }
 
+  /** Premium 到期了（金鑰還有效）：改走網頁下載；查不到就當還是 Premium */
+  async function premiumEnded() {
+    try {
+      const { premium } = await nx.validateKey(getNexusKey());
+      if (!premium) ctx.saveSettings({ nexusPremium: false });
+      return !premium;
+    } catch { return false; }
+  }
+
   const isPremium = () => Boolean(getNexusKey() && ctx.getSettings().nexusPremium);
   /** Nexus 免費會員的下載連結過期了：只能請使用者回網頁再按一次 */
   const needsLinkState = (j) => ({
@@ -421,9 +432,11 @@ function register(ipcMain, ctx) {
   const isDiskFull = (e) => e?.code === 'ENOSPC';
   const diskFullText = (j) => `磁碟空間不足${j.total ? `（壓縮檔 ${Math.ceil(j.total / 1048576)} MB，解壓後還要更多）` : ''}。清出空間後再試；更新 MOD 的舊版備份可以在「設定 → 備份」清除。`;
 
+  /** 暫存刪不掉（剛好被掃毒開著）不影響結果，不能讓工作卡住或變成「安裝失敗」；下次開 ModHub 會再清 */
+  function rmQuiet(p) { if (p) try { installer.removeTree(p); } catch (e) { console.warn('清暫存失敗，下次啟動再清：', e); } }
+
   function cleanup(j) {
-    // 暫存刪不掉（剛好被掃毒開著）不影響結果，不能讓已經裝好的 MOD 變成「安裝失敗」；下次開 ModHub 會再清
-    const rm = (p) => { try { installer.removeTree(p); } catch (e) { console.warn('清暫存失敗，下次啟動再清：', e); } };
+    const rm = rmQuiet;
     if (j.stagingDir) rm(j.stagingDir);
     if (j.archivePath) rm(path.dirname(j.archivePath));
     else if (!j.localPath) rm(path.join(dirs().downloads, j.id)); // 沒下載完的 .part
@@ -473,7 +486,7 @@ function register(ipcMain, ctx) {
   });
 
   // Nexus 免費會員要到網頁下載，回來時（nxm 連結）只知道是哪個檔案：先記著是要更新哪一個 MOD
-  const waiting = new Map(); // 「遊戲:MOD 編號:檔案編號」→ { mod, at }
+  const waiting = new Map(); // 「遊戲:MOD 編號:檔案編號」→ { job: 要取代誰（replaceFields）, at }
   const waitKey = (gameId, modId, fileId) => `${gameId}:${modId}:${fileId}`;
   const WAIT_MS = 60 * 60000;
 
@@ -507,13 +520,13 @@ function register(ipcMain, ctx) {
     };
     if (source === 'gamebanana') {
       const j = newJob(base);
-      prepare(j, async () => f.downloadUrl, { md5: f.md5 });
+      prepare(j, async () => needUrl(f), { md5: f.md5 });
       return publicJob(j);
     }
     // Nexus
     const key = getNexusKey();
     const s = ctx.getSettings();
-    if (target && (!key || !s.nexusPremium)) waiting.set(waitKey(gameId, d.id, f.id), { mod: target, at: Date.now() });
+    if (target && (!key || !s.nexusPremium)) waiting.set(waitKey(gameId, d.id, f.id), { job: { source, modId: d.id, ...installed.replaceFields(target, trackedMods) }, at: Date.now() });
     if (dup?.needsLink && (!key || !s.nexusPremium)) return { needsBrowser: true, pageUrl: f.pageUrl, hasKey: Boolean(key), nxmRegistered: app.isDefaultProtocolClient('nxm', ...protocolArgs()) };
     if (!key || !s.nexusPremium) {
       // 免費會員（或沒設金鑰）只能從網頁按「Mod Manager Download」
@@ -529,6 +542,7 @@ function register(ipcMain, ctx) {
     return publicJob(j);
   }
 
+  const needUrl = (f) => { if (!f.downloadUrl) throw new Error('網站目前沒有提供這個檔案的下載連結，請晚一點再試，或到 MOD 頁面看看'); return f.downloadUrl; };
   /**
    * 依工作記的來源重新取得下載連結（連結不存檔：重開後、續傳時都重新要）
    * signal 已經中止時不能再改工作的資料：使用者可能又按了「繼續」，晚到的舊結果會蓋掉新的
@@ -546,7 +560,7 @@ function register(ipcMain, ctx) {
       if (!f) throw new Error('網站上已經沒有這個檔案了（作者可能換了新版）。移除這一項，再到 MOD 頁面下載新的檔案');
       j._opts = { ...j._opts, md5: f.md5 };
       if (j.meta && f.md5) j.meta = { ...j.meta, md5: f.md5 };
-      return f.downloadUrl;
+      return needUrl(f);
     };
   }
 
@@ -675,7 +689,7 @@ function register(ipcMain, ctx) {
     const wait = waiting.get(waitKey(gameId, n.modId, n.fileId));
     waiting.delete(waitKey(gameId, n.modId, n.fileId));
     const mods = tracked(allMods(gameId));
-    const inst = (wait && Date.now() - wait.at < WAIT_MS && mods.find((m) => installed.samePath(m.path, wait.mod.path)))
+    const inst = (wait && Date.now() - wait.at < WAIT_MS && installed.findReplaced(mods, wait.job)) // 等的時候停用、改名過也找得到
       || (d ? installed.defaultReplace(mods, d.files, { source: 'nexus', modId: n.modId, fileId: n.fileId }) : null);
     // 清單裡已經有同一個檔案（上次沒下載完、連結過期）：用這次的新連結接著下載
     const old = [...jobs.values()].find((x) => x.gameId === gameId && x.source === 'nexus' && x.modId === n.modId && x.fileId === n.fileId
@@ -691,7 +705,7 @@ function register(ipcMain, ctx) {
       fileName: `${n.modId}-${n.fileId}.zip`, total: f?.size || 0, thumb: d?.thumb || null,
       suggest: d ? suggestFor(gameId, d.category, d.name) : null, ...installed.replaceFields(inst, mods),
       // fileName 要記：之後更新靠它挑同一個檔案的新版，沒記的話一頁多檔的 MOD 會換成別的版本
-      meta: { source: 'nexus', modId: n.modId, fileId: n.fileId, name: d?.name || '', version: f?.version || '', url: d?.url || '', updatedAt: d?.updatedAt || 0, fileName: f?.name || '' },
+      meta: { source: 'nexus', modId: n.modId, fileId: n.fileId, name: d?.name || '', version: f?.version || '', url: d?.url || '', updatedAt: d?.updatedAt || Date.now(), fileName: f?.name || '' },
     });
     prepare(j, linkFor(j, n));
     focusJob(j);
@@ -829,12 +843,13 @@ function register(ipcMain, ctx) {
       if (ac.signal.aborted) throw new Error('已移除');
       const analysis = installer.analyze(staging);
       if (!analysis.fileCount) throw emptyArchive();
-      installer.removeTree(j.stagingDir);
-      j.stagingDir = staging;
+      const before = j.stagingDir;
+      j.stagingDir = staging; // 先換成新的再刪舊的：舊的刪到一半失敗也不影響
       j._staged = stagedSize(analysis);
       update(j, { status: 'ready', analysis });
+      rmQuiet(before);
     } catch (e) {
-      installer.removeTree(staging);
+      rmQuiet(staging);
       if (ac.signal.aborted) dropJob(j);
       else update(j, { status: 'ready' });
       throw e;
@@ -844,12 +859,27 @@ function register(ipcMain, ctx) {
     return publicJob(j);
   });
 
+  /** 從網頁開始下載時沒讀到 MOD 資訊：裝之前再問一次，不然之後不會提醒更新、也挑不到同一個檔案的新版 */
+  async function fillMeta(j) {
+    try {
+      const d = await Promise.race([nx.details(j.gameId, j.modId), new Promise((_r, no) => { setTimeout(() => no(new Error('逾時')), 8000).unref?.(); })]);
+      const f = d.files.find((x) => x.id === j.fileId);
+      j.meta = { ...j.meta, name: d.name, url: d.url, updatedAt: d.updatedAt || j.meta.updatedAt, version: f?.version || d.version || '', fileName: f?.name || '' };
+      if (!j.thumb) j.thumb = d.thumb || null;
+    } catch (e) { console.warn('讀取 Nexus MOD 資訊失敗：', e); }
+  }
+
   /** 壓縮檔裡的資料夾有時叫 DISABLED_…（作者停用時打包的）：裝好要是啟用的 */
   const enabledName = (n) => String(n || '').replace(/^DISABLED_?/i, '') || n;
 
   ipcMain.handle('jobs:install', async (_e, id, opts) => {
     const j = jobs.get(id);
     if (!j || j.status !== 'ready') throw new Error('這個項目還不能安裝');
+    if (j.meta?.source === 'nexus' && !j.meta.fileName) {
+      // 等的時候先標成安裝中：不能再按一次；要取代哪一個也等問完再找
+      update(j, { status: 'installing', error: undefined });
+      try { await fillMeta(j); } finally { update(j, { status: 'ready' }); }
+    }
     if (j.analysis?.effFramework) throw new Error('這是 EFF 框架本體，不是 MOD；請到終末地「本機 MOD → EFF」按「安裝 EFF」');
     // 下載完到按安裝之間，舊版可能被停用、改名或搬走（路徑變了）：重新找一次
     const old = opts.replace ? replacedMod(j, opts.replacePath) : null;
@@ -896,7 +926,7 @@ function register(ipcMain, ctx) {
         folderName = scanner.looseName(analysis.root, installer.sanitizeEntryPath(folderName || analysis.rootName).split(path.sep).pop(), scanOpts);
       }
       const { onWarn, finish } = afterInstall(j, meta);
-      const target = await installer.installAsync({
+      const target = await installer.installAsync({ holdRoot: dirs().staging,
         onWarn,
         modsRoot: root,
         categoryDir,
@@ -977,7 +1007,7 @@ function register(ipcMain, ctx) {
       // 不取代時先挑一個在 mods 與 mods_disabled 都沒用過的名稱
       const categoryDir = p.mods;
       const { onWarn, finish } = afterInstall(j, meta);
-      const target = await installer.installAsync({
+      const target = await installer.installAsync({ holdRoot: dirs().staging,
         onWarn,
         modsRoot: p.plugin, // 取代的舊版可能在 mods_disabled（停用中），兩邊都在 plugin 底下
         categoryDir,

@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { errText } from './lib/errText.js';
 import { addToList, loadList, parseItems, saveList, subscribeImportList } from './lib/importList.js';
-import { addSaved, guessRegion, loadSaved, removeSaved, subscribeSaved, updateSaved } from './lib/blueprintSaved.js';
+import { addSaved, guessRegion, loadSaved, subscribeSaved, updateSaved } from './lib/blueprintSaved.js';
+import { removeWithUndo } from './lib/savedUndo.js';
 import { useFindKey } from './lib/useFindKey.js';
 
 /** 跨來源個人藍圖收藏：整合藍圖庫、更多網站、跨服轉換、匯入清單與手動貼上的藍圖 */
@@ -221,7 +222,7 @@ export default function BlueprintSaved({ showToast, modeSwitch, onConvert }) {
                         >
                           {added ? '✓ 已加入' : '＋匯入'}
                         </button>
-                        <button className="link danger" onClick={() => { removeSaved(x.code); showToast('已移除收藏'); }} title="從個人收藏移除" aria-label={`移除 ${x.label || x.code}`}>✕</button>
+                        <button className="link danger" onClick={() => removeWithUndo(x.code, showToast)} title="從個人收藏移除" aria-label={`移除 ${x.label || x.code}`}>✕</button>
                       </span>
                     </>
                   )}

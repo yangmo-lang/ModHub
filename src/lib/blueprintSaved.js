@@ -19,6 +19,7 @@ const cleanEntry = (x) => {
     region: x.region === 'cn' || x.region === 'global' ? x.region : guessRegion(code),
     ...serverOf(x.server),
     savedAt: Number(x.savedAt) > 0 ? Number(x.savedAt) : Date.now(),
+    ...(Number(x.editedAt) > 0 && { editedAt: Number(x.editedAt) }), // 改過名稱、標籤、備註的時間：合併兩台電腦的收藏時看這個
   };
 };
 
@@ -86,6 +87,7 @@ export function updateSaved(code, patch) {
     ...(patch.tag !== undefined && { tag: String(patch.tag).trim().slice(0, 32) }),
     ...(patch.note !== undefined && { note: String(patch.note).trim().slice(0, 200) }),
     ...(patch.region !== undefined && (patch.region === 'cn' || patch.region === 'global') && { region: patch.region }),
+    editedAt: Date.now(),
   };
   return saveSaved(list);
 }
@@ -143,10 +145,12 @@ export function mergeSaved(mine = [], incoming = []) {
     if (!c) continue;
     const prev = byCode.get(c.code);
     if (!prev) { byCode.set(c.code, c); continue; }
-    const newer = c.savedAt > prev.savedAt ? c : prev;
+    // 改過的比沒改過的優先，都改過就看誰晚改
+    const newer = (c.editedAt || 0) !== (prev.editedAt || 0) ? ((c.editedAt || 0) > (prev.editedAt || 0) ? c : prev) : c.savedAt > prev.savedAt ? c : prev;
     const older = newer === c ? prev : c;
     byCode.set(c.code, {
       ...newer,
+      savedAt: Math.max(newer.savedAt, older.savedAt),
       label: newer.label || older.label,
       tag: newer.tag || older.tag,
       note: newer.note || older.note,

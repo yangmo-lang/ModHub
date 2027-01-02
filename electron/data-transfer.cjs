@@ -155,6 +155,7 @@ function cleanLocalValue(key, value) {
         region: x.region === 'cn' || x.region === 'global' ? x.region : '',
         ...((x.server === 'asia' || x.server === 'eu') && { server: x.server }),
         savedAt: Number(x.savedAt) > 0 ? Number(x.savedAt) : 0,
+        ...(Number(x.editedAt) > 0 && { editedAt: Number(x.editedAt) }),
       });
       if (out.length >= 200) break;
     }

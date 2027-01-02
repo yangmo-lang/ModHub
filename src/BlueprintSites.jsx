@@ -107,7 +107,7 @@ export default function BlueprintSites({ showToast, modeSwitch, onConvert }) {
 
   const saveDetected = () => {
     if (!detected) return;
-    const r = addSaved({ code: detected.code, label: detected.siteName ? `來自 ${detected.siteName}` : '', tag: detected.siteName || '', region: detected.region });
+    const r = addSaved({ code: detected.code, label: detected.siteName || '', tag: detected.siteName || '', region: detected.region });
     if (r.full) showToast('個人收藏已滿（最多 200 個）', 'error');
     else showToast(r.added ? '已加入個人藍圖收藏' : '這個藍圖碼已在個人收藏中');
   };

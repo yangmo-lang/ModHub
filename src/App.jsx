@@ -14,7 +14,7 @@ import { useToast } from './hooks.js';
 import { useAppearance, BG_DEFAULTS } from './theme.js';
 import useDailyToasts from './useDailyToasts.js';
 import { CHAIN_SETTINGS_EVENT } from './lib/gotoChain.js';
-import { SETTINGS_SECTIONS } from './lib/settingsSections.js';
+import { sectionsFor } from './lib/settingsSections.js';
 import { setRecordsTab } from './lib/recordsTab.js';
 import { openCodexSection } from './lib/codexSection.js';
 import { ALL, UNCAT, EMPTY_FACET, loadSidebarPrefs, saveSidebarPrefs, loadModSort, saveModSort, sortMods, facetIsActive, facetOptionsOf, splitCategories, missingCharsOf, filterMods, GONE_WHERE, inGame, skippedNote, nameQuery } from './lib/localMods.js';
@@ -235,7 +235,7 @@ export default function App() {
     if (!silent) setBusy(true);
     try {
       const d = await api.scan(s);
-      if (s === scanRef.current && seq === scanSeqRef.current) setData({ ...d, gameId: g, scanId: s });
+      if (s === scanRef.current && seq === scanSeqRef.current) setData({ ...d, gameId: g, scanId: s, scanSeq: seq });
     } catch (e) {
       if (s === scanRef.current && seq === scanSeqRef.current && !silent) showToast(errText(e), 'error');
     } finally {
@@ -736,7 +736,7 @@ export default function App() {
       } catch (e) { showToast(errText(e), 'error'); }
     }, 'cache clear 快取 空間 清理 瘦身');
     A('settings', '設定', () => setShowSettings(true), 'settings 主題 字體 背景');
-    for (const s of SETTINGS_SECTIONS) {
+    for (const s of sectionsFor(api.lang)) {
       out.push({ id: `s:${s.title}`, group: '設定', label: `設定：${s.label}`, keywords: `${s.title} ${s.keywords}`, hideWhenEmpty: true, run: () => setShowSettings(s.title) });
     }
     A('install', '從壓縮檔安裝 MOD', async () => { const r = await pickArchives(); if (r.length) showToast(`準備安裝 ${r.length} 個壓縮檔`); }, 'install zip 7z rar 安裝', game?.short);

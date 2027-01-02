@@ -5,11 +5,11 @@ import BackupSettings from './Backups.jsx';
 import DataTransfer from './DataTransfer.jsx';
 import { TranslateSettings } from './Translate.jsx';
 import StorageSettings from './StorageSettings.jsx';
-import { locale, t } from './i18n/index.js';
+import { locale, searchable, t } from './i18n/index.js';
 import { LANGUAGES, THEMES, FONT_SIZES, BG_DEFAULTS } from './theme.js';
 import { useUpdate } from './UpdateBar.jsx';
 import { useDialog } from './lib/useDialog.js';
-import { SETTINGS_SECTIONS } from './lib/settingsSections.js';
+import { sectionsFor } from './lib/settingsSections.js';
 import HotkeyRecorder from './HotkeyRecorder.jsx';
 import { VIDEO_HOTKEYS } from './lib/videoUrl.js';
 
@@ -285,8 +285,10 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
   const [showBackups, setShowBackups] = useState(0);
   const [backupsRev, setBackupsRev] = useState(0);
   const jump = (title) => {
-    const head = [...(dlg.ref.current?.querySelectorAll('.update-settings > b, .ns-title') || [])].find((el) => el.textContent === t(title));
-    head?.parentElement.scrollIntoView?.({ block: 'start' });
+    const heads = [...(dlg.ref.current?.querySelectorAll('.update-settings b, .ns-title') || [])];
+    // 「儲存空間 · 共 5 GB」後面會接大小
+    const head = heads.find((el) => el.textContent === t(title)) || heads.find((el) => el.textContent.startsWith(`${t(title)} ·`));
+    (head?.closest('.update-settings, .nexus-settings') || head?.parentElement)?.scrollIntoView?.({ block: 'start' });
   };
   // 從 Ctrl+K 指定區段打開；上面的區段（免確認啟動、Nexus…）是讀到資料才長出來的，稍後再對一次位置
   useEffect(() => {
@@ -343,8 +345,8 @@ export default function Settings({ settings, onClose, onSave, onBgChange, onShow
   const saveRef = useRef(null);
   const filteredSections = useMemo(() => {
     const qq = setQ.trim().toLowerCase();
-    if (!qq) return SETTINGS_SECTIONS;
-    return SETTINGS_SECTIONS.filter((x) => `${x.label} ${x.title} ${x.keywords || ''}`.toLowerCase().includes(qq));
+    const all = sectionsFor(api.lang);
+    return qq ? all.filter((x) => searchable(x.label, x.title, x.keywords).includes(qq)) : all;
   }, [setQ]);
   useEffect(() => {
     const onKey = (e) => {
